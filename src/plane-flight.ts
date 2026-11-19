@@ -157,7 +157,7 @@ export function trimFromDegrees(t: { alpha: number; elevator: number; throttle: 
  * a small rudder trim (no aileron trim to speak of). The reference model's trim (`planeTrim`)
  * holds the rigid plane.
  */
-export const LIVE_TRIM_DEGREES = { alpha: 5.8895, elevator: -12.3235, throttle: 0.24615, aileron: 0.0008, rudder: -0.5503 } as const;
+export const LIVE_TRIM_DEGREES = { alpha: 5.9373, elevator: -3.8834, throttle: 0.24206, aileron: 0.0039, rudder: -0.7678 } as const;
 
 /** The control strips of a craft, with the sign each takes: ailerons by side, elevators and the rudder by the measured sense. */
 export function controlStrips(craft: Part): ControlStrip[] {
@@ -420,7 +420,8 @@ export class CircuitPilot {
     const limit = (x: number, a: number): number => Math.max(-a, Math.min(a, x));
     const bank = this.phase === 'turn' ? plan.bank : limit(2 * (this.target - this.heading), 10);
     const aileron = limit(round(0.2 * (bank - st.roll) - 0.08 * rollRate, 0.5), 6);
-    const elevator = limit(round(0.1 * (this.height - st.height) - 0.4 * st.velocity[1] + 20 * (1 / Math.cos(st.roll * DEG) - 1), 0.5), 6);
+    // Gains halved in 6.11, when the tailplane got a full-span elevator (twice the authority); the turn feed-forward measured down to 6.
+    const elevator = limit(round(0.05 * (this.height - st.height) - 0.2 * st.velocity[1] + 6 * (1 / Math.cos(st.roll * DEG) - 1), 0.5), 6);
     const throttle = Math.max(0, Math.min(1, round(this.flight.trim.throttle + 0.05 * (this.flight.speed - st.speed), 0.01)));
     const key: ControlKey = { step };
     if (aileron !== this.current.aileron) key.aileron = aileron * DEG;

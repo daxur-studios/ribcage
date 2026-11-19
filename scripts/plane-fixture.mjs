@@ -17,15 +17,17 @@ const { saveCraft, loadCraft } = await src('parts/craft-file.ts');
 const W = 0.5;
 const R = W / Math.sqrt(2);
 const al = 'aluminium';
+// Phase 6.11: the wing is carbon, which snaps at its root instead of yielding into a hinge (see its record).
+const cf = 'carbon';
 /** The wing's own dials (see the engineering record of phase 6.9). */
-export const WING = { span: 5, chord: 1.5, taper: 0.7, thickness: W, bays: 5, material: al, mass: 300, skinArea: 6e-4, control: 1, controlBays: 2 };
-const TAILPLANE = { span: 1.6, chord: 0.8, taper: 0.8, thickness: W, bays: 2, material: al, mass: 100, control: 2, controlBays: 1 };
+export const WING = { span: 5, chord: 1.5, taper: 0.7, thickness: W, bays: 5, material: cf, mass: 300, sparArea: 2.4e-4, skinArea: 3.5e-4, control: 1, controlBays: 2 };
+const TAILPLANE = { span: 1.6, chord: 0.8, taper: 0.8, thickness: W, bays: 2, material: al, mass: 100, control: 2, controlBays: 2 };
 const FIN = { span: 1.2, chord: 0.8, taper: 0.7, thickness: W, bays: 2, material: al, mass: 100, control: 3, controlBays: 1 };
 
 const parts = [
-  { id: 'fuselage', type: 'truss', params: { section: 'square', length: 4.5, width: W, bays: 3, material: al, memberArea: 6e-4, mass: 500 } },
+  { id: 'fuselage', type: 'truss', params: { section: 'square', length: 4.5, width: W, bays: 3, material: al, memberArea: 1.4e-3, mass: 500 } },
   { id: 'nose', type: 'pod', params: { ringNodes: 4, bottomRadius: R, topRadius: 0.2, height: 1, material: al, memberArea: 2e-4, mass: 410 } },
-  { id: 'tail', type: 'truss', params: { section: 'square', length: 2.4, width: W, bays: 3, material: al, memberArea: 3e-4, mass: 200 } },
+  { id: 'tail', type: 'truss', params: { section: 'square', length: 2.4, width: W, bays: 3, material: al, memberArea: 6e-4, mass: 200 } },
   { id: 'engine', type: 'engine', params: { ringNodes: 4, topRadius: R, nozzleRadius: 0.3, height: 0.8, material: al, memberArea: 6e-4, mass: 290, maxThrust: 8000 } },
   { id: 'wingR', type: 'wing', params: { ...WING } },
   { id: 'wingL', type: 'wing', params: { ...WING, mirror: 1 } },

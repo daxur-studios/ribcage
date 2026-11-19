@@ -89,12 +89,12 @@ test("trimmed, the plane holds height and heading for 60 s, live, with nothing f
 });
 
 test("an elevator step climbs, and the plane recovers to level flight", async () => {
-  const run = await fly([{ step: 300, elevator: 2 * DEG }, { step: 480, elevator: 0 }], 2700);
+  const run = await fly([{ step: 300, elevator: 1 * DEG }, { step: 480, elevator: 0 }], 2700);
   const h = run.states.map((s) => s.height);
   const peak = Math.max(...h);
   const [vLo, vHi] = range(run.states.map((s) => s.speed));
   const [pLo, pHi] = range(run.states.slice(1800).map((s) => s.pitch));
-  console.log(`  elevator +2 deg for 3 s: peak ${peak.toFixed(1)} m at ${(h.indexOf(peak) / 60).toFixed(1)} s, then ${Math.min(...h.slice(h.indexOf(peak))).toFixed(1)} m; speed ${vLo.toFixed(1)}..${vHi.toFixed(1)}; pitch after 30 s ${pLo.toFixed(1)}..${pHi.toFixed(1)} deg`);
+  console.log(`  elevator +1 deg for 3 s: peak ${peak.toFixed(1)} m at ${(h.indexOf(peak) / 60).toFixed(1)} s, then ${Math.min(...h.slice(h.indexOf(peak))).toFixed(1)} m; speed ${vLo.toFixed(1)}..${vHi.toFixed(1)}; pitch after 30 s ${pLo.toFixed(1)}..${pHi.toFixed(1)} deg`);
   assert.ok(peak > START_HEIGHT + 15, `climbed only to ${peak} m`);
   // Recovers: the climb ends and the plane comes back down through its old height (the phugoid), never stalling or diving away.
   assert.ok(Math.min(...h.slice(h.indexOf(peak))) < START_HEIGHT, "it did not come back down");

@@ -19,7 +19,7 @@
         "width": 0.5,
         "bays": 3,
         "material": "aluminium",
-        "memberArea": 0.0006,
+        "memberArea": 0.0014,
         "mass": 500
       }
     },
@@ -45,7 +45,7 @@
         "width": 0.5,
         "bays": 3,
         "material": "aluminium",
-        "memberArea": 0.0003,
+        "memberArea": 0.0006,
         "mass": 200
       }
     },
@@ -72,8 +72,9 @@
         "taper": 0.7,
         "thickness": 0.5,
         "bays": 5,
-        "material": "aluminium",
-        "skinArea": 0.0006,
+        "material": "carbon",
+        "sparArea": 0.00024,
+        "skinArea": 0.00035,
         "mass": 300,
         "control": 1,
         "controlBays": 2
@@ -88,8 +89,9 @@
         "taper": 0.7,
         "thickness": 0.5,
         "bays": 5,
-        "material": "aluminium",
-        "skinArea": 0.0006,
+        "material": "carbon",
+        "sparArea": 0.00024,
+        "skinArea": 0.00035,
         "mass": 300,
         "control": 1,
         "controlBays": 2,
@@ -108,7 +110,7 @@
         "material": "aluminium",
         "mass": 100,
         "control": 2,
-        "controlBays": 1
+        "controlBays": 2
       }
     },
     {
@@ -123,7 +125,7 @@
         "material": "aluminium",
         "mass": 100,
         "control": 2,
-        "controlBays": 1,
+        "controlBays": 2,
         "mirror": 1
       }
     },

@@ -106,7 +106,7 @@ Roadmap checks (a quarter of the milestone each): "parts declare aero elements .
   Done when: the plane flies a scripted circuit headless.
   Demo: skip (shown in 6.12).
 
-- [ ] **6.11 The wing flexes and snaps.** Build with: **Opus** (the strength must sit between a normal turn and a hard one; feel-critical).
+- [x] **6.11 The wing flexes and snaps.** Build with: **Opus** (the strength must sit between a normal turn and a hard one; feel-critical).
   Wing tip deflection measured at 1 g and in steady turns; a hard pull at high speed raises the load factor until the root seam yields and breaks and the wing becomes its own vessel; the same pull at low speed stalls without breaking. Wing material or thickness tuned on the reference plane only. Decide from measurement whether wings keep `SEG_NEVER_SLEEP` (ER 005 asked for this measurement); no change to the sleep thresholds.
   **Test:** tip deflection grows with load factor (stated values at 1, 2 and 4 g); a 4 g turn yields nothing; a pull above a stated load factor at a stated speed breaks the root and splits a vessel, with masses adding to the plane's within 3 ulp; the slow pull stalls (lift falls past 14° to 24°) and breaks nothing; the same script gives the same hash; the goldens replay. Ticks the roadmap check "a wing flexes under load and snaps in a hard turn".
   Done when: the snap and the survivable turn are both tests.
@@ -138,7 +138,7 @@ Roadmap checks (a quarter of the milestone each): "parts declare aero elements .
 ## Open questions
 
 - [x] Is the one-step lag of explicit air a numerical flutter source below the dive speed (6.8 decides)? No (6.8): the default wing's onset, 29.6 m/s, moves 1.7% between 8 and 32 substeps and rises with a slower air rate; the lag damps, and the budget's lightest node gains no energy at 300 m/s.
-- [ ] Do wings need to stay never-sleep, or can a lower wake level do (6.11 decides from measurement)?
+- [x] Do wings need to stay never-sleep, or can a lower wake level do (6.11 decides from measurement)? They keep the flag (6.11): in flight the in-flight rule already keeps the plane awake (the same hash with the flag on and off), so it costs nothing; a wing at rest is not measured yet.
 - [ ] Do the owner's numbers from the consuming game's model match ribcage's reference craft (6.9; needs the owner's fixture)?
 - [x] Does air settle ER 004's creeping fragments, or is that joint damping's job? Not air's job (6.3: worst creep 0.175 to 0.155 m/s); joint or hinge damping is the later fix.
 
