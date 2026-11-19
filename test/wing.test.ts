@@ -314,3 +314,13 @@ test("a wing is saved, loaded and assembled, and its segments never sleep in the
   assert.equal(run(true), 0, "a never-sleep wing stays awake");
   console.log(`sleep check: ${run(false)} of ${BASE.bays} segments sleep without the flag`);
 });
+
+test("the flutter fixture is the default wing as the generator builds it", () => {
+  // core/tests/flutter.rs (phase 6.8) flies these bytes; scripts/wing-fixture.mjs writes them.
+  const b = new CommandBatch();
+  const part = wing(BASE);
+  compilePart(b, part);
+  compileAero(b, part);
+  const file = readFileSync(new URL("./fixtures/wing-default.cmds", import.meta.url));
+  assert.deepEqual(Buffer.from(b.bytes), file, "run node scripts/wing-fixture.mjs");
+});

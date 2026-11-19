@@ -88,7 +88,7 @@ Roadmap checks (a quarter of the milestone each): "parts declare aero elements .
   Done when: no sleeping state can be reached in flight, and nothing on the ground lost its sleep.
   Demo: skip.
 
-- [ ] **6.8 Stability and flutter of explicit air.** Build with: **Opus** (whether the one-step lag pumps energy is not known).
+- [x] **6.8 Stability and flutter of explicit air.** Build with: **Opus** (whether the one-step lag pumps energy is not known).
   A clamped wing in a stream at increasing speed: pluck the tip, measure the decay; with air off, the decay of beam damping alone. Find the speed where the measured damping changes sign, compare to a simple bending-torsion estimate, and decide whether the onset is physical or numerical (it moves with the step rate or the substep count). If numerical below 1.5 times the plane's dive speed, fix it (candidates, in order: frame from predicted positions, splitting the strip's velocity-dependent part into a per-node damping term the solver applies each substep through the one door, a lower aero-rate budget) and log the choice and its cost. Also the aero rate bound measured on light nodes.
   **Test:** below the stated onset a plucked wing's energy never rises over 60 s; the onset changes by under a stated fraction between 8 and 32 forced substeps; a fragment of the lightest node mass in the budget at 300 m/s falls without growth or freeze; the same run twice gives the same hash; the goldens replay.
   Done when: there is a measured, stated speed range where air adds no energy, and the budget matches it.
@@ -137,7 +137,7 @@ Roadmap checks (a quarter of the milestone each): "parts declare aero elements .
 
 ## Open questions
 
-- [ ] Is the one-step lag of explicit air a numerical flutter source below the dive speed (6.8 decides)?
+- [x] Is the one-step lag of explicit air a numerical flutter source below the dive speed (6.8 decides)? No (6.8): the default wing's onset, 29.6 m/s, moves 1.7% between 8 and 32 substeps and rises with a slower air rate; the lag damps, and the budget's lightest node gains no energy at 300 m/s.
 - [ ] Do wings need to stay never-sleep, or can a lower wake level do (6.11 decides from measurement)?
 - [ ] Do the owner's numbers from the consuming game's model match ribcage's reference craft (6.9; needs the owner's fixture)?
 - [x] Does air settle ER 004's creeping fragments, or is that joint damping's job? Not air's job (6.3: worst creep 0.175 to 0.155 m/s); joint or hinge damping is the later fix.
@@ -145,6 +145,7 @@ Roadmap checks (a quarter of the milestone each): "parts declare aero elements .
 ## Open risks
 
 - **Explicit air on live wings (biggest).** Forces from the step's start act through all substeps; a light, flexible wing at speed can over-correct or flutter numerically. 6.8 measures before 6.10 and 6.11 rely on it; the fallback costs a solver change through the one door.
+- **The default wing flutters at 29.6 m/s and diverges near 57 m/s** (6.8; physical, from the quarter-chord force ahead of a soft box). 6.9's plane wing must be checked with `core/tests/flutter.rs`; 4 times the skin lifts the onset to about 65 m/s and 10 times to about 120, both at the 32-substep cap, so the elastic axis is the cheaper dial.
 - **Substeps on live wings.** Wings never sleep, so their stiffness and node masses set the plane's count; a wing stiff enough not to flap may raise the floor past the hopper's 19. 6.6 reports it; a heavier, softer wing is the dial.
 - **Formula drift from the game's model.** Two analytic models diverge quietly; 6.9 is the guard and depends on the owner supplying numbers.
 - **The snap window.** The gap between "survives 4 g" and "snaps in a hard pull" may be narrow on a lattice whose yield is force-based and break strain-based; 6.11 may need a seam design, not just thickness.
