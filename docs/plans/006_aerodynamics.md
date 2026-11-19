@@ -58,7 +58,7 @@ Roadmap checks (a quarter of the milestone each): "parts declare aero elements .
   Done when: one element kind is complete end to end.
   Demo: skip.
 
-- [ ] **6.3 Automatic stations and air on the existing parts.** Build with: Sonnet (assembler work and measurements).
+- [x] **6.3 Automatic stations and air on the existing parts.** Build with: Sonnet (assembler work and measurements).
   `Part` gains `aero: AeroElement[]`; tank, pod, engine and truss declare stations (pod nose, engine base with base pressure), leg and wheel take the fallback; `compileCraft` emits declared elements and one fallback station per segment that declares none; `aero` option on by default in flight scenarios; `hard-landing-rigid.rcrd` re-recorded deliberately and logged. Closes ER 004's creep note.
   **Test:** every segment of the hopper, the rover and the tall rocket has at least one element; fallback areas match the bounding shapes; the hopper dropped from height reaches the terminal speed of its summed stations within 2%; 4.8's bands and 5.9's equivalence test pass with air on; the 4.8 rest window is re-measured with air on and the record states whether air settles the fragments and the creep (expected: barely, since drag at 0.1 to 0.3 m/s is tiny; if so the note is closed as "not air's job", with the numbers, and joint or hinge damping is named as the fix for a later phase); `aero: false` keeps `0x8e49fe2d420d03e2`; the goldens replay.
   Done when: nothing on a craft is without drag, and ER 004's note is closed with numbers.
@@ -140,7 +140,7 @@ Roadmap checks (a quarter of the milestone each): "parts declare aero elements .
 - [ ] Is the one-step lag of explicit air a numerical flutter source below the dive speed (6.8 decides)?
 - [ ] Do wings need to stay never-sleep, or can a lower wake level do (6.11 decides from measurement)?
 - [ ] Do the owner's numbers from the consuming game's model match ribcage's reference craft (6.9; needs the owner's fixture)?
-- [ ] Does air settle ER 004's creeping fragments, or is that joint damping's job (6.3 decides)?
+- [x] Does air settle ER 004's creeping fragments, or is that joint damping's job? Not air's job (6.3: worst creep 0.175 to 0.155 m/s); joint or hinge damping is the later fix.
 
 ## Open risks
 

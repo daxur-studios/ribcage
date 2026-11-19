@@ -9,6 +9,7 @@
  */
 
 import type { MaterialId } from './material.ts';
+import { PI, POD_C_AXIAL } from './aero.ts';
 import type { Part } from './part.ts';
 import { DEFAULT_NODE_RADIUS, buildFrustum, isRingCount, requirePositive, RING_COUNTS } from './shared.ts';
 
@@ -74,5 +75,15 @@ export function pod(p: PodParams): Part {
     const x = (j + off) % n;
     part.panels.push({ tets: [[apex, a, b, x], [a, apex, b, x], [b, a, apex, x]] });
   }
+  // Air: one station on every node, on the axis through two opposite wall lines (their sideways
+  // parts cancel on a tapered shell). A blunt cone: axial drag on the widest section, slender-body
+  // lift from the growth of the section from the apex to the bottom ring, crossflow on the profile.
+  const half = n >> 1;
+  part.aero.push({
+    segment: 0,
+    coef: [PI * p.bottomRadius * p.bottomRadius, POD_C_AXIAL, PI * p.bottomRadius * p.bottomRadius, p.height * (p.bottomRadius + p.topRadius) + p.topRadius * rise, 0],
+    nodes: Array.from({ length: 2 * n + 1 }, (_, i) => ({ node: i, weight: 1 })),
+    frame: [0, n, half, n + half],
+  });
   return part;
 }

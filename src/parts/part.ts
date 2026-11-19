@@ -116,6 +116,20 @@ export interface PartThruster {
   maxThrust: number;
 }
 
+/**
+ * A body station a part declares (plan 006): where the air acts and how much, in the part's own
+ * node numbers. `coef` is the core's `[A_front, C_A, A_base, A_plan, C_base]`; `nodes` carry the
+ * weights the force is shared by; `frame` is `[tail, nose]`, or `[tail, nose, tail2, nose2]` for a
+ * tapered body whose two wall lines' sideways parts cancel. `segment` is the part segment the
+ * station belongs to (so a segment can be checked for having one).
+ */
+export interface AeroElement {
+  segment: number;
+  coef: [number, number, number, number, number];
+  nodes: { node: number; weight: number }[];
+  frame: number[];
+}
+
 export interface Part {
   /** Part type name, for example `tank`. */
   type: string;
@@ -129,11 +143,13 @@ export interface Part {
   segments: Segment[];
   capsule: Capsule | null;
   thrusters: PartThruster[];
+  /** Body stations the part declares; a segment with none gets a fallback at compile time. */
+  aero: AeroElement[];
 }
 
 /** A part with nothing in it, for a generator to fill. */
 export function emptyPart(type: string): Part {
-  return { type, nodes: [], beams: [], panels: [], rings: [], patches: [], seams: [], segments: [], capsule: null, thrusters: [] };
+  return { type, nodes: [], beams: [], panels: [], rings: [], patches: [], seams: [], segments: [], capsule: null, thrusters: [], aero: [] };
 }
 
 /** Everything the core is told about one beam. */

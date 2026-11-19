@@ -14,6 +14,7 @@
 import type { SkinCell } from '../skin.ts';
 import { MATERIALS, type MaterialId } from './material.ts';
 import { ZETA_STRUCTURE, emptyPart, partMass, type Part, type V3 } from './part.ts';
+import { PI, SKIN_FRICTION } from './aero.ts';
 
 /** Ring node counts the generators accept (ER 004): their angles are multiples of 15° or 22.5°. */
 export const RING_COUNTS = [4, 6, 8, 12, 16, 24] as const;
@@ -198,6 +199,10 @@ export interface TubeSpec {
   nodeRadius: number;
   /** Stated mass in kilograms, or `null` for the members' own mass. */
   mass: number | null;
+  /** True for a round tube: its air section is the circle of `sectionRadius`, not the polygon of the points. */
+  round?: true;
+  /** Share of the bay's width times length that blocks a crossflow (default 1). */
+  solidity?: number;
 }
 
 /**
@@ -249,6 +254,42 @@ export function buildTube(s: TubeSpec): Part {
       bending += s.area * ((x - cx) * (x - cx) + (z - cz) * (z - cz));
     }
     part.seams.push({ segmentA: k - 1, segmentB: k, area, bending });
+  }
+  // Air: one body station per bay on its two rings. The axial coefficient is the wall's skin
+  // friction over the frontal area; no base and no slender-body lift (a constant section has none).
+  {
+    let area = 0;
+    let perimeter = 0;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const [j, [x, z]] of s.section.entries()) {
+      const [x2, z2] = s.section[(j + 1) % n]!;
+      area += (x * z2 - x2 * z) / 2;
+      perimeter += Math.sqrt((x2 - x) * (x2 - x) + (z2 - z) * (z2 - z));
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minZ = Math.min(minZ, z);
+      maxZ = Math.max(maxZ, z);
+    }
+    area = Math.abs(area);
+    let width = (maxX - minX + (maxZ - minZ)) / 2;
+    if (s.round) {
+      area = PI * s.sectionRadius * s.sectionRadius;
+      perimeter = 2 * PI * s.sectionRadius;
+      width = 2 * s.sectionRadius;
+    }
+    const solidity = s.solidity ?? 1;
+    const half = n >> 1;
+    for (let b = 0; b < s.rings - 1; b++) {
+      part.aero.push({
+        segment: b,
+        coef: [area, (SKIN_FRICTION * perimeter * s.spacing) / area, 0, solidity * width * s.spacing, 0],
+        nodes: [...Array.from({ length: n }, (_, j) => ({ node: b * n + j, weight: 1 })), ...Array.from({ length: n }, (_, j) => ({ node: (b + 1) * n + j, weight: 1 }))],
+        frame: [b * n, (b + 1) * n, b * n + half, (b + 1) * n + half],
+      });
+    }
   }
   const top = (s.rings - 1) * s.spacing;
   const ringNodes = (k: number): number[] => Array.from({ length: n }, (_, j) => node(k, j));

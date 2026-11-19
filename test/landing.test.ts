@@ -29,7 +29,10 @@ const FIXTURE = new URL("./fixtures/hard-landing.rcrd", import.meta.url);
 /** The same hop with the engine and pod rigid (plan 005, phase 5.4), recorded on purpose. */
 const RIGID_FIXTURE = new URL("./fixtures/hard-landing-rigid.rcrd", import.meta.url);
 /** Re-recorded with sleeping on, the flight default from plan 005, phase 5.9 (was 0x5a1c383b76d89ea6 sleeping off), and again in phase 5.10: leg 0 cut off becomes vessel 1 and, torn, no longer sleeps (was 0xa08c8113b3a581c7). */
-const RIGID_HOP_HASH = 0x8e49fe2d420d03e2n;
+/** The rigid hop with the air on (phase 6.3; the fixture was re-recorded). */
+const RIGID_HOP_HASH = 0xd2e7521031c390b9n;
+/** The rigid hop with `aero: false`: the phase 5.10 hash, kept as the regression for "no air changes nothing". */
+const RIGID_HOP_NO_AIR_HASH = 0x8e49fe2d420d03e2n;
 
 async function loadCore(): Promise<Core> {
   return Core.load(new Uint8Array(readFileSync(WASM_PATH)));
@@ -164,6 +167,25 @@ test("a 7 m/s touchdown on the five rough spots loses a leg and tips the craft o
   assert.ok(snapped >= 4, `a leg was lost and the craft tipped on ${snapped} of 5 spots`);
 });
 
+test("the rest window with the air on: the creep ER 004 noted is not air's job", async (t) => {
+  // ER 004 expected drag to close the creep of the rough 3 m/s runs. Measured here, air on against
+  // air off, at the end of the run (the last 2 s, 20 s after the drop).
+  const core = await loadCore();
+  let worstOn = 0;
+  let worstOff = 0;
+  for (const spot of [PAD, ...ROUGH_SPOTS] as Spot[]) {
+    const off = watch(core, prepareDrop(HOPPER, spot, 3, undefined, { aero: false }), STEPS);
+    const on = watch(core, prepareDrop(HOPPER, spot, 3), STEPS);
+    t.diagnostic(`3 m/s ${spot.name}: body ${off.bodyRest.toFixed(4)} -> ${on.bodyRest.toFixed(4)} m/s, legs ${off.legRest.toFixed(4)} -> ${on.legRest.toFixed(4)} m/s (air off -> on)`);
+    worstOn = Math.max(worstOn, on.bodyRest, on.legRest);
+    worstOff = Math.max(worstOff, off.bodyRest, off.legRest);
+    commonBands(`3 m/s ${spot.name} with air`, on, true);
+  }
+  t.diagnostic(`worst rest speed: ${worstOff.toFixed(4)} m/s without air, ${worstOn.toFixed(4)} m/s with it`);
+  // Air does not close it: the worst creep with the air on is at least a third of the one without.
+  assert.ok(worstOn >= worstOff / 3, `air closed the creep after all: ${worstOff} -> ${worstOn}`);
+});
+
 /** How many unchosen spots (`scatterSpots`) the claims below are read on. */
 const SCATTER = 30;
 
@@ -210,8 +232,8 @@ test("a 7 m/s touchdown on the flat pad: recorded, not required", async (t) => {
 });
 
 /** Records the scripted hop for `HOP_STEPS` steps, and what happened to the craft. */
-function recordHop(core: Core, rigid = true): { bytes: Uint8Array; hash: bigint; landing: Landing } {
-  const hop = prepareHop(HOPPER, { rigid });
+function recordHop(core: Core, rigid = true, aero = rigid): { bytes: Uint8Array; hash: bigint; landing: Landing } {
+  const hop = prepareHop(HOPPER, { rigid, aero });
   const landing = watch(core, hop.flight, HOP_STEPS, (b, s) => hopCommands(b, hop, s));
   const world = new World(core);
   const recorder = new Recorder(world);
@@ -257,6 +279,12 @@ test("the committed all-live hard landing replays to its hash, and recording it 
   assert.deepEqual(atStoredAbi, stored);
 });
 
+test("the rigid hop with the air off still ends on the phase 5.10 hash", async () => {
+  const core = await loadCore();
+  const { hash } = recordHop(core, true, false);
+  assert.equal(hash, RIGID_HOP_NO_AIR_HASH);
+});
+
 test("the committed rigid hard landing replays to its hash, and recording it again gives the same file", async () => {
   const core = await loadCore();
   const { bytes: fresh, hash } = recordHop(core, true);
@@ -272,7 +300,7 @@ test("the committed rigid hard landing replays to its hash, and recording it aga
   assert.equal(result.steps, HOP_STEPS);
   assert.equal(result.hash, RIGID_HOP_HASH);
   // Same bytes except the ABI field: the stored file was made at ABI 10 (re-recorded in phase 5.10);
-  // ABI 11 and 12 only added command kinds and a segment flag, and replaying it above is the real check.
+  // ABI 11 and 12 only added command kinds and a segment flag (6.3 re-recorded it with the air on), and replaying it above is the real check.
   const atStoredAbi = fresh.slice();
   atStoredAbi.set(stored.subarray(8, 12), 8);
   assert.deepEqual(atStoredAbi, stored);

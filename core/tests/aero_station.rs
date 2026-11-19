@@ -322,3 +322,34 @@ fn hash_is_deterministic_and_absent_without_elements() {
     assert_ne!(state_hash(&with), h0);
     assert_eq!(state_hash(&plain), h0);
 }
+
+#[test]
+fn a_second_frame_pair_adds_its_direction_so_a_taper_cancels() {
+    // Four nodes of a tapered shell: two opposite wall lines slanting in by 0.4 over 1.2 m.
+    let mut w = World::new();
+    let pts = [(1.0, 0.0), (0.6, 1.2), (-1.0, 0.0), (-0.6, 1.2)];
+    for (x, y) in pts {
+        w.add_node(Vec3::new(x, 1000.0 + y, 0.0), 0.01, 0.05);
+    }
+    let mut r = Vec::new();
+    let mut cmds = vec![
+        rec(CMD_SET_AIR, 0, 0, [1.225, 0.0, 0.0, 0.0, 0.0, 340.0]),
+        rec(CMD_ADD_AERO_ELEMENT, AERO_STATION, 0, [1.0, 1.0, 0.0, 0.0, 0.0, 0.0]),
+    ];
+    for n in 0..4u32 {
+        cmds.push(rec(CMD_ADD_AERO_NODE, 0, n, [1.0, 0.0, 0.0, 0.0, 0.0, 0.0]));
+    }
+    // Pair one: node 0 to node 1; pair two: node 2 to node 3.
+    cmds.push(rec(CMD_SET_AERO_FRAME, 0, 0, [1.0, 2.0, 3.0, 0.0, 0.0, 0.0]));
+    apply_commands(&mut w, &cmds, &mut r);
+    assert!(!r.contains(&u32::MAX), "{r:?}");
+    for n in 0..4 {
+        w.vel[n] = Vec3::new(0.0, -30.0, 0.0);
+    }
+    apply_aero(&mut w);
+    let total = (0..4).fold(Vec3::ZERO, |a, n| a + w.env_force[n]);
+    let q = 0.5 * 1.225 * 900.0;
+    // Axial drag straight up, no sideways part: the slants cancel.
+    assert!(total.x.abs() < 1e-9 * q && total.z.abs() < 1e-9 * q, "{total:?}");
+    assert!(rel(total.y, q) < 1e-9, "{total:?}");
+}

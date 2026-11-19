@@ -12,6 +12,7 @@
 
 import { NO_SEGMENT, SEG_NEVER_LIVE, JOINT_ROTOR, type CommandBatch } from '../commands.ts';
 import { distributeMass } from './shared.ts';
+import { compileAero } from './aero.ts';
 import { ZETA_STRUCTURE, compilePart, emptyPart, type Part } from './part.ts';
 import { wheel, type WheelParams } from './wheel.ts';
 
@@ -141,7 +142,7 @@ export interface RoverCompiled {
  * chassis segment and a never-live segment for each wheel (a child of the chassis, with no seam
  * area), the wheels made rigid when `rigid` is true, then one hinge per wheel.
  */
-export function compileRover(batch: CommandBatch, r: Rover, options: { rigid?: boolean } = {}): RoverCompiled {
+export function compileRover(batch: CommandBatch, r: Rover, options: { rigid?: boolean; aero?: boolean } = {}): RoverCompiled {
   const rigid = options.rigid ?? true;
   compilePart(batch, r.craft);
   for (const [i, s] of r.craft.segments.entries()) {
@@ -155,6 +156,7 @@ export function compileRover(batch: CommandBatch, r: Rover, options: { rigid?: b
     batch.addJoint(a0, a1, ra, b0, b1, rb);
     joints.push(k);
   }
+  if (options.aero) compileAero(batch, r.craft);
   return { joints };
 }
 

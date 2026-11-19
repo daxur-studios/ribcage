@@ -66,5 +66,6 @@ export function tank(p: TankParams): Part {
     area: p.wallArea,
     nodeRadius,
     mass: p.mass,
+    round: true,
   });
 }

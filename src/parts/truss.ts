@@ -9,6 +9,7 @@
  */
 
 import type { MaterialId } from './material.ts';
+import { TRUSS_SOLIDITY } from './aero.ts';
 import type { Part } from './part.ts';
 import { DEFAULT_NODE_RADIUS, buildTube, requirePositive, unitCosSin, wholeAtLeast } from './shared.ts';
 
@@ -70,5 +71,6 @@ export function truss(p: TrussParams): Part {
     area: p.memberArea,
     nodeRadius,
     mass: p.mass ?? null,
+    solidity: TRUSS_SOLIDITY,
   });
 }

@@ -62,6 +62,12 @@ export interface FlightOptions {
    * showed it tells the same story as all-live. Needs the segment commands; ignored without them.
    */
   sleeping?: boolean;
+  /**
+   * Send the air and the body stations (`compileCraft`'s `aero`; plan 006, phase 6.3). Default: the
+   * same as `rigid`, so the all-live rebuild (`rigid: false`) stays the committed all-live
+   * scenario; `aero: false` keeps the 5.10 hop.
+   */
+  aero?: boolean;
 }
 
 /** Loads a craft file and builds its setup on the landing field. Throws what `loadCraft` throws. */
@@ -71,7 +77,7 @@ export function prepareFlight(craftText: string, field: Terrain = landingField()
   compileTerrain(setup, field);
   const rigid = options.rigid ?? true;
   const segments = options.segments ?? rigid;
-  const segmentOf = compileCraft(setup, loaded.craft, { segments, rigid });
+  const segmentOf = compileCraft(setup, loaded.craft, { segments, rigid, aero: options.aero ?? rigid });
   if (segments && (options.sleeping ?? rigid)) setup.setSleeping(true);
   return { loaded, field, setup, thrusterCount: loaded.craft.thrusters.length, segmentOf };
 }

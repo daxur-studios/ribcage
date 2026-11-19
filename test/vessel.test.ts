@@ -56,7 +56,7 @@ interface Cut {
 
 /** Drops the hopper, cuts leg 0's seam before step `at`, and reads the step that splits it. */
 async function cutLegInFlight(sleeping: boolean, at: number): Promise<Cut> {
-  const flight = prepareDrop(HOPPER, PAD, DROP_SPEED, undefined, { sleeping });
+  const flight = prepareDrop(HOPPER, PAD, DROP_SPEED, undefined, { sleeping, aero: false });
   const world = new World(await loadCore());
   assert.equal(world.apply(flight.setup).rejected, 0);
   for (let s = 0; s < at; s++) world.step();
@@ -130,7 +130,7 @@ test("the same cut asleep: the body is divided, momentum and spin kept, no energ
 
 for (const sleeping of [true, false]) {
   test(`the hard landing reports the leg it tears off as its own vessel (sleeping ${sleeping ? "on" : "off"})`, async (t) => {
-    const hop = prepareHop(HOPPER, { sleeping });
+    const hop = prepareHop(HOPPER, { sleeping, aero: false });
     const world = new World(await loadCore());
     assert.equal(world.apply(hop.flight.setup).rejected, 0);
     const broken = new Set<number>();

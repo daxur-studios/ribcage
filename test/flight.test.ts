@@ -64,7 +64,7 @@ interface Run {
 
 async function fly(script: ThrottleScript, steps: number): Promise<Run> {
   checkScript(script);
-  const flight = prepareFlight(HOPPER_TEXT);
+  const flight = prepareFlight(HOPPER_TEXT, undefined, { aero: false });
   const world = new World(await loadCore());
   assert.equal(world.apply(flight.setup).rejected, 0);
   const start = world.positions();
@@ -129,7 +129,7 @@ test("a throttle script is checked, and a step with no key adds no commands", ()
   checkScript([]);
   checkScript(FULL_FROM_60);
 
-  const flight = prepareFlight(HOPPER_TEXT);
+  const flight = prepareFlight(HOPPER_TEXT, undefined, { aero: false });
   assert.equal(flight.thrusterCount, 1);
   const b = new CommandBatch();
   flightCommands(b, flight, FULL_FROM_60, 59);
@@ -138,7 +138,7 @@ test("a throttle script is checked, and a step with no key adds no commands", ()
   flightCommands(b, flight, FULL_FROM_60, 60);
   assert.equal(b.count, 1);
   const again = new CommandBatch();
-  flightCommands(again, prepareFlight(HOPPER_TEXT), FULL_FROM_60, 60);
+  flightCommands(again, prepareFlight(HOPPER_TEXT, undefined, { aero: false }), FULL_FROM_60, 60);
   assert.deepEqual(again.bytes, b.bytes);
 });
 
@@ -155,7 +155,7 @@ test("the setup sends the thruster to the core, and the core accepts every recor
   // Rigid (the default): the setup ends with one make-rigid per never-live segment, each result
   // the body's slot (its own segment: the engine is 4, the pod 5), then sleeping on (phase 5.9),
   // and nothing is rejected.
-  const rigid = prepareFlight(HOPPER_TEXT);
+  const rigid = prepareFlight(HOPPER_TEXT, undefined, { aero: false });
   const world2 = new World(core);
   const r2 = world2.apply(rigid.setup);
   assert.equal(r2.rejected, 0);
@@ -173,7 +173,7 @@ test("the hopper rests on the pad with the engine off: no yield, no break, stand
 });
 
 test("at full throttle the pod accelerates at thrust over mass minus gravity, level, with nothing yielding", async (t) => {
-  const flight = prepareFlight(HOPPER_TEXT);
+  const flight = prepareFlight(HOPPER_TEXT, undefined, { aero: false });
   const mass = partMass(flight.loaded.craft);
   const thrust = flight.loaded.craft.thrusters[0]!.maxThrust;
   const accel = thrust / mass - G;
@@ -203,7 +203,7 @@ function ramp(top: number): ThrottleScript {
 }
 
 test("just under hover thrust, eased on, the hopper stays on the pad; switched on at once it hops but does not break", async (t) => {
-  const flight = prepareFlight(HOPPER_TEXT);
+  const flight = prepareFlight(HOPPER_TEXT, undefined, { aero: false });
   const mass = partMass(flight.loaded.craft);
   const thrust = flight.loaded.craft.thrusters[0]!.maxThrust;
   const throttle = 0.55;

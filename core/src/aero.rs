@@ -265,6 +265,12 @@ pub fn apply_aero(world: &mut World) {
         }
         let fg = world.aero_el.frame_gen[e];
         let mut live = world.aero_node_live(frame[0], fg[0]) && world.aero_node_live(frame[1], fg[1]);
+        // A second pair (slots 2 and 3, both set) adds its direction to the first, so a tapered
+        // body can name two opposite wall lines whose sideways parts cancel (plan 006, phase 6.3).
+        let pair = frame[2] != NO_FRAME && frame[3] != NO_FRAME;
+        if pair {
+            live = live && world.aero_node_live(frame[2], fg[2]) && world.aero_node_live(frame[3], fg[3]);
+        }
         let (mut wsum, mut py, mut vel) = (0.0 as Real, 0.0 as Real, Vec3::ZERO);
         for k in s..s + n {
             let (i, w) = (world.aero_el.node[k], world.aero_el.weight[k]);
@@ -284,7 +290,10 @@ pub fn apply_aero(world: &mut World) {
             continue;
         }
         let u = air.wind - vel * (1.0 / wsum);
-        let d = world.pos[frame[1] as usize] - world.pos[frame[0] as usize];
+        let mut d = world.pos[frame[1] as usize] - world.pos[frame[0] as usize];
+        if pair {
+            d = d + (world.pos[frame[3] as usize] - world.pos[frame[2] as usize]);
+        }
         let len = d.length();
         if !(len > 0.0) || !len.is_finite() {
             continue;

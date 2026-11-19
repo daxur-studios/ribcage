@@ -9,6 +9,7 @@
  */
 
 import type { MaterialId } from './material.ts';
+import { ENGINE_C_BASE, PI } from './aero.ts';
 import type { Part } from './part.ts';
 import { DEFAULT_NODE_RADIUS, buildFrustum, isRingCount, requirePositive, RING_COUNTS } from './shared.ts';
 
@@ -66,5 +67,16 @@ export function engine(p: EngineParams): Part {
     neverLive: true,
   });
   part.thrusters.push({ tail: 2 * p.ringNodes, head: 2 * p.ringNodes + 1, maxThrust: p.maxThrust });
+  // Air: one station at the nozzle end (the nozzle ring and the tail), its frame the thrust axis.
+  // The base pressure on the nozzle disc acts while no thruster on the engine fires. The same area
+  // sets the slender-body term, which a flaring-in nozzle gets with the wrong sign; it is small
+  // beside the pod's (ER 006, phase 6.3).
+  const n = p.ringNodes;
+  part.aero.push({
+    segment: 0,
+    coef: [0, 0, PI * p.nozzleRadius * p.nozzleRadius, p.height * (p.nozzleRadius + p.topRadius), ENGINE_C_BASE],
+    nodes: [...Array.from({ length: n }, (_, j) => ({ node: j, weight: 1 })), { node: 2 * n, weight: 1 }],
+    frame: [2 * n, 2 * n + 1],
+  });
   return part;
 }

@@ -106,7 +106,7 @@ test("turning the estimate on changes no hash: the hop, all-live and rigid", asy
   const live = prepareHop(HOPPER, { segments: true, rigid: false });
   const a = await trace(live.flight.setup, HOP_STEPS, (b, s) => hopCommands(b, live, s));
   assert.equal(a.physics, HOP_HASH, "all-live hop with segments and the estimate on");
-  const rigid = prepareHop(HOPPER, { sleeping: false });
+  const rigid = prepareHop(HOPPER, { sleeping: false, aero: false });
   const r = await trace(rigid.flight.setup, HOP_STEPS, (b, s) => hopCommands(b, rigid, s));
   assert.equal(r.hash, RIGID_HOP_HASH, "rigid hop with the estimate on");
 });
@@ -131,7 +131,7 @@ test("hopper: the estimate against the measured beam stress", async (t) => {
     t.diagnostic(show(`drop ${v} m/s, all-live`, s));
     rows.push([`drop ${v}`, s]);
   }
-  const rigid = prepareHop(HOPPER, { sleeping: false });
+  const rigid = prepareHop(HOPPER, { sleeping: false, aero: false });
   const rh = await trace(rigid.flight.setup, HOP_STEPS, (b, s) => hopCommands(b, rigid, s));
   const sRigid = stats(rh);
   t.diagnostic(show("hop, rigid", sRigid));

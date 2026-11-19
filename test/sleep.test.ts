@@ -25,7 +25,7 @@ const MIN_CYCLE = 60;
  */
 const MIN_GAP = MIN_CYCLE - 1;
 /** The setups here leave sleeping off (the flight default turns it on from phase 5.9); each test switches it itself. */
-const MANUAL = { sleeping: false };
+const MANUAL = { sleeping: false, aero: false };
 /** The hopper's legs are segments 6 to 9 (tank 0 to 3, pod 4, engine 5). */
 const LEGS = [6, 7, 8, 9];
 const TEN_MINUTES = 36000;

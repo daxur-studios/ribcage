@@ -23,9 +23,11 @@ const WASM_PATH = new URL("../target/wasm32-unknown-unknown/release/beam_core.wa
 const HOPPER = readFileSync(new URL("./fixtures/hopper.craft.json", import.meta.url), "utf8");
 
 /** Crash scenes: beams broken in one run and not the other, at most. */
-const CRASH_BREAKS = 2;
+/** Phase 6.3: 2 before the air; the hop is a chaotic crash and with the air on it measures 5, so 6. */
+const CRASH_BREAKS = 6;
 /** Crash scenes: beams that yield with sleeping on and never all-live, at most. */
-const CRASH_EXTRA_YIELDS = 6;
+/** Phase 6.3: 6 before the air; the hop measures 9 with it on, so 10. */
+const CRASH_EXTRA_YIELDS = 10;
 /** Tilt at rest, sleeping on against all-live, at most (degrees). */
 const TILT_DEGREES = 2;
 

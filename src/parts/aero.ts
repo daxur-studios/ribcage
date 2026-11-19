@@ -1,0 +1,146 @@
+/**
+ * Purpose: air for the parts (plan 006, phase 6.3): the coefficients the generators use for their
+ * body stations, the automatic fallback station for a segment that declares none, and the commands
+ * that send the air and every element to the core.
+ * Value: nothing on a craft is without drag: tanks, pods, engines and trusses declare stations,
+ * and legs, wheels and wreckage get a station sized from their own bounding shape.
+ *
+ * Only `+ − × ÷` and `sqrt` appear here (generator rule: the same inputs give the same bits).
+ * Every coefficient is an **[assumption]** until 6.9 compares the plane against the reference.
+ */
+
+import type { CommandBatch } from '../commands.ts';
+import type { AeroElement, Part } from './part.ts';
+
+/** Kind number of a body station in `CMD_ADD_AERO_ELEMENT`. */
+export const AERO_STATION = 1;
+/** π, written out: the generators must not depend on an engine's constant. */
+export const PI = 3.141592653589793;
+/** Skin friction coefficient of a smooth tube wall, turned into an axial drag coefficient per bay. */
+export const SKIN_FRICTION = 0.004;
+/** Share of a truss bay's width-times-length that blocks a crossflow (an open lattice, not a plate). */
+export const TRUSS_SOLIDITY = 0.4;
+/** Axial drag coefficient of a pod nose (a blunt cone). */
+export const POD_C_AXIAL = 0.5;
+/** Base-pressure coefficient of an engine's nozzle end while it is not firing. */
+export const ENGINE_C_BASE = 0.6;
+/** Axial drag coefficient of the fallback cylinder's flat end. */
+export const FALLBACK_C_AXIAL = 0.8;
+
+/** Sea-level density (kg/m^3), scale height (m), speed of sound (m/s): the core's own defaults. */
+export const AIR_RHO0 = 1.225;
+export const AIR_SCALE_HEIGHT = 8500;
+export const AIR_SOUND_SPEED = 340;
+
+/** Equal weights over `nodes`. */
+export function equalWeights(nodes: readonly number[]): { node: number; weight: number }[] {
+  return nodes.map((node) => ({ node, weight: 1 }));
+}
+
+function pos(part: Part, i: number): [number, number, number] {
+  const n = part.nodes[i]!;
+  return [n.x, n.y, n.z];
+}
+
+/**
+ * The fallback station of one segment from its bounding cylinder: the axis runs through the two
+ * nodes farthest apart (the first such pair in index order), `L` is their distance plus their two
+ * radii, and `r` is the largest distance of any node from that axis plus its own radius. Then
+ * `A_front = π r²`, `C_A = 0.8`, `A_plan = 2 r L`, no base. A segment of one node (or nodes all at
+ * one point) has no axis; its frame takes the nearest other node of the part and `L = 2 r`.
+ * `null` for a segment with no nodes or a part with a single node.
+ */
+export function fallbackStation(part: Part, segment: number): AeroElement | null {
+  const ids: number[] = [];
+  for (const [i, n] of part.nodes.entries()) if (n.segment === segment) ids.push(i);
+  if (ids.length === 0 || part.nodes.length < 2) return null;
+  let a = ids[0]!;
+  let b = ids[0]!;
+  let best = 0;
+  for (let x = 0; x < ids.length; x++) {
+    for (let y = x + 1; y < ids.length; y++) {
+      const p = pos(part, ids[x]!);
+      const q = pos(part, ids[y]!);
+      const d2 = (q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) + (q[2] - p[2]) * (q[2] - p[2]);
+      if (d2 > best) {
+        best = d2;
+        a = ids[x]!;
+        b = ids[y]!;
+      }
+    }
+  }
+  let length = 0;
+  let radius = 0;
+  let frame: number[];
+  if (best > 0) {
+    const p = pos(part, a);
+    const q = pos(part, b);
+    const len = Math.sqrt(best);
+    const ax = [(q[0] - p[0]) / len, (q[1] - p[1]) / len, (q[2] - p[2]) / len];
+    for (const i of ids) {
+      const r = pos(part, i);
+      const v = [r[0] - p[0], r[1] - p[1], r[2] - p[2]];
+      const t = v[0]! * ax[0]! + v[1]! * ax[1]! + v[2]! * ax[2]!;
+      const w = [v[0]! - ax[0]! * t, v[1]! - ax[1]! * t, v[2]! - ax[2]! * t];
+      const dist = Math.sqrt(w[0]! * w[0]! + w[1]! * w[1]! + w[2]! * w[2]!) + part.nodes[i]!.radius;
+      if (dist > radius) radius = dist;
+    }
+    length = len + part.nodes[a]!.radius + part.nodes[b]!.radius;
+    frame = [a, b];
+  } else {
+    radius = part.nodes[a]!.radius;
+    length = 2 * radius;
+    const p = pos(part, a);
+    let other = -1;
+    let near = Infinity;
+    for (let i = 0; i < part.nodes.length; i++) {
+      if (i === a) continue;
+      const q = pos(part, i);
+      const d2 = (q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) + (q[2] - p[2]) * (q[2] - p[2]);
+      if (d2 < near) {
+        near = d2;
+        other = i;
+      }
+    }
+    if (other < 0 || !(near > 0)) return null;
+    frame = [a, other];
+  }
+  if (!(radius > 0)) return null;
+  return {
+    segment,
+    coef: [PI * radius * radius, FALLBACK_C_AXIAL, 0, 2 * radius * length, 0],
+    nodes: equalWeights(ids),
+    frame,
+  };
+}
+
+/** The part's declared stations, then one fallback for each segment that declares none, in segment order. */
+export function aeroElementsFor(part: Part): AeroElement[] {
+  const declared = part.aero ?? [];
+  const out = declared.map((e) => e);
+  const has = new Set<number>();
+  for (const e of declared) has.add(e.segment);
+  for (let s = 0; s < part.segments.length; s++) {
+    if (has.has(s)) continue;
+    const f = fallbackStation(part, s);
+    if (f !== null) out.push(f);
+  }
+  return out;
+}
+
+/**
+ * Sends the air (`CMD_SET_AIR` with the core's defaults) and every element of `aeroElementsFor`:
+ * the element, its weighted nodes, then its frame.
+ */
+export function compileAero(batch: CommandBatch, part: Part): number {
+  batch.setAir(AIR_RHO0, AIR_SCALE_HEIGHT, [0, 0, 0], AIR_SOUND_SPEED);
+  const elements = aeroElementsFor(part);
+  let index = 0;
+  for (const e of elements) {
+    batch.addAeroElement(AERO_STATION, e.coef);
+    for (const n of e.nodes) batch.addAeroNode(index, n.node, n.weight);
+    batch.setAeroFrame(index, e.frame);
+    index++;
+  }
+  return elements.length;
+}

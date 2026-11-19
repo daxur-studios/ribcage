@@ -34,6 +34,7 @@ import {
   SUBSTEP_BUDGET,
   partBudget,
   partMass,
+  type AeroElement,
   type AttachmentRing,
   type Capsule,
   type Part,
@@ -46,6 +47,7 @@ import {
   type V3,
 } from './part.ts';
 import { NO_SEGMENT, SEG_NEVER_LIVE, type CommandBatch } from '../commands.ts';
+import { compileAero } from './aero.ts';
 import { compilePart } from './part.ts';
 import { unitCosSin } from './shared.ts';
 
@@ -316,6 +318,7 @@ export function assemble(assembly: Assembly): Craft {
   const thrusters: PartThruster[] = [];
   const segments: Segment[] = [];
   const seams: Seam[] = [];
+  const aero: AeroElement[] = [];
   const tree: TreeEntry[] = [];
   const placedBy = new Map<string, Placed>();
   const used = new Map<string, Set<string>>();
@@ -383,6 +386,9 @@ export function assemble(assembly: Assembly): Craft {
     }
     for (const cell of part.panels) panels.push({ tets: cell.tets.map((t): Tet => [nodeOf[t[0]]!, nodeOf[t[1]]!, nodeOf[t[2]]!, nodeOf[t[3]]!]) });
     for (const t of part.thrusters) thrusters.push({ tail: nodeOf[t.tail]!, head: nodeOf[t.head]!, maxThrust: t.maxThrust });
+    for (const e of part.aero) {
+      aero.push({ segment: segmentBase + e.segment, coef: [...e.coef], nodes: e.nodes.map((w) => ({ node: nodeOf[w.node]!, weight: w.weight })), frame: e.frame.map((f) => nodeOf[f]!) });
+    }
     for (const s of part.seams) seams.push({ segmentA: segmentBase + s.segmentA, segmentB: segmentBase + s.segmentB, area: s.area, bending: s.bending });
 
     let seam: number | null = null;
@@ -538,7 +544,7 @@ export function assemble(assembly: Assembly): Craft {
     }
   }
 
-  const craft = { type: 'craft', nodes, beams, panels, rings, patches, seams, segments, capsule: null, thrusters, tree } as Craft;
+  const craft = { type: 'craft', nodes, beams, panels, rings, patches, seams, segments, capsule: null, thrusters, aero, tree } as Craft;
   const budget = partBudget(craft);
   if (budget.substeps > SUBSTEP_BUDGET) {
     throw new AssemblyError('substeps', `the craft would need ${budget.substeps} substeps, over the budget of ${SUBSTEP_BUDGET}`);
@@ -577,6 +583,12 @@ export interface CompileCraftOptions {
    * made rigid with it, so a chain of never-live segments is one body. Needs the segments.
    */
   rigid?: boolean;
+  /**
+   * Send the air and the body stations (default false; plan 006, phase 6.3): `CMD_SET_AIR` with the
+   * core's defaults, then every station the parts declare and one fallback per segment that
+   * declares none, after everything else. Flight scenarios turn it on.
+   */
+  aero?: boolean;
 }
 
 /**
@@ -596,6 +608,7 @@ export function compileCraft(batch: CommandBatch, craft: Craft, options: Compile
   compilePart(batch, craft);
   if (options.segments === false) {
     if (options.rigid) throw new Error('compileCraft: rigid needs the segment commands');
+    if (options.aero) compileAero(batch, craft);
     return null;
   }
   const count = craft.segments.length;
@@ -652,5 +665,6 @@ export function compileCraft(batch: CommandBatch, craft: Craft, options: Compile
       else batch.makeRigid(c);
     }
   }
+  if (options.aero) compileAero(batch, craft);
   return coreOf;
 }
