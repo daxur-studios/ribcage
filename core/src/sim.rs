@@ -56,6 +56,7 @@ pub fn step_with_substeps(world: &mut World, substeps: u32) -> u32 {
 fn step_inner(world: &mut World, choice: Choice) -> StepStats {
     world.events.clear();
     world.clamped_nodes = 0;
+    world.aero_mach_clamped = 0;
     let done = world.step_count + 1;
     // Sleep and wake (phase 5.8): the wakes that cannot wait for the estimate, before anything
     // reads the step's start. No-op unless sleeping was ever switched on.

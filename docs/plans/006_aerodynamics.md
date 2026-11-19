@@ -64,7 +64,7 @@ Roadmap checks (a quarter of the milestone each): "parts declare aero elements .
   Done when: nothing on a craft is without drag, and ER 004's note is closed with numbers.
   Demo: skip.
 
-- [ ] **6.4 Wing strips in the core.** Build with: Sonnet (the strip formulas from "Settled").
+- [x] **6.4 Wing strips in the core.** Build with: Sonnet (the strip formulas from "Settled").
   The strip kind: frame from its four nodes, simple sweep, `α` with own `atan2`, DATCOM slope with Prandtl-Glauert, stall blend, induced and profile drag, spanwise friction, deflection with `τ`, the Mach stub and its counter.
   **Test:** the strip function against a table (`α` from -30° to 90°, `M` 0, 0.5, 0.7, 0.9): `C_L` linear below 14°, peak between 14° and 24°, symmetric in `α`, flat-plate values past 30°; induced drag equals `C_L² / (π e A)` below stall; sweep halves nothing it should not (a strip yawed 30° gets lift from `cos² 30°` of `q`); a rigid flat strip in a stream gives lift and drag equal to the formula within 1e-9 relative; twisting the strip's leading-edge node changes `α` by the twist angle; `aero_mach_clamped` counts above 0.85; deterministic hash; the goldens replay.
   Done when: a strip on its own nodes gives the formula force and follows its own twist.

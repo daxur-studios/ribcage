@@ -264,7 +264,7 @@ export class CommandBatch {
 
   /**
    * Adds an aero element (plan 006, phase 6.2). Kind 1 is a body station; `coef` is
-   * `[A_front, C_A, A_base, A_plan, C_base]` (finite, zero or more; missing ones are zero). The
+   * `[A_front, C_A, A_base, A_plan, C_base]`; kind 2 is a wing strip, `[S, A, C_D0, tau, C_f]` (finite, zero or more; missing ones are zero). The
    * result is the element index. Follow with `addAeroNode` for each node and `setAeroFrame`.
    */
   addAeroElement(kind: number, coef: readonly number[]): number {
@@ -278,7 +278,7 @@ export class CommandBatch {
     return this.#push(CMD_ADD_AERO_NODE, element, node, [weight]);
   }
 
-  /** Sets an aero element's frame nodes; a station needs `[tail, nose]`. Unused slots are omitted. */
+  /** Sets an aero element's frame nodes; a station needs `[tail, nose]`, a strip `[trailing edge, leading edge, root, tip]`. Unused slots are omitted. */
   setAeroFrame(element: number, frame: readonly number[]): number {
     const f = [frame[1] ?? 0, frame[2] ?? 0xffffffff, frame[3] ?? 0xffffffff];
     return this.#push(CMD_SET_AERO_FRAME, element, frame[0] ?? 0xffffffff, f);

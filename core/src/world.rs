@@ -84,6 +84,9 @@ pub struct World {
     /// Nodes that were clamped to `max_speed` in the last step, each counted once however many
     /// substeps clamped it. Reset every step. A debugging number; there is no event for it.
     pub clamped_nodes: u32,
+    /// Aero elements evaluated in the last step above Mach 0.85, where the Prandtl-Glauert factor is
+    /// held at its Mach 0.7 value (plan 006, phase 6.4). Reset every step; a debugging number.
+    pub aero_mach_clamped: u32,
     /// The ground, if any. Read-only for the solver; it changes only through the terrain commands
     /// ([`crate::command`]). `None` means no ground, and then the world hashes and steps exactly
     /// as it did before terrain existed.
@@ -194,6 +197,7 @@ impl Default for World {
             step_count: 0,
             max_speed: DEFAULT_MAX_SPEED,
             clamped_nodes: 0,
+            aero_mach_clamped: 0,
             terrain: None,
             thr_tail: Vec::new(),
             thr_head: Vec::new(),

@@ -14,6 +14,8 @@ import type { AeroElement, Part } from './part.ts';
 
 /** Kind number of a body station in `CMD_ADD_AERO_ELEMENT`. */
 export const AERO_STATION = 1;
+/** Kind number of a wing strip (phase 6.4): `coef` `[S, A, C_D0, tau, C_f]`, frame `[TE, LE, root, tip]`. */
+export const AERO_STRIP = 2;
 /** π, written out: the generators must not depend on an engine's constant. */
 export const PI = 3.141592653589793;
 /** Skin friction coefficient of a smooth tube wall, turned into an axial drag coefficient per bay. */

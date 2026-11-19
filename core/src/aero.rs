@@ -17,7 +17,7 @@
 //! `q`. The reference area of the plan's `C_N` cancels (`q A_ref C_N` is `q (A_b sin 2α cos(α/2) +
 //! η C_dc A_p sin² α)`), so no reference area is stored.
 
-use crate::maths::{atan2, cos, exp, sin};
+use crate::maths::{atan2, cos, exp, sin, PI};
 use crate::real::{Real, Vec3};
 use crate::world::World;
 
@@ -71,9 +71,21 @@ impl Air {
 // ---------------------------------------------------------------------------------------------
 
 /// Element kind: body station (axial drag, slender-body lift, crossflow drag, base pressure).
-/// Coefficients: `[A_front, C_A, A_base, A_plan, C_base, 0]`. Strips (6.4) and plates (6.5) take
-/// the next kinds.
+/// Coefficients: `[A_front, C_A, A_base, A_plan, C_base, 0]`. Plates (6.5) take the next kind.
 pub const AERO_STATION: u32 = 1;
+/// Element kind: wing strip (phase 6.4). Coefficients: `[S, A, C_D0, tau, C_f, 0]` (strip area,
+/// the whole wing's aspect ratio, profile drag, flap effectiveness, spanwise friction). Frame:
+/// `[trailing edge, leading edge, span root, span tip]`, all four required.
+pub const AERO_STRIP: u32 = 2;
+/// Oswald efficiency of the strip's induced drag.
+pub const OSWALD: Real = 0.8;
+/// Stall blend starts and ends at these angles of attack (radians): 14 and 24 degrees.
+pub const STALL_START: Real = 14.0 * PI / 180.0;
+pub const STALL_END: Real = 24.0 * PI / 180.0;
+/// Above this Mach number an element is counted in `World::aero_mach_clamped`.
+pub const MACH_COUNT: Real = 0.85;
+/// The Prandtl-Glauert factor is held at its value for this Mach number.
+pub const MACH_HOLD: Real = 0.7;
 /// A frame slot with no node.
 pub const NO_FRAME: u32 = u32::MAX;
 /// Crossflow efficiency factor `η` in the station's normal coefficient.
@@ -153,6 +165,69 @@ pub fn station_force(c: &Station, axis: Vec3, u: Vec3, rho: Real, base_on: bool)
     f
 }
 
+/// A wing strip's coefficients.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Strip {
+    /// Strip area, m².
+    pub s: Real,
+    /// Aspect ratio of the whole wing.
+    pub aspect: Real,
+    /// Profile drag coefficient.
+    pub cd0: Real,
+    /// Flap effectiveness: effective angle is `alpha + tau * deflection`.
+    pub tau: Real,
+    /// Spanwise friction coefficient.
+    pub cf: Real,
+}
+
+/// Lift and drag coefficients of a strip at effective angle `alpha_e` (radians) and Mach `mach`:
+/// `(C_L, C_D)`. Slope `a = 2πA / (2 + sqrt(4 + A²β²))`, `β = sqrt(1 - min(M, 0.7)²)`; attached
+/// `C_L = a α`, flat plate `C_L = 2 sin α cos α`, `C_D = 2 sin² α`; the two blend with
+/// `smoothstep((|α| - 14°) / 10°)`; drag is `C_D0 + (1 - w) C_L² / (π e A) + w C_D,fp`.
+pub fn strip_coefficients(c: &Strip, alpha_e: Real, mach: Real) -> (Real, Real) {
+    let m = if mach < MACH_HOLD { mach } else { MACH_HOLD };
+    let beta = (1.0 - m * m).sqrt();
+    let a = c.aspect;
+    let slope = 2.0 * PI * a / (2.0 + (4.0 + a * a * beta * beta).sqrt());
+    let (s, co) = (sin(alpha_e), cos(alpha_e));
+    let t = ((if alpha_e < 0.0 { -alpha_e } else { alpha_e }) - STALL_START) / (STALL_END - STALL_START);
+    let t = if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t };
+    let w = t * t * (3.0 - 2.0 * t);
+    let cl = (1.0 - w) * slope * alpha_e + w * 2.0 * s * co;
+    let cd = c.cd0 + (1.0 - w) * cl * cl / (PI * OSWALD * a) + w * 2.0 * s * s;
+    (cl, cd)
+}
+
+/// The force of a wing strip, newtons. `chord` runs trailing to leading edge and `span` root to
+/// tip (both unit, `chord` orthogonal to `span`), `u` is the air velocity the strip sees, `rho`
+/// the density, `sound` the speed of sound, `deflection` the control deflection in radians.
+/// Simple sweep: lift and drag come from the chordwise part `u_p = u - (u·ŝ) ŝ`; the spanwise part
+/// adds friction `q_s S C_f` along itself. Normal `n̂ = ĉ × ŝ`, `α = atan2(u_p·n̂, -u_p·ĉ)`.
+pub fn strip_force(c: &Strip, chord: Vec3, span: Vec3, u: Vec3, rho: Real, sound: Real, deflection: Real) -> Vec3 {
+    let speed2 = u.dot(u);
+    if !(speed2 > 0.0) {
+        return Vec3::ZERO;
+    }
+    let normal = chord.cross(span);
+    let us = u.dot(span);
+    let up = u - span * us;
+    let up2 = up.dot(up);
+    let mut f = Vec3::ZERO;
+    if up2 > 0.0 {
+        let upl = up2.sqrt();
+        let alpha = atan2(up.dot(normal), -up.dot(chord)) + c.tau * deflection;
+        let mach = speed2.sqrt() / sound;
+        let (cl, cd) = strip_coefficients(c, alpha, mach);
+        let qp = 0.5 * rho * up2;
+        f = f + span.cross(up) * (qp * c.s * cl / upl) + up * (qp * c.s * cd / upl);
+    }
+    if us != 0.0 && c.cf > 0.0 {
+        let sign: Real = if us > 0.0 { 1.0 } else { -1.0 };
+        f = f + span * (sign * 0.5 * rho * us * us * c.s * c.cf);
+    }
+    f
+}
+
 impl World {
     pub fn aero_element_count(&self) -> u32 {
         self.aero_el.kind.len() as u32
@@ -162,7 +237,7 @@ impl World {
     /// (until both exist it is inert). `None` for an unknown kind or a coefficient that is not a
     /// finite number of zero or more.
     pub fn add_aero_element(&mut self, kind: u32, coef: [Real; 6]) -> Option<u32> {
-        if kind != AERO_STATION || coef.iter().any(|c| !(c.is_finite() && *c >= 0.0)) {
+        if (kind != AERO_STATION && kind != AERO_STRIP) || coef.iter().any(|c| !(c.is_finite() && *c >= 0.0)) {
             return None;
         }
         let e = &mut self.aero_el;
@@ -205,6 +280,12 @@ impl World {
             return false;
         }
         if frame.iter().any(|&f| f != NO_FRAME && !self.aero_node_ok(f)) {
+            return false;
+        }
+        // A strip needs all four frame nodes, and its span pair must differ.
+        if self.aero_el.kind[element as usize] == AERO_STRIP
+            && (frame[2] == NO_FRAME || frame[3] == NO_FRAME || frame[2] == frame[3])
+        {
             return false;
         }
         let gen = frame.map(|f| if f == NO_FRAME { 0 } else { self.node_gen[f as usize] });
@@ -290,6 +371,50 @@ pub fn apply_aero(world: &mut World) {
             continue;
         }
         let u = air.wind - vel * (1.0 / wsum);
+        if world.aero_el.kind[e] == AERO_STRIP {
+            if !pair {
+                continue;
+            }
+            // Chord trailing to leading edge, span root to tip; the chord is made orthogonal to
+            // the span, so twisting the leading-edge node tilts the chord about the span axis.
+            let mut span = world.pos[frame[3] as usize] - world.pos[frame[2] as usize];
+            let sl = span.length();
+            if !(sl > 0.0) || !sl.is_finite() {
+                continue;
+            }
+            span = span * (1.0 / sl);
+            let mut chord = world.pos[frame[1] as usize] - world.pos[frame[0] as usize];
+            chord = chord - span * chord.dot(span);
+            let cl = chord.length();
+            if !(cl > 0.0) || !cl.is_finite() {
+                continue;
+            }
+            chord = chord * (1.0 / cl);
+            let speed = u.length();
+            if speed > MACH_COUNT * air.sound_speed {
+                world.aero_mach_clamped += 1;
+            }
+            let el = &world.aero_el;
+            let strip = Strip {
+                s: el.coef[0][e],
+                aspect: el.coef[1][e],
+                cd0: el.coef[2][e],
+                tau: el.coef[3][e],
+                cf: el.coef[4][e],
+            };
+            if !(strip.aspect > 0.0) {
+                continue;
+            }
+            let f = strip_force(&strip, chord, span, u, rho, air.sound_speed, el.deflection[e]);
+            if !f.is_finite() {
+                continue;
+            }
+            for k in s..s + n {
+                let (i, w) = (world.aero_el.node[k], world.aero_el.weight[k]);
+                world.add_env_force(i, f * (w / wsum));
+            }
+            continue;
+        }
         let mut d = world.pos[frame[1] as usize] - world.pos[frame[0] as usize];
         if pair {
             d = d + (world.pos[frame[3] as usize] - world.pos[frame[2] as usize]);
