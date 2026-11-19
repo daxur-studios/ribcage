@@ -254,6 +254,14 @@ pub fn state_hash(world: &World) -> u64 {
             mix_real(&mut h, f.y);
             mix_real(&mut h, f.z);
         }
+        // The flight latch (plan 006, phase 6.7), only once a vessel has flown: a world that
+        // never flew hashes as before.
+        if sl.flight_ever {
+            mix(&mut h, sl.flying.len() as u64);
+            for &f in &sl.flying {
+                mix(&mut h, f as u64);
+            }
+        }
     }
     // Vessels (phase 5.10), only once a split has happened: before it every node is in vessel 0 and
     // the world hashes as before. Every node slot's vessel, in index order, and the next id.

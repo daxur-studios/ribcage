@@ -88,6 +88,7 @@ interface Exports {
   rc_sleep_segment_count(h: number): number;
   rc_sleep_asleep_ptr(h: number): number;
   rc_sleep_ratio_ptr(h: number): number;
+  rc_sleep_flying_ptr(h: number): number;
   rc_sleep_check_count(h: number): number;
   rc_sleep_checks_ptr(h: number): number;
   rc_vessel_ids(h: number): number;
@@ -228,6 +229,8 @@ export const WAKE_NEIGHBOUR = 6;
 export const WAKE_OFF = 7;
 /** An applied force on one of its nodes changed by more than the node's weight. */
 export const WAKE_FORCE = 8;
+/** Its vessel entered flight (plan 006, phase 6.7). */
+export const WAKE_FLIGHT = 9;
 
 /** One switch pass of the last step (`sleep::SwitchCheck`): totals before and after. */
 export interface SwitchCheck {
@@ -266,6 +269,8 @@ export interface SleepView {
   asleep: Uint32Array;
   /** Per segment: the last reading as a fraction of yield (measured live, estimated rigid). */
   ratio: Float64Array;
+  /** Per segment: 1 while its vessel is in flight (plan 006, phase 6.7). */
+  flying: Uint32Array;
   checks: SwitchCheck[];
 }
 
@@ -506,6 +511,7 @@ export class Core {
     return {
       asleep: new Uint32Array(mem, x.rc_sleep_asleep_ptr(h), n).slice(),
       ratio: new Float64Array(mem, x.rc_sleep_ratio_ptr(h), n).slice(),
+      flying: new Uint32Array(mem, x.rc_sleep_flying_ptr(h), n).slice(),
       checks,
     };
   }

@@ -733,6 +733,16 @@ pub unsafe extern "C" fn rc_sleep_ratio_ptr(h: *const Host) -> *const Real {
     (*h).world.sleep.ratio.as_ptr()
 }
 
+/// Per segment: 1 while its vessel is in flight (plan 006, phase 6.7), one `u32`; the length is
+/// `rc_sleep_segment_count`. A reader only: no command, no ABI change.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_sleep_flying_ptr(h: *const Host) -> *const u32 {
+    (*h).world.sleep.flying.as_ptr()
+}
+
 /// Switch passes in the last step (each a wake pass or a sleep pass).
 ///
 /// # Safety

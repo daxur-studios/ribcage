@@ -82,7 +82,7 @@ Roadmap checks (a quarter of the milestone each): "parts declare aero elements .
   Done when: a wing can be generated, clamped and loaded.
   Demo: skip.
 
-- [ ] **6.7 Air does not wake; flight does not sleep.** Build with: **Opus** (touches the wake pass and the equivalence test).
+- [x] **6.7 Air does not wake; flight does not sleep.** Build with: **Opus** (touches the wake pass and the equivalence test).
   The in-flight rule from "Settled" in `sleep.rs` (detection from the existing contact-range record and the elements' dynamic pressure, one wake on entry, no sleep while in flight); wakes and sleeps per second logged per scenario. Ticks the roadmap check "air forces do not wake sleeping bodies by themselves, and a craft in flight never sleeps".
   **Test:** the hopper asleep on the pad in a 20 m/s wind stays asleep unless its estimate passes the wake level (the jump trigger never fires on air); the hopper launched at 30 m/s wakes on leaving the pad and no segment sleeps until it is back in contact; the tall rocket on its clamp still sleeps into one body and its 5.11 standing numbers hold; momentum across every switch to 1e-12; wakes and sleeps per second on a gliding craft are zero while in flight; 5.9's equivalence test passes with air on; the goldens replay.
   Done when: no sleeping state can be reached in flight, and nothing on the ground lost its sleep.

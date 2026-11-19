@@ -371,6 +371,35 @@ impl World {
         self.aero_node_ok(i) && self.node_gen[i as usize] == gen
     }
 
+    /// The dynamic pressure `½ ρ |u|²` an element sees now, Pa, and its first node, from the
+    /// weighted node height and velocity and the wind (the same inputs as [`apply_aero`]); `None`
+    /// for an inert element (a dead node, no weight). Read by the in-flight rule (phase 6.7) at
+    /// the start of a step, before the air pass, so it uses `vel` as the step starts with it.
+    pub(crate) fn aero_dynamic_pressure(&self, e: usize) -> Option<(u32, Real)> {
+        let el = &self.aero_el;
+        let (s, n) = (el.node_start[e] as usize, el.node_count[e] as usize);
+        if n == 0 {
+            return None;
+        }
+        let (mut wsum, mut py, mut vel) = (0.0 as Real, 0.0 as Real, Vec3::ZERO);
+        for k in s..s + n {
+            let (i, w) = (el.node[k], el.weight[k]);
+            if !self.aero_node_live(i, el.node_gen[k]) {
+                return None;
+            }
+            wsum += w;
+            py += w * self.pos[i as usize].y;
+            vel = vel + self.vel[i as usize] * w;
+        }
+        if !(wsum > 0.0) {
+            return None;
+        }
+        let rho = self.air.density(py / wsum);
+        let u = self.air.wind - vel * (1.0 / wsum);
+        let q = 0.5 * rho * u.length_squared();
+        if q.is_finite() { Some((el.node[s], q)) } else { None }
+    }
+
     /// Whether any firing thruster has an end among the element's nodes.
     fn thruster_fires_on(&self, e: usize, firing: &[(u32, u32)]) -> bool {
         let el = &self.aero_el;

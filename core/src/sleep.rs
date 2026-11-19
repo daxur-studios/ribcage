@@ -32,6 +32,13 @@
 //! contact or force trigger wakes every segment of its body; a contact closing faster than
 //! [`CRASH_WAKE_SPEED`] or a throttle step over [`THROTTLE_CRAFT_WAKE`] wakes the whole craft.
 //!
+//! **Flight (plan 006, phase 6.7).** Air never wakes a segment through a trigger: the force-jump
+//! test reads host forces only (`force - env_force`), so air loads reach a sleeping segment only
+//! through its estimate reading. A vessel *in flight* (no node of it in contact range or pinned,
+//! and the largest dynamic pressure on one of its elements over [`FLIGHT_Q`]) wakes once with
+//! [`WAKE_FLIGHT`] and none of its segments sleeps until it is grounded again; see
+//! `sleep_flight`. The thresholds above are unchanged by it.
+//!
 //! **Bodies.** On any pass that switched something, the bodies are recomputed by a union-find
 //! over segments: two rigid segments are joined when an unbroken beam has one end in each, and
 //! each group is one body (named by its lowest segment, as before). A body cut by a wake into
@@ -105,6 +112,12 @@ pub const WAKE_NEIGHBOUR: u32 = 6;
 pub const WAKE_OFF: u32 = 7;
 /// An applied force on one of its nodes changed by more than the node's weight.
 pub const WAKE_FORCE: u32 = 8;
+/// Its vessel entered flight (plan 006, phase 6.7).
+pub const WAKE_FLIGHT: u32 = 9;
+
+/// Dynamic pressure, Pa, above which a vessel with no node in contact range enters flight (plan
+/// 006, "Settled": 50 Pa, about 9 m/s at sea level) **[assumption]**.
+pub const FLIGHT_Q: Real = 50.0;
 
 /// Totals of the world's movable mass before and after one switch pass: momentum, angular
 /// momentum about the origin and kinetic energy. `kind` is 1 for a wake pass, 2 for a sleep pass.
@@ -152,6 +165,12 @@ pub struct Sleep {
     pub near: Vec<bool>,
     /// Per node: the applied (command) force at the last check.
     pub pushed: Vec<Vec3>,
+    /// Per segment: 1 while its vessel is in flight (phase 6.7), latched from entry until a node
+    /// of the vessel is in contact range or pinned. Hashed once [`Sleep::flight_ever`].
+    pub flying: Vec<u32>,
+    /// Some vessel has been in flight: from then the flight latch is in the state hash, so a
+    /// world that never flew hashes as before.
+    pub flight_ever: bool,
     /// The switch passes of the last step, in order. Not hashed.
     pub checks: Vec<SwitchCheck>,
 }
@@ -195,6 +214,7 @@ impl World {
         sl.ref_measured.resize(segs, 0.0);
         sl.ref_estimate.resize(segs, 0.0);
         sl.settle_left.resize(segs, 0);
+        sl.flying.resize(segs, 0);
         sl.throttle.resize(self.thr_throttle.len(), 0.0);
         sl.near.resize(self.pos.len(), false);
         sl.pushed.resize(self.pos.len(), Vec3::ZERO);
@@ -450,6 +470,60 @@ impl World {
         }
     }
 
+    /// Plan 006, phase 6.7: the in-flight rule, after the contact check of the step's start. A
+    /// vessel is grounded when a node of one of its segments is in contact range (the record the
+    /// contact wakes just wrote) or pinned (a launch clamp holds it). A vessel not grounded enters
+    /// flight when the largest dynamic pressure on any of its elements is over [`FLIGHT_Q`], and
+    /// stays in flight (latched per segment) until it is grounded again, so the slow top of an arc
+    /// cannot sleep. Every sleeping segment of a vessel in flight is marked [`WAKE_FLIGHT`] (one
+    /// wake on entry: nothing can fall asleep after it), and `sleep_after_step` puts none to sleep.
+    /// Never-live segments are not asleep, so they stay rigid. An element belongs to the vessel of
+    /// its first node. Integer work and `+ - * /` in ascending index order.
+    fn sleep_flight(&mut self, wake: &mut [u32]) {
+        if self.aero_el.kind.is_empty() && !self.sleep.flight_ever {
+            return;
+        }
+        let segs = self.seg_parent.len();
+        let nv = self.vessel_ids() as usize;
+        let mut grounded = vec![false; nv];
+        let mut latched = vec![false; nv];
+        let mut q = vec![0.0 as Real; nv];
+        for i in 0..self.pos.len() {
+            if self.node_segment[i] == NO_SEGMENT || self.node_flags[i] & NODE_ALIVE == 0 {
+                continue;
+            }
+            let v = self.node_vessel(i as u32) as usize;
+            if v < nv && (self.inv_mass[i] == 0.0 || self.sleep.near[i]) {
+                grounded[v] = true;
+            }
+        }
+        for e in 0..self.aero_el.kind.len() {
+            if let Some((n, qe)) = self.aero_dynamic_pressure(e) {
+                let v = self.node_vessel(n) as usize;
+                if v < nv && qe > q[v] {
+                    q[v] = qe;
+                }
+            }
+        }
+        for s in 0..segs {
+            let v = self.segment_vessel(s as u32) as usize;
+            if v < nv && self.sleep.flying[s] != 0 {
+                latched[v] = true;
+            }
+        }
+        for s in 0..segs {
+            let v = self.segment_vessel(s as u32) as usize;
+            let fly = v < nv && !grounded[v] && (latched[v] || q[v] > FLIGHT_Q);
+            self.sleep.flying[s] = fly as u32;
+            if fly {
+                self.sleep.flight_ever = true;
+                if self.sleep.asleep[s] != 0 && wake[s] == 0 {
+                    wake[s] = WAKE_FLIGHT;
+                }
+            }
+        }
+    }
+
     /// Phase 5.8, at the start of a step: the before-the-solve wakes. No-op unless sleeping was
     /// ever switched on.
     pub(crate) fn sleep_before_solve(&mut self, step: u64) {
@@ -518,6 +592,7 @@ impl World {
             }
         }
         self.sleep.primed = true;
+        self.sleep_flight(&mut wake);
         // Thrust changes.
         for t in 0..self.thr_throttle.len() {
             let now = self.thr_throttle[t];
@@ -632,6 +707,7 @@ impl World {
             .map(|s| {
                 ok[s]
                     && wake[s] == 0
+                    && self.sleep.flying[s] == 0
                     && self.sleep.live_steps[s] >= MIN_LIVE_STEPS
                     && self.sleep.quiet_steps[s] >= QUIET_STEPS
             })
