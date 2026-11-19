@@ -1,6 +1,6 @@
 # ribcage roadmap
 
-**TL;DR.** Overall progress: **65%**. Now: milestones 1 (solver core and tools), 2 (2D bridge builder) are complete, and so is milestone 3 (3D on terrain in Three.js): terrain, ground contact, a tower and a bridge that stand and collapse, the Three.js page with time controls, record and replay and panels skinned to the nodes (see [Plan 003](docs/plans/003_terrain_3d.md)). Milestone 4 (parts and assembly, [Plan 004](docs/plans/004_parts_and_assembly.md)) is complete: the hopper is assembled from parts, lifts off, and its hard landing snaps a leg on the craft page; the assembly panel puts it together by clicks to the same hash, and the demo is recorded. The first playable slice ends here. Milestone 5 (rigid by default, [Plan 005](docs/plans/005_rigid_by_default.md)) is complete, wrap and demo included (5.13): segments, seams, the assembly tree and rigid bodies are in the core, hinges, limits, servos and rotors work with a stalled servo adding no energy, a four-wheeled rover rolls on its rotors (headless), and a read-only stress estimate per seam is validated against the true beam stress and barely loaded segments sleep and wake under load, on by default in flight, telling the same story as all-live in the equivalence test; a craft cut in two becomes two vessels with the right total mass, and a tall rocket on a clamp sleeps into one body and wobbles less under thrust. Milestone 6 (aerodynamics, [Plan 006](docs/plans/006_aerodynamics.md)) is half done: parts declare aero elements with automatic body stations, wing strips, plates and the wing part are in, and air no longer wakes a sleeping craft while a craft in flight never sleeps.
+**TL;DR.** Overall progress: **67.5%**. Now: milestones 1 (solver core and tools), 2 (2D bridge builder) are complete, and so is milestone 3 (3D on terrain in Three.js): terrain, ground contact, a tower and a bridge that stand and collapse, the Three.js page with time controls, record and replay and panels skinned to the nodes (see [Plan 003](docs/plans/003_terrain_3d.md)). Milestone 4 (parts and assembly, [Plan 004](docs/plans/004_parts_and_assembly.md)) is complete: the hopper is assembled from parts, lifts off, and its hard landing snaps a leg on the craft page; the assembly panel puts it together by clicks to the same hash, and the demo is recorded. The first playable slice ends here. Milestone 5 (rigid by default, [Plan 005](docs/plans/005_rigid_by_default.md)) is complete, wrap and demo included (5.13): segments, seams, the assembly tree and rigid bodies are in the core, hinges, limits, servos and rotors work with a stalled servo adding no energy, a four-wheeled rover rolls on its rotors (headless), and a read-only stress estimate per seam is validated against the true beam stress and barely loaded segments sleep and wake under load, on by default in flight, telling the same story as all-live in the equivalence test; a craft cut in two becomes two vessels with the right total mass, and a tall rocket on a clamp sleeps into one body and wobbles less under thrust. Milestone 6 (aerodynamics, [Plan 006](docs/plans/006_aerodynamics.md)) is three quarters done: parts declare aero elements with automatic body stations, wing strips, plates and the wing part are in, air no longer wakes a sleeping craft while a craft in flight never sleeps, and a simple plane flies live and is steered round a scripted circuit (headless) that replays to the same hash natively and in WebAssembly.
 
 This page is the single answer to "what are we building, and how far along is it?". The design is the [spec](docs/research/node-beam-engine-design-spec.md). The detailed work for the current milestone lives in its plan.
 
@@ -24,11 +24,11 @@ Each milestone has a weight (its share of the whole) and a short list of checks.
 | 3 | 3D on terrain in Three.js | 10 | 100% | done |
 | 4 | Parts and assembly (first playable slice) | 12 | 100% | done |
 | 5 | Rigid by default | 16 | 100% | done |
-| 6 | Aerodynamics | 10 | 50% | in progress |
+| 6 | Aerodynamics | 10 | 75% | in progress |
 | 7 | Ground and water | 10 | 0% | |
 | 8 | Craft-against-craft collision and threads | 12 | 0% | |
 | 9 | Visual layer | 8 | 0% | |
-| | **Overall** | **100** | **65%** | |
+| | **Overall** | **100** | **67.5%** | |
 
 ## Who plans and builds what
 
@@ -99,7 +99,7 @@ Planning has two stages. The costly-to-redo milestones (5 and 8) have an early d
 ### 6. Aerodynamics ([Plan 006](docs/plans/006_aerodynamics.md))
 
 - [x] Parts declare aero elements (wing strips, body stations, plates) tied to nodes; anything undeclared gets an automatic body station, so legs and struts always get drag.
-- [ ] Lift and drag act per element (strips with stall, stations with crossflow and body lift), and a simple plane flies and can be steered.
+- [x] Lift and drag act per element (strips with stall, stations with crossflow and body lift), and a simple plane flies and can be steered. (Headless: the reference plane, live with never-sleep wings, holds 300 m within +3.6/−0.2 m and heading within 0.14° for 60 s at trim, answers elevator, aileron and rudder with a damped Dutch roll, and flies a recorded circuit of four right turns that closes within 19 m and replays natively to the WebAssembly hash with no freeze, clamp or yield (`test/plane-flight.test.ts`, `core/tests/plane_flight.rs`, ER 006, phase 6.10).)
 - [x] Air forces do not wake sleeping bodies by themselves, and a craft in flight never sleeps. (Headless: the hopper asleep on the pad in a 20 m/s wind has no wake in 20 s; launched at 30 m/s it wakes once on entering flight and nothing sleeps until contact; an air start in a crosswind has zero wakes and sleeps per second; the clamped tall rocket never counts as flying; `test/flight-sleep.test.ts`, ER 006, phase 6.7.)
 - [ ] A wing flexes under load and snaps in a hard turn.
 - Later passes, not in this milestone: wing interference and downwash, Mach regimes, ground effect, per-triangle pressure for heating and hypersonic flow.

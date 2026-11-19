@@ -100,7 +100,7 @@ Roadmap checks (a quarter of the milestone each): "parts declare aero elements .
   Done when: ribcage and the analytic reference agree on a stiff craft, and the record says whether the game's own numbers were checked.
   Demo: skip.
 
-- [ ] **6.10 The plane flies and is steered.** Build with: **Opus** (dynamic stability: short period, phugoid, Dutch roll, live wings).
+- [x] **6.10 The plane flies and is steered.** Build with: **Opus** (dynamic stability: short period, phugoid, Dutch roll, live wings).
   `src/plane-flight.ts`: air start at trim, a control script (elevator, aileron, rudder, throttle) recorded as commands; flight with the plane live (wings never-sleep). Ticks the roadmap check "lift and drag act per element ... and a simple plane flies and can be steered".
   **Test:** trimmed, it holds altitude within a stated band and heading within 2° for 60 s; an elevator step climbs and recovers; an aileron pulse rolls it and it turns; a rudder pulse yaws it and the Dutch roll decays; no freeze, no clamped node, no yield in level flight; the same script gives the same hash natively and in WebAssembly; substeps and ms per step reported; the goldens replay.
   Done when: the plane flies a scripted circuit headless.
