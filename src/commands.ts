@@ -39,6 +39,8 @@ export const CMD_ADD_AERO_ELEMENT = 20;
 export const CMD_ADD_AERO_NODE = 21;
 /** Sets an aero element's frame nodes. See `CommandBatch.setAeroFrame`. */
 export const CMD_SET_AERO_FRAME = 22;
+/** Sets a wing strip's deflection (radians) or a plate's deploy fraction (0 to 1). See `CommandBatch.setAeroDeflection`. */
+export const CMD_SET_AERO_DEFLECTION = 23;
 /** Joint drive modes (`joint::JOINT_FREE`, `JOINT_SERVO`, `JOINT_ROTOR`). */
 export const JOINT_FREE = 0;
 export const JOINT_SERVO = 1;
@@ -264,8 +266,8 @@ export class CommandBatch {
 
   /**
    * Adds an aero element (plan 006, phase 6.2). Kind 1 is a body station; `coef` is
-   * `[A_front, C_A, A_base, A_plan, C_base]`; kind 2 is a wing strip, `[S, A, C_D0, tau, C_f]` (finite, zero or more; missing ones are zero). The
-   * result is the element index. Follow with `addAeroNode` for each node and `setAeroFrame`.
+   * `[A_front, C_A, A_base, A_plan, C_base]`; kind 2 is a wing strip, `[S, A, C_D0, tau, C_f]`, kind 3 a plate, `[A, C_f]` (finite, zero or more; missing ones are zero). The
+   * return value is the record's position in the batch (the core's result slot holds the element index; elements count up from 0 in the order added). Follow with `addAeroNode` for each node and `setAeroFrame`.
    */
   addAeroElement(kind: number, coef: readonly number[]): number {
     const f = [0, 0, 0, 0, 0, 0];
@@ -278,10 +280,19 @@ export class CommandBatch {
     return this.#push(CMD_ADD_AERO_NODE, element, node, [weight]);
   }
 
-  /** Sets an aero element's frame nodes; a station needs `[tail, nose]`, a strip `[trailing edge, leading edge, root, tip]`. Unused slots are omitted. */
+  /** Sets an aero element's frame nodes; a station needs `[tail, nose]`, a strip `[trailing edge, leading edge, root, tip]`, a plate `[edge A start, edge A end, edge B start, edge B end]` (normal is A x B). Unused slots are omitted. */
   setAeroFrame(element: number, frame: readonly number[]): number {
     const f = [frame[1] ?? 0, frame[2] ?? 0xffffffff, frame[3] ?? 0xffffffff];
     return this.#push(CMD_SET_AERO_FRAME, element, frame[0] ?? 0xffffffff, f);
+  }
+
+  /**
+   * Sets an aero element's control deflection (plan 006, phase 6.5): radians on a wing strip, the
+   * deploy fraction 0 to 1 on a plate. Acts from the next step. A station, an unknown element, a
+   * non-finite value or a plate fraction outside 0..1 is rejected.
+   */
+  setAeroDeflection(element: number, value: number): number {
+    return this.#push(CMD_SET_AERO_DEFLECTION, element, 0, [value]);
   }
 
   /** The whole height array as records of six (the last may be shorter), in index order. */

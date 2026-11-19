@@ -92,7 +92,7 @@ pub const CMD_BREAK_BEAM: u32 = 18;
 /// m/s (finite, above zero). The settings are replaced whole. Result: 1.
 pub const CMD_SET_AIR: u32 = 19;
 /// Adds an aero element (plan 006, phase 6.2; see [`crate::aero`]): `a` = element kind (1 = body
-/// station), `f[0..5]` = `[A_front, C_A, A_base, A_plan, C_base, 0]` (finite, zero or more).
+/// station, 2 = wing strip, 3 = plate), `f[0..5]` = `[A_front, C_A, A_base, A_plan, C_base, 0]` (finite, zero or more).
 /// Rejected for an unknown kind or a bad coefficient. Result: the element index. The element does
 /// nothing until it has a frame and nodes.
 pub const CMD_ADD_AERO_ELEMENT: u32 = 20;
@@ -103,6 +103,11 @@ pub const CMD_ADD_AERO_NODE: u32 = 21;
 /// `f[0..3]` = frame nodes 1..3 as whole numbers (`u32::MAX` = none; a station's nose is node 1).
 /// The first two are required, live and distinct. Result: 1, or rejected.
 pub const CMD_SET_AERO_FRAME: u32 = 22;
+/// Sets an aero element's control deflection (plan 006, phase 6.5): `a` = element, `f[0]` = value.
+/// A wing strip takes any finite angle in radians; a plate takes its deploy fraction, which must be
+/// 0 to 1 (rejected outside, not clamped). A body station has no deflection and is rejected, as is
+/// an unknown element or a value that is not finite. Acts from the next step. Result: 1, or rejected.
+pub const CMD_SET_AERO_DEFLECTION: u32 = 23;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -352,6 +357,13 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             }
             let frame = [c.b, c.f[0] as u32, c.f[1] as u32, c.f[2] as u32];
             if w.set_aero_frame(c.a, frame) {
+                1
+            } else {
+                REJECTED
+            }
+        }
+        CMD_SET_AERO_DEFLECTION => {
+            if w.set_aero_deflection(c.a, c.f[0]) {
                 1
             } else {
                 REJECTED

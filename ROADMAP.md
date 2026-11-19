@@ -1,6 +1,6 @@
 # ribcage roadmap
 
-**TL;DR.** Overall progress: **60%**. Now: milestones 1 (solver core and tools), 2 (2D bridge builder) are complete, and so is milestone 3 (3D on terrain in Three.js): terrain, ground contact, a tower and a bridge that stand and collapse, the Three.js page with time controls, record and replay and panels skinned to the nodes (see [Plan 003](docs/plans/003_terrain_3d.md)). Milestone 4 (parts and assembly, [Plan 004](docs/plans/004_parts_and_assembly.md)) is complete: the hopper is assembled from parts, lifts off, and its hard landing snaps a leg on the craft page; the assembly panel puts it together by clicks to the same hash, and the demo is recorded. The first playable slice ends here. Milestone 5 (rigid by default, [Plan 005](docs/plans/005_rigid_by_default.md)) is complete, wrap and demo included (5.13): segments, seams, the assembly tree and rigid bodies are in the core, hinges, limits, servos and rotors work with a stalled servo adding no energy, a four-wheeled rover rolls on its rotors (headless), and a read-only stress estimate per seam is validated against the true beam stress and barely loaded segments sleep and wake under load, on by default in flight, telling the same story as all-live in the equivalence test; a craft cut in two becomes two vessels with the right total mass, and a tall rocket on a clamp sleeps into one body and wobbles less under thrust.
+**TL;DR.** Overall progress: **63%**. Now: milestones 1 (solver core and tools), 2 (2D bridge builder) are complete, and so is milestone 3 (3D on terrain in Three.js): terrain, ground contact, a tower and a bridge that stand and collapse, the Three.js page with time controls, record and replay and panels skinned to the nodes (see [Plan 003](docs/plans/003_terrain_3d.md)). Milestone 4 (parts and assembly, [Plan 004](docs/plans/004_parts_and_assembly.md)) is complete: the hopper is assembled from parts, lifts off, and its hard landing snaps a leg on the craft page; the assembly panel puts it together by clicks to the same hash, and the demo is recorded. The first playable slice ends here. Milestone 5 (rigid by default, [Plan 005](docs/plans/005_rigid_by_default.md)) is complete, wrap and demo included (5.13): segments, seams, the assembly tree and rigid bodies are in the core, hinges, limits, servos and rotors work with a stalled servo adding no energy, a four-wheeled rover rolls on its rotors (headless), and a read-only stress estimate per seam is validated against the true beam stress and barely loaded segments sleep and wake under load, on by default in flight, telling the same story as all-live in the equivalence test; a craft cut in two becomes two vessels with the right total mass, and a tall rocket on a clamp sleeps into one body and wobbles less under thrust.
 
 This page is the single answer to "what are we building, and how far along is it?". The design is the [spec](docs/research/node-beam-engine-design-spec.md). The detailed work for the current milestone lives in its plan.
 
@@ -24,11 +24,11 @@ Each milestone has a weight (its share of the whole) and a short list of checks.
 | 3 | 3D on terrain in Three.js | 10 | 100% | done |
 | 4 | Parts and assembly (first playable slice) | 12 | 100% | done |
 | 5 | Rigid by default | 16 | 100% | done |
-| 6 | Aerodynamics | 10 | 0% | |
+| 6 | Aerodynamics | 10 | 25% | in progress |
 | 7 | Ground and water | 10 | 0% | |
 | 8 | Craft-against-craft collision and threads | 12 | 0% | |
 | 9 | Visual layer | 8 | 0% | |
-| | **Overall** | **100** | **60%** | |
+| | **Overall** | **100** | **63%** | |
 
 ## Who plans and builds what
 
@@ -98,7 +98,7 @@ Planning has two stages. The costly-to-redo milestones (5 and 8) have an early d
 
 ### 6. Aerodynamics ([Plan 006](docs/plans/006_aerodynamics.md))
 
-- [ ] Parts declare aero elements (wing strips, body stations, plates) tied to nodes; anything undeclared gets an automatic body station, so legs and struts always get drag.
+- [x] Parts declare aero elements (wing strips, body stations, plates) tied to nodes; anything undeclared gets an automatic body station, so legs and struts always get drag.
 - [ ] Lift and drag act per element (strips with stall, stations with crossflow and body lift), and a simple plane flies and can be steered.
 - [ ] Air forces do not wake sleeping bodies by themselves, and a craft in flight never sleeps.
 - [ ] A wing flexes under load and snaps in a hard turn.

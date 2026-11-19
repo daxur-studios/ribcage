@@ -36,7 +36,7 @@ Decided and logged in [ER 006](/docs/engineering-records/006_aerodynamics.md) (f
 - **Explicit air, bounded.** Air is a per-step explicit force, so a light node under a big area can over-correct. Each element gets an **aero rate** at a design speed, `r = ρ0 V (∂C/∂α or C) S Δt / m_e` with `m_e` the weighted node mass; the part budget refuses a part above `r = 0.5` at 150 m/s **[assumption]**. 6.8 measures the real bound and whether the one-step lag pumps flutter.
 - **Agreement with the consuming game.** The game keeps its own analytic model for autopilot and path prediction. For a stiff craft (every segment rigid) ribcage's summed lift, drag and trim must agree with it. The owner supplies the reference numbers for the 6.9 reference craft as a fixture (numbers only); until then the test compares against `src/aero-reference.ts`, the same formulas summed on the undeformed geometry, and the owner check stays open in the record.
 - **Goldens stay valid.** Recordings replay their own command bytes; the committed ones (`weak-bridge.rcrd`, `tower-collapse.rcrd`, `hard-landing.rcrd`, `hard-landing-rigid.rcrd`) send no air command, so they replay unchanged at every phase. `compileCraft` gets an `aero` option, default on in flight scenarios from 6.3; then `hard-landing-rigid.rcrd` is re-recorded deliberately and logged with its new hash, and `aero: false` keeps the 5.10 hop hash `0x8e49fe2d420d03e2` (and `rigid: false` the all-live `0xd92f2aad01c0e048`) as regressions.
-- **Commands and ABI.** Each phase that adds command kinds bumps `ABI_VERSION` (11 in 6.1, onward; it is 10 today in `core/src/ffi.rs` and `src/core.ts`), mirrors them in `src/commands.ts`, and keeps the recording decoder accepting every earlier ABI.
+- **Commands and ABI.** Each phase that adds command kinds bumps `ABI_VERSION` (11 in 6.1, 13 after 6.5; it was 10 before 6.1 in `core/src/ffi.rs` and `src/core.ts`), mirrors them in `src/commands.ts`, and keeps the recording decoder accepting every earlier ABI.
 
 ## Phases
 
@@ -70,7 +70,7 @@ Roadmap checks (a quarter of the milestone each): "parts declare aero elements .
   Done when: a strip on its own nodes gives the formula force and follows its own twist.
   Demo: skip.
 
-- [ ] **6.5 Plates and control deflection.** Build with: Sonnet.
+- [x] **6.5 Plates and control deflection.** Build with: Sonnet.
   The plate kind and `CMD_SET_AERO_DEFLECTION` (deflection on strips, deploy fraction on plates). Ticks the roadmap check "parts declare aero elements (wing strips, body stations, plates) tied to nodes; anything undeclared gets an automatic body station" (with 6.3).
   **Test:** plate `C_N` against its formula at 0°, 10°, 45° and 90°; an airbrake plate on the hopper raises its terminal-speed drag by the stated amount; a strip's deflection shifts `α_e` by `τ δ` and its lift by the slope times that; a deflection command mid-run acts from the next step and replays to the same hash; the goldens replay.
   Done when: all three kinds exist and can be commanded.

@@ -42,9 +42,10 @@ use crate::world::{BeamSpec, World};
 /// segment flag never-sleep (bit 1), and puts the air settings in both hashes (only once the
 /// command has run). 12 added the aero elements (command kinds 20 to 22, `CMD_ADD_AERO_ELEMENT`,
 /// `CMD_ADD_AERO_NODE`, `CMD_SET_AERO_FRAME`) and puts them in both hashes (only once an element
-/// exists). Nothing else changed, so a recording made at ABI 2 to 11 still
+/// exists). 13 added the plate element kind (3) and `CMD_SET_AERO_DEFLECTION` (kind 23). Nothing
+/// else changed, so a recording made at ABI 2 to 12 still
 /// means the same thing and replays (`src/recording.ts`).
-pub const ABI_VERSION: u32 = 12;
+pub const ABI_VERSION: u32 = 13;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

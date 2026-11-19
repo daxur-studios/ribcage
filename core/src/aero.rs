@@ -71,12 +71,19 @@ impl Air {
 // ---------------------------------------------------------------------------------------------
 
 /// Element kind: body station (axial drag, slender-body lift, crossflow drag, base pressure).
-/// Coefficients: `[A_front, C_A, A_base, A_plan, C_base, 0]`. Plates (6.5) take the next kind.
+/// Coefficients: `[A_front, C_A, A_base, A_plan, C_base, 0]`.
 pub const AERO_STATION: u32 = 1;
 /// Element kind: wing strip (phase 6.4). Coefficients: `[S, A, C_D0, tau, C_f, 0]` (strip area,
 /// the whole wing's aspect ratio, profile drag, flap effectiveness, spanwise friction). Frame:
 /// `[trailing edge, leading edge, span root, span tip]`, all four required.
 pub const AERO_STRIP: u32 = 2;
+/// Element kind: plate (phase 6.5; an airbrake or flap). Coefficients: `[A, C_f, 0, 0, 0, 0]` (full
+/// area, friction coefficient). Frame: two edges `[a0, a1, b0, b1]`, all four required; the normal
+/// is `(a1 - a0) x (b1 - b0)`. The deflection slot is the **deploy fraction** (0 folded flat to 1
+/// fully out) and scales `A`; a plate folded to 0 gives no force.
+pub const AERO_PLATE: u32 = 3;
+/// Normal-force coefficient of a plate: `1.2 sin a (1 + 0.67 cos a)`, slope 2 at zero, 1.2 broadside.
+pub const PLATE_CN: Real = 1.2;
 /// Oswald efficiency of the strip's induced drag.
 pub const OSWALD: Real = 0.8;
 /// Stall blend starts and ends at these angles of attack (radians): 14 and 24 degrees.
@@ -228,6 +235,49 @@ pub fn strip_force(c: &Strip, chord: Vec3, span: Vec3, u: Vec3, rho: Real, sound
     f
 }
 
+/// A plate's coefficients.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Plate {
+    /// Full area, m².
+    pub area: Real,
+    /// Friction coefficient of the flow along the plate.
+    pub cf: Real,
+}
+
+/// Normal-force coefficient of a plate at angle `alpha` (radians, 0 to pi/2) between the flow and
+/// the plate: `1.2 sin(a) (1 + 0.67 cos(a))`.
+pub fn plate_cn(alpha: Real) -> Real {
+    PLATE_CN * sin(alpha) * (1.0 + 0.67 * cos(alpha))
+}
+
+/// The force of a plate, newtons. `normal` is the unit plate normal (either sign), `u` the air
+/// velocity, `rho` the density, `deploy` the deploy fraction (clamped to 0..1 here too).
+/// Normal force `q A d C_N` along the normal on the downstream side (the side `u` points to),
+/// where `q = ½ρ|u|²`, `alpha = atan2(|u·n|, |u_t|)`; friction `½ρ |u_t| u_t A d C_f` along the
+/// plate's tangential flow `u_t`. Own `sin`, `cos`, `atan2`.
+pub fn plate_force(c: &Plate, normal: Vec3, u: Vec3, rho: Real, deploy: Real) -> Vec3 {
+    let speed2 = u.dot(u);
+    let d = if deploy < 0.0 { 0.0 } else if deploy > 1.0 { 1.0 } else { deploy };
+    if !(speed2 > 0.0) || !(d > 0.0) {
+        return Vec3::ZERO;
+    }
+    let un = u.dot(normal);
+    let ut = u - normal * un;
+    let utl = ut.length();
+    let q = 0.5 * rho * speed2;
+    let area = c.area * d;
+    let mut f = Vec3::ZERO;
+    if un != 0.0 {
+        let alpha = atan2(if un < 0.0 { -un } else { un }, utl);
+        let sign: Real = if un > 0.0 { 1.0 } else { -1.0 };
+        f = f + normal * (sign * q * area * plate_cn(alpha));
+    }
+    if utl > 0.0 && c.cf > 0.0 {
+        f = f + ut * (0.5 * rho * utl * area * c.cf);
+    }
+    f
+}
+
 impl World {
     pub fn aero_element_count(&self) -> u32 {
         self.aero_el.kind.len() as u32
@@ -237,7 +287,7 @@ impl World {
     /// (until both exist it is inert). `None` for an unknown kind or a coefficient that is not a
     /// finite number of zero or more.
     pub fn add_aero_element(&mut self, kind: u32, coef: [Real; 6]) -> Option<u32> {
-        if (kind != AERO_STATION && kind != AERO_STRIP) || coef.iter().any(|c| !(c.is_finite() && *c >= 0.0)) {
+        if (kind != AERO_STATION && kind != AERO_STRIP && kind != AERO_PLATE) || coef.iter().any(|c| !(c.is_finite() && *c >= 0.0)) {
             return None;
         }
         let e = &mut self.aero_el;
@@ -282,8 +332,10 @@ impl World {
         if frame.iter().any(|&f| f != NO_FRAME && !self.aero_node_ok(f)) {
             return false;
         }
-        // A strip needs all four frame nodes, and its span pair must differ.
-        if self.aero_el.kind[element as usize] == AERO_STRIP
+        // A strip (span pair) and a plate (second edge) need all four frame nodes, and the
+        // second pair must differ.
+        let kind = self.aero_el.kind[element as usize];
+        if (kind == AERO_STRIP || kind == AERO_PLATE)
             && (frame[2] == NO_FRAME || frame[3] == NO_FRAME || frame[2] == frame[3])
         {
             return false;
@@ -291,6 +343,23 @@ impl World {
         let gen = frame.map(|f| if f == NO_FRAME { 0 } else { self.node_gen[f as usize] });
         self.aero_el.frame[element as usize] = frame;
         self.aero_el.frame_gen[element as usize] = gen;
+        true
+    }
+
+    /// Sets a strip's control deflection (radians, any finite value) or a plate's deploy fraction
+    /// (0 to 1). `false` (nothing changed) for an unknown element, a station (it has none), a value
+    /// that is not finite, or a plate fraction outside 0..1 (rejected, not clamped, so a bad
+    /// script shows). Acts from the next step.
+    pub fn set_aero_deflection(&mut self, element: u32, value: Real) -> bool {
+        if element >= self.aero_element_count() || !value.is_finite() {
+            return false;
+        }
+        match self.aero_el.kind[element as usize] {
+            AERO_STRIP => {}
+            AERO_PLATE if (0.0..=1.0).contains(&value) => {}
+            _ => return false,
+        }
+        self.aero_el.deflection[element as usize] = value;
         true
     }
 
@@ -371,6 +440,30 @@ pub fn apply_aero(world: &mut World) {
             continue;
         }
         let u = air.wind - vel * (1.0 / wsum);
+        if world.aero_el.kind[e] == AERO_PLATE {
+            if !pair {
+                continue;
+            }
+            let a = world.pos[frame[1] as usize] - world.pos[frame[0] as usize];
+            let b = world.pos[frame[3] as usize] - world.pos[frame[2] as usize];
+            let mut normal = a.cross(b);
+            let nl = normal.length();
+            if !(nl > 0.0) || !nl.is_finite() {
+                continue;
+            }
+            normal = normal * (1.0 / nl);
+            let el = &world.aero_el;
+            let plate = Plate { area: el.coef[0][e], cf: el.coef[1][e] };
+            let f = plate_force(&plate, normal, u, rho, el.deflection[e]);
+            if !f.is_finite() {
+                continue;
+            }
+            for k in s..s + n {
+                let (i, w) = (world.aero_el.node[k], world.aero_el.weight[k]);
+                world.add_env_force(i, f * (w / wsum));
+            }
+            continue;
+        }
         if world.aero_el.kind[e] == AERO_STRIP {
             if !pair {
                 continue;
