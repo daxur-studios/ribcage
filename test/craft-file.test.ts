@@ -269,3 +269,19 @@ test("loading builds a new craft each time and never changes the file's text or 
   assert.equal(JSON.stringify(first.file), snapshot);
   assert.ok(partMass(loadCraft(HOPPER_TEXT).craft) === 4600);
 });
+
+test("a root pitch in quarter turns survives save and load, and a fraction is refused", () => {
+  const file: CraftFile = {
+    root: "a",
+    place: { x: 0, y: 5, z: 0, yaw: 0, pitch: -1 },
+    parts: [{ id: "a", type: "truss", params: { section: "square", length: 3, width: 0.5, bays: 2, material: "aluminium", memberArea: 1e-4, mass: 300 } }],
+    joins: [],
+  };
+  const loaded = loadCraft(saveCraft(file));
+  assert.equal(loaded.file.place.pitch, -1);
+  assert.equal(saveCraft(loaded.file), saveCraft(file));
+  const flat = loadCraft(saveCraft({ ...file, place: { x: 0, y: 5, z: 0, yaw: 0 } }));
+  assert.ok(Math.max(...flat.craft.nodes.map((n) => n.z)) - Math.min(...flat.craft.nodes.map((n) => n.z)) < 1, "unpitched does not lie along z");
+  assert.ok(Math.max(...loaded.craft.nodes.map((n) => n.z)) - Math.min(...loaded.craft.nodes.map((n) => n.z)) > 2.9, "pitched lies along z");
+  assert.throws(() => loadCraft(saveCraft({ ...file, place: { ...file.place, pitch: 0.5 } })));
+});

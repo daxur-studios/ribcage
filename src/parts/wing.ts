@@ -64,6 +64,8 @@ export interface WingParams {
   controlTau?: number;
   /** Collision radius of each node in metres (default 0.05). */
   nodeRadius?: number;
+  /** 1 for the left-hand wing: the same wing reflected, its span running along −x (default 0). */
+  mirror?: number;
 }
 
 /** Profile drag coefficient of a strip **[assumption]**. */
@@ -96,13 +98,16 @@ export function wing(p: WingParams): Part {
   const controlTau = p.controlTau ?? 0.5;
   if (!(controlTau > 0 && controlTau <= 1)) throw new Error(`a wing control effectiveness must be above 0 and at most 1, not ${controlTau}`);
 
+  const mirror = p.mirror ?? 0;
+  if (mirror !== 0 && mirror !== 1) throw new Error(`a wing mirror is 0 (right-hand) or 1 (left-hand), not ${mirror}`);
+  const sx = mirror === 1 ? -1 : 1;
   const bays = p.bays;
   const part = emptyPart('wing');
   const half = p.thickness / 2;
   const chordAt = (k: number): number => p.chord * (1 - ((1 - p.taper) * k) / bays);
   for (let b = 0; b < bays; b++) part.segments.push({ neverLive: false, neverSleep: true });
   for (let k = 0; k <= bays; k++) {
-    const x = (k * p.span) / bays;
+    const x = k === 0 ? 0 : (sx * (k * p.span)) / bays;
     const c = chordAt(k);
     const segment = k === 0 ? 0 : k - 1;
     const at = (y: number, z: number): void => {
@@ -147,7 +152,8 @@ export function wing(p: WingParams): Part {
         { node: outer + 2, weight: 1 },
         { node: outer + 3, weight: 3 },
       ],
-      frame: [inner + 1, inner, inner, outer],
+      // A left-hand wing names the two ends the other way round, so the span the core reads is still +x and the lift +y.
+      frame: [inner + 1, inner, mirror === 1 ? outer : inner, mirror === 1 ? inner : outer],
     };
     if (flap && tag !== undefined) e.control = tag;
     part.aero.push(e);
@@ -155,10 +161,17 @@ export function wing(p: WingParams): Part {
 
   // The root ring: rib 0, outward along −x. Its radius is a corner's distance from the centre.
   const rootChord = chordAt(0);
-  const out: V3 = [-1, 0, 0];
+  const out: V3 = [-sx, 0, 0];
   part.rings.push({ id: 'root', nodes: [0, 1, 2, 3], centre: [0, 0, -rootChord / 2], axis: out, radius: Math.sqrt((rootChord / 2) * (rootChord / 2) + half * half) });
+  // Two mount patches on rib 0, for a wing that stands on the side of a fuselage (the whole rib is the patch, so the
+  // fuselage's wall quad must be as wide as the wing is thick and as long as its root chord):
+  // `mount` is used when this wing is the child (its outward points into the wing, as a leg's does), `carry`
+  // when it is the parent (its outward points away from the wing, at the part that stands on the root).
+  const into: [number, number, number, number] = mirror === 1 ? [0, 3, 1, 2] : [3, 0, 2, 1];
+  const away: [number, number, number, number] = mirror === 1 ? [3, 0, 2, 1] : [0, 3, 1, 2];
+  part.patches.push({ id: 'mount', nodes: into }, { id: 'carry', nodes: away });
   const tipChord = chordAt(bays);
-  part.capsule = { a: [0, 0, -rootChord / 2], b: [p.span, 0, -tipChord / 2], radius: Math.sqrt((tipChord / 2) * (tipChord / 2) + half * half) };
+  part.capsule = { a: [0, 0, -rootChord / 2], b: [sx * p.span, 0, -tipChord / 2], radius: Math.sqrt((tipChord / 2) * (tipChord / 2) + half * half) };
   distributeMass(part, p.mass ?? null);
   const rate = aeroRate(part);
   if (!(rate <= AERO_RATE_BUDGET)) {

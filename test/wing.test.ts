@@ -324,3 +324,19 @@ test("the flutter fixture is the default wing as the generator builds it", () =>
   const file = readFileSync(new URL("./fixtures/wing-default.cmds", import.meta.url));
   assert.deepEqual(Buffer.from(b.bytes), file, "run node scripts/wing-fixture.mjs");
 });
+
+test("a mirrored wing is the right wing reflected across x, keeps the core's span direction, and mirror is 0 or 1", () => {
+  const base: WingParams = { span: 4, chord: 1.2, taper: 0.6, thickness: 0.12, bays: 4, material: "aluminium", mass: 150 };
+  const right = wing(base);
+  const left = wing({ ...base, mirror: 1 });
+  assert.equal(left.nodes.length, right.nodes.length);
+  for (let i = 0; i < right.nodes.length; i++) {
+    assert.equal(left.nodes[i]!.x, -right.nodes[i]!.x + 0, `node ${i} x`);
+    assert.equal(left.nodes[i]!.y, right.nodes[i]!.y);
+    assert.equal(left.nodes[i]!.z, right.nodes[i]!.z);
+  }
+  assert.ok(left.nodes.every((n) => !Object.is(n.x, -0)), "no negative zero");
+  assert.deepEqual(left.patches.map((p) => p.id), right.patches.map((p) => p.id));
+  assert.ok(left.patches.some((p) => p.id === "mount") && left.patches.some((p) => p.id === "carry"));
+  assert.throws(() => wing({ ...base, mirror: 2 }), /mirror/);
+});

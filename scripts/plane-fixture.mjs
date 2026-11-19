@@ -1,0 +1,62 @@
+// Purpose: write the reference plane of phase 6.9 to test/fixtures/plane.craft.json: a pod nose, a
+// square fuselage truss, a tail truss, an engine pointing aft, a wing pair with ailerons, a tailplane
+// pair with elevators and a fin with a rudder, about 2 t, 10 m span.
+// Value: the plane is a craft file like any other, so the tests, the reference model and the live
+// flight of phase 6.10 all load the same bytes; this script is how the file is made and changed.
+// Usage: node scripts/plane-fixture.mjs [outFile]   (prints the plane's numbers either way)
+import { writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const src = (name) => import(pathToFileURL(join(root, 'src', name)).href);
+const { saveCraft, loadCraft } = await src('parts/craft-file.ts');
+
+// The thickness of every lifting surface is the fuselage's wall width: a surface is welded to a wall quad as wide
+// as it is thick and as long as its root chord.
+const W = 0.5;
+const R = W / Math.sqrt(2);
+const al = 'aluminium';
+/** The wing's own dials (see the engineering record of phase 6.9). */
+export const WING = { span: 5, chord: 1.5, taper: 0.7, thickness: W, bays: 5, material: al, mass: 300, skinArea: 6e-4, control: 1, controlBays: 2 };
+const TAILPLANE = { span: 1.6, chord: 0.8, taper: 0.8, thickness: W, bays: 2, material: al, mass: 100, control: 2, controlBays: 1 };
+const FIN = { span: 1.2, chord: 0.8, taper: 0.7, thickness: W, bays: 2, material: al, mass: 100, control: 3, controlBays: 1 };
+
+const parts = [
+  { id: 'fuselage', type: 'truss', params: { section: 'square', length: 4.5, width: W, bays: 3, material: al, memberArea: 6e-4, mass: 500 } },
+  { id: 'nose', type: 'pod', params: { ringNodes: 4, bottomRadius: R, topRadius: 0.2, height: 1, material: al, memberArea: 2e-4, mass: 410 } },
+  { id: 'tail', type: 'truss', params: { section: 'square', length: 2.4, width: W, bays: 3, material: al, memberArea: 3e-4, mass: 200 } },
+  { id: 'engine', type: 'engine', params: { ringNodes: 4, topRadius: R, nozzleRadius: 0.3, height: 0.8, material: al, memberArea: 6e-4, mass: 290, maxThrust: 8000 } },
+  { id: 'wingR', type: 'wing', params: { ...WING } },
+  { id: 'wingL', type: 'wing', params: { ...WING, mirror: 1 } },
+  { id: 'tailplaneR', type: 'wing', params: { ...TAILPLANE } },
+  { id: 'tailplaneL', type: 'wing', params: { ...TAILPLANE, mirror: 1 } },
+  { id: 'fin', type: 'wing', params: { ...FIN } },
+];
+const weld = (child, childPort, parent, parentPort) => ({ child, childPort, parent, parentPort, clock: 0 });
+const joins = [
+  weld('nose', 'bottom', 'fuselage', 'bottom'),
+  weld('tail', 'bottom', 'fuselage', 'top'),
+  weld('engine', 'top', 'tail', 'top'),
+  weld('wingR', 'mount', 'fuselage', 'side-2-3'),
+  weld('wingL', 'mount', 'fuselage', 'side-2-1'),
+  weld('tailplaneR', 'mount', 'tail', 'side-0-3'),
+  weld('tailplaneL', 'mount', 'tail', 'side-0-1'),
+  weld('fin', 'mount', 'tail', 'side-2-0'),
+];
+// Pitch -1 lays the fuselage along -z: the nose forward at +z, the tail aft, as the wing flies.
+const file = { root: 'fuselage', place: { x: 0, y: 20, z: 0, yaw: 0, pitch: -1 }, parts, joins };
+const text = saveCraft(file);
+const { craft } = loadCraft(text);
+
+let mass = 0;
+let mz = 0;
+for (const n of craft.nodes) {
+  mass += n.mass;
+  mz += n.mass * n.z;
+}
+const b = craft.budget;
+console.log(`mass ${mass.toFixed(1)} kg, ${craft.nodes.length} nodes, ${craft.beams.length} beams, ${craft.segments.length} segments`);
+console.log(`substeps ${b.substeps}, node-mass ratio ${b.massRatio.toFixed(2)}, centre of mass z ${(mz / mass).toFixed(3)} m`);
+const out = process.argv[2];
+if (out) writeFileSync(out, text);

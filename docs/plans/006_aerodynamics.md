@@ -94,7 +94,7 @@ Roadmap checks (a quarter of the milestone each): "parts declare aero elements .
   Done when: there is a measured, stated speed range where air adds no energy, and the budget matches it.
   Demo: skip (a clip of the plucked wing is made for the record, not committed).
 
-- [ ] **6.9 The reference plane and the comparison with the game model.** Build with: Sonnet (an assembly and a comparison).
+- [x] **6.9 The reference plane and the comparison with the game model.** Build with: Sonnet (an assembly and a comparison).
   `test/fixtures/plane.craft.json`: pod nose, fuselage (truss or tanks), engine at the tail pointing aft, a wing with ailerons, a tailplane with elevator, a fin with rudder; about 2 t, 10 m span, cruise near 70 m/s at sea level **[assumption]**, inside the budgets. `src/aero-reference.ts`: the same formulas summed on the undeformed geometry as one rigid craft (lift, drag, pitching moment, trim angle and elevator at a speed). Optional fixture of owner-supplied numbers from the consuming game's model.
   **Test:** with every segment rigid, the core's summed lift and drag at `α` from -4° to 12° at 50, 70 and 100 m/s agree with the reference within 2%; pitching moment slope is negative (statically stable) and the trim angle and elevator at 70 m/s agree within 0.5°; with the owner's fixture present, the same tolerances against it, otherwise the test says it was skipped; the goldens replay.
   Done when: ribcage and the analytic reference agree on a stiff craft, and the record says whether the game's own numbers were checked.
@@ -145,7 +145,7 @@ Roadmap checks (a quarter of the milestone each): "parts declare aero elements .
 ## Open risks
 
 - **Explicit air on live wings (biggest).** Forces from the step's start act through all substeps; a light, flexible wing at speed can over-correct or flutter numerically. 6.8 measures before 6.10 and 6.11 rely on it; the fallback costs a solver change through the one door.
-- **The default wing flutters at 29.6 m/s and diverges near 57 m/s** (6.8; physical, from the quarter-chord force ahead of a soft box). 6.9's plane wing must be checked with `core/tests/flutter.rs`; 4 times the skin lifts the onset to about 65 m/s and 10 times to about 120, both at the 32-substep cap, so the elastic axis is the cheaper dial.
+- **The default wing flutters at 29.6 m/s and diverges near 57 m/s** (6.8; physical, from the quarter-chord force ahead of a soft box). 6.9 resolved it for the plane by a thick wing and a 10 times torsion skin (onset 260 to 300 m/s, measured); the default wing itself is unchanged.
 - **Substeps on live wings.** Wings never sleep, so their stiffness and node masses set the plane's count; a wing stiff enough not to flap may raise the floor past the hopper's 19. 6.6 reports it; a heavier, softer wing is the dial.
 - **Formula drift from the game's model.** Two analytic models diverge quietly; 6.9 is the guard and depends on the owner supplying numbers.
 - **The snap window.** The gap between "survives 4 g" and "snaps in a hard pull" may be narrow on a lattice whose yield is force-based and break strain-based; 6.11 may need a seam design, not just thickness.

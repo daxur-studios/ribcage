@@ -15,10 +15,22 @@ use beam_core::world::World;
 use beam_core::STEP_SECONDS;
 
 const FIXTURE: &[u8] = include_bytes!("../../test/fixtures/wing-default.cmds");
-/// Rib 4 (the tip) is nodes 16 to 19: leading top, trailing top, trailing bottom, leading bottom.
-const TIP: [usize; 4] = [16, 17, 18, 19];
-const BAYS: usize = 4;
-const TIP_CHORD: Real = 1.2 * 0.6;
+/// The default wing is 4 bays long and 0.72 m wide at the tip; a variant fixture (scripts/wing-fixture.mjs with key=value
+/// overrides) names its own through `FLUTTER_BAYS` and `FLUTTER_TIP_CHORD`. The tip rib is the last four nodes:
+/// leading top, trailing top, trailing bottom, leading bottom.
+fn env_number(name: &str, default: Real) -> Real {
+    std::env::var(name).ok().map(|v| v.parse().expect("a number")).unwrap_or(default)
+}
+fn bays() -> usize {
+    env_number("FLUTTER_BAYS", 4.0) as usize
+}
+fn tip_chord() -> Real {
+    env_number("FLUTTER_TIP_CHORD", 1.2 * 0.6)
+}
+fn tip() -> [usize; 4] {
+    let first = 4 * bays();
+    [first, first + 1, first + 2, first + 3]
+}
 
 fn u32_at(b: &[u8], o: usize) -> u32 {
     u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
@@ -88,7 +100,7 @@ fn clamped(run: &Run) -> World {
         cmds.push(Command { kind: CMD_SET_INV_MASS, a: i, b: 0, reserved: 0, f: [0.0; 6] });
     }
     assert_eq!(apply_commands(&mut w, &cmds, &mut res), 0);
-    assert_eq!(w.aero_element_count(), BAYS as u32);
+    assert_eq!(w.aero_element_count(), bays() as u32);
     w.air.wind = Vec3::new(0.0, 0.0, -run.speed);
     w.air.scale_height = 0.0;
     if !run.air {
@@ -155,8 +167,8 @@ struct Trace {
 
 fn tip_state(w: &World) -> (Real, Real) {
     let p = |i: usize| w.pos[i].y;
-    let plunge = (p(TIP[0]) + p(TIP[1]) + p(TIP[2]) + p(TIP[3])) / 4.0;
-    let twist = ((p(TIP[0]) + p(TIP[3])) - (p(TIP[1]) + p(TIP[2]))) / (2.0 * TIP_CHORD);
+    let plunge = (p(tip()[0]) + p(tip()[1]) + p(tip()[2]) + p(tip()[3])) / 4.0;
+    let twist = ((p(tip()[0]) + p(tip()[3])) - (p(tip()[1]) + p(tip()[2]))) / (2.0 * tip_chord());
     (plunge, twist)
 }
 
@@ -184,13 +196,13 @@ fn pluck(run: &Run) -> Trace {
     }
     let (p0, t0) = tip_state(&w);
     // Pluck: 0.5 m/s up on the tip rib, and a twist of ±0.5 m/s at its leading and trailing edges.
-    for &i in &TIP {
+    for &i in &tip() {
         w.vel[i].y += 0.5;
     }
-    for &i in &[TIP[0], TIP[3]] {
+    for &i in &[tip()[0], tip()[3]] {
         w.vel[i].y += 0.5;
     }
-    for &i in &[TIP[1], TIP[2]] {
+    for &i in &[tip()[1], tip()[2]] {
         w.vel[i].y -= 0.5;
     }
     let steps = (run.seconds / STEP_SECONDS) as usize;
@@ -284,7 +296,7 @@ fn sweep_report() {
 fn static_twist(run: &Run, couple: Real, seconds: Real) -> Real {
     let mut w = clamped(run);
     let mut held = Vec::new();
-    let f = couple / (2.0 * TIP_CHORD);
+    let f = couple / (2.0 * tip_chord());
     let drag = 60.0;
     for k in 0..(seconds / STEP_SECONDS) as u64 {
         for i in 0..w.vel.len() {
@@ -293,10 +305,10 @@ fn static_twist(run: &Run, couple: Real, seconds: Real) -> Real {
                 w.add_force(i as u32, d);
             }
         }
-        for &i in &[TIP[0], TIP[3]] {
+        for &i in &[tip()[0], tip()[3]] {
             w.add_force(i as u32, Vec3::new(0.0, f, 0.0));
         }
-        for &i in &[TIP[1], TIP[2]] {
+        for &i in &[tip()[1], tip()[2]] {
             w.add_force(i as u32, Vec3::new(0.0, -f, 0.0));
         }
         one_step(&mut w, run, &mut held, k);
@@ -422,7 +434,7 @@ fn fragment(scale: Real, vel: Vec3, seconds: Real) -> Fall {
     w.air.scale_height = 0.0;
     w.pos.iter_mut().for_each(|p| p.y += 2000.0);
     w.vel.iter_mut().for_each(|v| *v = vel);
-    for &i in &TIP {
+    for &i in &tip() {
         w.vel[i].y += 0.5;
     }
     let e0 = total_energy(&w);
@@ -583,4 +595,21 @@ fn the_same_run_twice_gives_the_same_hash() {
     assert_eq!(a.hash, b.hash);
     let scale = aero_rate(150.0, 1.0) / 0.5;
     assert_eq!(fragment(scale, Vec3::new(0.0, 0.0, 300.0), 2.0).hash, fragment(scale, Vec3::new(0.0, 0.0, 300.0), 2.0).hash);
+}
+
+/// A variant wing's energy rate at the speeds of `FLUTTER_SPEEDS` (comma separated, default 30 to 300), under the
+/// substep count of `FLUTTER_SUBSTEPS` (default the rule's): positive decays, negative grows (flutter or divergence).
+#[test]
+#[ignore]
+fn scan_report() {
+    let speeds: Vec<Real> = std::env::var("FLUTTER_SPEEDS")
+        .unwrap_or_else(|_| "30,60,100,150,225,300".to_string())
+        .split(',')
+        .map(|s| s.parse().expect("a speed"))
+        .collect();
+    let substeps = std::env::var("FLUTTER_SUBSTEPS").ok().map(|s| s.parse::<u32>().expect("a count"));
+    for v in speeds {
+        let t = pluck(&Run { speed: v, seconds: 30.0, substeps, ..Run::at(0.0) });
+        println!("{v:>6} m/s: rate {:+.4}, settled twist {:.2} deg, frozen or clamped {}", decay_rate(&t.ke, 2.0), t.settled.0.abs() * 57.3, t.frozen_or_clamped);
+    }
 }

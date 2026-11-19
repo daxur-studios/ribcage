@@ -117,6 +117,8 @@ export interface RootPlacement {
   y: number;
   z: number;
   yaw: number;
+  /** Whole quarter turns of the root about +x before the yaw (+y toward +z); absent means 0. */
+  pitch?: number;
 }
 
 export interface Assembly {
@@ -221,10 +223,19 @@ function frameMove(from: Mat, fromOrigin: V3, to: Mat, toOrigin: V3): Move {
   return { vector, point: (p) => add(toOrigin, vector(sub(p, fromOrigin))) };
 }
 
-/** Turns +x toward +z by `yaw` steps of 15° (the table is in 7.5° units). */
-function yawMove(yaw: number, shift: V3): Move {
+/**
+ * Turns the root part: first `pitch` quarter turns about +x (+y toward +z, so one turn lays an upright
+ * tube down with its top pointing along +z), then +x toward +z by `yaw` steps of 15° (the table is in
+ * 7.5° units), then the shift. A quarter turn is exact (a swap and a sign), so the layout stays bitwise.
+ */
+function yawMove(yaw: number, shift: V3, pitch = 0): Move {
   const [c, s] = unitCosSin(2 * yaw);
-  const vector = (v: V3): V3 => [c * v[0] - s * v[2], v[1], s * v[0] + c * v[2]];
+  const quarter = ((pitch % 4) + 4) % 4;
+  const lay = (v: V3): V3 => (quarter === 0 ? v : quarter === 1 ? [v[0], -v[2], v[1]] : quarter === 2 ? [v[0], -v[1], -v[2]] : [v[0], v[2], -v[1]]);
+  const vector = (v: V3): V3 => {
+    const w = lay(v);
+    return [c * w[0] - s * w[2], w[1], s * w[0] + c * w[2]];
+  };
   return { vector, point: (p) => add(vector(p), shift) };
 }
 
@@ -307,6 +318,7 @@ export function assemble(assembly: Assembly): Craft {
   }
   const place = assembly.place ?? { x: 0, y: 0, z: 0, yaw: 0 };
   if (!Number.isInteger(place.yaw)) throw new AssemblyError('bad-clock', `the root's yaw must be a whole number of 15° steps, not ${place.yaw}`);
+  if (place.pitch !== undefined && !Number.isInteger(place.pitch)) throw new AssemblyError('bad-clock', `the root's pitch must be a whole number of quarter turns, not ${place.pitch}`);
   for (const v of [place.x, place.y, place.z]) {
     if (!Number.isFinite(v)) throw new AssemblyError('bad-part', `the root's position must be finite numbers`);
   }
@@ -437,7 +449,7 @@ export function assemble(assembly: Assembly): Craft {
   // The root.
   {
     const part = byId.get(assembly.root)!;
-    const move = yawMove(place.yaw, [place.x, place.y, place.z]);
+    const move = yawMove(place.yaw, [place.x, place.y, place.z], place.pitch ?? 0);
     addPart(assembly.root, part, part.nodes.map((n) => move.point(pos(n))), move, null, new Map(), null, null);
   }
 

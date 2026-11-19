@@ -100,7 +100,7 @@ const SCHEMAS: Readonly<Record<CraftPartType, readonly Field[]>> = {
   ],
   engine: [num('ringNodes'), num('topRadius'), num('nozzleRadius'), num('height'), material, num('memberArea'), num('mass'), num('maxThrust'), num('nodeRadius', true)],
   pod: [num('ringNodes'), num('bottomRadius'), num('topRadius'), num('height'), num('apexRise', true), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
-  wing: [num('span'), num('chord'), num('taper'), num('thickness'), num('bays'), material, num('sparArea', true), num('skinArea', true), num('mass', true), num('control', true), num('controlBays', true), num('controlTau', true), num('nodeRadius', true)],
+  wing: [num('span'), num('chord'), num('taper'), num('thickness'), num('bays'), material, num('sparArea', true), num('skinArea', true), num('mass', true), num('control', true), num('controlBays', true), num('controlTau', true), num('nodeRadius', true), num('mirror', true)],
 };
 
 /** The parameter fields of each part type, in the order a file writes them (the assembly panel builds its form from these). */
@@ -173,8 +173,9 @@ function readFile(raw: unknown): CraftFile {
   const top = exactKeys(raw, ['format', 'version', 'root', 'place', 'parts', 'joins'], [], 'the craft file');
 
   const root = text(top.root, 'root');
-  const place = exactKeys(top.place, ['x', 'y', 'z', 'yaw'], [], 'place');
+  const place = exactKeys(top.place, ['x', 'y', 'z', 'yaw', 'pitch'], ['pitch'], 'place');
   const placed: RootPlacement = { x: finite(place.x, 'place.x'), y: finite(place.y, 'place.y'), z: finite(place.z, 'place.z'), yaw: finite(place.yaw, 'place.yaw') };
+  if (place.pitch !== undefined) placed.pitch = finite(place.pitch, 'place.pitch');
 
   if (!Array.isArray(top.parts)) throw new CraftFileError('shape', `parts must be a list, not ${describe(top.parts)}`);
   const parts = (top.parts as unknown[]).map((p, i): CraftPartSpec => {
