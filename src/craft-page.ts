@@ -231,6 +231,7 @@ export const GALLERY_PARTS: readonly CraftPartSpec[] = [
   { id: 'truss', type: 'truss', params: { section: 'square', length: 4, width: 1, bays: 4, material: 'aluminium', memberArea: 3e-4, mass: 300 } },
   { id: 'engine', type: 'engine', params: { ringNodes: 8, topRadius: 1, nozzleRadius: 0.5, height: 1, material: 'steel', memberArea: 4e-4, mass: 800, maxThrust: 80e3 } },
   { id: 'pod', type: 'pod', params: { ringNodes: 8, bottomRadius: 1, topRadius: 0.6, height: 1.2, material: 'aluminium', memberArea: 4e-4, mass: 1200 } },
+  { id: 'wing', type: 'wing', params: { span: 4, chord: 1.2, taper: 0.6, thickness: 0.12, bays: 4, material: 'aluminium', mass: 150 } },
   {
     id: 'leg',
     type: 'leg',

@@ -97,7 +97,7 @@ test("every gallery part loads on its own and rests just touching the pad", () =
     const c = clearance(craft, pos, sc.flight.field);
     assert.ok(Math.abs(c) < 1e-9, `${spec.type}: lowest point ${c} m from the pad`);
   }
-  assert.throws(() => galleryCraft("wing"), /no gallery part/);
+  assert.throws(() => galleryCraft("hull"), /no gallery part/);
 });
 
 test("the skin of a craft has one slab per cell, bound to a tetrahedron that is not flat", () => {

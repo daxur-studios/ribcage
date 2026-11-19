@@ -36,6 +36,39 @@ export const AIR_RHO0 = 1.225;
 export const AIR_SCALE_HEIGHT = 8500;
 export const AIR_SOUND_SPEED = 340;
 
+/** Design speed of the aero-rate check (m/s) and the largest rate a part may have there **[assumption]** (plan 006, "Settled"). */
+export const AERO_DESIGN_SPEED = 150;
+export const AERO_RATE_BUDGET = 0.5;
+/** The step the rate is measured against: one frame at 60 Hz. */
+const AERO_STEP = 1 / 60;
+
+/** Lift-curve slope per radian of a strip of aspect ratio `a` at Mach `mach` (the core's DATCOM form, held above M 0.7). */
+export function stripLiftSlope(a: number, mach: number): number {
+  const m = mach < 0.7 ? mach : 0.7;
+  const beta = Math.sqrt(1 - m * m);
+  return (2 * PI * a) / (2 + Math.sqrt(4 + a * a * beta * beta));
+}
+
+/**
+ * The worst aero rate over a part's strips at the design speed: `r = ρ0 V a S Δt / m_e`, with `a` the
+ * lift slope and `m_e` the reduced mass of the strip's weighted point, `1 / Σ (w_i / W)² / m_i`
+ * (the force is shared by weight, so this is the mass the point answers with). Zero without strips.
+ */
+export function aeroRate(part: Part): number {
+  let worst = 0;
+  for (const e of part.aero) {
+    if (e.kind !== AERO_STRIP) continue;
+    let wsum = 0;
+    for (const n of e.nodes) wsum += n.weight;
+    let inv = 0;
+    for (const n of e.nodes) inv += ((n.weight / wsum) * (n.weight / wsum)) / part.nodes[n.node]!.mass;
+    const a = stripLiftSlope(e.coef[1], AERO_DESIGN_SPEED / AIR_SOUND_SPEED);
+    const r = AIR_RHO0 * AERO_DESIGN_SPEED * a * e.coef[0] * AERO_STEP * inv;
+    if (r > worst) worst = r;
+  }
+  return worst;
+}
+
 /** Equal weights over `nodes`. */
 export function equalWeights(nodes: readonly number[]): { node: number; weight: number }[] {
   return nodes.map((node) => ({ node, weight: 1 }));
@@ -141,7 +174,7 @@ export function compileAero(batch: CommandBatch, part: Part): number {
   const elements = aeroElementsFor(part);
   let index = 0;
   for (const e of elements) {
-    batch.addAeroElement(AERO_STATION, e.coef);
+    batch.addAeroElement(e.kind ?? AERO_STATION, e.coef);
     for (const n of e.nodes) batch.addAeroNode(index, n.node, n.weight);
     batch.setAeroFrame(index, e.frame);
     index++;

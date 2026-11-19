@@ -201,7 +201,7 @@ test("an unknown field, a missing field or a field of the wrong shape is refused
 });
 
 test("an unknown part type is refused with the types there are", () => {
-  refused(broken((o) => (o.parts[1].type = "wing")), "unknown-part-type", /parts\[1\] \(pod\) has the part type "wing".*tank, truss, leg, engine, pod/);
+  refused(broken((o) => (o.parts[1].type = "hull")), "unknown-part-type", /parts\[1\] \(pod\) has the part type "hull".*tank, truss, leg, engine, pod/);
   refused(broken((o) => (o.parts[1].type = 3)), "unknown-part-type", /3/);
   refused(broken((o) => (o.parts[1].type = "constructor")), "unknown-part-type", /"constructor"/);
 });
@@ -250,7 +250,7 @@ test("saving refuses what loading would refuse, and writes nothing", () => {
   inf.place.x = Number.POSITIVE_INFINITY;
   assert.throws(() => saveCraft(inf), (e: unknown) => e instanceof CraftFileError && e.code === "bad-value");
   const wing = structuredClone(file) as { parts: { type: string }[] };
-  wing.parts[0]!.type = "wing";
+  wing.parts[0]!.type = "hull";
   assert.throws(() => saveCraft(wing as unknown as CraftFile), (e: unknown) => e instanceof CraftFileError && e.code === "unknown-part-type");
   const extra = structuredClone(file) as unknown as { joins: Record<string, unknown>[] };
   extra.joins[0]!.spring = 1;

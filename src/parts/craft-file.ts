@@ -22,6 +22,7 @@ import type { Part } from './part.ts';
 import { pod, type PodParams } from './pod.ts';
 import { tank, type TankParams } from './tank.ts';
 import { truss, type TrussParams } from './truss.ts';
+import { wing, type WingParams } from './wing.ts';
 
 export const CRAFT_FORMAT = 'ribcage-craft';
 export const CRAFT_VERSION = 1;
@@ -53,7 +54,8 @@ export type CraftPartSpec =
   | { id: string; type: 'truss'; params: TrussParams }
   | { id: string; type: 'leg'; params: LegParams }
   | { id: string; type: 'engine'; params: EngineParams }
-  | { id: string; type: 'pod'; params: PodParams };
+  | { id: string; type: 'pod'; params: PodParams }
+  | { id: string; type: 'wing'; params: WingParams };
 
 export type CraftPartType = CraftPartSpec['type'];
 
@@ -98,6 +100,7 @@ const SCHEMAS: Readonly<Record<CraftPartType, readonly Field[]>> = {
   ],
   engine: [num('ringNodes'), num('topRadius'), num('nozzleRadius'), num('height'), material, num('memberArea'), num('mass'), num('maxThrust'), num('nodeRadius', true)],
   pod: [num('ringNodes'), num('bottomRadius'), num('topRadius'), num('height'), num('apexRise', true), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
+  wing: [num('span'), num('chord'), num('taper'), num('thickness'), num('bays'), material, num('sparArea', true), num('skinArea', true), num('mass', true), num('control', true), num('controlBays', true), num('controlTau', true), num('nodeRadius', true)],
 };
 
 /** The parameter fields of each part type, in the order a file writes them (the assembly panel builds its form from these). */
@@ -232,6 +235,8 @@ function buildPart(spec: CraftPartSpec): Part {
       return engine(spec.params);
     case 'pod':
       return pod(spec.params);
+    case 'wing':
+      return wing(spec.params);
   }
 }
 

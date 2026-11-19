@@ -161,7 +161,7 @@ export function ringBracing(n: number): [number, number][] {
  * panel, and (with a `patchPrefix`) a mount patch. Beams go through `beam`; patches and cells are
  * appended to `part`.
  */
-function addWall(part: Part, n: number, lo: number, hi: number, beam: (a: number, b: number) => void, patchPrefix: string | null, bay: number): void {
+export function addWall(part: Part, n: number, lo: number, hi: number, beam: (a: number, b: number) => void, patchPrefix: string | null, bay: number): void {
   const off = Math.max(2, n >> 1);
   const at = (base: number, j: number): number => base + (((j % n) + n) % n);
   for (let j = 0; j < n; j++) {

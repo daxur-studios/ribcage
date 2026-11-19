@@ -15,6 +15,7 @@
 import { STEP_SECONDS } from '../design.ts';
 import type { CommandBatch } from '../commands.ts';
 import type { SkinCell } from '../skin.ts';
+import { AERO_DESIGN_SPEED, AERO_RATE_BUDGET, aeroRate } from './aero.ts';
 import { dampingFor, member, type MaterialId } from './material.ts';
 
 /** Damping ratio for ordinary structure (ER 004: the spec's minimum damping on every beam). */
@@ -99,6 +100,8 @@ export interface Seam {
 export interface Segment {
   /** True for segments that must never be simulated as live lattices once rigid bodies exist (engine, pod). */
   neverLive: boolean;
+  /** True for a segment that must never be put to sleep (a wing bay: the air keeps it moving). Absent means false. */
+  neverSleep?: boolean;
 }
 
 /** One coarse collision capsule (emitted, unused until milestone 8). */
@@ -128,6 +131,10 @@ export interface AeroElement {
   coef: [number, number, number, number, number];
   nodes: { node: number; weight: number }[];
   frame: number[];
+  /** Element kind in the core (`AERO_STATION` when absent). A strip's `coef` is `[S, A, C_D0, tau, C_f]`. */
+  kind?: number;
+  /** Set on a strip that is a control surface: its deflection is the control's input. */
+  control?: 'aileron' | 'elevator' | 'rudder';
 }
 
 export interface Part {
@@ -234,6 +241,8 @@ export interface PartBudget {
   maxNodeMass: number;
   /** Heaviest to lightest node; 1 for a part with one node mass, 0 for an empty part. */
   massRatio: number;
+  /** The worst aero rate of any strip at the design speed (0 for a part with no strips); see `aeroRate`. */
+  aeroRate: number;
   withinBudget: boolean;
   /** One sentence for each budget the part misses; empty when `withinBudget`. */
   problems: string[];
@@ -273,12 +282,15 @@ export function partBudget(part: Part): PartBudget {
   const problems: string[] = [];
   if (substeps > SUBSTEP_BUDGET) problems.push(`the core would use ${substeps} substeps, over the budget of ${SUBSTEP_BUDGET}`);
   if (massRatio > NODE_MASS_RATIO_BUDGET) problems.push(`the heaviest node is ${massRatio} times the lightest, over the budget of ${NODE_MASS_RATIO_BUDGET}`);
+  const rate = aeroRate(part);
+  if (rate > AERO_RATE_BUDGET) problems.push(`the aero rate is ${rate} at ${AERO_DESIGN_SPEED} m/s, over the budget of ${AERO_RATE_BUDGET}`);
   return {
     substeps,
     omegaMax: Math.sqrt(omega2Max),
     minNodeMass,
     maxNodeMass,
     massRatio,
+    aeroRate: rate,
     withinBudget: problems.length === 0,
     problems,
   };

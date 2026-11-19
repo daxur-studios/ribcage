@@ -76,7 +76,7 @@ Roadmap checks (a quarter of the milestone each): "parts declare aero elements .
   Done when: all three kinds exist and can be commanded.
   Demo: skip.
 
-- [ ] **6.6 The wing part.** Build with: Sonnet (a generator on the existing pattern).
+- [x] **6.6 The wing part.** Build with: Sonnet (a generator on the existing pattern).
   `src/parts/wing.ts` (spars, ribs and skin, tapered: span, chord, taper, thickness, material, from the spec's part table): a segment per rib bay flagged never-sleep, seams at the root and between bays with area and bending, one strip per bay with its weights at the quarter chord and its frame on the bay's corner nodes, optional control strips (aileron, elevator, rudder) with `τ`, a root mount ring; the aero rate from "Settled" added to the part budget.
   **Test:** mass exact, inside the substep and node-mass budgets (substep count reported; it must not exceed the hopper's 19 **[assumption]**), aero rate under 0.5 at 150 m/s; clamped at the root, tip deflection under a uniform load within a stated band of the cantilever formula on its spars (the method of `core/tests/cantilever.rs`); in a stream at 5° on a rigid root, the summed strip lift equals the reference sum within 1%; same build twice is byte-identical; the goldens replay.
   Done when: a wing can be generated, clamped and loaded.
