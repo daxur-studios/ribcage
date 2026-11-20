@@ -6,7 +6,7 @@
  * in the page.
  */
 
-import type { AeroView, ApplyResult, BeamView, BodyView, CoreEvent, EstimateView, HostPtr, JointView, SegmentProps, SegmentView, SleepView, VesselProps, VesselView } from './core.ts';
+import type { AeroView, ApplyResult, BeamView, BodyView, CoreEvent, EstimateView, HostPtr, JointView, SegmentProps, SegmentView, SleepView, VesselProps, VesselView, WaterSample } from './core.ts';
 import { Core } from './core.ts';
 import type { CommandBatch } from './commands.ts';
 
@@ -93,6 +93,11 @@ export class World {
   /** Vessels now (phase 5.10; every node in vessel 0 before the first split). */
   vessels(): VesselView {
     return this.#core.vessels(this.#h);
+  }
+
+  /** The water surface at `(x, z)` and the orbital velocity `depth` metres below it (height NaN with no water). */
+  waterSample(x: number, z: number, depth = 0): WaterSample {
+    return this.#core.waterSample(this.#h, x, z, depth);
   }
 
   /** One vessel's mass, momentum and angular momentum about the origin now. */

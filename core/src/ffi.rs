@@ -48,9 +48,11 @@ use crate::world::{BeamSpec, World};
 /// `CMD_SET_SURFACE`, `CMD_SURFACE_CELLS`) and puts the material table and cell ids in both
 /// hashes (only once a surface command has run). 16 added the deformable grid (kinds 26 and 27,
 /// `CMD_SET_DEFORM_GRID`, `CMD_MOVE_DEFORM_GRID`) and puts its heights in both hashes (only once
-/// a grid is placed). Nothing else changed, so a recording made at ABI 2 to 16 still means the
+/// a grid is placed). 17 added the water (kinds 28 and 29, `CMD_SET_WATER`, `CMD_ADD_WAVE`), puts
+/// its level, density and waves in both hashes (only once water is set) and the reader
+/// `rc_water_sample`. Nothing else changed, so a recording made at ABI 2 to 17 still means the
 /// same thing and replays (`src/recording.ts`).
-pub const ABI_VERSION: u32 = 16;
+pub const ABI_VERSION: u32 = 17;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -77,6 +79,8 @@ pub struct Host {
     vessel_ids: Vec<u32>,
     /// One vessel's mass, momentum and angular momentum, filled by [`rc_vessel_props`].
     vessel_props: Vec<Real>,
+    /// The last water sample, seven `Real`, filled by [`rc_water_sample`].
+    water_out: Vec<Real>,
 }
 
 impl Host {
@@ -92,6 +96,7 @@ impl Host {
             segment_props: Vec::new(),
             vessel_ids: Vec::new(),
             vessel_props: Vec::new(),
+            water_out: Vec::new(),
         }
     }
 
@@ -901,4 +906,25 @@ pub unsafe extern "C" fn rc_deform_grid_corner(h: *const Host, axis: u32) -> Rea
         }
         None => Real::NAN,
     }
+}
+
+/// The water at `(x, z)` now (plan 007, phase 7.4), seven `Real`: height, the surface normal
+/// (three), then the orbital velocity (three) at `depth` metres below the surface. With no water
+/// set the height is NaN, the normal is up and the velocity zero. A reader only: it changes no
+/// state and no hash.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_water_sample(h: *mut Host, x: Real, z: Real, depth: Real) -> *const Real {
+    let host = &mut *h;
+    host.water_out.clear();
+    if host.world.water.ever {
+        let s = host.world.water.sample(x, z, depth, host.world.step_count);
+        host.water_out
+            .extend_from_slice(&[s.height, s.normal.x, s.normal.y, s.normal.z, s.velocity.x, s.velocity.y, s.velocity.z]);
+    } else {
+        host.water_out.extend_from_slice(&[Real::NAN, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]);
+    }
+    host.water_out.as_ptr()
 }

@@ -49,6 +49,10 @@ export const CMD_SURFACE_CELLS = 25;
 export const CMD_SET_DEFORM_GRID = 26;
 /** Shifts the deformable grid by whole cells. See `CommandBatch.moveDeformGrid`. */
 export const CMD_MOVE_DEFORM_GRID = 27;
+/** Sets the water level and density, clearing any waves (plan 007, phase 7.4). See `CommandBatch.setWater`. */
+export const CMD_SET_WATER = 28;
+/** Adds one Gerstner wave. See `CommandBatch.addWave`. */
+export const CMD_ADD_WAVE = 29;
 /** Vertices along one side of the deformable grid, and their spacing in metres (`terrain::GRID_N`, `GRID_CELL`). */
 export const DEFORM_GRID_N = 128;
 export const DEFORM_GRID_CELL = 0.25;
@@ -345,6 +349,24 @@ export class CommandBatch {
    */
   setDeformGrid(x: number, z: number): number {
     return this.#push(CMD_SET_DEFORM_GRID, 0, 0, [x, z]);
+  }
+
+  /**
+   * Sets the water: still level (m) and density (kg/m3, zero or more); clears any waves. Result 1,
+   * or rejected for a number that is not finite or a negative density.
+   */
+  setWater(level: number, density = 1025): number {
+    return this.#push(CMD_SET_WATER, 0, 0, [level, density]);
+  }
+
+  /**
+   * Adds a Gerstner wave travelling along `(dx, dz)` (any nonzero length) with the given wavelength
+   * (m), amplitude (m) and steepness (0 to 1, horizontal orbit over amplitude). The result is the
+   * wave's index; rejected when no water is set, four waves exist, an input is bad, the period
+   * would snap outside 2 to 2^24 steps, or the summed steepness * wavenumber * amplitude passes 0.9.
+   */
+  addWave(dx: number, dz: number, wavelength: number, amplitude: number, steepness: number): number {
+    return this.#push(CMD_ADD_WAVE, 0, 0, [dx, dz, wavelength, amplitude, steepness]);
   }
 
   /**

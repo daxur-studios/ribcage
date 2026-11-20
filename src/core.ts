@@ -10,7 +10,7 @@
 import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
 
 /** The ABI version this loader was written for (`ABI_VERSION` in core/src/ffi.rs). */
-export const ABI_VERSION = 16;
+export const ABI_VERSION = 17;
 
 /** A host pointer inside the core (an integer to JavaScript). */
 export type HostPtr = number;
@@ -98,6 +98,7 @@ interface Exports {
   rc_vessel_nodes(h: number): number;
   rc_vessel_segments(h: number): number;
   rc_vessel_props(h: number, vessel: number): number;
+  rc_water_sample(h: number, x: number, z: number, depth: number): number;
   rc_vessel_check_count(h: number): number;
   rc_vessel_checks_ptr(h: number): number;
   rc_deform_grid_ptr(h: number): number;
@@ -272,6 +273,13 @@ export interface VesselView {
 }
 
 /** One vessel now: mass in kg, momentum, and angular momentum about the origin. */
+/** The water at one place: surface height, unit normal and orbital velocity (height NaN with no water). */
+export interface WaterSample {
+  height: number;
+  normal: [number, number, number];
+  velocity: [number, number, number];
+}
+
 export interface VesselProps {
   mass: number;
   momentum: [number, number, number];
@@ -565,6 +573,13 @@ export class Core {
       z0: x.rc_deform_grid_corner(h, 1),
       heights: new Float64Array(x.memory.buffer, ptr, 128 * 128).slice(),
     };
+  }
+
+  /** Water height, surface normal and orbital velocity at `(x, z)` and `depth` below the surface; height is NaN with no water. */
+  waterSample(h: HostPtr, x: number, z: number, depth: number): WaterSample {
+    const ptr = this.#x.rc_water_sample(h, x, z, depth);
+    const v = new Float64Array(this.#x.memory.buffer, ptr, 7);
+    return { height: v[0]!, normal: [v[1]!, v[2]!, v[3]!], velocity: [v[4]!, v[5]!, v[6]!] };
   }
 
   /** One vessel's mass, momentum and angular momentum about the origin now. */

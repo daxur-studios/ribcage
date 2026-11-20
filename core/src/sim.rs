@@ -442,6 +442,22 @@ fn physics_hash_state(world: &World) -> u64 {
         mix_vec(&mut h, a.wind);
         mix_real(&mut h, a.sound_speed);
     }
+    // Water (plan 007, phase 7.4), only once `CMD_SET_WATER` has run: level, density and waves.
+    if world.water.ever {
+        let wt = &world.water;
+        mix_real(&mut h, wt.level);
+        mix_real(&mut h, wt.density);
+        mix(&mut h, wt.count as u64);
+        for w in &wt.waves[..wt.count as usize] {
+            mix_real(&mut h, w.dx);
+            mix_real(&mut h, w.dz);
+            mix_real(&mut h, w.k);
+            mix_real(&mut h, w.omega);
+            mix_real(&mut h, w.amp);
+            mix_real(&mut h, w.q);
+            mix(&mut h, w.period as u64);
+        }
+    }
     // Aero elements (phase 6.2), only once one exists.
     let el = &world.aero_el;
     if !el.kind.is_empty() {

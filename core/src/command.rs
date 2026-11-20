@@ -140,6 +140,17 @@ pub const CMD_SET_DEFORM_GRID: u32 = 26;
 /// there is no grid, a number is not a whole number below 1e9 in size, or the moved grid would
 /// not fit the terrain. Result: 1.
 pub const CMD_MOVE_DEFORM_GRID: u32 = 27;
+/// Sets the water (plan 007, phase 7.4; see [`crate::water`]): `f[0]` = still level in metres,
+/// `f[1]` = density in kg/m³ (1025 is sea water). Both finite, density zero or more. Clears the
+/// waves. Rejected, and nothing changed, otherwise. Result: 1.
+pub const CMD_SET_WATER: u32 = 28;
+/// Adds a Gerstner wave (phase 7.4): `f[0..2]` = direction `x`, `z` (not both zero; normalised
+/// by the core), `f[2]` = wavelength in metres, `f[3]` = amplitude in metres, `f[4]` = steepness
+/// `Q` (zero or more). The period is snapped to whole steps. Rejected, and nothing changed, when
+/// no water is set, four waves are already held, a number is not finite, the wavelength is not
+/// above zero, the period would fall outside 2 steps to 2^24, or the waves' summed `Q k A` would
+/// pass 0.9 (the surface would fold). Result: the wave's index.
+pub const CMD_ADD_WAVE: u32 = 29;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -472,6 +483,26 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             }
             t.move_grid(di, dj);
             1
+        }
+        CMD_SET_WATER => {
+            let [level, density, ..] = c.f;
+            if !finite(&c.f[0..2]) || density < 0.0 {
+                return REJECTED;
+            }
+            w.water = crate::water::Water {
+                ever: true,
+                level,
+                density,
+                ..Default::default()
+            };
+            1
+        }
+        CMD_ADD_WAVE => {
+            let [dx, dz, length, amp, q, _] = c.f;
+            if !finite(&c.f) || !w.water.add_wave(dx, dz, length, amp, q) {
+                return REJECTED;
+            }
+            w.water.count - 1
         }
         _ => REJECTED,
     }

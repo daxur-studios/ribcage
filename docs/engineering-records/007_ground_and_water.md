@@ -125,3 +125,29 @@ Fewer legs lost on soft ground, as expected. The craters are deep because the ho
 **Verified.** `cargo test`, `pnpm typecheck` and `pnpm test` pass (327 tests, 325 pass, the rest skipped); the committed goldens replay, including in the new test file; the same script on snow gives the same hash twice for the rover, the hop and the push.
 
 **Left for later.** The hopper's feet are too narrow for the 0.25 m grid and soft ground: craters are far deeper than a real foot pad would leave. A wider foot pad on the hopper (a craft change, not a table change) would make the landing scenes tamer; 7.10 may want it before the demo.
+
+## 2026-11-20 (phase 7.4)
+
+The water surface. `core/src/water.rs`: `CMD_SET_WATER` (28: level, density, clears the waves) and `CMD_ADD_WAVE` (29: direction, wavelength, amplitude, steepness; the result is the wave's index), up to four Gerstner waves, height, normal and orbital velocity at a place and depth (`rc_water_sample`). Mirrored in `src/water.ts` and `src/commands.ts` (`setWater`, `addWave`). Nothing acts on nodes. ABI 17; the recording decoder reads ABI 2 to 17 (`test/recording.test.ts`: rejects 18, accepts 16 and 17). Tests: `core/tests/water.rs` (9) and `test/water.test.ts` (4, WebAssembly).
+
+**Change from the plan: three Newton steps, not three fixed-point passes.** A fixed-point pass contracts the error by at most the summed `Q k A` (`S`). On the four reference waves (wavelengths 20, 35, 60, 100 m, directions 0, 0.7, 1.9, 3.0 rad, steepness 1) at the refusal limit `S = 0.9` plain fixed point left 0.18 m after 3 passes, 84 mm after 4, 24 mm after 6 and 1.8 mm after 10. Stopped and asked; Bruno chose Newton with the same count. Each step uses the exact 2 by 2 Jacobian `I - Σ Q k A (d dᵀ) cos θ`, which is invertible whenever `S < 1`. Fixed count, no branch on convergence. A plain pass first and Newton after was worse (2.9 mm at three steps), so it is pure Newton.
+
+| Reference waves, 5 steps x 625 places | 3 Newton steps | 4 Newton steps |
+| --- | --- | --- |
+| S = 0.9 (limit) | 0.43 mm | 1.3e-8 m |
+| S = 0.6 | 1.0e-6 m | 8e-14 m |
+| S = 0.3 | 1.3e-11 m | 1.2e-14 m |
+| four waves all along +x, S = 0.9 | 4.1 mm | not measured |
+
+Error is against a brute-force reference: 400 plain fixed-point passes with the standard library's sin and cos (independent of the core's own). So the 1 mm target holds on the reference waves, with a thin margin at the limit (0.43 of 1 mm); with every wave aligned at the limit the error is 4.1 mm, asserted under 5 mm, not 1 mm. A fourth step costs one more sin and cos per wave if 7.5 needs it near the limit.
+
+**Choices.**
+- Folding refusal uses the sum `Σ Q k A ≤ 0.9`, the exact bound on the Jacobian, not the plan's `Q k A · count` (same for equal waves). Exactly 0.9 is allowed.
+- Period snap: `P = round(2π / √(g k) / Δt)` steps, `ω = 2π / (P Δt)`, phase `ω · (step mod P) · Δt`; a wave whose natural period rounds outside 2 to 2^24 steps is refused. The surface repeats bit for bit after the least common period (tested, 3 offsets).
+- Depth is metres below the local surface; zero or less uses the surface motion (factor 1). Velocity at one wavelength down is `e^(-2π)` of the surface's, to 1e-12.
+- A negative density, a non-finite number, a zero direction, a wavelength at or below zero and a negative amplitude or steepness are refused; a wave before any water is refused. A refusal leaves the water untouched (tested).
+- Hash: level, density, wave count and each wave's numbers enter both hashes only once `CMD_SET_WATER` has run, so a world with no water hashes as before and the goldens replay.
+- `rc_water_sample` returns NaN height, an upward normal and zero velocity with no water.
+- The mirror uses `Math.sin`, `Math.cos` and `Math.exp`; core and mirror agree to 1e-12 on height, normal and velocity at S = 0.3, 0.6 and 0.9 (tested through WebAssembly).
+
+**Left for later.** 7.5 asks for the water at node places each step; at three Newton steps this is six sin and cos pairs per wave per node (cheap), but the aligned-wave 4 mm error may matter for a hull near the limit. The reference waves (in the tests and here) are the ones to use there too.
