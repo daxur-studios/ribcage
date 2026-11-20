@@ -53,6 +53,12 @@ export const CMD_MOVE_DEFORM_GRID = 27;
 export const CMD_SET_WATER = 28;
 /** Adds one Gerstner wave. See `CommandBatch.addWave`. */
 export const CMD_ADD_WAVE = 29;
+/** Adds one hull triangle. See `CommandBatch.addHullTri`. */
+export const CMD_ADD_HULL_TRI = 30;
+/** Adds one compartment. See `CommandBatch.addCompartment`. */
+export const CMD_ADD_COMPARTMENT = 31;
+/** The compartment of a hull triangle that bounds none, an open shell (`hull::NO_COMPARTMENT`). */
+export const NO_COMPARTMENT = -1;
 /** Vertices along one side of the deformable grid, and their spacing in metres (`terrain::GRID_N`, `GRID_CELL`). */
 export const DEFORM_GRID_N = 128;
 export const DEFORM_GRID_CELL = 0.25;
@@ -367,6 +373,21 @@ export class CommandBatch {
    */
   addWave(dx: number, dz: number, wavelength: number, amplitude: number, steepness: number): number {
     return this.#push(CMD_ADD_WAVE, 0, 0, [dx, dz, wavelength, amplitude, steepness]);
+  }
+
+  /**
+   * Adds a hull triangle on nodes `a`, `b`, `c`, wound outward (`(b - a) x (c - a)` points out of
+   * the body), bounding compartment `compartment` (`NO_COMPARTMENT` for an open shell, which gives
+   * no buoyancy). The result is the triangle's index; rejected for a node that is not live, two
+   * the same, or a compartment that does not exist (send compartments first).
+   */
+  addHullTri(a: number, b: number, c: number, compartment: number): number {
+    return this.#push(CMD_ADD_HULL_TRI, a, b, [c, compartment]);
+  }
+
+  /** Adds a compartment of rest volume `volume` (m3, above zero). The result is its index. */
+  addCompartment(volume: number): number {
+    return this.#push(CMD_ADD_COMPARTMENT, 0, 0, [volume]);
   }
 
   /**

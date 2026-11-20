@@ -10,6 +10,7 @@ pub mod contact;
 pub mod estimate;
 pub mod event;
 pub mod failure;
+pub mod hull;
 pub mod ffi;
 pub mod island;
 pub mod joint;

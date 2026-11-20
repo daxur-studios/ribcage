@@ -15,6 +15,7 @@ import type { SkinCell } from '../skin.ts';
 import { MATERIALS, type MaterialId } from './material.ts';
 import { ZETA_STRUCTURE, emptyPart, partMass, type Part, type V3 } from './part.ts';
 import { PI, SKIN_FRICTION } from './aero.ts';
+import { polygonArea } from './hull.ts';
 
 /** Ring node counts the generators accept (ER 004): their angles are multiples of 15° or 22.5°. */
 export const RING_COUNTS = [4, 6, 8, 12, 16, 24] as const;
@@ -201,6 +202,8 @@ export interface TubeSpec {
   mass: number | null;
   /** True for a round tube: its air section is the circle of `sectionRadius`, not the polygon of the points. */
   round?: true;
+  /** True for a sealed tube (a tank): it gets a closed hull and one compartment. */
+  hull?: true;
   /** Share of the bay's width times length that blocks a crossflow (default 1). */
   solidity?: number;
 }
@@ -291,6 +294,22 @@ export function buildTube(s: TubeSpec): Part {
       });
     }
   }
+  // Hull (plan 007, phase 7.5): the wall in two triangles a quad, then both end caps as fans from
+  // node 0 of the end ring, one closed compartment. Stated volume: the section's polygon times the length.
+  if (s.hull) {
+    part.compartments.push({ volume: polygonArea(s.section) * s.spacing * (s.rings - 1) });
+    for (let k = 0; k < s.rings - 1; k++) {
+      for (let j = 0; j < n; j++) {
+        const p0 = node(k, j);
+        const p1 = node(k, j + 1);
+        const u0 = node(k + 1, j);
+        const u1 = node(k + 1, j + 1);
+        part.hull.push({ nodes: [p0, u0, u1], compartment: 0 }, { nodes: [p0, u1, p1], compartment: 0 });
+      }
+    }
+    addCap(part, (j) => node(0, j), n, false, 0);
+    addCap(part, (j) => node(s.rings - 1, j), n, true, 0);
+  }
   const top = (s.rings - 1) * s.spacing;
   const ringNodes = (k: number): number[] => Array.from({ length: n }, (_, j) => node(k, j));
   const up: V3 = [0, 1, 0];
@@ -300,6 +319,19 @@ export function buildTube(s: TubeSpec): Part {
   part.capsule = { a: [0, 0, 0], b: [0, top, 0], radius: s.sectionRadius };
   distributeMass(part, s.mass);
   return part;
+}
+
+/**
+ * A flat cap on a ring of `n` nodes (counter-clockwise from +y), as a fan from the ring's first
+ * node: `up` faces +y, otherwise −y. For a convex ring.
+ */
+export function addCap(part: Part, ring: (j: number) => number, n: number, up: boolean, compartment: number): void {
+  for (let j = 1; j < n - 1; j++) {
+    const a = ring(0);
+    const b = ring(j);
+    const c = ring(j + 1);
+    part.hull.push({ nodes: up ? [a, c, b] : [a, b, c], compartment });
+  }
 }
 
 /** A node on the axis of a frustum, joined by one member to every node of the rings it names. */

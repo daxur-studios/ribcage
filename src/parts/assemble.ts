@@ -48,6 +48,7 @@ import {
 } from './part.ts';
 import { NO_SEGMENT, SEG_NEVER_LIVE, SEG_NEVER_SLEEP, type CommandBatch } from '../commands.ts';
 import { compileAero } from './aero.ts';
+import { compileHull, hullProblems, type Compartment, type HullTri } from './hull.ts';
 import { compilePart } from './part.ts';
 import { unitCosSin } from './shared.ts';
 
@@ -82,7 +83,8 @@ export type AssemblyRefusal =
   | 'patch-inward'
   | 'patch-clock'
   | 'substeps'
-  | 'mass-ratio';
+  | 'mass-ratio'
+  | 'hull-open';
 
 export class AssemblyError extends Error {
   readonly code: AssemblyRefusal;
@@ -331,6 +333,8 @@ export function assemble(assembly: Assembly): Craft {
   const segments: Segment[] = [];
   const seams: Seam[] = [];
   const aero: AeroElement[] = [];
+  const hull: HullTri[] = [];
+  const compartments: Compartment[] = [];
   const tree: TreeEntry[] = [];
   const placedBy = new Map<string, Placed>();
   const used = new Map<string, Set<string>>();
@@ -400,6 +404,12 @@ export function assemble(assembly: Assembly): Craft {
     for (const t of part.thrusters) thrusters.push({ tail: nodeOf[t.tail]!, head: nodeOf[t.head]!, maxThrust: t.maxThrust });
     for (const e of part.aero) {
       aero.push({ segment: segmentBase + e.segment, coef: [...e.coef], nodes: e.nodes.map((w) => ({ node: nodeOf[w.node]!, weight: w.weight })), frame: e.frame.map((f) => nodeOf[f]!), ...(e.kind === undefined ? {} : { kind: e.kind }), ...(e.control === undefined ? {} : { control: e.control }) });
+    }
+    // The hull: compartments keep their order, numbered after the ones already in the craft.
+    const compartmentBase = compartments.length;
+    for (const c of part.compartments) compartments.push({ volume: c.volume });
+    for (const t of part.hull) {
+      hull.push({ nodes: [nodeOf[t.nodes[0]]!, nodeOf[t.nodes[1]]!, nodeOf[t.nodes[2]]!], compartment: t.compartment < 0 ? -1 : compartmentBase + t.compartment });
     }
     for (const s of part.seams) seams.push({ segmentA: segmentBase + s.segmentA, segmentB: segmentBase + s.segmentB, area: s.area, bending: s.bending });
 
@@ -556,7 +566,9 @@ export function assemble(assembly: Assembly): Craft {
     }
   }
 
-  const craft = { type: 'craft', nodes, beams, panels, rings, patches, seams, segments, capsule: null, thrusters, aero, tree } as Craft;
+  const craft = { type: 'craft', nodes, beams, panels, rings, patches, seams, segments, capsule: null, thrusters, aero, hull, compartments, tree } as Craft;
+  const hullProblemList = hullProblems(craft);
+  if (hullProblemList.length > 0) throw new AssemblyError('hull-open', `the welded hull is not sound: ${hullProblemList[0]}`);
   const budget = partBudget(craft);
   if (budget.substeps > SUBSTEP_BUDGET) {
     throw new AssemblyError('substeps', `the craft would need ${budget.substeps} substeps, over the budget of ${SUBSTEP_BUDGET}`);
@@ -601,6 +613,13 @@ export interface CompileCraftOptions {
    * declares none, after everything else. Flight scenarios turn it on.
    */
   aero?: boolean;
+  /**
+   * Send the hull (default false; plan 007, phase 7.5): every compartment with its volume, then its
+   * triangles, after everything else. A craft sent without it floats on nothing, and its state
+   * hash has no hull section, so the committed recordings regenerate byte for byte. Water scenes
+   * turn it on.
+   */
+  hull?: boolean;
 }
 
 /**
@@ -621,6 +640,7 @@ export function compileCraft(batch: CommandBatch, craft: Craft, options: Compile
   if (options.segments === false) {
     if (options.rigid) throw new Error('compileCraft: rigid needs the segment commands');
     if (options.aero) compileAero(batch, craft);
+    if (options.hull) compileHull(batch, craft);
     return null;
   }
   const count = craft.segments.length;
@@ -678,5 +698,6 @@ export function compileCraft(batch: CommandBatch, craft: Craft, options: Compile
     }
   }
   if (options.aero) compileAero(batch, craft);
+  if (options.hull) compileHull(batch, craft);
   return coreOf;
 }

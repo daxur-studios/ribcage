@@ -65,6 +65,9 @@ fn step_inner(world: &mut World, choice: Choice) -> StepStats {
     // Thrust goes in as ordinary external force, from the positions the step starts with.
     apply_thrust(world);
     crate::aero::apply_aero(world);
+    // Water (plan 007, phase 7.5): buoyancy, through the environment door, before the estimate
+    // takes the step's forces. Drag joins it in 7.6.
+    crate::hull::apply_buoyancy(world);
     crate::estimate::take_forces(world);
     if world.joint_count() > 0 {
         world.joints_begin_step();
@@ -456,6 +459,24 @@ fn physics_hash_state(world: &World) -> u64 {
             mix_real(&mut h, w.amp);
             mix_real(&mut h, w.q);
             mix(&mut h, w.period as u64);
+        }
+    }
+    // Hull triangles and compartments (plan 007, phase 7.5), only once one exists.
+    if !world.hull.is_empty() {
+        let hl = &world.hull;
+        mix(&mut h, hl.volume.len() as u64);
+        for v in &hl.volume {
+            mix_real(&mut h, *v);
+        }
+        mix(&mut h, hl.a.len() as u64);
+        for t in 0..hl.a.len() {
+            mix(&mut h, hl.a[t] as u64);
+            mix(&mut h, hl.b[t] as u64);
+            mix(&mut h, hl.c[t] as u64);
+            for k in 0..3 {
+                mix(&mut h, hl.gen[t][k] as u64);
+            }
+            mix(&mut h, hl.compartment[t] as u64);
         }
     }
     // Aero elements (phase 6.2), only once one exists.

@@ -168,6 +168,8 @@ pub struct World {
     /// The water surface (plan 007, phase 7.4): level, density and up to four Gerstner waves. In
     /// the state hash once `CMD_SET_WATER` has run. Nothing acts on nodes from it yet.
     pub water: crate::water::Water,
+    /// Hull triangles and compartments (plan 007, phase 7.5). In the state hash once one exists.
+    pub hull: crate::hull::Hull,
     /// The aero elements (phase 6.2). In the state hash once one exists.
     pub aero_el: crate::aero::Elements,
     /// What each aero element pushed with in the last step, newtons, and the air velocity it saw,
@@ -255,6 +257,7 @@ impl Default for World {
             vessel: crate::vessel::Vessel::default(),
             air: crate::aero::Air::default(),
             water: crate::water::Water::default(),
+            hull: crate::hull::Hull::default(),
             aero_el: crate::aero::Elements::default(),
             aero_force: Vec::new(),
             aero_flow: Vec::new(),

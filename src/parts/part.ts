@@ -17,6 +17,7 @@ import type { CommandBatch } from '../commands.ts';
 import type { SkinCell } from '../skin.ts';
 import { AERO_DESIGN_SPEED, AERO_RATE_BUDGET, aeroRate } from './aero.ts';
 import { dampingFor, member, type MaterialId } from './material.ts';
+import { BUOYANCY_RATE_BUDGET, buoyancyRate, type Compartment, type HullTri } from './hull.ts';
 
 /** Damping ratio for ordinary structure (ER 004: the spec's minimum damping on every beam). */
 export const ZETA_STRUCTURE = 0.05;
@@ -152,11 +153,15 @@ export interface Part {
   thrusters: PartThruster[];
   /** Body stations the part declares; a segment with none gets a fallback at compile time. */
   aero: AeroElement[];
+  /** Hull triangles for the water (plan 007, phase 7.5), wound outward; none for a part with no hull. */
+  hull: HullTri[];
+  /** The compartments the hull triangles bound, each with its stated volume. */
+  compartments: Compartment[];
 }
 
 /** A part with nothing in it, for a generator to fill. */
 export function emptyPart(type: string): Part {
-  return { type, nodes: [], beams: [], panels: [], rings: [], patches: [], seams: [], segments: [], capsule: null, thrusters: [], aero: [] };
+  return { type, nodes: [], beams: [], panels: [], rings: [], patches: [], seams: [], segments: [], capsule: null, thrusters: [], aero: [], hull: [], compartments: [] };
 }
 
 /** Everything the core is told about one beam. */
@@ -243,6 +248,8 @@ export interface PartBudget {
   massRatio: number;
   /** The worst aero rate of any strip at the design speed (0 for a part with no strips); see `aeroRate`. */
   aeroRate: number;
+  /** The worst `sqrt(k_b / m) · Δt` of any hull node (0 for a part with no hull); see `buoyancyRate`. */
+  buoyancyRate: number;
   withinBudget: boolean;
   /** One sentence for each budget the part misses; empty when `withinBudget`. */
   problems: string[];
@@ -284,6 +291,8 @@ export function partBudget(part: Part): PartBudget {
   if (massRatio > NODE_MASS_RATIO_BUDGET) problems.push(`the heaviest node is ${massRatio} times the lightest, over the budget of ${NODE_MASS_RATIO_BUDGET}`);
   const rate = aeroRate(part);
   if (rate > AERO_RATE_BUDGET) problems.push(`the aero rate is ${rate} at ${AERO_DESIGN_SPEED} m/s, over the budget of ${AERO_RATE_BUDGET}`);
+  const buoyancy = buoyancyRate(part);
+  if (buoyancy > BUOYANCY_RATE_BUDGET) problems.push(`the buoyancy rate is ${buoyancy}, over the budget of ${BUOYANCY_RATE_BUDGET}`);
   return {
     substeps,
     omegaMax: Math.sqrt(omega2Max),
@@ -291,6 +300,7 @@ export function partBudget(part: Part): PartBudget {
     maxNodeMass,
     massRatio,
     aeroRate: rate,
+    buoyancyRate: buoyancy,
     withinBudget: problems.length === 0,
     problems,
   };

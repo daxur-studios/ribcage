@@ -66,6 +66,14 @@ export function engine(p: EngineParams): Part {
     mass: p.mass,
     neverLive: true,
   });
+  // Hull (plan 007, phase 7.5): the bell's wall as an open shell, no compartment (it fills with water).
+  {
+    const n = p.ringNodes;
+    for (let j = 0; j < n; j++) {
+      const j2 = (j + 1) % n;
+      part.hull.push({ nodes: [j, n + j, n + j2], compartment: -1 }, { nodes: [j, n + j2, j2], compartment: -1 });
+    }
+  }
   part.thrusters.push({ tail: 2 * p.ringNodes, head: 2 * p.ringNodes + 1, maxThrust: p.maxThrust });
   // Air: one station at the nozzle end (the nozzle ring and the tail), its frame the thrust axis.
   // The base pressure on the nozzle disc acts while no thruster on the engine fires. The same area

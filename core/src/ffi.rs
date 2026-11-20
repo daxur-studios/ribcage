@@ -50,9 +50,12 @@ use crate::world::{BeamSpec, World};
 /// `CMD_SET_DEFORM_GRID`, `CMD_MOVE_DEFORM_GRID`) and puts its heights in both hashes (only once
 /// a grid is placed). 17 added the water (kinds 28 and 29, `CMD_SET_WATER`, `CMD_ADD_WAVE`), puts
 /// its level, density and waves in both hashes (only once water is set) and the reader
-/// `rc_water_sample`. Nothing else changed, so a recording made at ABI 2 to 17 still means the
-/// same thing and replays (`src/recording.ts`).
-pub const ABI_VERSION: u32 = 17;
+/// `rc_water_sample`. 18 added the hull triangles and compartments (kinds 30 and 31,
+/// `CMD_ADD_HULL_TRI`, `CMD_ADD_COMPARTMENT`), puts them in both hashes (only once one exists) and
+/// adds buoyancy to the step (nothing acts until water is set and a compartment has triangles).
+/// Nothing else changed, so a recording made at ABI 2 to 18 still means the same thing and replays
+/// (`src/recording.ts`).
+pub const ABI_VERSION: u32 = 18;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

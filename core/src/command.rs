@@ -151,6 +151,15 @@ pub const CMD_SET_WATER: u32 = 28;
 /// above zero, the period would fall outside 2 steps to 2^24, or the waves' summed `Q k A` would
 /// pass 0.9 (the surface would fold). Result: the wave's index.
 pub const CMD_ADD_WAVE: u32 = 29;
+/// Adds a hull triangle (plan 007, phase 7.5; see [`crate::hull`]): `a`, `b` = the first two
+/// nodes, `f[0]` = the third node, `f[1]` = the compartment it bounds, both whole numbers
+/// (`-1` for no compartment, an open shell). The winding `a, b, c` is outward. Rejected, and
+/// nothing changed, when a node is not live, two nodes are the same, a number is not a whole
+/// number, or the compartment does not exist. Result: the triangle's index.
+pub const CMD_ADD_HULL_TRI: u32 = 30;
+/// Adds a compartment (phase 7.5): `f[0]` = its rest volume in m³ (finite, above zero). Result:
+/// the compartment's index. Triangles refer to a compartment, so it is sent before them.
+pub const CMD_ADD_COMPARTMENT: u32 = 31;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -504,6 +513,22 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             }
             w.water.count - 1
         }
+        CMD_ADD_HULL_TRI => {
+            let [third, comp, ..] = c.f;
+            let whole = |v: Real| v.is_finite() && v.abs() < 4.0e9 && v == v.floor();
+            if !whole(third) || !whole(comp) || third < 0.0 || comp < -1.0 {
+                return REJECTED;
+            }
+            let comp = if comp < 0.0 { crate::hull::NO_COMPARTMENT } else { comp as u32 };
+            match w.add_hull_tri(c.a, c.b, third as u32, comp) {
+                Some(t) => t,
+                None => REJECTED,
+            }
+        }
+        CMD_ADD_COMPARTMENT => match w.add_compartment(c.f[0]) {
+            Some(i) => i,
+            None => REJECTED,
+        },
         _ => REJECTED,
     }
 }

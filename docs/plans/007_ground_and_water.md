@@ -92,7 +92,7 @@ Roadmap checks (a third of the milestone each): "rock, sand, mud and snow feel d
   Done when: the sea is a function both sides agree on.
   Demo: skip.
 
-- [ ] **7.5 Hull triangles and buoyancy.** Build with: Sonnet (clipping and distribution are standard; the generators are the bulk).
+- [x] **7.5 Hull triangles and buoyancy.** Build with: Sonnet (clipping and distribution are standard; the generators are the bulk).
   `CMD_ADD_HULL_TRI`, `CMD_ADD_COMPARTMENT`; tank and pod emit closed hulls, the engine an open shell; the assembler's volume check; the buoyancy pass from "Settled" through `add_env_force`; the buoyancy stiffness bound added to the part budget. ABI 18.
   **Test:** clipping against hand values (one, two and three vertices under); a closed cube held fully under still water feels `ρ g V` up within 0.5% and no net sideways force or torque at every orientation tried; a free sealed tank floats at the draft `m / (ρ A_wp)` within 1% and upright; every hull compartment of the hopper and the tall rocket closes; every part passes the stiffness bound; the env channel test of 6.1 holds for buoyancy (a sleeping tank on the pad with water rising round it is not woken by the jump trigger); deterministic hash; the goldens replay.
   Done when: a sealed tank floats where Archimedes says.

@@ -11,7 +11,8 @@
 import type { MaterialId } from './material.ts';
 import { PI, POD_C_AXIAL } from './aero.ts';
 import type { Part } from './part.ts';
-import { DEFAULT_NODE_RADIUS, buildFrustum, isRingCount, requirePositive, RING_COUNTS } from './shared.ts';
+import { polygonArea } from './hull.ts';
+import { DEFAULT_NODE_RADIUS, addCap, buildFrustum, isRingCount, requirePositive, ringPoint, RING_COUNTS } from './shared.ts';
 
 export interface PodParams {
   /** Nodes in each ring: one of 4, 6, 8, 12, 16, 24. */
@@ -74,6 +75,20 @@ export function pod(p: PodParams): Part {
     const b = n + ((j + 1) % n);
     const x = (j + off) % n;
     part.panels.push({ tets: [[apex, a, b, x], [a, apex, b, x], [b, a, apex, x]] });
+  }
+  // Hull (plan 007, phase 7.5): the wall, the nose and a bottom cap, one closed compartment. Stated
+  // volume: the frustum of the two polygons plus the pyramid of the nose.
+  {
+    const ringArea = (r: number): number => polygonArea(Array.from({ length: n }, (_, j) => ringPoint(p.ringNodes as 4, j, r)));
+    const a0 = ringArea(p.bottomRadius);
+    const a1 = ringArea(p.topRadius);
+    part.compartments.push({ volume: (p.height / 3) * (a0 + a1 + Math.sqrt(a0 * a1)) + (rise * a1) / 3 });
+    for (let j = 0; j < n; j++) {
+      const j2 = (j + 1) % n;
+      part.hull.push({ nodes: [j, n + j, n + j2], compartment: 0 }, { nodes: [j, n + j2, j2], compartment: 0 });
+      part.hull.push({ nodes: [n + j, apex, n + j2], compartment: 0 });
+    }
+    addCap(part, (j) => j, n, false, 0);
   }
   // Air: one station on every node, on the axis through two opposite wall lines (their sideways
   // parts cancel on a tapered shell). A blunt cone: axial drag on the widest section, slender-body

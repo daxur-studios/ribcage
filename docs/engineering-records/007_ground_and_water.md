@@ -151,3 +151,37 @@ Error is against a brute-force reference: 400 plain fixed-point passes with the 
 - The mirror uses `Math.sin`, `Math.cos` and `Math.exp`; core and mirror agree to 1e-12 on height, normal and velocity at S = 0.3, 0.6 and 0.9 (tested through WebAssembly).
 
 **Left for later.** 7.5 asks for the water at node places each step; at three Newton steps this is six sin and cos pairs per wave per node (cheap), but the aligned-wave 4 mm error may matter for a hull near the limit. The reference waves (in the tests and here) are the ones to use there too.
+
+## 2026-11-20 (phase 7.5)
+
+Hull triangles and buoyancy. `core/src/hull.rs`: `CMD_ADD_COMPARTMENT` (31, `f[0]` is the rest volume) and `CMD_ADD_HULL_TRI` (30: nodes `a` and `b` in the record, the third node in `f[0]` and the compartment in `f[1]`, `-1` for none, because the TypeScript writer keeps `reserved` at 0). Triangles keep the generation of their three nodes, so a triangle on a replaced node is inert. The pass `hull::apply_buoyancy` runs in `step_inner` after the air and before `take_forces`, in ascending triangle order, through `add_env_force`. Mirrored in `src/commands.ts` (`addHullTri`, `addCompartment`, `NO_COMPARTMENT`). ABI 18; the recording decoder reads ABI 2 to 18. The hull enters both hashes only once a compartment or triangle exists, so every golden replays unchanged. Tests: `core/tests/hull.rs` (14) and `test/hull.test.ts` (7, WebAssembly).
+
+**The method.** For each compartment triangle: sample the water at its centroid (height and up normal, three Newton steps), take each corner's depth along that normal, clip to depth above zero (Sutherland-Hodgman, at most four corners, fanned into at most two pieces), and give each piece `F = -rho g d_c S` with `d_c` the mean corner depth and `S` the outward vector area. The force is shared to the three nodes by the barycentric weights of the piece centroid. Depth is linear over a flat piece, so the force is the exact pressure integral on flat water; the torque is exact to the piece's own pressure variation.
+
+**Measured.**
+- Closed cube (12 triangles, centrally symmetric), fully under, six orientations: lift error 7.8e-16 of `rho g V`, sideways force 9e-16, torque 1e-15 of weight times half-side. Half under: lift is `rho g V / 2` to 1e-9. Hand values for the clip (one, two, three corners under) hold to 1e-9. A centrally symmetric triangulation is what makes the torque vanish; the tank's fan caps are not symmetric.
+- Free sealed tank (12-gon prism, radius 2 m, height 2 m, mass for a 0.5 m draft), dropped 0.1 m high and 3 degrees off upright, light drag per node: draft 0.50001 m after 10 s and unchanged to 50 s (target 1%), tilt 0.0084 degrees at 8 s and 0.0001 degrees at 50 s. It rights itself, so the fan caps' torque error does no harm.
+- Stiffness bound `k_b = rho g A_n`, `A_n` one sixth of the area of every compartment triangle the node is in: worst `sqrt(k_b / m) dt` is 0.166 for the test tank, 0.172 for the hopper and 0.298 for the tall rocket, against the budget 0.5. Nothing was loosened.
+- Closure: the hopper has 2 compartments and 122 triangles, the tall rocket 6 and 346; each compartment closes and its volume matches the stated one far inside 2%. A deleted triangle, a reversed one and a volume 3% off are each refused; 1% off passes.
+- Sleeping tank on a pad: asleep at step 59; the water then jumps 0.5 m in one step (3.2 node weights of lift on one node, which the force-jump rule would have turned into a wake); no wake in the next 300 steps.
+
+**What the three Newton steps cost buoyancy** (12-gon tank half under, 3 steps against 40; error as a fraction of the displaced weight; torque of that times the radius):
+
+| Waves | Force | Torque |
+| --- | --- | --- |
+| reference directions, S = 0.6 | 6.7e-7 | not recorded |
+| reference directions, S = 0.9 (limit) | 4.1e-5 | 6.0e-6 |
+| four waves all along +x, S = 0.9 | 1.7e-2 | 3.9e-3 |
+
+On the reference waves it does not matter. With every wave aligned at the fold limit the surface is off by 4.1 mm and the net force by 1.7% of the displaced weight; the test holds it under 2%. A fourth step would bring that to the level of the reference case; not added because no scene reaches that field. Say so if one should (7.6 may).
+
+**Choices.**
+- Open shells give no buoyancy: the engine's bell has compartment `-1` and fills with water.
+- Hull emission is opt-in: `compileCraft(batch, craft, { hull: true })`. Sending it always changed every recorded command stream, so the goldens would hash differently. Water scenes turn it on. The closure check runs at assembly either way.
+- The volume sent to the core is the one the triangles enclose; the generator's stated volume is only the check.
+- Depth is measured along the water's normal, not straight down.
+- The truss has no hull.
+
+**Verified.** `cargo test` passes; `pnpm typecheck` passes; `pnpm test` runs 338 tests, 333 pass, 2 skipped; the three headless-browser page tests in `test/browser.test.ts` fail in this shell for the same environmental reason as before (the page prints no hash). Goldens replay.
+
+**Left for later.** Flooding (7.8) will scale a compartment's force by `1 - flooded`. Drag and the stability of the explicit water are 7.6. The craft page and `src/craft-page.ts` do not yet send hulls. Torque quality of the fan caps is covered only by the upright-settling test.
