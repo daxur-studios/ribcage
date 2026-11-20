@@ -159,5 +159,12 @@ test("the plane flies a scripted circuit headless, and gives the recorded bytes 
   assert.ok(miss < 50, `ends ${miss} m from its start`);
   assert.ok(Math.abs(end.height - START_HEIGHT) < 10, `ends at ${end.height} m`);
   assert.ok(maxSubsteps <= 24);
-  assert.deepEqual(encodeRecording(recording), CIRCUIT_FIXTURE, "the circuit differs from test/fixtures/plane-circuit.rcrd (re-run scripts/plane-circuit.mjs if the change is meant)");
+  // The fixture keeps the ABI it was recorded at (14); every later ABI must give the same bytes
+  // after the header's ABI field, so that field alone is compared as "not newer".
+  const bytes = encodeRecording(recording);
+  const abiOf = (b: Uint8Array): number => new DataView(b.buffer, b.byteOffset).getUint32(8, true);
+  assert.ok(abiOf(CIRCUIT_FIXTURE) <= abiOf(bytes));
+  const sameAbi = CIRCUIT_FIXTURE.slice();
+  sameAbi.set(bytes.subarray(8, 12), 8);
+  assert.deepEqual(bytes, sameAbi, "the circuit differs from test/fixtures/plane-circuit.rcrd (re-run scripts/plane-circuit.mjs if the change is meant)");
 });

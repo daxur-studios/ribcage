@@ -3,13 +3,16 @@
 //! the step and the plane under each. The solve ([`crate::solver::solve_ground_contact`]) then holds each contact against
 //! that plane for every substep of the step.
 //!
+//! Each contact also keeps the material of the cell under it (plan 007, phase 7.1), read at the
+//! same place and time as the plane, and the island takes a copy of the surface table.
+//!
 //! A pure function of the island buffer and the terrain, so it can run on a worker thread with
 //! the island's solve later.
 
 use crate::island::Island;
 use crate::real::Real;
 use crate::sim::gravity_at;
-use crate::terrain::Terrain;
+use crate::terrain::{Terrain, MAX_MATERIALS};
 use crate::STEP_SECONDS;
 
 /// Extra gap, in metres, under which a node gets a contact even if its speed and gravity alone
@@ -28,10 +31,18 @@ pub fn find_contacts(isl: &mut Island, terrain: &Terrain) {
     isl.contact_node.clear();
     isl.contact_normal.clear();
     isl.contact_offset.clear();
+    isl.contact_material.clear();
     isl.beam_contact.clear();
     isl.beam_contact_normal.clear();
     isl.beam_contact_offset.clear();
-    isl.friction = terrain.friction;
+    isl.beam_contact_material.clear();
+    // The surface table for this step (plan 007, phase 7.1). A hard row (rock, or never written)
+    // keeps stiffness zero and the terrain's friction, so rock contacts read exactly what they did.
+    for m in 0..MAX_MATERIALS {
+        isl.mat_stiffness[m] = terrain.surf_stiffness[m];
+        isl.mat_damping[m] = terrain.surf_damping[m];
+        isl.mat_friction[m] = terrain.material_friction(m as u8);
+    }
     let dt = STEP_SECONDS;
     for i in 0..isl.pos.len() {
         // A rider (phase 5.3) gets its contact as a riding endpoint of its body.
@@ -39,13 +50,15 @@ pub fn find_contacts(isl: &mut Island, terrain: &Terrain) {
             continue;
         }
         let p = isl.pos[i];
-        let plane = terrain.plane_at(p.x, p.z);
+        let surface = terrain.surface_at(p.x, p.z);
+        let plane = surface.plane;
         let gap = plane.distance(p) - isl.radius[i];
         let margin = isl.vel[i].length() * dt + 0.5 * gravity_at(p).length() * dt * dt + CONTACT_SKIN;
         if gap < margin {
             isl.contact_node.push(i as u32);
             isl.contact_normal.push(plane.normal);
             isl.contact_offset.push(plane.offset);
+            isl.contact_material.push(surface.material);
         }
     }
     // Beam midpoints (phase 3.3), after all node contacts, in ascending beam order. The same
@@ -59,13 +72,15 @@ pub fn find_contacts(isl: &mut Island, terrain: &Terrain) {
         let p = (isl.pos[a] + isl.pos[b]) * 0.5;
         let v = (isl.vel[a] + isl.vel[b]) * 0.5;
         let radius = if isl.radius[a] < isl.radius[b] { isl.radius[a] } else { isl.radius[b] };
-        let plane = terrain.plane_at(p.x, p.z);
+        let surface = terrain.surface_at(p.x, p.z);
+        let plane = surface.plane;
         let gap = plane.distance(p) - radius;
         let margin = v.length() * dt + 0.5 * gravity_at(p).length() * dt * dt + CONTACT_SKIN;
         if gap < margin {
             isl.beam_contact.push(k as u32);
             isl.beam_contact_normal.push(plane.normal);
             isl.beam_contact_offset.push(plane.offset);
+            isl.beam_contact_material.push(surface.material);
         }
     }
 }

@@ -44,9 +44,11 @@ use crate::world::{BeamSpec, World};
 /// `CMD_ADD_AERO_NODE`, `CMD_SET_AERO_FRAME`) and puts them in both hashes (only once an element
 /// exists). 13 added the plate element kind (3) and `CMD_SET_AERO_DEFLECTION` (kind 23). 14 added
 /// the readers of each aero element's last force and airflow (`rc_aero_*`), which touch neither
-/// hash nor any command. Nothing else changed, so a recording made at ABI 2 to 14 still
-/// means the same thing and replays (`src/recording.ts`).
-pub const ABI_VERSION: u32 = 14;
+/// hash nor any command. 15 added the ground materials (command kinds 24 and 25,
+/// `CMD_SET_SURFACE`, `CMD_SURFACE_CELLS`) and puts the material table and cell ids in both
+/// hashes (only once a surface command has run). Nothing else changed, so a recording made at
+/// ABI 2 to 15 still means the same thing and replays (`src/recording.ts`).
+pub const ABI_VERSION: u32 = 15;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

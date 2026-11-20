@@ -68,7 +68,7 @@ Order: 7.1 → 7.2 → 7.3 and 7.4 (side by side: 7.3 adds no command kinds) →
 
 Roadmap checks (a third of the milestone each): "rock, sand, mud and snow feel different, and things sink into soft ground" in 7.3; "wheels and skids leave ruts and craters that stay" in 7.3; "craft float on waves with buoyancy and drag, and a breached hull floods" in 7.9.
 
-- [ ] **7.1 Surface types and compliant contact.** Build with: **Opus** (compliance and damping inside the contact push, friction against a soft impulse, the bit-identical rock path).
+- [x] **7.1 Surface types and compliant contact.** Build with: **Opus** (compliance and damping inside the contact push, friction against a soft impulse, the bit-identical rock path).
   The material table, `cell_material`, `CMD_SET_SURFACE` and `CMD_SURFACE_CELLS`; contact records the material with the plane; the compliant branch of `push_ground_contact` from "Settled", the hard branch untouched; friction per material. ABI 15.
   **Test:** every golden replays and a world with no surface command hashes as before; a 100 kg single-node block on sand settles at `m g / (k_p A)` below the surface within 2%, on mud and snow likewise; dropped from 2 m it rebounds less on mud than on sand (stated restitution per material); pushed sideways it slides at the material's friction within 2%; substep counts on the hopper unchanged on each material; no energy gain over 60 s of rest on each material; same run twice, natively and in WebAssembly, gives the same hash.
   Done when: four materials resist differently and rock is bit-identical.

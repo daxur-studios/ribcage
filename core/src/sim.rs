@@ -180,7 +180,8 @@ fn mix_vec(h: &mut u64, v: Vec3) {
 
 /// FNV-1a over the raw bits of positions, velocities, rest lengths and flags, in index
 /// order, plus the step count. Dead slots are included so slot reuse is part of the state.
-/// The terrain (size, origin, cell, friction and every height) follows, if there is one, then
+/// The terrain (size, origin, cell, friction and every height, and its surface table and cell
+/// materials once a surface command has run) follows, if there is one, then
 /// the thrusters (ends, maximum and throttle), if there are any, and last the segments and seams
 /// (plan 005), if any segment exists, and the body membership while a rigid body is alive. A
 /// world that never ran a segment command hashes exactly as it did before segments existed;
@@ -316,6 +317,20 @@ fn physics_hash_state(world: &World) -> u64 {
         mix_real(&mut h, t.friction);
         for &height in &t.heights {
             mix_real(&mut h, height);
+        }
+        // Surface types (plan 007, phase 7.1), only once a surface command has run on this
+        // terrain: an all-rock terrain hashes as before.
+        if t.surface_ever {
+            for m in 0..crate::terrain::MAX_MATERIALS {
+                mix_real(&mut h, t.surf_stiffness[m]);
+                mix_real(&mut h, t.surf_damping[m]);
+                mix_real(&mut h, t.surf_friction[m]);
+                mix_real(&mut h, t.surf_bearing[m]);
+                mix_real(&mut h, t.surf_max_depth[m]);
+            }
+            for &id in &t.cell_material {
+                mix(&mut h, id as u64);
+            }
         }
     }
     // Thrusters, only when there are any (a world without them hashes as before phase 4.6). The

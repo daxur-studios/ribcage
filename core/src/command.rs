@@ -8,7 +8,7 @@
 //! is deterministic, so a replay rejects the same ones.
 
 use crate::real::{Real, Vec3};
-use crate::terrain::{Terrain, MAX_GRID};
+use crate::terrain::{Terrain, MAX_GRID, MAX_MATERIALS};
 use crate::world::{BeamSpec, World, BEAM_ALIVE};
 
 /// `f[0..5]` = x, y, z, inverse mass (0 pins), radius. Result: the new node's index.
@@ -108,6 +108,25 @@ pub const CMD_SET_AERO_FRAME: u32 = 22;
 /// 0 to 1 (rejected outside, not clamped). A body station has no deflection and is rejected, as is
 /// an unknown element or a value that is not finite. Acts from the next step. Result: 1, or rejected.
 pub const CMD_SET_AERO_DEFLECTION: u32 = 23;
+/// Writes one row of the surface table (plan 007, phase 7.1; see [`crate::terrain`]): `a` = row,
+/// 1 to 7 (row 0 is rock and cannot be written); `f[0..5]` = pressure stiffness `k_p` in Pa/m
+/// (finite, above zero), pressure damping `c_p` in Pa·s/m, friction coefficient, bearing strength
+/// in Pa and maximum depth in metres (each finite, zero or more). Rejected, and nothing written,
+/// when there is no terrain. A new terrain (`CMD_SET_TERRAIN`) starts with an empty table. Result: 1.
+pub const CMD_SET_SURFACE: u32 = 24;
+/// Writes material ids into the terrain's cells (phase 7.1): `a` = index of the first cell
+/// (`i + j * (nx - 1)`), `b` = how many (1 to [`CELLS_PER_RECORD`]); the ids are packed sixteen
+/// to a number, as base-8 digits, least significant first: id `k` of the run is digit `k % 16` of
+/// `f[k / 16]`. Each number used must be a whole number from 0 to `8^16 − 1`; digits past the run
+/// are ignored. Rejected, and nothing written, when there is no terrain, the count is out of
+/// range, the run goes past the last cell or a number is not such a whole number. Result: 1.
+pub const CMD_SURFACE_CELLS: u32 = 25;
+/// Material ids one `CMD_SURFACE_CELLS` record carries: sixteen 3-bit ids in each of six numbers
+/// (`8^16 = 2^48`, exact in a 64-bit float).
+pub const CELLS_PER_RECORD: usize = 96;
+const IDS_PER_NUMBER: usize = 16;
+const PACK_LIMIT: Real = 281_474_976_710_656.0; // 8^16
+
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -368,6 +387,47 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             } else {
                 REJECTED
             }
+        }
+        CMD_SET_SURFACE => {
+            let Some(t) = w.terrain.as_mut() else {
+                return REJECTED;
+            };
+            let [k, cp, mu, bearing, depth, _] = c.f;
+            let row = c.a as usize;
+            if row == 0
+                || row >= MAX_MATERIALS
+                || !finite(&c.f[0..5])
+                || k <= 0.0
+                || cp < 0.0
+                || mu < 0.0
+                || bearing < 0.0
+                || depth < 0.0
+            {
+                return REJECTED;
+            }
+            t.set_material(row, k, cp, mu, bearing, depth);
+            1
+        }
+        CMD_SURFACE_CELLS => {
+            let Some(t) = w.terrain.as_mut() else {
+                return REJECTED;
+            };
+            let count = c.b as usize;
+            let start = c.a as usize;
+            if !(1..=CELLS_PER_RECORD).contains(&count) || start + count > t.cell_count() {
+                return REJECTED;
+            }
+            let numbers = count.div_ceil(IDS_PER_NUMBER);
+            let packed = &c.f[0..numbers];
+            if !packed.iter().all(|&x| x >= 0.0 && x < PACK_LIMIT && x == (x as u64) as Real) {
+                return REJECTED;
+            }
+            for k in 0..count {
+                let digit = (packed[k / IDS_PER_NUMBER] as u64 >> (3 * (k % IDS_PER_NUMBER))) & 7;
+                t.cell_material[start + k] = digit as u8;
+            }
+            t.surface_ever = true;
+            1
         }
         _ => REJECTED,
     }

@@ -15,9 +15,10 @@ use crate::event::{Event, EVENT_FREEZE};
 use crate::failure::check_failure;
 use crate::island::Island;
 use crate::joint::{geometry, solve_joint, wrap, JOINT_MOVE_EPS};
-use crate::maths::{Quat, Sym3};
+use crate::maths::{Quat, Sym3, PI};
 use crate::real::{Real, Vec3};
 use crate::sim::gravity_at;
+use crate::terrain::{MAX_MATERIALS, MIN_FOOTPRINT_RADIUS};
 use crate::world::BEAM_YIELDED;
 use crate::STEP_SECONDS;
 
@@ -350,6 +351,19 @@ pub fn apply_correction(s: &mut Pose, m: &Mass, a: Endpoint, b: Endpoint, dir: V
     b.shift(s, m, dir, dl, true, true);
 }
 
+/// The ground's compliance under one contact (plan 007, phase 7.1): pressure stiffness `k_p` in
+/// Pa/m (zero: hard, the rock path) and pressure damping `c_p` in Pa·s/m.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Soil {
+    pub stiffness: Real,
+    pub damping: Real,
+}
+
+impl Soil {
+    /// Hard ground: the contact takes the rigid branch with its split recovery.
+    pub const HARD: Soil = Soil { stiffness: 0.0, damping: 0.0 };
+}
+
 /// Speed at which a ground contact may remove overlap that was already there when the substep
 /// began, in metres per second (the collision brief's recovery cap). Overlap created by this
 /// substep's own motion is removed in full.
@@ -378,6 +392,15 @@ pub const RECOVERY_SPEED: Real = 2.0;
 ///   end's weight along the slip: in full if that is within `μ` times the push (sticking),
 ///   otherwise by `μ` times the push (sliding). One coefficient, static equals kinetic.
 ///
+/// **Soft ground (plan 007, phase 7.1).** With `soil.stiffness` (`k_p`, Pa/m) above zero the push
+/// is compliant instead, in the XPBD form with Macklin's damping: the end's footprint is
+/// `A = π · max(r, MIN_FOOTPRINT_RADIUS)²`, its spring `k = k_p · A` and damper `c = c_p · A`,
+/// `α = 1 / (k · h²)`, `γ = c / (k · h)`, and with `d` and `d0` the overlaps now and at the
+/// substep's start, `Δλ_n = (d + γ · (d − d0)) / ((1 + γ) · w + α)`, pushed only when it is above
+/// zero. There is no recovery: a soft contact sinks to where its spring holds it, and a node at
+/// rest sits `m g / k` below the surface. With stiffness zero (rock) the hard branch above runs,
+/// its arithmetic unchanged.
+///
 /// No push means no normal force and so no friction. Returns `Δλ_n` (zero when it did not push).
 ///
 /// The island solve runs the two halves apart ([`push_ground_contact`], then
@@ -394,10 +417,11 @@ pub fn solve_ground_contact(
     radius: Real,
     normal: Vec3,
     offset: Real,
+    soil: Soil,
     mu: Real,
     h: Real,
 ) -> Real {
-    let (dl_n, p0) = push_ground_contact(s, start, pred, m, end, radius, normal, offset, h);
+    let (dl_n, p0) = push_ground_contact(s, start, pred, m, end, radius, normal, offset, soil, h);
     ground_friction(s, start, m, end, normal, dl_n, p0, mu);
     dl_n
 }
@@ -415,9 +439,10 @@ pub fn push_ground_contact(
     radius: Real,
     normal: Vec3,
     offset: Real,
+    soil: Soil,
     h: Real,
 ) -> (Real, Vec3) {
-    let (dl_n, p0, _) = push_ground_contact_rec(s, start, pred, m, end, radius, normal, offset, h);
+    let (dl_n, p0, _) = push_ground_contact_rec(s, start, pred, m, end, radius, normal, offset, soil, h);
     (dl_n, p0)
 }
 
@@ -436,6 +461,7 @@ pub fn push_ground_contact_rec(
     radius: Real,
     normal: Vec3,
     offset: Real,
+    soil: Soil,
     h: Real,
 ) -> (Real, Vec3, Real) {
     let ground = Endpoint::Fixed;
@@ -446,6 +472,26 @@ pub fn push_ground_contact_rec(
     let p0 = end.place(m, start.pos, start.centre, start.rot);
     let d = radius - (normal.dot(end.place(m, s.pos, s.centre, s.rot)) - offset);
     let d0 = radius - (normal.dot(p0) - offset);
+    if soil.stiffness != 0.0 {
+        // Compliant branch (plan 007, phase 7.1): soft ground resists with a spring and a
+        // damper and never recovers, so nothing below touches the start or predicted pose.
+        #[allow(clippy::neg_cmp_op_on_partial_ord)] // also true for NaN: a bad number is not pushed
+        if !(d > 0.0) {
+            return (0.0, p0, 0.0);
+        }
+        let r = if radius > MIN_FOOTPRINT_RADIUS { radius } else { MIN_FOOTPRINT_RADIUS };
+        let area = PI * r * r;
+        let alpha = 1.0 / (soil.stiffness * area * h * h);
+        let gamma = soil.damping / (soil.stiffness * h);
+        let dl_n = (d + gamma * (d - d0)) / ((1.0 + gamma) * w + alpha);
+        #[allow(clippy::neg_cmp_op_on_partial_ord)]
+        if !(dl_n > 0.0) {
+            // Ground only pushes: a damper pulling on a rebounding end is dropped.
+            return (0.0, p0, 0.0);
+        }
+        apply_correction(s, m, ground, end, normal, dl_n);
+        return (dl_n, p0, 0.0);
+    }
     let cap = RECOVERY_SPEED * h;
     let allowed = if d0 > cap { d0 - cap } else { 0.0 };
     #[allow(clippy::neg_cmp_op_on_partial_ord)] // also true for NaN: a bad number is not pushed
@@ -648,6 +694,12 @@ pub struct SolveOutput {
     pub frozen: bool,
 }
 
+/// The island's soil under material `m`.
+#[inline(always)]
+fn soil_of(stiffness: &[Real; MAX_MATERIALS], damping: &[Real; MAX_MATERIALS], m: u8) -> Soil {
+    Soil { stiffness: stiffness[m as usize], damping: damping[m as usize] }
+}
+
 /// Advances one island by one fixed step in `n` substeps. Per substep: predict (gravity and
 /// gathered forces into velocity, move; the bodies by their own integrator,
 /// [`crate::body::predict_body`]), solve every beam once in order, then the ground contacts,
@@ -811,6 +863,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                     isl.radius[i as usize],
                     isl.contact_normal[c],
                     isl.contact_offset[c],
+                    soil_of(&isl.mat_stiffness, &isl.mat_damping, isl.contact_material[c]),
                     h,
                 );
                 pushes[c] = (dl_n, p0);
@@ -828,7 +881,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                     isl.contact_normal[c],
                     dl_n,
                     p0,
-                    isl.friction,
+                    isl.mat_friction[isl.contact_material[c] as usize],
                 );
                 if record {
                     let i = isl.contact_node[c] as usize;
@@ -843,6 +896,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                 // `solve_ground_contact` spelled out, so the impulse can be read off.
                 let end = Endpoint::Point(a, b, 0.5);
                 let normal = isl.beam_contact_normal[c];
+                let mat = isl.beam_contact_material[c];
                 let (dl_n, p0, rec) = push_ground_contact_rec(
                     &mut s,
                     &mut start,
@@ -852,9 +906,11 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                     if ra < rb { ra } else { rb },
                     normal,
                     isl.beam_contact_offset[c],
+                    soil_of(&isl.mat_stiffness, &isl.mat_damping, mat),
                     h,
                 );
-                let fr = ground_friction_rec(&mut s, &start, &m, end, normal, dl_n, p0, isl.friction);
+                let mu = isl.mat_friction[mat as usize];
+                let fr = ground_friction_rec(&mut s, &start, &m, end, normal, dl_n, p0, mu);
                 if record {
                     let j = (normal * (dl_n - rec) + fr) / h;
                     let (a, b) = (a as usize, b as usize);

@@ -41,6 +41,14 @@ export const CMD_ADD_AERO_NODE = 21;
 export const CMD_SET_AERO_FRAME = 22;
 /** Sets a wing strip's deflection (radians) or a plate's deploy fraction (0 to 1). See `CommandBatch.setAeroDeflection`. */
 export const CMD_SET_AERO_DEFLECTION = 23;
+/** Writes one row of the ground material table (plan 007, phase 7.1). See `CommandBatch.setSurface`. */
+export const CMD_SET_SURFACE = 24;
+/** Writes a run of per-cell ground material ids. See `CommandBatch.surfaceCells`. */
+export const CMD_SURFACE_CELLS = 25;
+/** Cell ids one surface-cells record carries: 16 base-8 digits in each of its six numbers. */
+export const CELLS_PER_RECORD = 96;
+/** Material rows the table holds (row 0 is rock, fixed). */
+export const MAX_MATERIALS = 8;
 /** Joint drive modes (`joint::JOINT_FREE`, `JOINT_SERVO`, `JOINT_ROTOR`). */
 export const JOINT_FREE = 0;
 export const JOINT_SERVO = 1;
@@ -293,6 +301,40 @@ export class CommandBatch {
    */
   setAeroDeflection(element: number, value: number): number {
     return this.#push(CMD_SET_AERO_DEFLECTION, element, 0, [value]);
+  }
+
+  /**
+   * Writes material row `row` (1 to 7; row 0 is rock and fixed) of the ground table (plan 007,
+   * phase 7.1): pressure stiffness `kp` (Pa/m, above zero), pressure damping `cp` (Pa·s/m),
+   * friction, bearing strength (Pa) and greatest sink depth (m), none negative. Needs a terrain;
+   * a new terrain resets the table to rock.
+   */
+  setSurface(row: number, kp: number, cp: number, friction: number, bearing: number, maxDepth: number): number {
+    return this.#push(CMD_SET_SURFACE, row, 0, [kp, cp, friction, bearing, maxDepth]);
+  }
+
+  /**
+   * Sets the material id (0 to 7) of up to 96 terrain cells from cell `start` (cell `i + j·(nx−1)`).
+   * The ids travel as base-8 digits, 16 to a number, least significant first.
+   */
+  surfaceCells(start: number, ids: readonly number[]): number {
+    const f: number[] = [];
+    for (let k = 0; k < ids.length; k++) {
+      const n = k >> 4;
+      if (f.length <= n) f.push(0);
+      const id = ids[k]!;
+      if (!Number.isInteger(id) || id < 0 || id >= MAX_MATERIALS) throw new RangeError(`material id ${id} is not 0 to ${MAX_MATERIALS - 1}`);
+      // Exact: every partial sum is a whole number below 2^48.
+      f[n]! += id * 8 ** (k & 15);
+    }
+    return this.#push(CMD_SURFACE_CELLS, start, ids.length, f);
+  }
+
+  /** Every cell's material id as records of 96, in index order. */
+  allSurfaceCells(ids: ArrayLike<number>): void {
+    for (let i = 0; i < ids.length; i += CELLS_PER_RECORD) {
+      this.surfaceCells(i, Array.from({ length: Math.min(CELLS_PER_RECORD, ids.length - i) }, (_, k) => ids[i + k]!));
+    }
   }
 
   /** The whole height array as records of six (the last may be shorter), in index order. */

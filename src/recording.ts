@@ -21,7 +21,7 @@ import { ABI_VERSION, type ApplyResult } from './core.ts';
 import { World } from './world.ts';
 
 export const FORMAT_VERSION = 1;
-/** The oldest core ABI whose recordings still replay (2: before the terrain commands; 3 to 14 also read). */
+/** The oldest core ABI whose recordings still replay (2: before the terrain commands; 3 to 15 also read). */
 export const MIN_READABLE_ABI = 2;
 const MAGIC = [0x52, 0x43, 0x52, 0x44]; // "RCRD"
 const HEADER_BYTES = 40;
@@ -234,7 +234,7 @@ export function decodeRecording(bytes: Uint8Array): Recording {
   // the break command (kind 18), two event kinds and a hash section that exists only once a split
   // has happened. ABI 11 added the air command (kind 19), the never-sleep segment flag and a hash
   // section that exists only once the air command has run. ABI 12 added the aero element commands
-  // (kinds 20 to 22) and a hash section that exists only once an element exists. ABI 13 added the plate kind and the deflection command (kind 23). ABI 14 added only the aero element readers. An older list still means the same commands; only its end hash can move, and only
+  // (kinds 20 to 22) and a hash section that exists only once an element exists. ABI 13 added the plate kind and the deflection command (kind 23). ABI 14 added only the aero element readers. ABI 15 added the surface commands (kinds 24 and 25) and a hash section that exists only once one has run. An older list still means the same commands; only its end hash can move, and only
   // where a beam broke in a world with segments (the rigid hop, re-recorded on purpose in 5.10).
   if (abi < MIN_READABLE_ABI || abi > ABI_VERSION) {
     throw new Error(`recorded with core ABI ${abi}, this build reads ABI ${MIN_READABLE_ABI} to ${ABI_VERSION}`);

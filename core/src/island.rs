@@ -8,6 +8,7 @@ use crate::body::{SpinForm, NO_BODY};
 use crate::joint::JointSpec;
 use crate::maths::{Quat, Sym3};
 use crate::real::{Real, Vec3};
+use crate::terrain::MAX_MATERIALS;
 use crate::world::{World, NODE_ALIVE};
 
 #[derive(Default, Debug, PartialEq)]
@@ -47,13 +48,20 @@ pub struct Island {
     pub contact_node: Vec<u32>,
     pub contact_normal: Vec<Vec3>,
     pub contact_offset: Vec<Real>,
+    /// The material under each node contact at the step's start (plan 007, phase 7.1).
+    pub contact_material: Vec<u8>,
     // Beam-midpoint ground contacts (phase 3.3): packed beam index in ascending order, and the
     // plane under the beam's midpoint at the step's start.
     pub beam_contact: Vec<u32>,
     pub beam_contact_normal: Vec<Vec3>,
     pub beam_contact_offset: Vec<Real>,
-    /// The ground's friction coefficient `μ` for this step's contacts.
-    pub friction: Real,
+    pub beam_contact_material: Vec<u8>,
+    /// The surface table this step's contacts read, by material id (phase 7.1): `k_p` (zero for a
+    /// hard row: rock, or a row never written), `c_p`, and the friction coefficient `μ` (the
+    /// terrain's own on a hard row).
+    pub mat_stiffness: [Real; MAX_MATERIALS],
+    pub mat_damping: [Real; MAX_MATERIALS],
+    pub mat_friction: [Real; MAX_MATERIALS],
     // Per packed body (phase 5.3), ascending slot. Velocities world frame, inertia body frame.
     pub body_world: Vec<u32>,
     pub body_centre: Vec<Vec3>,
