@@ -15,10 +15,12 @@
 import { CommandBatch } from '../src/commands.ts';
 import { Core, EVENT_BREAK, EVENT_YIELD, type BodyView, type SegmentView, type VesselView } from '../src/core.ts';
 import {
+  CIRCUIT_STEPS,
   craftCentre,
   followStep,
   GALLERY_PARTS,
   galleryCraft,
+  PULL_STEPS,
   readout,
   scenarioFor,
   slowFactor,
@@ -45,6 +47,7 @@ import {
   vesselCount,
   type SegmentMode,
 } from '../src/segment-view.ts';
+import { arrowLines, arrowScale, elementArrows, flightState, isPlaneKey, planeStatus, vesselBeamColours } from '../src/plane-page.ts';
 import { decodeRecording, encodeRecording, Player, Recorder, type Recording } from '../src/recording.ts';
 import type { Terrain } from '../src/terrain.ts';
 import { World, type Snapshot } from '../src/world.ts';
@@ -72,6 +75,10 @@ const flyBtn = $<HTMLButtonElement>('fly');
 const hopBtn = $<HTMLButtonElement>('hop');
 const rocketBtn = $<HTMLButtonElement>('rocket');
 const roverBtn = $<HTMLButtonElement>('rover');
+const planeBtn = $<HTMLButtonElement>('plane');
+const circuitBtn = $<HTMLButtonElement>('circuit');
+const pullBtn = $<HTMLButtonElement>('pull');
+const arrowsBox = $<HTMLInputElement>('arrows');
 const sleepBox = $<HTMLInputElement>('sleep');
 const stateBox = $<HTMLInputElement>('state');
 const stateLegend = $('state-legend');
@@ -170,6 +177,8 @@ let craftText = '';
 let craftName = 'hopper.craft.json';
 /** The tall rocket's craft file text. */
 let rocketText = '';
+/** The reference plane's craft file text (the plane, circuit and hard-pull scenarios). */
+let planeText = '';
 let dropSpeed = 7;
 /** What the last started scenario was, for Restart. */
 let lastStart: { kind: ScenarioKind; until: number } = { kind: 'fly', until: -1 };
@@ -230,7 +239,12 @@ function drawRun(r: Run): void {
     positions = r.drawn;
   }
   const state = stateBox.checked && r.seg !== null;
-  stage.drawSnapshot(r.snap, positions, state ? r.beamRgb : null);
+  const byVessel = !state && r.scenario.plane !== undefined && r.vesselCount > 1;
+  stage.drawSnapshot(r.snap, positions, state || byVessel ? r.beamRgb : null);
+  const plane = r.scenario.plane;
+  if (plane && arrowsBox.checked && !r.player) {
+    stage.drawArrows(arrowLines(elementArrows(plane.flight, positions, r.world.aero()), arrowScale(plane.flight.mass)));
+  } else stage.drawArrows(null);
   stage.drawPanels(positions);
   if (state && r.bodies && r.vessels) {
     stage.drawBoxes('body', bodyBoxes(r.bodies, positions).boxes);
@@ -252,13 +266,14 @@ function refreshState(r: Run): void {
   r.vesselCount = vesselCount(r.vessels);
   r.rootNodes = rootVesselNodes(r.vessels);
   if (stateBox.checked) beamModeColours(r.snap.beams.ends, r.seg.nodeSegment, r.modes, r.beamRgb);
+  else if (r.scenario.plane && r.vesselCount > 1) vesselBeamColours(r.snap.beams.ends, r.vessels, r.scenario.plane.flight.marks.nose, r.beamRgb);
 }
 
 /** Where the camera starts: back and up from the craft, looking at it. */
 function resetView(): void {
   if (!run) return;
   const c = craftCentre(run.craft, run.snap.positions);
-  const o: [number, number, number] = run.kind === 'part' ? [5, 3, 7] : run.kind === 'rocket' ? [20, 8, 26] : run.kind === 'rover' ? [5, 2, 7] : [10, 5, 13];
+  const o: [number, number, number] = run.kind === 'part' ? [5, 3, 7] : run.kind === 'rocket' ? [20, 8, 26] : run.kind === 'rover' ? [5, 2, 7] : run.scenario.plane ? [-16, 6, -24] : [10, 5, 13];
   stage.setView([c[0] + o[0], c[1] + o[1], c[2] + o[2]], c);
 }
 
@@ -352,7 +367,7 @@ function currentSpot(): Spot {
 function startScenario(kind: ScenarioKind, until = -1): void {
   let scenario: Scenario;
   try {
-    scenario = scenarioFor(kind, craftText, { spot: currentSpot(), speed: dropSpeed, part: partSel.value, sleeping: sleepBox.checked, rocketText });
+    scenario = scenarioFor(kind, craftText, { spot: currentSpot(), speed: dropSpeed, part: partSel.value, sleeping: sleepBox.checked, rocketText, planeText });
   } catch (e) {
     message = `Could not start ${kind}: ${e instanceof Error ? e.message : String(e)}`;
     return;
@@ -366,6 +381,7 @@ function startScenario(kind: ScenarioKind, until = -1): void {
     world.free();
     return;
   }
+  scenario.bind?.(world);
   lastStart = { kind, until };
   builder.leave();
   openRun(world, kind, scenario, recorder, null, '', 0, until);
@@ -470,6 +486,8 @@ function singleStep(): void {
 
 /** A key or button asks for a throttle; it reaches the core as a recorded command on the next step. */
 function pressThrottle(key: string): boolean {
+  const flown = run?.scenario.plane?.keyboard;
+  if (flown && run && !run.player) return flown.down(key === 'ArrowUp' ? '=' : key === 'ArrowDown' ? '-' : key);
   const next = run ? throttleKey(run.wanted, key) : null;
   if (!run || next === null) return false;
   if (run.kind !== 'fly' || run.player) {
@@ -547,11 +565,14 @@ function syncButtons(): void {
   pauseBtn.disabled = run === null;
   pauseBtn.textContent = run && !run.playing ? 'Resume' : 'Pause';
   stepBtn.disabled = run === null || run.playing || replayDone(run);
-  const hand = run !== null && run.kind === 'fly' && run.player === null;
+  const hand = run !== null && (run.kind === 'fly' || run.scenario.plane?.keyboard != null) && run.player === null;
   for (const b of [tDownBtn, tUpBtn, tFullBtn, tCutBtn]) b.disabled = !hand;
   flyBtn.classList.toggle('on', run?.kind === 'fly' && run.player === null);
   rocketBtn.classList.toggle('on', run?.kind === 'rocket');
   roverBtn.classList.toggle('on', run?.kind === 'rover');
+  planeBtn.classList.toggle('on', run?.kind === 'plane');
+  circuitBtn.classList.toggle('on', run?.kind === 'circuit');
+  pullBtn.classList.toggle('on', run?.kind === 'pull');
   sleepBox.disabled = run === null || run.player !== null || run.scenario.flight.segmentOf === null;
   hopBtn.classList.toggle('on', run?.kind === 'hop');
   for (const b of dropBtns) b.classList.toggle('on', run?.kind === 'drop' && Number(b.dataset.speed) === dropSpeed);
@@ -578,7 +599,11 @@ function updateText(): void {
   }
   const r = run.read;
   const lines: string[] = [];
-  if (run.kind === 'fly' && !run.player) {
+  const pk = run.scenario.plane?.keyboard;
+  if (pk && !run.player) {
+    const tenth = Math.round(pk.throttle * 10);
+    lines.push(`throttle ${'█'.repeat(tenth)}${'░'.repeat(10 - tenth)} ${Math.round(pk.throttle * 100)}%`);
+  } else if (run.kind === 'fly' && !run.player) {
     const pct = Math.round(run.wanted * 100);
     lines.push(`throttle ${'█'.repeat(Math.round(run.wanted * 10))}${'░'.repeat(10 - Math.round(run.wanted * 10))} ${pct}%`);
   } else if (run.scenario.script) {
@@ -612,9 +637,19 @@ function updateText(): void {
           : ' · matching the recording so far'
     : '';
   const of = p ? ` of ${run.total} (${run.label})` : '';
+  const pl = run.scenario.plane;
+  let planeLine = '';
+  if (pl && !run.player) {
+    const st = planeStatus(run.world, pl.flight, pl.meter.n);
+    const fs = flightState(st);
+    planeLine =
+      ` · airspeed ${st.airspeed.toFixed(1)} m/s · angle of attack ${st.alpha.toFixed(1)}° · dynamic pressure ${st.q.toFixed(0)} Pa · load ${st.load.toFixed(2)} g · ` +
+      (st.flying === 0 || fs.includes('stall') ? `<span class="warn">${fs}</span>` : fs) +
+      (st.vessels > 1 ? ` · <span class="warn">${st.vessels} vessels</span>` : '');
+  }
   const what = builder.building ? 'assembling' : run.kind === 'part' ? `part ${partSel.value}` : run.kind === 'drop' ? `drop ${dropSpeed} m/s at ${currentSpot().name}` : run.kind;
   statusEl.innerHTML =
-    `<b>${state}</b> · ${p ? 'replay' : what} · step ${run.step}${of} (${(run.step * STEP_SECONDS).toFixed(2)} s) · ${run.substeps} substeps · ` +
+    `<b>${state}</b> · ${p ? 'replay' : what} · step ${run.step}${of} (${(run.step * STEP_SECONDS).toFixed(2)} s)${planeLine} · ${run.substeps} substeps · ` +
     (run.coreSteps > 0 ? `core ${(run.coreMs / run.coreSteps).toFixed(2)} ms/step (worst ${run.coreMsMax.toFixed(2)}) · ` : '') +
     stateText(run) +
     `${run.world.nodeCount} nodes, ${run.world.beamCount} beams · hash ${hex(run.world.stateHash)} · ${rendererName}${check}` +
@@ -704,12 +739,16 @@ async function main(): Promise<void> {
   const params = new URLSearchParams(location.search);
   const sceneParam = params.get('scene');
   const kind: ScenarioKind =
-    sceneParam === 'hop' || sceneParam === 'drop' || sceneParam === 'part' || sceneParam === 'rocket' || sceneParam === 'rover' ? sceneParam : 'fly';
+    sceneParam === 'hop' || sceneParam === 'drop' || sceneParam === 'part' || sceneParam === 'rocket' || sceneParam === 'rover' || sceneParam === 'plane' || sceneParam === 'circuit' || sceneParam === 'pull' ? sceneParam : 'fly';
   const rocketRes = await fetch('./tall-rocket.craft.json');
   if (rocketRes.ok) rocketText = await rocketRes.text();
   rocketBtn.disabled = rocketText === '';
+  const planeRes = await fetch('./plane.craft.json');
+  if (planeRes.ok) planeText = await planeRes.text();
+  for (const b of [planeBtn, circuitBtn, pullBtn]) b.disabled = planeText === '';
   if (params.get('sleep') === '0') sleepBox.checked = false;
   if (params.get('view') === 'state') stateBox.checked = true;
+  if (params.get('arrows') === '1') arrowsBox.checked = true;
   syncLegend();
   const speedParam = Number(params.get('drop'));
   if (speedParam > 0) dropSpeed = speedParam;
@@ -739,6 +778,10 @@ async function main(): Promise<void> {
   hopBtn.addEventListener('click', () => startScenario('hop', HOP_STEPS));
   rocketBtn.addEventListener('click', () => startScenario('rocket'));
   roverBtn.addEventListener('click', () => startScenario('rover'));
+  planeBtn.addEventListener('click', () => startScenario('plane'));
+  circuitBtn.addEventListener('click', () => startScenario('circuit', CIRCUIT_STEPS));
+  pullBtn.addEventListener('click', () => startScenario('pull', PULL_STEPS));
+  arrowsBox.addEventListener('change', () => run && drawRun(run));
   sleepBox.addEventListener('change', () => {
     if (run && run.player === null) run.sleepAsk = sleepBox.checked;
   });
@@ -802,6 +845,11 @@ async function main(): Promise<void> {
   window.addEventListener('keydown', (e) => {
     if (e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (run && !run.player && run.scenario.plane?.keyboard && isPlaneKey(e.key)) {
+      run.scenario.plane.keyboard.down(e.key);
+      e.preventDefault();
+      return;
+    }
     if (e.key === ' ') {
       if (e.target instanceof HTMLButtonElement) return; // the button's own click does it
       e.preventDefault();
@@ -810,6 +858,8 @@ async function main(): Promise<void> {
     else if (e.key === 'r') startScenario(lastStart.kind, lastStart.until);
     else if (pressThrottle(e.key)) e.preventDefault();
   });
+  window.addEventListener('keyup', (e) => run?.scenario.plane?.keyboard?.up(e.key));
+  window.addEventListener('blur', () => run?.scenario.plane?.keyboard?.release());
 
   stage.resize();
   const buildParam = params.get('build');
@@ -820,7 +870,7 @@ async function main(): Promise<void> {
     if (buildParam === 'hopper') void builder.demo();
   } else if (params.get('replay') === 'sample') await replaySample(steps === null ? -1 : Math.max(0, Number(steps) | 0));
   else {
-    const until = steps !== null ? Math.max(0, Number(steps) | 0) : kind === 'hop' ? HOP_STEPS : kind === 'part' ? 0 : -1;
+    const until = steps !== null ? Math.max(0, Number(steps) | 0) : kind === 'hop' ? HOP_STEPS : kind === 'part' ? 0 : kind === 'circuit' ? CIRCUIT_STEPS : kind === 'pull' ? PULL_STEPS : -1;
     if (kind === 'part' && partSel.value === '') partSel.value = GALLERY_PARTS[0]!.type;
     startScenario(kind, until);
     // Test hook: run straight to the step in one go (no frames), so a headless run with slow software rendering gets there.

@@ -167,6 +167,11 @@ pub struct World {
     pub air: crate::aero::Air,
     /// The aero elements (phase 6.2). In the state hash once one exists.
     pub aero_el: crate::aero::Elements,
+    /// What each aero element pushed with in the last step, newtons, and the air velocity it saw,
+    /// m/s (plan 006, phase 6.12): one entry per element, zero for an inert one. Read-only output
+    /// for the host's lift and drag arrows; in no hash and read by nothing in the step.
+    pub aero_force: Vec<Vec3>,
+    pub aero_flow: Vec<Vec3>,
 }
 
 impl Default for World {
@@ -247,6 +252,8 @@ impl Default for World {
             vessel: crate::vessel::Vessel::default(),
             air: crate::aero::Air::default(),
             aero_el: crate::aero::Elements::default(),
+            aero_force: Vec::new(),
+            aero_flow: Vec::new(),
         }
     }
 }

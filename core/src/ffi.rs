@@ -42,10 +42,11 @@ use crate::world::{BeamSpec, World};
 /// segment flag never-sleep (bit 1), and puts the air settings in both hashes (only once the
 /// command has run). 12 added the aero elements (command kinds 20 to 22, `CMD_ADD_AERO_ELEMENT`,
 /// `CMD_ADD_AERO_NODE`, `CMD_SET_AERO_FRAME`) and puts them in both hashes (only once an element
-/// exists). 13 added the plate element kind (3) and `CMD_SET_AERO_DEFLECTION` (kind 23). Nothing
-/// else changed, so a recording made at ABI 2 to 12 still
+/// exists). 13 added the plate element kind (3) and `CMD_SET_AERO_DEFLECTION` (kind 23). 14 added
+/// the readers of each aero element's last force and airflow (`rc_aero_*`), which touch neither
+/// hash nor any command. Nothing else changed, so a recording made at ABI 2 to 14 still
 /// means the same thing and replays (`src/recording.ts`).
-pub const ABI_VERSION: u32 = 13;
+pub const ABI_VERSION: u32 = 14;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -702,6 +703,34 @@ pub unsafe extern "C" fn rc_est_seam_measured_ptr(h: *const Host) -> *const Real
 #[no_mangle]
 pub unsafe extern "C" fn rc_est_segment_ratio_ptr(h: *const Host) -> *const Real {
     (*h).world.est.seg_ratio.as_ptr()
+}
+
+/// Aero elements (the length of `rc_aero_force_ptr` and `rc_aero_flow_ptr`, three `Real` each), as
+/// of the last step with air on; zero before any element exists.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_aero_count(h: *const Host) -> u32 {
+    (*h).world.aero_force.len() as u32
+}
+
+/// Per aero element: the force it applied in the last step, newtons (zero when inert).
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_aero_force_ptr(h: *const Host) -> *const Vec3 {
+    (*h).world.aero_force.as_ptr()
+}
+
+/// Per aero element: the air velocity relative to it in the last step, m/s (zero when inert).
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_aero_flow_ptr(h: *const Host) -> *const Vec3 {
+    (*h).world.aero_flow.as_ptr()
 }
 
 /// Segments the sleep state covers (phase 5.8): the segment count once sleeping was switched on

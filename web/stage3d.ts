@@ -44,6 +44,8 @@ import type { Snapshot } from '../src/world.ts';
 
 /** Most boxes one outline layer draws (bodies, or vessels); more are not drawn. */
 const MAX_BOXES = 64;
+/** Line segments the arrow layer holds (three per arrow: shaft and two barbs). */
+const MAX_ARROW_SEGMENTS = 4096;
 /** The 12 edges of a box, as pairs of corner numbers (bit 0 is x, bit 1 y, bit 2 z). */
 const BOX_EDGES: readonly (readonly [number, number])[] = [
   [0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7],
@@ -79,6 +81,8 @@ export class Stage {
   /** Outline layers of the segment-state view: boxes round rigid bodies and round vessels. */
   bodyLines: LineSegments | null = null;
   vesselLines: LineSegments | null = null;
+  /** The lift and drag arrows of the plane view. */
+  arrowLines: LineSegments | null = null;
 
   readonly #place = newPlacement();
   readonly #m = new Matrix4();
@@ -265,6 +269,36 @@ export class Stage {
     l.visible = n > 0;
   }
 
+  /**
+   * Draws the lift and drag arrows (plan 006, phase 6.12) as vertex-coloured line segments, making the
+   * layer on first use; null or an empty list hides it. Positions and colours are the ArrowLines of plane-page.
+   */
+  drawArrows(lines: { positions: Float32Array; colours: Float32Array; count: number } | null): void {
+    let l = this.arrowLines;
+    if (!l) {
+      if (lines === null || lines.count === 0) return;
+      const g = new BufferGeometry();
+      g.setAttribute('position', new BufferAttribute(new Float32Array(MAX_ARROW_SEGMENTS * 6), 3));
+      g.setAttribute('color', new BufferAttribute(new Float32Array(MAX_ARROW_SEGMENTS * 6), 3));
+      g.setDrawRange(0, 0);
+      l = new LineSegments(g, new LineBasicMaterial({ vertexColors: true }));
+      l.frustumCulled = false;
+      this.scene.add(l);
+      this.arrowLines = l;
+    }
+    const n = lines === null ? 0 : Math.min(MAX_ARROW_SEGMENTS, lines.count);
+    if (lines !== null && n > 0) {
+      const p = l.geometry.getAttribute('position') as BufferAttribute;
+      const c = l.geometry.getAttribute('color') as BufferAttribute;
+      (p.array as Float32Array).set(lines.positions.subarray(0, n * 6));
+      (c.array as Float32Array).set(lines.colours.subarray(0, n * 6));
+      p.needsUpdate = true;
+      c.needsUpdate = true;
+    }
+    l.geometry.setDrawRange(0, n * 2);
+    l.visible = n > 0;
+  }
+
   /** Hides both outline layers. */
   hideBoxes(): void {
     if (this.bodyLines) this.bodyLines.visible = false;
@@ -281,6 +315,11 @@ export class Stage {
     }
     this.bodyLines = null;
     this.vesselLines = null;
+    if (this.arrowLines) {
+      this.scene.remove(this.arrowLines);
+      this.arrowLines.geometry.dispose();
+      this.arrowLines = null;
+    }
     this.#dispose(this.beamMesh);
     this.#dispose(this.nodeMesh);
     this.#dispose(this.panelMesh);

@@ -66,6 +66,9 @@
     <button id="fly" title="The hopper on the pad: fly it with the throttle keys">Hopper</button>
     <button id="rocket" title="The tall rocket on its clamp: thrust, a knock at 20 s, engine cut">Tall rocket</button>
     <button id="rover" title="The test rover driving over a flat field">Test rover</button>
+    <button id="plane" title="The reference plane in the air at 70 m/s: fly it with the keys">Plane</button>
+    <button id="circuit" title="The plane flies the scripted circuit: four 90 degree turns (100 s)">Circuit</button>
+    <button id="pull" title="The plane at 180 m/s in a hard pull: the wing comes off (10 s)">Hard pull</button>
     <label title="Rigid segments that rest go to sleep. Changing it mid-run is recorded (CMD_SET_SLEEPING)"><input type="checkbox" id="sleep" checked> sleeping</label>
     <button id="hop" title="The scripted hop: lift off, drift 7 m, cut the engine, hard landing (22 s)">Scripted hop</button>
   </div>
@@ -114,6 +117,7 @@
     <label><input type="checkbox" id="nodes"> nodes</label>
     <label><input type="checkbox" id="stress" checked> stress colours</label>
     <label title="Colour each segment live, asleep or never-live rigid, with boxes round rigid bodies and vessels"><input type="checkbox" id="state"> segment state</label>
+    <label title="The plane's lift (blue) and drag (red) on each aero element, from the core's own forces"><input type="checkbox" id="arrows"> lift and drag</label>
     <label><input type="checkbox" id="follow" checked> follow</label>
     <button id="reset-view" title="Back to the starting view">Reset view</button>
   </div>
@@ -151,7 +155,7 @@
       <button id="b-clear" title="Start again with nothing">Clear</button>
     </div>
   </div>
-  <div id="hint">Throttle: ↑/w up, ↓/s down, z full, x cut. Space pauses, . steps once, r restarts. Drag to orbit, wheel to zoom.</div>
+  <div id="hint">Throttle: ↑/w up, ↓/s down, z full, x cut. Plane: ↓/s pull up, ↑/w push down, ←/a and →/d roll, q/e rudder, = and − throttle, z full, x cut. Space pauses, . steps once, r restarts. Drag to orbit, wheel to zoom.</div>
   <div id="legend">
    <div id="state-legend" style="display:none">
     <div><span class="swatch" style="background:#ff8c32"></span>live (simulated, carries stress)</div>

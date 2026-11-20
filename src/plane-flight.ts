@@ -85,6 +85,8 @@ export interface PlaneFlight {
   speed: number;
   controls: ControlStrip[];
   thrusterCount: number;
+  /** The core's segment number for each craft segment (the page reads segments, sleep and vessels with it). */
+  segmentOf: number[] | null;
   mass: number;
   /** Nodes that give the attitude: the nose tip, the engine's aft end, the two wing tips. */
   marks: { nose: number; tail: number; left: number; right: number };
@@ -202,7 +204,7 @@ export function preparePlaneFlight(craftText: string, options: PlaneOptions = {}
   });
   const craft = { ...loaded.craft, nodes };
   const setup = new CommandBatch();
-  compileCraft(setup, craft, { segments: true, rigid: true, aero: true });
+  const segmentOf = compileCraft(setup, craft, { segments: true, rigid: true, aero: true });
   if (options.sleeping ?? true) setup.setSleeping(true);
   const controls = controlStrips(craft);
   setControls(setup, controls, trim, {});
@@ -212,7 +214,7 @@ export function preparePlaneFlight(craftText: string, options: PlaneOptions = {}
     mass += n.mass;
     setup.addForce(i, 0, n.mass * GRAVITY, (n.mass * speed) / DT);
   }
-  return { loaded, craft, setup, trim, speed, controls, thrusterCount: craft.thrusters.length, mass, marks: marksOf(loaded.craft) };
+  return { loaded, craft, setup, trim, speed, controls, thrusterCount: craft.thrusters.length, segmentOf, mass, marks: marksOf(loaded.craft) };
 }
 
 function marksOf(craft: LoadedCraft['craft']): PlaneFlight['marks'] {

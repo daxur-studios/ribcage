@@ -10,7 +10,7 @@
 import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
 
 /** The ABI version this loader was written for (`ABI_VERSION` in core/src/ffi.rs). */
-export const ABI_VERSION = 13;
+export const ABI_VERSION = 14;
 
 /** A host pointer inside the core (an integer to JavaScript). */
 export type HostPtr = number;
@@ -85,6 +85,9 @@ interface Exports {
   rc_est_seam_ratio_ptr(h: number): number;
   rc_est_seam_measured_ptr(h: number): number;
   rc_est_segment_ratio_ptr(h: number): number;
+  rc_aero_count(h: number): number;
+  rc_aero_force_ptr(h: number): number;
+  rc_aero_flow_ptr(h: number): number;
   rc_sleep_segment_count(h: number): number;
   rc_sleep_asleep_ptr(h: number): number;
   rc_sleep_ratio_ptr(h: number): number;
@@ -141,6 +144,16 @@ export interface JointView {
   torque: Float64Array;
   /** Largest drive torque magnitude over the step's substeps; never above the cap. */
   peak: Float64Array;
+}
+
+/**
+ * What each aero element did in the last step (plan 006, phase 6.12), as copies: per element the
+ * force it applied (newtons) and the air velocity relative to it (m/s), three numbers each; zero
+ * for an inert element. Read-only: it changes no hash.
+ */
+export interface AeroView {
+  force: Float64Array;
+  flow: Float64Array;
 }
 
 /**
@@ -483,6 +496,17 @@ export class Core {
   /** Switches the stress estimate on or off. Not a command: recordings do not hold it. */
   setEstimate(h: HostPtr, on: boolean): void {
     this.#x.rc_set_estimate(h, on ? 1 : 0);
+  }
+
+  /** What each aero element did in the last step, as copies. */
+  aero(h: HostPtr): AeroView {
+    const x = this.#x;
+    const n = x.rc_aero_count(h);
+    const mem = x.memory.buffer;
+    return {
+      force: new Float64Array(mem, x.rc_aero_force_ptr(h), n * 3).slice(),
+      flow: new Float64Array(mem, x.rc_aero_flow_ptr(h), n * 3).slice(),
+    };
   }
 
   /** The stress estimate after the last step, as copies. */

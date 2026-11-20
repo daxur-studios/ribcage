@@ -6,7 +6,7 @@
  * in the page.
  */
 
-import type { ApplyResult, BeamView, BodyView, CoreEvent, EstimateView, HostPtr, JointView, SegmentProps, SegmentView, SleepView, VesselProps, VesselView } from './core.ts';
+import type { AeroView, ApplyResult, BeamView, BodyView, CoreEvent, EstimateView, HostPtr, JointView, SegmentProps, SegmentView, SleepView, VesselProps, VesselView } from './core.ts';
 import { Core } from './core.ts';
 import type { CommandBatch } from './commands.ts';
 
@@ -73,6 +73,11 @@ export class World {
   /** Switches the stress estimate on or off (read-only; changes no hash, not recorded). */
   setEstimate(on: boolean): void {
     this.#core.setEstimate(this.#h, on);
+  }
+
+  /** What each aero element did in the last step (empty before any element exists). */
+  aero(): AeroView {
+    return this.#core.aero(this.#h);
   }
 
   /** The stress estimate after the last step (empty when off). */

@@ -426,6 +426,10 @@ impl World {
 /// bodies"), so the pass reads `vel` as it is.
 pub fn apply_aero(world: &mut World) {
     let count = world.aero_el.kind.len();
+    world.aero_force.clear();
+    world.aero_force.resize(count, Vec3::ZERO);
+    world.aero_flow.clear();
+    world.aero_flow.resize(count, Vec3::ZERO);
     if count == 0 {
         return;
     }
@@ -487,6 +491,8 @@ pub fn apply_aero(world: &mut World) {
             if !f.is_finite() {
                 continue;
             }
+            world.aero_force[e] = f;
+            world.aero_flow[e] = u;
             for k in s..s + n {
                 let (i, w) = (world.aero_el.node[k], world.aero_el.weight[k]);
                 world.add_env_force(i, f * (w / wsum));
@@ -531,6 +537,8 @@ pub fn apply_aero(world: &mut World) {
             if !f.is_finite() {
                 continue;
             }
+            world.aero_force[e] = f;
+            world.aero_flow[e] = u;
             for k in s..s + n {
                 let (i, w) = (world.aero_el.node[k], world.aero_el.weight[k]);
                 world.add_env_force(i, f * (w / wsum));
@@ -558,6 +566,8 @@ pub fn apply_aero(world: &mut World) {
         if !f.is_finite() {
             continue;
         }
+        world.aero_force[e] = f;
+        world.aero_flow[e] = u;
         for k in s..s + n {
             let (i, w) = (world.aero_el.node[k], world.aero_el.weight[k]);
             world.add_env_force(i, f * (w / wsum));

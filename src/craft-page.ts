@@ -16,6 +16,11 @@ import type { Craft } from './parts/assemble.ts';
 import type { LoadedCraft } from './parts/craft-file.ts';
 import { saveCraft, type CraftPartSpec } from './parts/craft-file.ts';
 import { compileRover, driveRover, rover, type RoverParams } from './parts/rover.ts';
+import { CircuitPilot, preparePlaneFlight, type PlaneFlight } from './plane-flight.ts';
+import { LoadPilot, pullSchedule, trimAt } from './plane-load.ts';
+import { LoadMeter, PlaneKeyboard } from './plane-page.ts';
+import { loadCraft } from './parts/craft-file.ts';
+import type { World } from './world.ts';
 import { prepareTallRocket, tallRocketCommands } from './tall-rocket.ts';
 import { compileTerrain, landingField, type Terrain } from './terrain.ts';
 
@@ -157,7 +162,7 @@ export function craftCentre(craft: LoadedCraft['craft'], positions: ArrayLike<nu
 
 // ---- scenarios -----------------------------------------------------------------------------
 
-export type ScenarioKind = 'fly' | 'hop' | 'drop' | 'part' | 'rocket' | 'rover';
+export type ScenarioKind = 'fly' | 'hop' | 'drop' | 'part' | 'rocket' | 'rover' | 'plane' | 'circuit' | 'pull';
 
 /**
  * What the page starts: a flight, and the commands a script adds on each step (none for hand flying).
@@ -171,6 +176,10 @@ export interface Scenario {
   script: ((batch: CommandBatch, step: number) => void) | null;
   /** Steps the scenario runs for before holding, or `null` for no end. */
   steps: number | null;
+  /** Hands the scenario the world it will run in (the plane's pilots look at it); the page calls it once the world is made. */
+  bind?: (world: World) => void;
+  /** The plane kinds: the flight, the keyboard (hand flying only) and the load meter the status line reads. */
+  plane?: { flight: PlaneFlight; keyboard: PlaneKeyboard | null; meter: LoadMeter };
 }
 
 export interface ScenarioOptions {
@@ -183,6 +192,8 @@ export interface ScenarioOptions {
   sleeping?: boolean;
   /** The tall rocket's craft file text (for `rocket`). */
   rocketText?: string;
+  /** The reference plane's craft file text (for `plane`, `circuit` and `pull`). */
+  planeText?: string;
 }
 
 /** The test rover of phase 5.6: a truss on four rotor-driven wheels, set down on the landing field's pad. */
@@ -222,6 +233,69 @@ function roverScenario(sleeping: boolean): Scenario {
       if (step === ROVER_DRIVE_TO) driveRover(batch, r, 0, ROVER_CAP);
     },
     steps: null,
+  };
+}
+
+/** Steps of the scripted circuit (the pilot is done at step 6000) and of the hard pull (it breaks at 226, splits by 325). */
+export const CIRCUIT_STEPS = 5999;
+export const PULL_STEPS = 600;
+
+/**
+ * The plane kinds (plan 006, phase 6.12). The air start is a free flight with no terrain in the core
+ * (the committed hashes depend on that), so the landing field is only the page's backdrop. The
+ * script appends what the keyboard or the pilot asks for before each step; the page's step is 0-based
+ * and the plane's helpers are 1-based "before the step", hence `step + 1`.
+ */
+function planeScenario(kind: 'plane' | 'circuit' | 'pull', text: string, sleeping: boolean): Scenario {
+  const hard = kind === 'pull';
+  const pf = preparePlaneFlight(text, hard ? { speed: 180, trim: trimAt(loadCraft(text).craft, 180), sleeping } : { sleeping });
+  const flight: Flight = { loaded: pf.loaded, field: landingField(), setup: pf.setup, thrusterCount: pf.thrusterCount, segmentOf: pf.segmentOf };
+  const meter = new LoadMeter(pf);
+  let world: World | null = null;
+  const bind = (w: World): void => {
+    world = w;
+  };
+  if (kind === 'plane') {
+    const keyboard = new PlaneKeyboard(pf);
+    return {
+      kind,
+      flight,
+      script: (batch, step) => {
+        if (world) meter.look(world, step + 1);
+        keyboard.commands(batch, step + 1);
+      },
+      steps: null,
+      bind,
+      plane: { flight: pf, keyboard, meter },
+    };
+  }
+  if (kind === 'circuit') {
+    const pilot = new CircuitPilot(pf);
+    return {
+      kind,
+      flight,
+      script: (batch, step) => {
+        if (!world) return;
+        meter.look(world, step + 1);
+        pilot.commands(batch, world, step + 1);
+      },
+      steps: CIRCUIT_STEPS,
+      bind,
+      plane: { flight: pf, keyboard: null, meter },
+    };
+  }
+  const pilot = new LoadPilot(pf, pullSchedule(120, 6, 10));
+  return {
+    kind,
+    flight,
+    script: (batch, step) => {
+      if (!world) return;
+      meter.look(world, step + 1);
+      pilot.commands(batch, world, step + 1);
+    },
+    steps: PULL_STEPS,
+    bind,
+    plane: { flight: pf, keyboard: null, meter },
   };
 }
 
@@ -272,6 +346,10 @@ export function scenarioFor(kind: ScenarioKind, craftText: string, opts: Scenari
     }
     case 'rover':
       return roverScenario(sleeping);
+    case 'plane':
+    case 'circuit':
+    case 'pull':
+      return planeScenario(kind, opts.planeText ?? craftText, sleeping);
     case 'hop': {
       const hop = prepareHop(craftText, { sleeping });
       return { kind, flight: hop.flight, script: (batch, step) => hopCommands(batch, hop, step), steps: null };

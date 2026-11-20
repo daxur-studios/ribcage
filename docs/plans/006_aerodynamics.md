@@ -112,7 +112,7 @@ Roadmap checks (a quarter of the milestone each): "parts declare aero elements .
   Done when: the snap and the survivable turn are both tests.
   Demo: skip (shown in 6.12).
 
-- [ ] **6.12 Air on the page.** Build with: Sonnet.
+- [x] **6.12 Air on the page.** Build with: Sonnet.
   Craft page: the plane selectable, keyboard controls recorded as deflection and throttle commands, lift and drag arrows per element (a view mode), airspeed, angle of attack, dynamic pressure, load factor and in-flight state in the status line, the split wing shown as a vessel.
   **Test:** in Node, the arrow data from the core's element forces; in the browser (headless), the scripted circuit and the hard pull end on the same hash as Node, no page errors. By eye: the wing bends in the turn and comes off in the hard pull.
   Demo: the plane flies, turns, and snaps a wing in a hard pull (the slice demo), narrated with Kokoro as AGENTS.md says, kept local.
