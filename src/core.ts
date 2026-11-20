@@ -100,6 +100,8 @@ interface Exports {
   rc_vessel_props(h: number, vessel: number): number;
   rc_vessel_check_count(h: number): number;
   rc_vessel_checks_ptr(h: number): number;
+  rc_deform_grid_ptr(h: number): number;
+  rc_deform_grid_corner(h: number, axis: number): number;
 }
 
 /** Segments, seams and each node's segment, as copies (plan 005, phase 5.1). */
@@ -551,6 +553,18 @@ export class Core {
     const k = x.rc_vessel_check_count(h);
     const checks = readChecks(new Float64Array(x.memory.buffer, x.rc_vessel_checks_ptr(h), k * 15).slice());
     return { ids: x.rc_vessel_ids(h), nodeVessel, segmentVessel, checks };
+  }
+
+  /** The deformable ground grid (plan 007): its corner and a copy of its heights, or null when none is placed. */
+  deformGrid(h: HostPtr): { x0: number; z0: number; heights: Float64Array } | null {
+    const x = this.#x;
+    const ptr = x.rc_deform_grid_ptr(h);
+    if (ptr === 0) return null;
+    return {
+      x0: x.rc_deform_grid_corner(h, 0),
+      z0: x.rc_deform_grid_corner(h, 1),
+      heights: new Float64Array(x.memory.buffer, ptr, 128 * 128).slice(),
+    };
   }
 
   /** One vessel's mass, momentum and angular momentum about the origin now. */

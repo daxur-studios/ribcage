@@ -871,3 +871,34 @@ pub unsafe extern "C" fn rc_vessel_check_count(h: *const Host) -> u32 {
 pub unsafe extern "C" fn rc_vessel_checks_ptr(h: *const Host) -> *const Real {
     (*h).world.vessel.checks.as_ptr() as *const Real
 }
+
+/// The deformable grid's heights (`GRID_N * GRID_N` of them, row after row along `x`), or null
+/// when no grid has been placed. Read only: the host measures ruts and craters with it (phase 7.3).
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_deform_grid_ptr(h: *const Host) -> *const Real {
+    match (*h).world.terrain.as_ref().and_then(|t| t.grid.as_ref()) {
+        Some(g) => g.heights.as_ptr(),
+        None => core::ptr::null(),
+    }
+}
+
+/// The deformable grid's corner on one axis (0 = x, 1 = z), or NaN when there is no grid.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_deform_grid_corner(h: *const Host, axis: u32) -> Real {
+    match (*h).world.terrain.as_ref().and_then(|t| t.grid.as_ref()) {
+        Some(g) => {
+            if axis == 0 {
+                g.x0
+            } else {
+                g.z0
+            }
+        }
+        None => Real::NAN,
+    }
+}

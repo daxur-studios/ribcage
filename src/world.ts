@@ -127,6 +127,11 @@ export class World {
     };
   }
 
+  /** The deformable ground grid's corner and heights (a copy), or null when none is placed. */
+  deformGrid(): { x0: number; z0: number; heights: Float64Array } | null {
+    return this.#core.deformGrid(this.#h);
+  }
+
   /** Ends the world. Using it afterwards is an error. */
   free(): void {
     this.#core.hostFree(this.#h);

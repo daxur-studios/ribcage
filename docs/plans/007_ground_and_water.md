@@ -30,11 +30,11 @@ Decided here and logged in this plan (the record starts at 7.1). A builder follo
   | material | `k_p` (Pa/m) | `c_p` (Pa·s/m) | friction | bearing (kPa) | max depth (m) | elastic depth `bearing / k_p` |
   |---|---|---|---|---|---|---|
   | rock | hard (compliance 0) | none | terrain's | none (never deforms) | 0 | 0 |
-  | sand | 5.0e6 | 2.0e4 | 0.55 | 150 | 0.5 | 3 cm |
-  | mud | 1.0e6 | 1.0e5 | 0.30 | 40 | 1.0 | 4 cm |
-  | snow | 5.0e5 | 1.0e4 | 0.15 | 20 | 1.5 | 4 cm |
+  | sand | 5.0e6 | 2.0e4 | 0.55 | 50 | 0.5 | 1 cm |
+  | mud | 1.0e6 | 1.0e5 | 0.30 | 14 | 1.0 | 1.4 cm |
+  | snow | 5.0e5 | 1.0e4 | 0.15 | 15 | 1.5 | 3 cm |
 
-  Chosen from textbook bearing pressures (dense sand 100 to 300 kPa, soft clay 25 to 50 kPa, fresh snow 10 to 30 kPa) and an elastic depth of a few centimetres so the plastic part dominates. Contact stiffness on a 0.1 m node is at most `5e6 · π · 0.01 ≈ 1.6e5 N/m`; on the lightest budget node that is `ω · h` well under the substep rule's `c = 1`, so soft ground adds no substeps (7.1 checks).
+  Bearings retuned in 7.3 (ER 007: the 200 kg rover wheels press only 40 to 70 kPa per node, under the first guess of 150, 40 and 20 kPa, so it left no rut on sand or mud). Chosen from textbook bearing pressures (dense sand 100 to 300 kPa, soft clay 25 to 50 kPa, fresh snow 10 to 30 kPa) and an elastic depth of a few centimetres so the plastic part dominates. Contact stiffness on a 0.1 m node is at most `5e6 · π · 0.01 ≈ 1.6e5 N/m`; on the lightest budget node that is `ω · h` well under the substep rule's `c = 1`, so soft ground adds no substeps (7.1 checks).
 - **The deformable grid holds absolute heights, near the action.** `CMD_SET_DEFORM_GRID` places a square grid of `128 × 128` vertices at 0.25 m spacing (32 m square, 128 KB at 64-bit) **[assumption]** with its corner on a base terrain vertex multiple; its heights are sampled from the base terrain when placed. Inside the grid, `plane_at` and the material lookup use the grid's own triangles (same split as the base); outside, the base. `CMD_MOVE_DEFORM_GRID` shifts it by whole cells: vertices still covered keep their heights (ruts stay in world coordinates), new ones sample the base. The grid enters the state hash once it exists; the renderer reads the same heights.
 - **Plastic sinking is a commutative stamp after the solve.** After every island has been solved, for each soft contact with normal pressure `p = |J_n| / (Δt · A)` above the bearing: `target = node bottom (y − r) + bearing / k_p`, floored at `base height − max depth`, and every grid vertex within the node's footprint radius (at least the nearest vertex) is set to `min(current, target)`. Beam-midpoint contacts stamp the same way. `min` is order-independent, so the result does not depend on island order or, in milestone 8, on threads. A per-step sink limit of `0.05 m` per vertex **[assumption]** stops a single bad impulse from digging a well. Ground never rises: no rims, no flow back (later pass).
 - **Sleeping on soft ground.** Riders already get contacts through their body; their stamps count the same way. A body asleep on mud keeps sinking through the contact solve until it reaches the bearing depth; no rule changes in `sleep.rs` for ground.
@@ -80,7 +80,7 @@ Roadmap checks (a third of the milestone each): "rock, sand, mud and snow feel d
   Done when: ground keeps what pressed it.
   Demo: skip.
 
-- [ ] **7.3 Ruts, craters and the feel of each ground.** Build with: Sonnet (measurements on existing craft; hand the material numbers back to Opus only if a band cannot be met by the table alone).
+- [x] **7.3 Ruts, craters and the feel of each ground.** Build with: Sonnet (measurements on existing craft; hand the material numbers back to Opus only if a band cannot be met by the table alone).
   Headless scenes in `src/ground-scenes.ts`: the rover driving 20 m at a fixed rotor speed over rock, sand, mud and snow; the hopper's hard landing (4.8's script) on each; the hopper pushed sideways 3 m on snow (its feet as skids). Material numbers tuned within the table if a band fails, each change logged. Ticks the roadmap checks "rock, sand, mud and snow feel different, and things sink into soft ground" and "wheels and skids leave ruts and craters that stay".
   **Test:** the rover's sinkage ranks rock < sand < snow ≈ mud and its speed at the same rotor drive ranks rock > sand > snow > mud, with stated bands; it leaves a continuous rut on every soft ground, with stated depth bands, that is still there 10 s after it passed; the hard landing leaves a crater under each foot on soft ground and none on rock, and the legs-broken count per material is stated (expected: fewer on soft ground); the sideways push leaves two trenches; nothing freezes or clamps; the same script gives the same hash; the goldens replay.
   Done when: each ground is told apart by numbers, and its marks stay.

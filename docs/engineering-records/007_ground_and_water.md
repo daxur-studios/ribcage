@@ -81,3 +81,47 @@ The deformable grid and plastic sinking. ABI 16: `CMD_SET_DEFORM_GRID` (26) and 
 | snow | 0.640 m | 0.57 | 0 m | 0 |
 
 The impact presses far above any bearing (about 1 MPa against 20 and 150 kPa), so the plane is stamped down the same step it arrives and the elastic energy never comes back. Sand keeps a little (0.12) because its bearing is the highest. The 7.1 note that the bounce is "only the elastic part" holds. 7.3 re-checks the feel on the hopper and rover.
+
+## 2026-11-20 (phase 7.3)
+
+Ruts, craters and the feel of each ground. Headless scenes in `src/ground-scenes.ts`, tests in `test/ground-scenes.test.ts` (12, WebAssembly). No new command kind, so the ABI stays 16.
+
+**Added.** Two read-only exports so the host can read the grid: `rc_deform_grid_ptr` and `rc_deform_grid_corner` (`core/src/ffi.rs`), `Core.deformGrid` and `World.deformGrid` (a copy of the 128 × 128 heights and the corner, or null). The scenes turn it into a dent map (how far each vertex is below the base terrain). Every scene lays the same terrain, one material on every cell (none for rock) and the grid over the whole 32 m field (corner = the terrain's corner, so nothing needs moving).
+
+**Tuning (table change, logged).** The first guess of the bearings (sand 150, mud 40, snow 20 kPa) never yielded under the rover: its 340 kg chassis and four 30 kg wheels press 40 to 70 kPa per rim node, so sand and mud left no rut, and mud ran faster than snow. Only the bearing column was changed; stiffness, damping, friction and max depth are as planned.
+
+| ground | bearing before | bearing now |
+|---|---|---|
+| sand | 150 kPa | 50 kPa |
+| mud | 40 kPa | 14 kPa |
+| snow | 20 kPa | 15 kPa |
+
+Mud at 17 to 18 kPa gave a gappy rut (the pressure hovers at the bearing and some stations never yield); 14 kPa gives a continuous one. 7.2's tests state their own numbers, not the table's, and all pass unchanged. The 7.1 and 7.2 figures above were measured with the old bearings: the drop restitution of 7.2 (sand 0.12) was with 150 kPa and will be a little lower now; not re-measured.
+
+**The rover** (`ROVER_PARAMS`, 20 m, rotor speed 2 rad/s, settle 3 s, drive 25 s, rest 10 s; sinkage is the mean chassis height over the last 10 s of the drive below the rock run's):
+
+| ground | sinkage | speed (last 10 s) | rut depth, mean (least station) | trouble |
+|---|---|---|---|---|
+| rock | 0 | 0.795 m/s | none | 0 |
+| sand | 0.027 m | 0.789 m/s | 0.02 m (0.015) | 0 |
+| snow | 0.165 m | 0.726 m/s | 0.10 m (0.071) | 0 |
+| mud | 0.176 m | 0.664 m/s | 0.18 m (0.090) | 0 |
+
+Ranks as planned (sand's lead over rock is small, 0.006 m/s, but the run is deterministic). Bands in the test: speed rock 0.75 to 0.85, sand 0.74 to 0.80, snow 0.68 to 0.77, mud 0.60 to 0.70; sinkage sand 0.01 to 0.06, mud and snow 0.10 to 0.25 and within 0.03 of each other; mean rut sand 0.01 to 0.06, mud 0.10 to 0.30, snow 0.05 to 0.20, least station above 5 mm in both tracks. Ruts are the same 10 s later: no vertex rises (the ground never recovers). Fastest node about 1.7 m/s. About 0.4 ms per step.
+
+**The hard landing** (4.8's hop script on the landing field, all of it covered with the material):
+
+| ground | legs lost | deepest foot | crater under each foot (leg 0 to 3) |
+|---|---|---|---|
+| rock | 2 (legs 0 and 3) | 0 | none |
+| sand | 1 (leg 0) | 0.52 m | 0.50, 0.29, 0.17, 0.40 m |
+| mud | 1 (leg 0) | 0.49 m | 1.00, 0.28, 0.20, 0.42 m |
+| snow | 1 (leg 0) | 1.14 m | 0.67, 0.45, 0.38, 0.60 m |
+
+Fewer legs lost on soft ground, as expected. The craters are deep because the hopper's feet are 0.05 m nodes (16 of them, under 8e-3 m² each): even at rest the craft presses about 360 kPa per foot node and sinks 0.14 m into sand and 0.49 m into snow. That is the footprint rule (`A = π · max(r, 0.05)²`) and the 0.25 m grid, as logged in 7.2, not a table problem. Mud's crater under leg 0 hits the 1.0 m floor and sand's 0.5 m (the foot node itself is 0.02 m below at most, held by the compliant spring). Bands: every foot sank and left a crater above 0.1 m, no vertex below its floor, no foot more than 0.1 m below it, no freeze, fastest node under 100 m/s (it reaches 19 m/s).
+
+**The sideways push.** The hopper stands on the pad, settles 3 s, and a speed-holding push (0.5 m/s, a proportional and a summed term, 40 kN cap) shoves its 16 foot nodes along the bisector of legs 0 and 1 until its body has moved 3 m, then 5 s rest. The shove is at the feet: pushed at the tank it tips the craft over on every ground, rock included, and a fixed force either sticks (6 to 8 kN, the feet plow) or runs away at 10 m/s (10 kN and over) once it breaks free. The direction is worked out from the craft's own feet, so legs 0 and 3 share one trench and legs 1 and 2 the other, 3.4 m apart. Snow: both trenches continuous, 0.31 to 0.50 m deep, nothing between them (under 2 cm); the same on sand (0.12 to 0.19 m) and mud (0.36 to 0.54 m); rock leaves none. Fastest node 2.1 m/s on snow and mud. Yields: the hopper's own legs yield 8 beams just standing on snow (feet half a metre down); logged, not banded.
+
+**Verified.** `cargo test`, `pnpm typecheck` and `pnpm test` pass (327 tests, 325 pass, the rest skipped); the committed goldens replay, including in the new test file; the same script on snow gives the same hash twice for the rover, the hop and the push.
+
+**Left for later.** The hopper's feet are too narrow for the 0.25 m grid and soft ground: craters are far deeper than a real foot pad would leave. A wider foot pad on the hopper (a craft change, not a table change) would make the landing scenes tamer; 7.10 may want it before the demo.
