@@ -117,7 +117,7 @@ Roadmap checks (a quarter of the milestone each): "parts declare aero elements .
   **Test:** in Node, the arrow data from the core's element forces; in the browser (headless), the scripted circuit and the hard pull end on the same hash as Node, no page errors. By eye: the wing bends in the turn and comes off in the hard pull.
   Demo: the plane flies, turns, and snaps a wing in a hard pull (the slice demo), narrated with Kokoro as AGENTS.md says, kept local.
 
-- [ ] **6.13 Milestone wrap.** Build with: Sonnet.
+- [x] **6.13 Milestone wrap.** Build with: Sonnet.
   Timing of the plane, the hopper and the tall rocket with air on and off (nodes, beams, elements, substeps, ms per step, the air pass's own share); the milestone demo from the [demo plan](/docs/research/demo-and-media-plan.md), narrated, kept local; roadmap percentages; the record closed with what milestone 7 should know (water's buoyancy per triangle and drag reusing the element functions with water's density, the aero rate bound, in-flight sleeping cost) and the later passes below.
   Done when: a fresh session can start milestone 7 from the files.
 
@@ -149,4 +149,4 @@ Roadmap checks (a quarter of the milestone each): "parts declare aero elements .
 - **Substeps on live wings.** Wings never sleep, so their stiffness and node masses set the plane's count; a wing stiff enough not to flap may raise the floor past the hopper's 19. 6.6 reports it; a heavier, softer wing is the dial.
 - **Formula drift from the game's model.** Two analytic models diverge quietly; 6.9 is the guard and depends on the owner supplying numbers.
 - **The snap window.** The gap between "survives 4 g" and "snaps in a hard pull" may be narrow on a lattice whose yield is force-based and break strain-based; 6.11 may need a seam design, not just thickness.
-- **Losing the ascent saving.** A rocket climbing through air never sleeps; milestone 5's thrust saving goes with it. Measured in 6.13; a later decision.
+- **Losing the ascent saving.** A rocket climbing through air never sleeps; milestone 5's thrust saving goes with it. Measured in 6.13 (see its record): a later decision.

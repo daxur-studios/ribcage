@@ -198,3 +198,38 @@ tags: [milestone-6, aerodynamics, wings, flutter, sleeping]
 - **[action]** Demo recorded with local Kokoro narration, one clip per segment (40.7 s, mono AAC, not silent); kept local in the gitignored `artifacts/videos/`.
 - **[finding]** **Visual check, owner's eye:** a plane that comes apart still shows grey skin panels stretched across the gap between the parts, like vertices moved without separating the mesh. This is the known limit from ER 003 (a panel is drawn from its cell's nodes and does not read beam state); the physics split is correct. The plane is also not meant to shatter: only the wing (and some tail debris) comes off, as 6.11 measured.
 - **[decision]** **Not fixed in 6.12 (outside the plan).** Hiding or tearing panels whose cell has a broken beam, or whose nodes sit in different vessels, stays with milestone 9's seam tearing. A host-only fix would not touch hashes if it is wanted sooner.
+
+## 2026-11-19 (phase 6.13)
+
+- **[action]** **Timing script and a native air-pass timer.** `scripts/aero-timing.mjs` plays the plane (first 900 steps of the circuit fixture), the hopper's hop (1320 steps) and the tall rocket (2100 steps) in WebAssembly, air on against the same recorded commands with the air and element commands (kinds 19 to 23) taken out, best of 7. `core/examples/aero_share.rs` replays the same recordings natively and times the air pass by itself (fastest of 3 runs per step, then its forces, per-element results and clamp counter are put back, so the step and the hash are unchanged; hashes read "equal"). The core reads no clock. Raw output stays local in the gitignored `artifacts/`.
+- **[finding]** **Timing, Node/WebAssembly (ms per step, air on / off):**
+
+  | run | nodes | beams | aero elements | substeps mean / max | on | off |
+  |---|---|---|---|---|---|---|
+  | plane | 103 | 458 | 24 | 20.0 / 20 | 1.016 | 0.833 |
+  | hopper hop | 123 | 612 | 10 | 18.6 / 19 | 1.135 | 1.101 |
+  | tall rocket | 147 | 808 | 17 | 7.8 / 11 | 0.564 | 0.560 |
+
+  Substep counts are identical with air on and off. The "off" plane has no lift and falls, so its row is a cost reading, not a flight.
+- **[finding]** **The air pass's own share, native release:** plane 0.0044 ms of 0.958 ms (0.5%), hopper 0.0019 of 1.074 (0.2%), tall rocket 0.0035 of 0.617 (0.6%). Under 1% of a step in all three.
+- **[finding]** **The plane's extra ~17% in Node is not the air pass.** With the air density set to zero (the pass still runs, every force is zero) the plane costs 0.841 ms, the same as air off; as recorded it costs 0.983 ms. So the cost appears only when the air forces are non-zero (loaded wings), not when the pass runs. The cause is not identified (candidates: the stress estimate and sleep checks seeing loaded segments, or constraint work on the flexing wing). It is not worth chasing before it matters; milestone 7 should re-measure with water in the scene.
+- **[finding]** **In-flight sleeping cost, not measured on a climbing rocket.** The timed tall rocket is clamped and never flies, so it keeps the milestone 5 saving (7.8 substeps against the hopper's 18.6). By the 6.7 rule a vessel in flight (dynamic pressure above 50 Pa, latched) never sleeps, so a rocket that climbs loses that saving for the whole ascent and pays the hopper-like cost per node. That is the price of not letting air wake and re-sleep craft; the safer rule was kept. A later decision (the plan's open risk) can release segments that are provably barely loaded; measure with a free climbing rocket first.
+- **[action]** Milestone demo recorded and narrated with local Kokoro, one clip per segment (28 s, HEVC with mono AAC; ffprobe shows the audio stream, volumedetect mean about -22.6 dB, max -3.7 dB). Kept local in the gitignored `artifacts/videos/`.
+- **[decision]** **Milestone 6 is complete** (all checks ticked); the roadmap moves to 80% overall.
+
+### What milestone 7 should know
+
+- **Buoyancy per triangle.** Air has no buoyancy (a hull's lift in air is negligible), so milestone 7 adds it: for each skin triangle under the water surface, a pressure force along the triangle normal from the depth, summed per node; a breached hull floods by the volume that opens. This is per-triangle work the air pass deliberately does not do.
+- **Drag reuses the element functions.** `strip_force`, `station_force` and `plate_force` take the density as an input; water drag is the same functions with water's density and the flow relative to a moving water velocity (waves, current). Forces go in through `World::add_env_force`, so they stay out of sleeping and wake logic as air does.
+- **The aero rate bound.** The 6.8 budget is 0.5 of an edge-on energy gain at 150 m/s (dive speed); the first measured gain on light nodes is 1.85 edge-on at 300 m/s, 0.79 at 150 m/s. Water is about 800 times denser, so the same speed gives an enormously larger force per node. Milestone 7 must derive a far lower rate bound for water (and a lower speed ceiling in water) and test it the same way before trusting drag on light nodes.
+- **In-flight sleeping.** See the finding above: flight is latched, a craft in flight never sleeps, the ascent saving is lost. A craft afloat will need its own rule (water forces are steady like air, but a hull at rest in waves should be allowed to sleep).
+- **Open questions that remain:** the owner's own aero numbers were not checked (the fixture for them is absent); the oracle candidate about releasing a seam that has lost its spars is still open; sleeping a loaded segment in flight is undecided.
+
+### Later passes (from the plan)
+
+- Mach regimes past the stub: transonic drag rise, supersonic lift slope, wave drag.
+- Wing interference and downwash, wing-body carry-over.
+- Ground effect.
+- Per-triangle pressure for heating, re-entry and hypersonic flow (buoyancy per triangle is milestone 7).
+- Cambered sections and pitching moment per strip; propellers; servo-driven hinged flaps.
+- Panels stretched across a gap after a wing comes off (6.12 note); seam tearing in milestone 9.
