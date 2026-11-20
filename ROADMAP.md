@@ -42,7 +42,7 @@ A first guess, corrected as each milestone starts. "Plan" means writing that mil
 | 4 | Parts and assembly | Opus | Sonnet for generators; Opus to tune the hard landing | Many small generators, one feel-critical test |
 | 5 | Rigid by default | [brief](docs/research/rigid-by-default-design-brief.md) done (Fable); phases by Opus | Opus | Hardest design: switching without adding energy, merging, splitting |
 | 6 | Aerodynamics | Opus | Sonnet; Opus for flutter and stability | Formulas are known, stability is not |
-| 7 | Ground and water | Opus | Sonnet | Several independent, well-described features |
+| 7 | Ground and water | planned (Opus) | Sonnet; Opus for soft contact, water stability and afloat sleeping | Several independent, well-described features; stiff explicit water is not known to be stable |
 | 8 | Collision and threads | [brief](docs/research/collision-and-threads-design-brief.md) done (Fable); phases by Opus | Opus | Threads must give identical results; costly to redo |
 | 9 | Visual layer | Sonnet | Sonnet | Visual only, judged by eye |
 
@@ -104,7 +104,7 @@ Planning has two stages. The costly-to-redo milestones (5 and 8) have an early d
 - [x] A wing flexes under load and snaps in a hard turn.
 - Later passes, not in this milestone: wing interference and downwash, Mach regimes, ground effect, per-triangle pressure for heating and hypersonic flow.
 
-### 7. Ground and water
+### 7. Ground and water ([Plan 007](docs/plans/007_ground_and_water.md))
 
 - [ ] Rock, sand, mud and snow feel different, and things sink into soft ground.
 - [ ] Wheels and skids leave ruts and craters that stay.
