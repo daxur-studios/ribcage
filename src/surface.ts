@@ -13,9 +13,9 @@ export interface SurfaceMaterial {
   /** Pressure damping, Pa·s/m. */
   cp: number;
   friction: number;
-  /** Bearing strength, Pa (used from phase 7.2). */
+  /** Bearing strength, Pa (used by the deformable grid, phase 7.2). */
   bearing: number;
-  /** Deepest the ground gives, m (used from phase 7.2). */
+  /** Deepest the ground gives, m (used by the deformable grid, phase 7.2). */
   maxDepth: number;
 }
 

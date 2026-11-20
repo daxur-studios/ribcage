@@ -26,7 +26,9 @@
 //! row never written reads as rock too. A terrain that never had a surface command is all rock
 //! and hashes as before (`surface_ever`).
 
+use crate::maths::PI;
 use crate::real::{Real, Vec3};
+use crate::STEP_SECONDS;
 
 /// Most grid points along one side. **[assumption]** 257 gives a 256-cell side (a power of two
 /// plus one, the usual height-map size) and bounds one terrain at 66,049 heights, 528 KB.
@@ -39,6 +41,16 @@ pub const ROCK: u8 = 0;
 /// Smallest footprint radius a soft contact uses, in metres: a node's area is
 /// `π · max(r, MIN_FOOTPRINT_RADIUS)²` (plan 007, "Settled").
 pub const MIN_FOOTPRINT_RADIUS: Real = 0.05;
+
+/// Vertices along one side of the deformable grid (plan 007, phase 7.2). **[assumption]**
+pub const GRID_N: usize = 128;
+/// Spacing of the deformable grid's vertices, metres: 32 m square for 128 vertices. A power of two
+/// fraction, so every position the grid works out is exact. **[assumption]**
+pub const GRID_CELL: Real = 0.25;
+/// Most one grid vertex may be lowered in one step, metres: stops a single bad impulse from
+/// digging a well (plan 007, "Settled"). **[assumption]**
+pub const MAX_SINK_PER_STEP: Real = 0.05;
+const NO_STAMP: Real = Real::INFINITY;
 
 /// A plane with an upward unit normal: the signed distance of `p` from it is
 /// `normal . p - offset`, positive above the ground.
@@ -82,6 +94,33 @@ pub struct Terrain {
     pub surf_max_depth: [Real; MAX_MATERIALS],
     /// A surface command has run on this terrain: the table and the cells are in the hash.
     pub surface_ever: bool,
+    /// The deformable height grid (phase 7.2), once `CMD_SET_DEFORM_GRID` has placed it.
+    pub grid: Option<DeformGrid>,
+}
+
+/// A square grid of absolute heights near the action, `GRID_N` by `GRID_N` vertices `GRID_CELL`
+/// apart from the corner `(x0, z0)`, split into triangles exactly as the base terrain is. Ground
+/// only ever goes down in it (the stamp), so it keeps ruts and craters.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeformGrid {
+    pub x0: Real,
+    pub z0: Real,
+    /// `GRID_N * GRID_N` heights, row after row along `x` (index `i + j * GRID_N`).
+    pub heights: Vec<Real>,
+    /// Scratch for the stamp: the lowest target asked of each vertex this step, `NO_STAMP` between
+    /// steps (so it is always the same when the state is hashed or compared).
+    pending: Vec<Real>,
+}
+
+/// One contact's request to the grid: lower every vertex within `radius` of `(x, z)` (the nearest
+/// vertex at least) to `target`, but never below `max_depth` under the base ground there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stamp {
+    pub x: Real,
+    pub z: Real,
+    pub radius: Real,
+    pub target: Real,
+    pub max_depth: Real,
 }
 
 /// What a contact keeps for its step: its plane and the material under it.
@@ -121,6 +160,56 @@ fn axis(coord: Real, origin: Real, cell: Real, points: u32) -> Axis {
     Axis { cell: i as usize, frac: t - i, outside }
 }
 
+/// [`Terrain::locate`] on any grid of heights: the base terrain's or the deformable grid's.
+#[allow(clippy::too_many_arguments)]
+#[inline]
+fn locate_on(heights: &[Real], nx: u32, nz: u32, x0: Real, z0: Real, cell: Real, x: Real, z: Real) -> (Real, Real, Real, usize) {
+    let ax = axis(x, x0, cell, nx);
+    let az = axis(z, z0, cell, nz);
+    let (i, j) = (ax.cell, az.cell);
+    let stride = nx as usize;
+    let c = i + j * (stride - 1);
+    let h = |i: usize, j: usize| heights[i + j * stride];
+    let (h00, h10, h01, h11) = (h(i, j), h(i + 1, j), h(i, j + 1), h(i + 1, j + 1));
+    // The two edge differences of the triangle, along x and along z.
+    let (dx, dz) = if ax.frac >= az.frac { (h10 - h00, h11 - h10) } else { (h11 - h01, h01 - h00) };
+    let height = h00 + ax.frac * dx + az.frac * dz;
+    let sx = if ax.outside { 0.0 } else { dx / cell };
+    let sz = if az.outside { 0.0 } else { dz / cell };
+    (height, sx, sz, c)
+}
+
+impl DeformGrid {
+    /// A grid with its corner at `(x0, z0)`, every height sampled from the base terrain.
+    pub fn sampled(base: &Terrain, x0: Real, z0: Real) -> DeformGrid {
+        let mut heights = Vec::with_capacity(GRID_N * GRID_N);
+        for j in 0..GRID_N {
+            for i in 0..GRID_N {
+                heights.push(base.height_at(x0 + i as Real * GRID_CELL, z0 + j as Real * GRID_CELL));
+            }
+        }
+        DeformGrid { x0, z0, heights, pending: vec![NO_STAMP; GRID_N * GRID_N] }
+    }
+
+    /// Far edge of the grid along each axis (the last vertex).
+    pub fn x1(&self) -> Real {
+        self.x0 + (GRID_N - 1) as Real * GRID_CELL
+    }
+
+    pub fn z1(&self) -> Real {
+        self.z0 + (GRID_N - 1) as Real * GRID_CELL
+    }
+
+    /// Whether `(x, z)` is on the grid (its edge counts). False for a point that is not a number.
+    pub fn contains(&self, x: Real, z: Real) -> bool {
+        x >= self.x0 && x <= self.x1() && z >= self.z0 && z <= self.z1()
+    }
+
+    fn locate(&self, x: Real, z: Real) -> (Real, Real, Real, usize) {
+        locate_on(&self.heights, GRID_N as u32, GRID_N as u32, self.x0, self.z0, GRID_CELL, x, z)
+    }
+}
+
 impl Terrain {
     /// A flat terrain at height zero. The caller has checked the sizes (`2..=MAX_GRID` each).
     pub fn flat(nx: u32, nz: u32, x0: Real, z0: Real, cell: Real, friction: Real) -> Terrain {
@@ -139,6 +228,7 @@ impl Terrain {
             surf_bearing: [0.0; MAX_MATERIALS],
             surf_max_depth: [0.0; MAX_MATERIALS],
             surface_ever: false,
+            grid: None,
         }
     }
 
@@ -170,24 +260,10 @@ impl Terrain {
         self.heights.len()
     }
 
-    fn h(&self, i: usize, j: usize) -> Real {
-        self.heights[i + j * self.nx as usize]
-    }
-
     /// Height and the two slopes (`dh/dx`, `dh/dz`) of the triangle under `(x, z)`, with the
     /// slope zero along an axis the point is past, and the cell's index.
     fn locate(&self, x: Real, z: Real) -> (Real, Real, Real, usize) {
-        let ax = axis(x, self.x0, self.cell, self.nx);
-        let az = axis(z, self.z0, self.cell, self.nz);
-        let (i, j) = (ax.cell, az.cell);
-        let cell = i + j * (self.nx as usize - 1);
-        let (h00, h10, h01, h11) = (self.h(i, j), self.h(i + 1, j), self.h(i, j + 1), self.h(i + 1, j + 1));
-        // The two edge differences of the triangle, along x and along z.
-        let (dx, dz) = if ax.frac >= az.frac { (h10 - h00, h11 - h10) } else { (h11 - h01, h01 - h00) };
-        let h = h00 + ax.frac * dx + az.frac * dz;
-        let sx = if ax.outside { 0.0 } else { dx / self.cell };
-        let sz = if az.outside { 0.0 } else { dz / self.cell };
-        (h, sx, sz, cell)
+        locate_on(&self.heights, self.nx, self.nz, self.x0, self.z0, self.cell, x, z)
     }
 
     /// Ground height at `(x, z)`.
@@ -206,14 +282,176 @@ impl Terrain {
     }
 
     /// The plane and the material under `(x, z)`, from one lookup. The plane's arithmetic is the
-    /// one [`Terrain::plane_at`] always had.
+    /// one [`Terrain::plane_at`] always had. Inside the deformable grid the plane is the grid's own
+    /// triangle (phase 7.2); the material is the base cell's there too (the grid never changes it).
     pub fn surface_at(&self, x: Real, z: Real) -> Surface {
-        let (h, sx, sz, cell) = self.locate(x, z);
+        let (h, sx, sz, cell) = match &self.grid {
+            Some(g) if g.contains(x, z) => {
+                let (h, sx, sz, _) = g.locate(x, z);
+                (h, sx, sz, self.locate(x, z).3)
+            }
+            _ => self.locate(x, z),
+        };
         let len = (1.0 + sx * sx + sz * sz).sqrt();
         let normal = Vec3::new(-sx / len, 1.0 / len, -sz / len);
         Surface {
             plane: Plane { normal, offset: normal.dot(Vec3::new(x, h, z)) },
             material: self.cell_material[cell],
         }
+    }
+
+    /// Height of the base terrain at `(x, z)`, ignoring any dents in the grid.
+    pub fn base_height_at(&self, x: Real, z: Real) -> Real {
+        self.locate(x, z).0
+    }
+
+    /// Whether a grid corner `(x0, z0)` is allowed: both on the grid lattice (a whole number of
+    /// `GRID_CELL` from the terrain's own corner) and the whole grid inside the terrain.
+    pub fn grid_corner_ok(&self, x0: Real, z0: Real) -> bool {
+        let on_lattice = |v: Real, origin: Real| {
+            let q = (v - origin) / GRID_CELL;
+            q == q.floor()
+        };
+        let span = (GRID_N - 1) as Real * GRID_CELL;
+        let end_x = self.x0 + (self.nx - 1) as Real * self.cell;
+        let end_z = self.z0 + (self.nz - 1) as Real * self.cell;
+        x0.is_finite()
+            && z0.is_finite()
+            && on_lattice(x0, self.x0)
+            && on_lattice(z0, self.z0)
+            && x0 >= self.x0
+            && z0 >= self.z0
+            && x0 + span <= end_x
+            && z0 + span <= end_z
+    }
+
+    /// Places a fresh grid with its corner at `(x0, z0)`, sampled from the base. Caller has checked
+    /// [`Terrain::grid_corner_ok`].
+    pub fn set_grid(&mut self, x0: Real, z0: Real) {
+        self.grid = Some(DeformGrid::sampled(self, x0, z0));
+    }
+
+    /// Shifts the grid by `(di, dj)` whole cells: a vertex still covered keeps its height (dents
+    /// stay at their world place), a new one is sampled from the base. Caller has checked there is
+    /// a grid and that the new corner passes [`Terrain::grid_corner_ok`].
+    pub fn move_grid(&mut self, di: i64, dj: i64) {
+        let Some(old) = self.grid.take() else { return };
+        let x0 = old.x0 + di as Real * GRID_CELL;
+        let z0 = old.z0 + dj as Real * GRID_CELL;
+        let mut grid = DeformGrid::sampled(self, x0, z0);
+        let n = GRID_N as i64;
+        for j in 0..n {
+            for i in 0..n {
+                let (oi, oj) = (i + di, j + dj);
+                if (0..n).contains(&oi) && (0..n).contains(&oj) {
+                    grid.heights[(i + j * n) as usize] = old.heights[(oi + oj * n) as usize];
+                }
+            }
+        }
+        self.grid = Some(grid);
+    }
+
+    /// The stamp one soft contact asks for, or none (plan 007, phase 7.2). `jn` is the contact's
+    /// normal impulse over the step (N·s), `(x, y, z)` the contact's place after the solve and
+    /// `radius` its sphere. Pressure is `p = jn / (Δt · A)` on the footprint
+    /// `A = π · max(r, 0.05)²`. The ground yields above its bearing strength, which rises with
+    /// embedment like a footing's: `q = bearing · (1 + z / (2 r_f))` with `z` how far the sphere's
+    /// bottom is below the base ground. The target is the bottom plus the elastic depth `q / k_p`,
+    /// so the contact keeps the pressure `q` it yielded at. Rock (stiffness or depth zero) never
+    /// asks. `None` also when there is no grid, the contact is off it or the pressure holds.
+    pub fn contact_stamp(&self, material: u8, x: Real, y: Real, z: Real, radius: Real, jn: Real) -> Option<Stamp> {
+        let grid = self.grid.as_ref()?;
+        let m = material as usize;
+        let k = self.surf_stiffness[m];
+        let depth = self.surf_max_depth[m];
+        if k == 0.0 || depth <= 0.0 || !(jn > 0.0) || !jn.is_finite() || !grid.contains(x, z) {
+            return None;
+        }
+        let rf = if radius > MIN_FOOTPRINT_RADIUS { radius } else { MIN_FOOTPRINT_RADIUS };
+        let p = jn / (STEP_SECONDS * PI * rf * rf);
+        let bottom = y - radius;
+        let embed = self.base_height_at(x, z) - bottom;
+        let embed = if embed > 0.0 { embed } else { 0.0 };
+        let q = self.surf_bearing[m] * (1.0 + embed / (2.0 * rf));
+        if p <= q {
+            return None;
+        }
+        Some(Stamp { x, z, radius: rf, target: bottom + q / k, max_depth: depth })
+    }
+
+    /// Applies every stamp of a step. Each vertex takes the lowest target asked of it (a commutative
+    /// `min`, floored at `max_depth` under the base ground there), then moves down by at most
+    /// [`MAX_SINK_PER_STEP`] toward it; so the result does not depend on the order of the stamps.
+    pub fn apply_stamps(&mut self, stamps: &[Stamp]) {
+        let Some(mut grid) = self.grid.take() else { return };
+        let mut touched: Vec<u32> = Vec::new();
+        for st in stamps {
+            let (lo_i, hi_i) = vertex_range(st.x - grid.x0, st.radius);
+            let (lo_j, hi_j) = vertex_range(st.z - grid.z0, st.radius);
+            let mut hit = false;
+            for j in lo_j..=hi_j {
+                for i in lo_i..=hi_i {
+                    let vx = grid.x0 + i as Real * GRID_CELL;
+                    let vz = grid.z0 + j as Real * GRID_CELL;
+                    let (dx, dz) = (vx - st.x, vz - st.z);
+                    if dx * dx + dz * dz <= st.radius * st.radius {
+                        hit = true;
+                        self.stamp_vertex(&mut grid, &mut touched, i, j, st);
+                    }
+                }
+            }
+            if !hit {
+                // A footprint between vertices still dents the nearest one.
+                let ni = ((st.x - grid.x0) / GRID_CELL + 0.5).floor();
+                let nj = ((st.z - grid.z0) / GRID_CELL + 0.5).floor();
+                let last = (GRID_N - 1) as Real;
+                if ni >= 0.0 && ni <= last && nj >= 0.0 && nj <= last {
+                    self.stamp_vertex(&mut grid, &mut touched, ni as usize, nj as usize, st);
+                }
+            }
+        }
+        for &v in &touched {
+            let v = v as usize;
+            let want = grid.pending[v];
+            if want < NO_STAMP {
+                grid.pending[v] = NO_STAMP;
+                let cur = grid.heights[v];
+                if want < cur {
+                    let floor = cur - MAX_SINK_PER_STEP;
+                    grid.heights[v] = if want > floor { want } else { floor };
+                }
+            }
+        }
+        self.grid = Some(grid);
+    }
+
+    fn stamp_vertex(&self, grid: &mut DeformGrid, touched: &mut Vec<u32>, i: usize, j: usize, st: &Stamp) {
+        let v = i + j * GRID_N;
+        let vx = grid.x0 + i as Real * GRID_CELL;
+        let vz = grid.z0 + j as Real * GRID_CELL;
+        let floor = self.base_height_at(vx, vz) - st.max_depth;
+        let t = if st.target > floor { st.target } else { floor };
+        if grid.pending[v] == NO_STAMP {
+            touched.push(v as u32);
+        }
+        if t < grid.pending[v] {
+            grid.pending[v] = t;
+        }
+    }
+}
+
+/// Vertex indices (clipped to the grid) whose spacing-aligned position lies within `radius` of
+/// `offset`, a position measured from the grid's corner.
+fn vertex_range(offset: Real, radius: Real) -> (usize, usize) {
+    let lo = ((offset - radius) / GRID_CELL).ceil();
+    let hi = ((offset + radius) / GRID_CELL).floor();
+    let last = (GRID_N - 1) as Real;
+    let lo = if lo < 0.0 { 0.0 } else { lo };
+    let hi = if hi > last { last } else { hi };
+    if lo > hi {
+        // Empty (past the grid on this side): an empty range, which `lo..=hi` of (1, 0) is.
+        (1, 0)
+    } else {
+        (lo as usize, hi as usize)
     }
 }

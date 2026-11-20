@@ -46,9 +46,11 @@ use crate::world::{BeamSpec, World};
 /// the readers of each aero element's last force and airflow (`rc_aero_*`), which touch neither
 /// hash nor any command. 15 added the ground materials (command kinds 24 and 25,
 /// `CMD_SET_SURFACE`, `CMD_SURFACE_CELLS`) and puts the material table and cell ids in both
-/// hashes (only once a surface command has run). Nothing else changed, so a recording made at
-/// ABI 2 to 15 still means the same thing and replays (`src/recording.ts`).
-pub const ABI_VERSION: u32 = 15;
+/// hashes (only once a surface command has run). 16 added the deformable grid (kinds 26 and 27,
+/// `CMD_SET_DEFORM_GRID`, `CMD_MOVE_DEFORM_GRID`) and puts its heights in both hashes (only once
+/// a grid is placed). Nothing else changed, so a recording made at ABI 2 to 16 still means the
+/// same thing and replays (`src/recording.ts`).
+pub const ABI_VERSION: u32 = 16;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

@@ -41,3 +41,43 @@ Surface types and compliant contact. ABI 15: `CMD_SET_SURFACE` (24) and `CMD_SUR
 - Rock is bit for bit: a world whose cells are all written rock through the commands moves exactly as one with no surface command (positions compared as bits over 300 steps of a sliding cube); only the hash's new section differs. Every golden replays to its hash.
 - Same run twice gives the same hash natively (the cube on each soft ground) and in WebAssembly (the hopper on each).
 - `test/fixtures/plane-circuit.rcrd` stays as recorded at ABI 14: the circuit test now compares every byte but the header's ABI field (and requires the fixture's ABI not to be newer), which is the decoder's own promise that older recordings mean the same thing.
+
+## 2026-11-20 (phase 7.2)
+
+The deformable grid and plastic sinking. ABI 16: `CMD_SET_DEFORM_GRID` (26) and `CMD_MOVE_DEFORM_GRID` (27), mirrored in `src/commands.ts`; the recording decoder reads ABI 2 to 16 (`test/recording.test.ts` updated: rejects 17, accepts 15). Tests: `core/tests/deform.rs` (13) and `test/deform.test.ts` (3, WebAssembly).
+
+**Choices.**
+
+- **The grid:** 128 × 128 absolute heights at 0.25 m (a 32 m square), with the base terrain's triangle split, so under rock-free ground it gives the same plane as the base until a vertex is dented. Placed by `CMD_SET_DEFORM_GRID` (`f[0..2]` = corner x, z): rejected without a terrain, for a number that is not finite, a corner off the 0.25 m lattice measured from the terrain's own corner, or a grid not wholly inside the terrain. A new `CMD_SET_TERRAIN` drops the grid.
+- **`CMD_MOVE_DEFORM_GRID`** (`f[0..2]` = whole-cell shifts, each below 1e9): vertices still covered keep their height (a dent stays at its world place), uncovered ones are sampled from the base. Rejected for a fraction, a non-number, a grid that would leave the terrain or no grid.
+- **Lookup:** inside the grid `surface_at` takes the plane from the grid's triangle (`plane_at` too); the material still comes from the base cell. Outside it nothing changed, so a world with no grid takes the old path.
+- **The stamp runs after `copy_back`,** from the contacts' post-solve places. The solver now also sums each contact's normal impulse over the step (`contact_jn`, `beam_contact_jn`; output only, never fed back), so the solve is untouched.
+- **Pressure and the rule.** `p = J_n / (Δt · A)` on `A = π · max(r, 0.05)²`. The plan's literal rule (target = bottom + bearing/k) caps the contact force at `bearing · A`, so a block above the bearing never reaches equilibrium and goes to the floor. So the bearing rises with embedment like a footing's: `q = bearing · (1 + z / (2 r_f))`, `z` = how far the sphere's bottom is below the base ground. If `p ≤ q` nothing happens; else the vertex target is `bottom + q / k_p`, which keeps the contact at the pressure `q` it yielded at. Loaded slowly the node stops where `p = q`, at `z* = 2 r_f (m g / (A · bearing) − 1)`.
+- **Stamp order:** each vertex takes the minimum target asked of it over all stamps (a commutative `min` into a scratch array), then drops by at most 0.05 m per step toward it, floored at the base height there minus max depth. Which stamp came first cannot matter. Vertices within the footprint radius of the contact are the ones stamped (a footprint holding no vertex dents none, and one holding a single vertex dents that one).
+- **Hash:** the grid (corner and every height) is mixed in only once a grid exists, so a world without one hashes as before.
+- **Narrow nodes dig a spike.** A node narrower than one cell (0.1 m against 0.25 m) dents one vertex, and the pit's slopes tilt the contact normal, so the vertical force is a bit under the weight: a 200 kg node on mud sank 9% short of `z*` (0.102 m against 0.112 m). The stated-depth tests therefore use footprints wider than a cell (radius 0.4 m). Left as is: it is the grid's resolution, and a craft's feet are wider.
+
+**Measurements** (`core/tests/deform.rs`, radius 0.4 m, loaded slowly over 30 s then held 15 s):
+
+| ground | load | stated depth z* | measured | dent under it (z* minus the elastic `q/k`) |
+|---|---|---|---|---|
+| snow | 2000 kg | 0.7613 m | 0.7625 m (+0.2%) | 0.684 m |
+| mud | 3000 kg | 0.3710 m | 0.3709 m (0.0%) | 0.312 m |
+| sand | 10000 kg | 0.2409 m | 0.2431 m (+0.9%) | 0.204 m |
+
+- Below the bearing (100 kg, radius 0.1 m, sand and mud) the grid is bit for bit untouched over 15 s. Lifted off and held 2 s clear, the dent is bit for bit unchanged. Rock, and a soft row with max depth zero, never change the grid (5000 kg dropped from 3 m).
+- The floor holds: an overload of 1000 kg on snow and 3000 kg on sand never takes a vertex below the base minus max depth (sand reaches exactly 0.5 m). Snow's lowest vertex ends at 1.3 m, not the 1.5 m floor: the plane stays `q/k` above the node's bottom, and the node itself is held by the compliant spring below it, so it does not need the floor. No vertex ever drops more than 0.05 m in one step, and the limit is hit on a 20 t load.
+- Moving by (8, −5) cells leaves 42 probes of the ground (the dent and flat parts) where they were within 1e-12 m (a different corner changes the rounding of the cell fraction by about 1e-16, not the dent), the uncovered strip is the base, and moving back restores the probes.
+- The stamp order test applies 13 overlapping stamps forward, reversed and permuted, once and 20 more rounds: the terrains are equal (`==`) every time, and floor at 0.5 m holds for the 3 m request.
+- A world with no grid hashes as before (`a_world_without_a_grid_hashes_without_the_section`), and a grid under rock moves every node identically (positions equal, hash differs by the section). Every golden replays. Same run twice gives the same hash natively and in WebAssembly.
+
+**Does the stamp tame the 7.1 bounce? Yes, a lot.** A 100 kg node dropped from 2 m, radius 0.1 m, the same drop with the grid and without it:
+
+| ground | rebound without grid (7.1) | restitution | rebound with grid | restitution (7.2) |
+|---|---|---|---|---|
+| rock | 0 m | 0 | 0 m | 0 |
+| sand | 0.679 m | 0.58 | 0.026 m | 0.12 |
+| mud | 0 m | 0 | 0 m | 0 |
+| snow | 0.640 m | 0.57 | 0 m | 0 |
+
+The impact presses far above any bearing (about 1 MPa against 20 and 150 kPa), so the plane is stamped down the same step it arrives and the elastic energy never comes back. Sand keeps a little (0.12) because its bearing is the highest. The 7.1 note that the bounce is "only the elastic part" holds. 7.3 re-checks the feel on the hopper and rover.

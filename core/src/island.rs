@@ -50,12 +50,17 @@ pub struct Island {
     pub contact_offset: Vec<Real>,
     /// The material under each node contact at the step's start (plan 007, phase 7.1).
     pub contact_material: Vec<u8>,
+    /// Normal impulse each node contact gave over the step, N·s (phase 7.2, output only: the
+    /// stamp reads it; nothing in the solve does). Sized by the solve.
+    pub contact_jn: Vec<Real>,
     // Beam-midpoint ground contacts (phase 3.3): packed beam index in ascending order, and the
     // plane under the beam's midpoint at the step's start.
     pub beam_contact: Vec<u32>,
     pub beam_contact_normal: Vec<Vec3>,
     pub beam_contact_offset: Vec<Real>,
     pub beam_contact_material: Vec<u8>,
+    /// The same for beam-midpoint contacts.
+    pub beam_contact_jn: Vec<Real>,
     /// The surface table this step's contacts read, by material id (phase 7.1): `k_p` (zero for a
     /// hard row: rock, or a row never written), `c_p`, and the friction coefficient `μ` (the
     /// terrain's own on a hard row).

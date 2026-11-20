@@ -751,6 +751,12 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     // sizing `contact_impulse`; empty, nothing is recorded. Read off only, never fed back.
     let record = !isl.contact_impulse.is_empty();
     let mut recovered = vec![0.0 as Real; if record { isl.contact_node.len() } else { 0 }];
+    // Each contact's normal impulse summed over the substeps, for the deform stamp (phase 7.2).
+    // Read off only, never fed back.
+    isl.contact_jn.clear();
+    isl.contact_jn.resize(isl.contact_node.len(), 0.0);
+    isl.beam_contact_jn.clear();
+    isl.beam_contact_jn.resize(isl.beam_contact.len(), 0.0);
     let mut clamped = 0u32;
     // Joints (phase 5.5): their kernel ends, the angle at the step's start, and each substep's
     // start angle for the drives.
@@ -867,6 +873,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                     h,
                 );
                 pushes[c] = (dl_n, p0);
+                isl.contact_jn[c] += (dl_n - rec) / h;
                 if record {
                     recovered[c] = rec;
                 }
@@ -909,6 +916,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                     soil_of(&isl.mat_stiffness, &isl.mat_damping, mat),
                     h,
                 );
+                isl.beam_contact_jn[c] += (dl_n - rec) / h;
                 let mu = isl.mat_friction[mat as usize];
                 let fr = ground_friction_rec(&mut s, &start, &m, end, normal, dl_n, p0, mu);
                 if record {

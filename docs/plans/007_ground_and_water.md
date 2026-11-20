@@ -74,7 +74,7 @@ Roadmap checks (a third of the milestone each): "rock, sand, mud and snow feel d
   Done when: four materials resist differently and rock is bit-identical.
   Demo: skip.
 
-- [ ] **7.2 The deformable grid and plastic sinking.** Build with: Sonnet (a grid, a stamp and a lookup on the 3.1 pattern).
+- [x] **7.2 The deformable grid and plastic sinking.** Build with: Sonnet (a grid, a stamp and a lookup on the 3.1 pattern).
   `CMD_SET_DEFORM_GRID`, `CMD_MOVE_DEFORM_GRID`, the grid's triangles in `plane_at` and the material lookup, the stamp after the solve, the per-step sink limit, the floor at max depth, the grid in the hash. ABI 16.
   **Test:** a block pressing below the bearing leaves the grid untouched; above it, the block sinks until its pressure falls to the bearing (stated depth within 5%) and the dent stays when it is lifted off; rock never changes the grid; the floor holds at max depth; moving the grid by whole cells keeps a dent at its world place; two islands stamping one vertex give the same grid in either order (a test that runs the stamp lists reversed); the goldens replay; same hash twice, natively and in WebAssembly.
   Done when: ground keeps what pressed it.

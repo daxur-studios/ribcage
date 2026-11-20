@@ -118,6 +118,9 @@ fn step_inner(world: &mut World, choice: Choice) -> StepStats {
             world.est.contact[i] = world.est.contact[i] + j;
         }
     }
+    // The deform stamp (phase 7.2): after every island has been solved and copied back, one
+    // commutative min over every soft contact's request. No-op without a grid.
+    stamp_ground(world, &islands);
     // Splitting into vessels (phase 5.10): before the estimate and sleeping read the step, so both
     // see the vessels it ended with. No-op without segments or without a cut.
     world.vessel_after_solve(done);
@@ -131,6 +134,40 @@ fn step_inner(world: &mut World, choice: Choice) -> StepStats {
     }
     world.step_count += 1;
     stats
+}
+
+/// Lowers the deformable grid under the soft contacts that pressed above their ground's bearing
+/// this step (plan 007, phase 7.2). Each contact's request comes from its normal impulse over the
+/// step and its place after the solve; the grid takes the lowest request per vertex, so island
+/// order does not matter.
+fn stamp_ground(world: &mut World, islands: &[crate::island::Island]) {
+    let Some(terrain) = world.terrain.as_ref() else { return };
+    if terrain.grid.is_none() {
+        return;
+    }
+    let mut stamps = Vec::new();
+    for isl in islands.iter().filter(|isl| !isl.skipped) {
+        for c in 0..isl.contact_node.len() {
+            let p = world.pos[isl.node_world[isl.contact_node[c] as usize] as usize];
+            let r = isl.radius[isl.contact_node[c] as usize];
+            let jn = isl.contact_jn[c];
+            if let Some(s) = terrain.contact_stamp(isl.contact_material[c], p.x, p.y, p.z, r, jn) {
+                stamps.push(s);
+            }
+        }
+        for c in 0..isl.beam_contact.len() {
+            let k = isl.beam_contact[c] as usize;
+            let (a, b) = (isl.beam_a[k] as usize, isl.beam_b[k] as usize);
+            let p = (world.pos[isl.node_world[a] as usize] + world.pos[isl.node_world[b] as usize]) * 0.5;
+            let r = if isl.radius[a] < isl.radius[b] { isl.radius[a] } else { isl.radius[b] };
+            if let Some(s) = terrain.contact_stamp(isl.beam_contact_material[c], p.x, p.y, p.z, r, isl.beam_contact_jn[c]) {
+                stamps.push(s);
+            }
+        }
+    }
+    if let Some(t) = world.terrain.as_mut() {
+        t.apply_stamps(&stamps);
+    }
 }
 
 /// Kinetic plus gravitational plus elastic energy of the live world, in joules: for each
@@ -330,6 +367,14 @@ fn physics_hash_state(world: &World) -> u64 {
             }
             for &id in &t.cell_material {
                 mix(&mut h, id as u64);
+            }
+        }
+        // The deformable grid (phase 7.2), only once placed: its corner and every height.
+        if let Some(g) = &t.grid {
+            mix_real(&mut h, g.x0);
+            mix_real(&mut h, g.z0);
+            for &height in &g.heights {
+                mix_real(&mut h, height);
             }
         }
     }

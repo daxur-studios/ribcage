@@ -127,6 +127,19 @@ pub const CELLS_PER_RECORD: usize = 96;
 const IDS_PER_NUMBER: usize = 16;
 const PACK_LIMIT: Real = 281_474_976_710_656.0; // 8^16
 
+/// Places the deformable grid (plan 007, phase 7.2; see [`crate::terrain`]): `f[0..2]` = the
+/// grid's corner `x`, `z`. The grid is `GRID_N` (128) vertices a side, `GRID_CELL` (0.25 m) apart,
+/// its heights sampled from the base terrain. Rejected, and nothing changed, when there is no
+/// terrain, a number is not finite, the corner is not a whole number of cells from the terrain's
+/// own corner, or any part of the grid would lie outside the terrain. Replaces a grid already
+/// there (its dents are lost). Result: 1.
+pub const CMD_SET_DEFORM_GRID: u32 = 26;
+/// Shifts the deformable grid by whole cells (phase 7.2): `f[0]`, `f[1]` = cells along `x` and `z`
+/// (whole numbers, either sign). Vertices still covered keep their heights, so dents stay at their
+/// world place; new ones are sampled from the base terrain. Rejected, and nothing changed, when
+/// there is no grid, a number is not a whole number below 1e9 in size, or the moved grid would
+/// not fit the terrain. Result: 1.
+pub const CMD_MOVE_DEFORM_GRID: u32 = 27;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -427,6 +440,37 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 t.cell_material[start + k] = digit as u8;
             }
             t.surface_ever = true;
+            1
+        }
+        CMD_SET_DEFORM_GRID => {
+            let Some(t) = w.terrain.as_mut() else {
+                return REJECTED;
+            };
+            let (x0, z0) = (c.f[0], c.f[1]);
+            if !finite(&c.f[0..2]) || !t.grid_corner_ok(x0, z0) {
+                return REJECTED;
+            }
+            t.set_grid(x0, z0);
+            1
+        }
+        CMD_MOVE_DEFORM_GRID => {
+            let Some(t) = w.terrain.as_mut() else {
+                return REJECTED;
+            };
+            let Some(g) = t.grid.as_ref() else {
+                return REJECTED;
+            };
+            let (dx, dz) = (c.f[0], c.f[1]);
+            let whole = |v: Real| v.is_finite() && v.abs() < 1.0e9 && v == v.floor();
+            if !whole(dx) || !whole(dz) {
+                return REJECTED;
+            }
+            let (di, dj) = (dx as i64, dz as i64);
+            let step = crate::terrain::GRID_CELL;
+            if !t.grid_corner_ok(g.x0 + di as Real * step, g.z0 + dj as Real * step) {
+                return REJECTED;
+            }
+            t.move_grid(di, dj);
             1
         }
         _ => REJECTED,

@@ -45,6 +45,13 @@ export const CMD_SET_AERO_DEFLECTION = 23;
 export const CMD_SET_SURFACE = 24;
 /** Writes a run of per-cell ground material ids. See `CommandBatch.surfaceCells`. */
 export const CMD_SURFACE_CELLS = 25;
+/** Places the deformable ground grid (plan 007, phase 7.2). See `CommandBatch.setDeformGrid`. */
+export const CMD_SET_DEFORM_GRID = 26;
+/** Shifts the deformable grid by whole cells. See `CommandBatch.moveDeformGrid`. */
+export const CMD_MOVE_DEFORM_GRID = 27;
+/** Vertices along one side of the deformable grid, and their spacing in metres (`terrain::GRID_N`, `GRID_CELL`). */
+export const DEFORM_GRID_N = 128;
+export const DEFORM_GRID_CELL = 0.25;
 /** Cell ids one surface-cells record carries: 16 base-8 digits in each of its six numbers. */
 export const CELLS_PER_RECORD = 96;
 /** Material rows the table holds (row 0 is rock, fixed). */
@@ -328,6 +335,24 @@ export class CommandBatch {
       f[n]! += id * 8 ** (k & 15);
     }
     return this.#push(CMD_SURFACE_CELLS, start, ids.length, f);
+  }
+
+  /**
+   * Places the deformable grid (plan 007, phase 7.2) with its corner at `(x, z)`: 128 by 128
+   * vertices 0.25 m apart (32 m square), heights sampled from the terrain. The corner must be a
+   * whole number of 0.25 m from the terrain's own corner and the grid must lie inside the terrain,
+   * or it is rejected. Soft ground under it keeps what presses it.
+   */
+  setDeformGrid(x: number, z: number): number {
+    return this.#push(CMD_SET_DEFORM_GRID, 0, 0, [x, z]);
+  }
+
+  /**
+   * Shifts the deformable grid by whole cells `(dx, dz)` of 0.25 m: vertices still covered keep their
+   * heights (dents stay at their world place), new ones are sampled from the terrain.
+   */
+  moveDeformGrid(dx: number, dz: number): number {
+    return this.#push(CMD_MOVE_DEFORM_GRID, 0, 0, [dx, dz]);
   }
 
   /** Every cell's material id as records of 96, in index order. */
