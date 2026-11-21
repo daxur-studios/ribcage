@@ -15,7 +15,7 @@
 import { STEP_SECONDS } from '../design.ts';
 import type { CommandBatch } from '../commands.ts';
 import type { SkinCell } from '../skin.ts';
-import { AERO_DESIGN_SPEED, AERO_RATE_BUDGET, aeroRate } from './aero.ts';
+import { AERO_DESIGN_SPEED, AERO_RATE_BUDGET, aeroRate, waterDragRate } from './aero.ts';
 import { dampingFor, member, type MaterialId } from './material.ts';
 import { BUOYANCY_RATE_BUDGET, buoyancyRate, type Compartment, type HullTri } from './hull.ts';
 
@@ -250,6 +250,8 @@ export interface PartBudget {
   aeroRate: number;
   /** The worst `sqrt(k_b / m) · Δt` of any hull node (0 for a part with no hull); see `buoyancyRate`. */
   buoyancyRate: number;
+  /** The worst water drag rate of any element at 15 m/s; reported, never refused (the core caps it); see `waterDragRate`. */
+  waterDragRate: number;
   withinBudget: boolean;
   /** One sentence for each budget the part misses; empty when `withinBudget`. */
   problems: string[];
@@ -301,6 +303,7 @@ export function partBudget(part: Part): PartBudget {
     massRatio,
     aeroRate: rate,
     buoyancyRate: buoyancy,
+    waterDragRate: waterDragRate(part),
     withinBudget: problems.length === 0,
     problems,
   };

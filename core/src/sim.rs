@@ -57,6 +57,7 @@ fn step_inner(world: &mut World, choice: Choice) -> StepStats {
     world.events.clear();
     world.clamped_nodes = 0;
     world.aero_mach_clamped = 0;
+    world.water_drag_capped = 0;
     let done = world.step_count + 1;
     // Sleep and wake (phase 5.8): the wakes that cannot wait for the estimate, before anything
     // reads the step's start. No-op unless sleeping was ever switched on.
@@ -65,9 +66,10 @@ fn step_inner(world: &mut World, choice: Choice) -> StepStats {
     // Thrust goes in as ordinary external force, from the positions the step starts with.
     apply_thrust(world);
     crate::aero::apply_aero(world);
-    // Water (plan 007, phase 7.5): buoyancy, through the environment door, before the estimate
-    // takes the step's forces. Drag joins it in 7.6.
+    // Water (plan 007): buoyancy (7.5), then drag on the wetted part of each element (7.6), both
+    // through the environment door, before the estimate takes the step's forces.
     crate::hull::apply_buoyancy(world);
+    crate::aero::apply_water_drag(world);
     crate::estimate::take_forces(world);
     if world.joint_count() > 0 {
         world.joints_begin_step();

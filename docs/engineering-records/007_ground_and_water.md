@@ -185,3 +185,44 @@ On the reference waves it does not matter. With every wave aligned at the fold l
 **Verified.** `cargo test` passes; `pnpm typecheck` passes; `pnpm test` runs 338 tests, 333 pass, 2 skipped; the three headless-browser page tests in `test/browser.test.ts` fail in this shell for the same environmental reason as before (the page prints no hash). Goldens replay.
 
 **Left for later.** Flooding (7.8) will scale a compartment's force by `1 - flooded`. Drag and the stability of the explicit water are 7.6. The craft page and `src/craft-page.ts` do not yet send hulls. Torque quality of the fan caps is covered only by the upright-settling test.
+
+## 2026-11-21 (phase 7.6)
+
+Water drag and the stability of explicit water. `core/src/aero.rs`: each element has a wetted fraction `f` (the share of its nodes' depth below the local surface); air acts on `1 - f`, water on `f`, with water's density 1025, sound speed 1480 m/s and no base drag, against the velocity relative to the orbital velocity of the waves at the element. `apply_water_drag` runs after `apply_buoyancy`, in ascending element order, through `add_env_force`. The impulse cap is `|F| dt <= m_e |u| / 2` (`m_e` the element's reduced mass); each capped element adds one to `water_drag_capped` (reset each step, not hashed). No new command and no ABI change: ABI 18, recording decoder untouched; no new hashed state, so every golden replays unchanged. TypeScript: `waterDragRate(part)` in `src/parts/aero.ts` (`rho_w * 15 m/s * C A * dt / m_e`, C A the element's largest face: station `max(C_A A_front, eta C_dc A_plan)`, strip `a(0) S`, plate `1.2 A`) is reported in the part budget and never refused, because the core caps it. Hopper 10.11, tall rocket 1.36. Tests: `core/tests/water_drag.rs` (6, plus `#[ignore]` reports), one new test in `test/hull.test.ts`.
+
+**What pumped, measured before any fix.** A sealed 12-gon tank (7.5's) plucked in heave, no drag: explicit buoyancy grows the heave 48.7, 57.6 and 63.6 times in 30 s at 8, 16 and 32 forced substeps; with drag it holds a limit cycle of about 0.2 m peak to peak. More substeps do not help: the gain is from reading depth at the start of the step. A light tank held 16 m under and released left the water at 302 m/s; at 64 m it sank and kept accelerating. The deep load cancels over the closed hull only at the read instant; with lag, a tumbling light hull gets a net torque that grows with depth.
+
+**Fixes, in the plan's order, and what each cost.**
+- Lower stiffness margin (candidate 1): not needed. The 0.5 margin is confirmed and kept; forcing 8 substeps (rate above 0.5) gains energy everywhere below, so the bound is a real limit.
+- Buoyancy from predicted positions (candidate 2), chosen: depth is read at `x + v lead dt`, `BUOYANCY_LEAD = 1.0`. The step determinant is `1 + w^2 h^2 (1 - c - lead)`, so lead 1 damps by about `w dt / 4`, 1.8% of critical for the tank. That stands in for radiation damping, which the model lacks. Heave ratio over 30 s: lead 0.5 gives 0.567, 0.752 and 0.868 (neutral, still rings 3.2 cm at 60 s with drag); lead 1 gives 0.0129, 0.0074 and 0.0079. Cost: no extra pass, one multiply per corner.
+- Not in the list, needed for depth: each closed compartment has the uniform pressure `rho g d_ref` taken off, with `d_ref` its shallowest corner depth (0 if any corner is dry). A uniform pressure on a closed surface has no net force or torque, so this changes nothing exactly and removes the large cancelling loads that lag turns into spin. Closure is |sum of vector areas| <= 1e-9 of the total area; a compartment with a dead triangle or one that is not closed keeps the full pressure (so 7.5's open-shell test is unchanged). Cost: a second pass over triangles and two per-compartment arrays; deep water no longer squeezes a hull (crush at depth is not modelled in this milestone). After it, release from 16 m exits at 57.9 m/s against an ideal 59.4, and from 64 m at 117.4 against 118.7: losses only.
+- Per-node water damping (candidate 3): not needed.
+- Also fixed: 7.5 shared each piece's force by the barycentric weight of its centroid, which leaked a yaw torque on a still tank. Corner `j` now gets `(sum d + d_j) / (4 sum d)`, the centre of pressure, so still-water buoyancy is exactly the gradient of `rho g int d dV`.
+
+**Measured after the fixes** (rule substeps unless stated; "rise" is the largest energy rise over the running minimum, energy counting kinetic, gravity, the hydrostatic potential and the beams).
+
+| Case | Result |
+| --- | --- |
+| Heave pluck 0.1 m, 60 s | E0 602.6 J; worst rise 0; last 2 s heave 0.71 mm; capped 0 |
+| Heave pluck 0.3 m, 60 s | E0 5427 J; worst rise 0; last 2 s heave 1.1 mm |
+| Drop from 1 m | entry 3.4 m/s; draft 0.50003 m (7.5's 0.5); heave 1.34 mm; capped 0 |
+| Drop from 20 m | entry 19.3 m/s; deepest bottom 2.44 m under; draft 0.49925 m; heave 1.77 mm; capped 0; no freeze or clamp |
+
+The lightest budget node: a light tank of node mass 1.851 kg, element reduced mass 29.6 kg, water drag rate 4.89 at 15 m/s.
+
+| Entry speed | E0 | Rise | Capped (element-steps) | Broken |
+| --- | --- | --- | --- | --- |
+| 15 m/s | 3.55e3 J | 8.6e-4 J | 2 | 0 |
+| 60 m/s | 5.35e4 J | 8.4e-4 J | 22 | 0 |
+| 100 m/s | 1.48e5 J | 8.5e-5 J | 48 | 0 |
+| 150 m/s | 3.33e5 J | 0 | 80 | 0 |
+
+Every run floats at a draft of 0.0409 m with |vy| at or below 1e-9 m/s. Onset against forced substeps: 16 gives rises of 0.1 to 0.16 J (1e-6 of E0), 8 gives about 17 J at every speed, so the onset is below the budget's substeps. Lead 0 for comparison: 18 to 45 J at the rule's substeps and 486 J at 8. Buoyancy alone (no drag) gives 0 at 16 and at the rule's substeps and 203 J at 8. Deep holds (released from 4 to 64 m): rises of 10 to 28 J, all in the first steps (the start transient of a held body), and 2.9e3 J at 8 substeps.
+
+**The stated range.** Water adds no energy from rest to 150 m/s entry, 1.5 times the highest speed the plan asked for, and at any depth tried, at the budget's substeps (buoyancy rate at most 0.5). The cap keeps drag rates up to about 49 stable (the light node's rate at 150 m/s); past it the cap holds the force and counts it. The budget's buoyancy bound is the limit that matters, and `waterDragRate` is reported so a part can see how hard it leans on the cap.
+
+**Tests.** The heave energy never rises over 60 s and decays below 1e-3 of E0 with the last 2 s under 5 mm; the dropped tank (1 m and 20 m) comes to its draft within 1% at rest without freeze or clamp; the lightest node at 100 m/s enters, slows and floats with rise under 1e-6 of E0 and 48 capped; a station towed through still water at three velocities matches the station formula with water's density within 1e-9 relative; an element half wet feels half the air formula plus half the water formula within 1e-9; two runs give the same hash; the goldens replay.
+
+**Verified.** `cargo test --release` passes, goldens included; `pnpm typecheck` passes; `pnpm test` 337 pass, 0 fail. In the full run, the headless-browser "hard pull" test in `test/plane-browser.test.ts` hit its 300 s timeout under load; run alone it passes in 82 s and ends on the wing-snap hash.
+
+**Left for later.** Flooding (7.8) still scales a compartment's force by `1 - flooded`; a breached compartment already keeps full pressure, so flooding needs no change to the subtraction. Per-triangle water drag and slamming stay in the later passes. The craft page does not yet draw water drag.

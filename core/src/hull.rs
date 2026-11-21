@@ -15,14 +15,31 @@
 //!    barycentric coordinates, fanned into at most two sub-triangles;
 //! 4. each sub-triangle gives `F = −ρ g d_c S`, with `S` its outward vector area and `d_c` the mean
 //!    depth of its corners (the depth at its centroid, depth being linear);
-//! 5. the force goes to the three nodes by the barycentric weights of the sub-triangle's centroid,
-//!    through [`World::add_env_force`], so it never trips the force-jump wake.
+//! 5. the force goes to the three nodes by the barycentric weights of the sub-triangle's centre of
+//!    pressure, through [`World::add_env_force`], so it never trips the force-jump wake.
 //!
 //! Because the depth is linear, `d_c S` is the exact integral of the pressure over a flat piece
-//! for the force; the torque is exact to the piece's own pressure variation, which cancels over a
-//! centrally symmetric body (see the phase 7.5 record for the measured figures). A triangle with
+//! for the force, and the centre-of-pressure split makes the nodal loads the consistent ones
+//! `∫ p λ_i n dA`: in still water the buoyancy is exactly minus the gradient of the hydrostatic
+//! potential `ρ g ∫ δ dV`, so it does no net work round a closed path (phase 7.6; 7.5 split at the
+//! centroid, which leaked a yaw torque on a chirally triangulated tank). A triangle with
 //! no compartment gives no buoyancy: an open shell fills with water. Flooding (7.8) will scale the
 //! force of a compartment by `1 − flooded`.
+//!
+//! **Stability (phase 7.6).** Two changes make explicit water add no energy:
+//!
+//! - *Predicted positions.* The corners are read at `x + v·Δt` ([`BUOYANCY_LEAD`] steps ahead), not
+//!   at `x`. Held over a step, a force read at the step's start pumps a heave of frequency `ω` by
+//!   about `ω²Δt²/2` per step; read one step ahead it removes about as much, an implied damping
+//!   ratio near `ωΔt/4` (1.8% for the 7.5 tank) that stands in for the radiation damping not
+//!   modelled. Half a step ahead is neutral but leaves a heave ringing; one step settles it.
+//! - *Only the pressure that varies over a compartment.* Under the surface, a closed compartment's
+//!   pressure is uniform up to its shallowest corner. A uniform pressure on a closed surface has no
+//!   net force or torque, so that part is taken off. Left on, it grows with depth into loads that
+//!   cancel only at the instant they are read, and a light hull spun up from that lag gained
+//!   energy without bound below a few metres. The cost: deep water no longer squeezes a hull.
+//!   A compartment that is not closed (a dead triangle, or a summed vector area that is not zero,
+//!   [`CLOSED_TOLERANCE`]) keeps the full pressure.
 //!
 //! Only add, subtract, multiply, divide and square root appear here; the water's sin, cos and exp
 //! are the core's own.
@@ -31,6 +48,15 @@ use crate::real::{Real, Vec3};
 use crate::sim::gravity_at;
 use crate::water::ITERATIONS;
 use crate::world::World;
+
+/// How far ahead, in steps, buoyancy reads the positions by default ([`World::buoyancy_lead`]):
+/// one step, measured in phase 7.6 as the value that adds no heave energy and settles it.
+pub const BUOYANCY_LEAD: Real = 1.0;
+
+/// A compartment counts as closed for the uniform-pressure cancellation of [`apply_buoyancy`] when
+/// its summed vector area is within this fraction of its summed area (rounding only, for any
+/// closed triangulated surface however deformed).
+pub const CLOSED_TOLERANCE: Real = 1e-9;
 
 /// Compartment id of a triangle that bounds none (an open shell).
 pub const NO_COMPARTMENT: u32 = u32::MAX;
@@ -104,7 +130,7 @@ pub fn clip(d: [Real; 3]) -> Clipped {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Piece {
     pub force: Vec3,
-    /// Barycentric weights of the sub-triangle's centroid on the triangle's three nodes.
+    /// Barycentric weights of the sub-triangle's centre of pressure on the triangle's three nodes.
     pub weight: [Real; 3],
     /// Area of the sub-triangle, m².
     pub area: Real,
@@ -131,10 +157,19 @@ pub fn pieces(p: [Vec3; 3], d: [Real; 3], rho: Real, g: Real) -> ([Piece; 2], us
     for k in 1..poly.count - 1 {
         let (q0, q1, q2) = (at(0), at(k), at(k + 1));
         let s = (q1 - q0).cross(q2 - q0) * 0.5;
-        let dc = (poly.depth[0] + poly.depth[k] + poly.depth[k + 1]) / 3.0;
+        let corner = [0, k, k + 1];
+        let sum = poly.depth[0] + poly.depth[k] + poly.depth[k + 1];
+        let dc = sum / 3.0;
+        // The centre of pressure, not the centroid (phase 7.6): with depth linear, corner `j` of the
+        // piece carries `∫ δ λ_j dA / ∫ δ dA = (Σδ + δ_j) / (4 Σδ)` of the force. These are the
+        // consistent nodal loads, so in still water the force is exactly the gradient of the
+        // hydrostatic potential; the centroid split was not, and spun a chirally meshed tank.
         let mut weight = [0.0; 3];
-        for i in 0..3 {
-            weight[i] = (poly.bary[0][i] + poly.bary[k][i] + poly.bary[k + 1][i]) / 3.0;
+        for &j in &corner {
+            let c = (sum + poly.depth[j]) / (4.0 * sum);
+            for i in 0..3 {
+                weight[i] += c * poly.bary[j][i];
+            }
         }
         out[n] = Piece {
             force: s * (-(rho * g * dc)),
@@ -224,20 +259,68 @@ pub fn apply_buoyancy_with(world: &mut World, iterations: u32) {
     let rho = world.water.density;
     let g = -gravity_at(Vec3::ZERO).y;
     let step = world.step_count;
-    for t in 0..world.hull.a.len() {
-        if world.hull.compartment[t] == NO_COMPARTMENT || !world.hull_tri_live(t) {
+    let lead = world.buoyancy_lead * crate::STEP_SECONDS;
+    let tris = world.hull.a.len();
+    let comps = world.hull.volume.len();
+    // First pass: each live triangle's corners and depths, and each compartment's shallowest corner.
+    let mut corners = vec![[Vec3::ZERO; 3]; tris];
+    let mut depths = vec![[0.0 as Real; 3]; tris];
+    let mut top = vec![Real::INFINITY; comps];
+    // Each compartment's summed vector area and summed area: zero and positive for a closed one.
+    let mut sum_s = vec![Vec3::ZERO; comps];
+    let mut sum_a = vec![0.0 as Real; comps];
+    for t in 0..tris {
+        let c = world.hull.compartment[t];
+        if c == NO_COMPARTMENT {
+            continue;
+        }
+        let c = c as usize;
+        if !world.hull_tri_live(t) {
+            // A breached compartment is not closed, so a uniform pressure would not cancel on it.
+            if c < comps {
+                top[c] = Real::NEG_INFINITY;
+            }
             continue;
         }
         let nodes = [world.hull.a[t], world.hull.b[t], world.hull.c[t]];
-        let p = [world.pos[nodes[0] as usize], world.pos[nodes[1] as usize], world.pos[nodes[2] as usize]];
+        let at = |i: u32| {
+            let i = i as usize;
+            if lead == 0.0 { world.pos[i] } else { world.pos[i] + world.vel[i] * lead }
+        };
+        let p = [at(nodes[0]), at(nodes[1]), at(nodes[2])];
         let centroid = (p[0] + p[1] + p[2]) / 3.0;
         let s = world.water.sample_with(centroid.x, centroid.z, 0.0, step, iterations);
         let plane = Vec3::new(centroid.x, s.height, centroid.z);
         let d = [s.normal.dot(plane - p[0]), s.normal.dot(plane - p[1]), s.normal.dot(plane - p[2])];
+        corners[t] = p;
+        depths[t] = d;
+        if c < comps {
+            top[c] = top[c].min(d[0]).min(d[1]).min(d[2]);
+            let area = (p[1] - p[0]).cross(p[2] - p[0]) * 0.5;
+            sum_s[c] = sum_s[c] + area;
+            sum_a[c] += area.length();
+        }
+    }
+    // Second pass: the pressure above each closed compartment's shallowest corner is uniform over
+    // it, and a uniform pressure on a closed surface has no net force or torque, so it is taken off.
+    // A surface is closed when its vector area sums to zero (to rounding).
+    for c in 0..comps {
+        if !(sum_s[c].length() <= CLOSED_TOLERANCE * sum_a[c]) {
+            top[c] = Real::NEG_INFINITY;
+        }
+    }
+    for t in 0..tris {
+        let c = world.hull.compartment[t];
+        if c == NO_COMPARTMENT || !world.hull_tri_live(t) {
+            continue;
+        }
+        let reference = if (c as usize) < comps && top[c as usize] > 0.0 && top[c as usize].is_finite() { top[c as usize] } else { 0.0 };
+        let d = [depths[t][0] - reference, depths[t][1] - reference, depths[t][2] - reference];
         if !(d[0] > 0.0 || d[1] > 0.0 || d[2] > 0.0) {
             continue;
         }
-        let (out, n) = pieces(p, d, rho, g);
+        let nodes = [world.hull.a[t], world.hull.b[t], world.hull.c[t]];
+        let (out, n) = pieces(corners[t], d, rho, g);
         for piece in &out[..n] {
             for k in 0..3 {
                 world.add_env_force(nodes[k], piece.force * piece.weight[k]);

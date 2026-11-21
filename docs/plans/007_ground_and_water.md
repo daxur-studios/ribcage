@@ -98,7 +98,7 @@ Roadmap checks (a third of the milestone each): "rock, sand, mud and snow feel d
   Done when: a sealed tank floats where Archimedes says.
   Demo: skip.
 
-- [ ] **7.6 Water drag and the stability of explicit water.** Build with: **Opus** (whether explicit buoyancy and 800 times denser drag pump energy on light nodes is not known).
+- [x] **7.6 Water drag and the stability of explicit water.** Build with: **Opus** (whether explicit buoyancy and 800 times denser drag pump energy on light nodes is not known).
   The wetted fraction, drag with water's density against the orbital velocity, air on the dry fraction, the impulse cap and `water_drag_capped`. Then measurement, as 6.8 did for air: a tank dropped into still water from 1 m and from 20 m (splashdown at about 20 m/s); a floating tank's heave plucked and its decay measured; the lightest budget node entering water at 15, 60 and 100 m/s; the onset of energy gain, if any, against 8 to 32 forced substeps. If a gain is numerical below 1.5 times the highest speed tested, fix it (candidates in order: a lower stiffness margin in the budget, buoyancy from predicted positions, a per-node water damping applied through the one door each substep) and log the choice and its cost.
   **Test:** a floating tank's heave energy never rises over 60 s and decays to rest; the dropped tank comes to its 7.5 draft without freeze or clamp; the lightest node at 100 m/s enters, slows and floats with no growth, and the capped count is stated; a station towed through still water feels the station formula with water's density within 1e-9 relative; an element half wet feels half of each; deterministic hash; the goldens replay.
   Done when: there is a stated speed range where water adds no energy, and the cap and budget match it.
@@ -148,13 +148,13 @@ Roadmap checks (a third of the milestone each): "rock, sand, mud and snow feel d
 ## Open questions
 
 - [x] Is three-iteration fixed point enough for the wave height on the steepest allowed waves? No: 0.18 m at the limit. Three Newton steps are (0.43 mm on the reference waves; 4.1 mm with every wave aligned), logged in 7.4.
-- [ ] Does explicit per-step buoyancy pump heave on the lightest budget node, and is the 0.5 stiffness margin right (7.6 decides)?
+- [x] Does explicit per-step buoyancy pump heave on the lightest budget node, and is the 0.5 stiffness margin right (7.6 decides)? Yes, it pumped: explicit heave grew about 50 times in 30 s, and deep loads spun a light hull up. Fixed by buoyancy from predicted positions (one step ahead) and by taking off a closed compartment's uniform pressure; the 0.5 margin is kept, and no per-node damping was needed (ER 007, phase 7.6).
 - [ ] Is the in-flight cost on a free climbing rocket large enough to warrant releasing barely loaded segments in flight (7.7 measures; a later decision)?
 - [ ] Does the plane's ~17% cost with loaded wings recur with loaded hulls, and what is it (7.11 re-measures)?
 
 ## Open risks
 
-- **Explicit water on light nodes (biggest).** Water is about 800 times denser than air; buoyancy is a stiff per-step spring and drag at splashdown speed is huge. The cap and the budget bound are guesses until 7.6 measures; the fallback is a per-node damping term through the one door, a solver change.
+- **Explicit water on light nodes.** Measured and resolved in 7.6: with buoyancy one step ahead, the uniform pressure of closed compartments taken off and the drag impulse cap, water adds no energy from 0 to 150 m/s entry at the budget's substeps (buoyancy rate at most 0.5). Below the budget's substeps (8 forced) it gains, so the budget bound is a real limit. Costs: about 1.8% implied heave damping, and deep water no longer squeezes a hull (it matters only for crush, not in this milestone).
 - **Compliant contact and the rock path.** The soft branch must not change rock's bits, and friction against a soft impulse must not creep or pump. 7.1 is Opus for this; every golden replays at every phase.
 - **The plane's unexplained ~17% cost with loaded wings** (6.13: only when air forces are non-zero, not the air pass). If the cause is the estimate or sleep checks seeing loaded segments, loaded hulls in water may show it too. Re-measured in 7.11, chased only past 10% of a step.
 - **The in-flight sleeping cost on a freely climbing rocket is unmeasured.** The 6.13 rocket was clamped. 7.7 measures it; until then the cost of the 6.7 rule on a real ascent is unknown.

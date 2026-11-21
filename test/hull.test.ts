@@ -3,6 +3,7 @@
  * compartment of the hopper and the tall rocket closes and encloses the volume its generator states,
  * every node of both passes the buoyancy stiffness bound, the checks refuse a gap, a reversed triangle
  * and a wrong volume, and a craft with its hull sent to the core is accepted whole and repeats its hash.
+ * Phase 7.6: the budget reports each craft's water drag rate and refuses nothing for it.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -10,6 +11,7 @@ import test from 'node:test';
 import { CMD_ADD_COMPARTMENT, CMD_ADD_HULL_TRI, CommandBatch, NO_COMPARTMENT } from '../src/commands.ts';
 import { Core } from '../src/core.ts';
 import { prepareFlight } from '../src/flight.ts';
+import { WATER_DRAG_SPEED, waterDragRate } from '../src/parts/aero.ts';
 import { compileCraft } from '../src/parts/assemble.ts';
 import { BUOYANCY_RATE_BUDGET, buoyancyRate, compartmentVolume, hullProblems, HULL_VOLUME_TOLERANCE } from '../src/parts/hull.ts';
 import { compileTerrain, landingField } from '../src/terrain.ts';
@@ -62,6 +64,15 @@ for (const [name, text] of [['hopper', HOPPER], ['tall rocket', TALL]] as const)
     assert.ok(rate > 0 && rate <= BUOYANCY_RATE_BUDGET);
     assert.equal(craft.budget.buoyancyRate, rate);
     assert.deepEqual(craft.budget.problems.filter((p) => /buoyan/i.test(p)), []);
+  });
+
+  test(`the ${name}'s budget reports its water drag rate and refuses nothing for it`, () => {
+    const { craft } = prepareFlight(text).loaded;
+    const rate = waterDragRate(craft);
+    console.log(`${name}: worst water drag rate at ${WATER_DRAG_SPEED} m/s = ${rate.toFixed(3)} (reported, capped in the core)`);
+    assert.ok(Number.isFinite(rate) && rate > 0);
+    assert.equal(craft.budget.waterDragRate, rate);
+    assert.deepEqual(craft.budget.problems.filter((p) => /water/i.test(p)), []);
   });
 }
 

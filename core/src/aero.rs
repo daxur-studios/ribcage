@@ -430,99 +430,200 @@ pub fn apply_aero(world: &mut World) {
     world.aero_force.resize(count, Vec3::ZERO);
     world.aero_flow.clear();
     world.aero_flow.resize(count, Vec3::ZERO);
+    world.water_wet.clear();
+    world.water_wet.resize(count, 0.0);
     if count == 0 {
         return;
     }
-    let mut firing: Vec<(u32, u32)> = Vec::new();
-    for t in 0..world.thr_tail.len() {
-        if world.thr_throttle[t] > 0.0 && world.thruster_nodes_live(t) {
-            firing.push((world.thr_tail[t], world.thr_head[t]));
-        }
-    }
+    let firing = world.firing_thrusters();
     let air = world.air;
+    let wet_on = world.water_present();
     for e in 0..count {
-        let (s, n) = (world.aero_el.node_start[e] as usize, world.aero_el.node_count[e] as usize);
-        let frame = world.aero_el.frame[e];
-        if n == 0 || frame[0] == NO_FRAME || frame[1] == NO_FRAME {
+        let Some(st) = world.element_state(e) else { continue };
+        // The wetted fraction (plan 007, phase 7.6): the air acts on the dry part only. A dry
+        // element multiplies by exactly 1, so a world with no water steps bit for bit as before.
+        let wet = if wet_on { world.wetted_fraction(e) } else { 0.0 };
+        world.water_wet[e] = wet;
+        if !(wet < 1.0) {
             continue;
         }
-        let fg = world.aero_el.frame_gen[e];
-        let mut live = world.aero_node_live(frame[0], fg[0]) && world.aero_node_live(frame[1], fg[1]);
-        // A second pair (slots 2 and 3, both set) adds its direction to the first, so a tapered
-        // body can name two opposite wall lines whose sideways parts cancel (plan 006, phase 6.3).
-        let pair = frame[2] != NO_FRAME && frame[3] != NO_FRAME;
-        if pair {
-            live = live && world.aero_node_live(frame[2], fg[2]) && world.aero_node_live(frame[3], fg[3]);
-        }
-        let (mut wsum, mut py, mut vel) = (0.0 as Real, 0.0 as Real, Vec3::ZERO);
-        for k in s..s + n {
-            let (i, w) = (world.aero_el.node[k], world.aero_el.weight[k]);
-            if !world.aero_node_live(i, world.aero_el.node_gen[k]) {
-                live = false;
-                break;
-            }
-            wsum += w;
-            py += w * world.pos[i as usize].y;
-            vel = vel + world.vel[i as usize] * w;
-        }
-        if !live || !(wsum > 0.0) {
-            continue;
-        }
-        let rho = air.density(py / wsum);
+        let rho = air.density(st.py);
         if !(rho > 0.0) {
             continue;
         }
-        let u = air.wind - vel * (1.0 / wsum);
-        if world.aero_el.kind[e] == AERO_PLATE {
-            if !pair {
-                continue;
+        let u = air.wind - st.vel;
+        let base_on = !world.thruster_fires_on(e, &firing);
+        let Some((mut f, mach)) = world.element_force(e, u, rho, air.sound_speed, base_on) else { continue };
+        if mach {
+            world.aero_mach_clamped += 1;
+        }
+        if wet > 0.0 {
+            f = f * (1.0 - wet);
+        }
+        world.aero_force[e] = f;
+        world.aero_flow[e] = u;
+        world.spread_element_force(e, f, st.wsum);
+    }
+}
+
+/// Speed of sound in water, m/s: the strip's Mach stub never acts in water.
+pub const WATER_SOUND_SPEED: Real = 1480.0;
+
+/// The weighted state of an element at the start of the step.
+#[derive(Clone, Copy, Debug)]
+pub struct ElementState {
+    /// Sum of the weights (above zero).
+    pub wsum: Real,
+    /// Weighted mean position and velocity.
+    pub pos: Vec3,
+    pub vel: Vec3,
+    /// Weighted mean height (`pos.y`, kept apart so the air pass reads exactly what it always did).
+    pub py: Real,
+}
+
+impl World {
+    /// The thrusters firing now, as (tail, head) node pairs.
+    pub(crate) fn firing_thrusters(&self) -> Vec<(u32, u32)> {
+        let mut firing: Vec<(u32, u32)> = Vec::new();
+        for t in 0..self.thr_tail.len() {
+            if self.thr_throttle[t] > 0.0 && self.thruster_nodes_live(t) {
+                firing.push((self.thr_tail[t], self.thr_head[t]));
             }
-            let a = world.pos[frame[1] as usize] - world.pos[frame[0] as usize];
-            let b = world.pos[frame[3] as usize] - world.pos[frame[2] as usize];
-            let mut normal = a.cross(b);
+        }
+        firing
+    }
+
+    /// Whether water can act: `CMD_SET_WATER` has run with a density above zero.
+    pub fn water_present(&self) -> bool {
+        self.water.ever && self.water.density > 0.0
+    }
+
+    /// The weighted state of element `e`, or `None` when it is inert (a dead node, no frame, no
+    /// nodes, weights not above zero).
+    pub fn element_state(&self, e: usize) -> Option<ElementState> {
+        let el = &self.aero_el;
+        let (s, n) = (el.node_start[e] as usize, el.node_count[e] as usize);
+        let frame = el.frame[e];
+        if n == 0 || frame[0] == NO_FRAME || frame[1] == NO_FRAME {
+            return None;
+        }
+        let fg = el.frame_gen[e];
+        let mut live = self.aero_node_live(frame[0], fg[0]) && self.aero_node_live(frame[1], fg[1]);
+        // A second pair (slots 2 and 3, both set) adds its direction to the first, so a tapered
+        // body can name two opposite wall lines whose sideways parts cancel (plan 006, phase 6.3).
+        if frame[2] != NO_FRAME && frame[3] != NO_FRAME {
+            live = live && self.aero_node_live(frame[2], fg[2]) && self.aero_node_live(frame[3], fg[3]);
+        }
+        let (mut wsum, mut py, mut pos, mut vel) = (0.0 as Real, 0.0 as Real, Vec3::ZERO, Vec3::ZERO);
+        for k in s..s + n {
+            let (i, w) = (el.node[k], el.weight[k]);
+            if !self.aero_node_live(i, el.node_gen[k]) {
+                return None;
+            }
+            wsum += w;
+            py += w * self.pos[i as usize].y;
+            pos = pos + self.pos[i as usize] * w;
+            vel = vel + self.vel[i as usize] * w;
+        }
+        if !live || !(wsum > 0.0) {
+            return None;
+        }
+        let inv = 1.0 / wsum;
+        Some(ElementState { wsum, pos: pos * inv, vel: vel * inv, py: py / wsum })
+    }
+
+    /// The wetted fraction of element `e` (plan 007, phase 7.6): `Σ w_i clamp(d_i / 2r_i + ½, 0, 1)
+    /// / Σ w_i`, with `d_i` the depth of node `i` below the surface over it and `r_i` its radius (a
+    /// node of no radius is wet below the surface and dry above). Zero with no water.
+    pub fn wetted_fraction(&self, e: usize) -> Real {
+        if !self.water_present() {
+            return 0.0;
+        }
+        let el = &self.aero_el;
+        let (s, n) = (el.node_start[e] as usize, el.node_count[e] as usize);
+        let (mut wsum, mut wet) = (0.0 as Real, 0.0 as Real);
+        for k in s..s + n {
+            let (i, w) = (el.node[k] as usize, el.weight[k]);
+            let p = self.pos[i];
+            let d = self.water.height(p.x, p.z, self.step_count) - p.y;
+            let r = self.radius[i];
+            let f = if r > 0.0 {
+                let t = d / (2.0 * r) + 0.5;
+                if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t }
+            } else if d > 0.0 {
+                1.0
+            } else {
+                0.0
+            };
+            wsum += w;
+            wet += w * f;
+        }
+        if wsum > 0.0 { wet / wsum } else { 0.0 }
+    }
+
+    /// The reduced mass of element `e`'s weighted point, `1 / Σ (w_i / W)² / m_i`, kg: the mass the
+    /// element's force moves when it is split by weight. Infinite when every node is pinned, zero
+    /// with no weight.
+    pub fn element_reduced_mass(&self, e: usize) -> Real {
+        let el = &self.aero_el;
+        let (s, n) = (el.node_start[e] as usize, el.node_count[e] as usize);
+        let mut wsum = 0.0;
+        for k in s..s + n {
+            wsum += el.weight[k];
+        }
+        if !(wsum > 0.0) {
+            return 0.0;
+        }
+        let mut inv = 0.0;
+        for k in s..s + n {
+            let f = el.weight[k] / wsum;
+            inv += f * f * self.inv_mass[el.node[k] as usize];
+        }
+        if inv > 0.0 { 1.0 / inv } else { Real::INFINITY }
+    }
+
+    /// The force element `e` feels in a medium of density `rho` and sound speed `sound` flowing at
+    /// `u` past it, with the base pressure allowed when `base_allowed`; and whether a strip was
+    /// above the Mach count. `None` for a degenerate frame or a non-finite result.
+    pub fn element_force(&self, e: usize, u: Vec3, rho: Real, sound: Real, base_allowed: bool) -> Option<(Vec3, bool)> {
+        let el = &self.aero_el;
+        let frame = el.frame[e];
+        let pair = frame[2] != NO_FRAME && frame[3] != NO_FRAME;
+        let at = |k: usize| self.pos[frame[k] as usize];
+        if el.kind[e] == AERO_PLATE {
+            if !pair {
+                return None;
+            }
+            let mut normal = (at(1) - at(0)).cross(at(3) - at(2));
             let nl = normal.length();
             if !(nl > 0.0) || !nl.is_finite() {
-                continue;
+                return None;
             }
             normal = normal * (1.0 / nl);
-            let el = &world.aero_el;
             let plate = Plate { area: el.coef[0][e], cf: el.coef[1][e] };
             let f = plate_force(&plate, normal, u, rho, el.deflection[e]);
-            if !f.is_finite() {
-                continue;
-            }
-            world.aero_force[e] = f;
-            world.aero_flow[e] = u;
-            for k in s..s + n {
-                let (i, w) = (world.aero_el.node[k], world.aero_el.weight[k]);
-                world.add_env_force(i, f * (w / wsum));
-            }
-            continue;
+            return if f.is_finite() { Some((f, false)) } else { None };
         }
-        if world.aero_el.kind[e] == AERO_STRIP {
+        if el.kind[e] == AERO_STRIP {
             if !pair {
-                continue;
+                return None;
             }
             // Chord trailing to leading edge, span root to tip; the chord is made orthogonal to
             // the span, so twisting the leading-edge node tilts the chord about the span axis.
-            let mut span = world.pos[frame[3] as usize] - world.pos[frame[2] as usize];
+            let mut span = at(3) - at(2);
             let sl = span.length();
             if !(sl > 0.0) || !sl.is_finite() {
-                continue;
+                return None;
             }
             span = span * (1.0 / sl);
-            let mut chord = world.pos[frame[1] as usize] - world.pos[frame[0] as usize];
+            let mut chord = at(1) - at(0);
             chord = chord - span * chord.dot(span);
             let cl = chord.length();
             if !(cl > 0.0) || !cl.is_finite() {
-                continue;
+                return None;
             }
             chord = chord * (1.0 / cl);
-            let speed = u.length();
-            if speed > MACH_COUNT * air.sound_speed {
-                world.aero_mach_clamped += 1;
-            }
-            let el = &world.aero_el;
+            let mach = u.length() > MACH_COUNT * sound;
             let strip = Strip {
                 s: el.coef[0][e],
                 aspect: el.coef[1][e],
@@ -531,29 +632,19 @@ pub fn apply_aero(world: &mut World) {
                 cf: el.coef[4][e],
             };
             if !(strip.aspect > 0.0) {
-                continue;
+                return None;
             }
-            let f = strip_force(&strip, chord, span, u, rho, air.sound_speed, el.deflection[e]);
-            if !f.is_finite() {
-                continue;
-            }
-            world.aero_force[e] = f;
-            world.aero_flow[e] = u;
-            for k in s..s + n {
-                let (i, w) = (world.aero_el.node[k], world.aero_el.weight[k]);
-                world.add_env_force(i, f * (w / wsum));
-            }
-            continue;
+            let f = strip_force(&strip, chord, span, u, rho, sound, el.deflection[e]);
+            return if f.is_finite() { Some((f, mach)) } else { None };
         }
-        let mut d = world.pos[frame[1] as usize] - world.pos[frame[0] as usize];
+        let mut d = at(1) - at(0);
         if pair {
-            d = d + (world.pos[frame[3] as usize] - world.pos[frame[2] as usize]);
+            d = d + (at(3) - at(2));
         }
         let len = d.length();
         if !(len > 0.0) || !len.is_finite() {
-            continue;
+            return None;
         }
-        let el = &world.aero_el;
         let station = Station {
             a_front: el.coef[0][e],
             c_axial: el.coef[1][e],
@@ -561,16 +652,64 @@ pub fn apply_aero(world: &mut World) {
             a_plan: el.coef[3][e],
             c_base: el.coef[4][e],
         };
-        let base_on = station.c_base > 0.0 && !world.thruster_fires_on(e, &firing);
+        let base_on = base_allowed && station.c_base > 0.0;
         let f = station_force(&station, d * (1.0 / len), u, rho, base_on);
+        if f.is_finite() { Some((f, false)) } else { None }
+    }
+
+    /// Splits force `f` over element `e`'s nodes by weight through [`World::add_env_force`].
+    pub(crate) fn spread_element_force(&mut self, e: usize, f: Vec3, wsum: Real) {
+        let (s, n) = (self.aero_el.node_start[e] as usize, self.aero_el.node_count[e] as usize);
+        for k in s..s + n {
+            let (i, w) = (self.aero_el.node[k], self.aero_el.weight[k]);
+            self.add_env_force(i, f * (w / wsum));
+        }
+    }
+}
+
+/// Water drag on every element (plan 007, phase 7.6), in ascending element order, after buoyancy.
+///
+/// Each element is evaluated by the same formula as in air ([`World::element_force`]) with the
+/// water's density, the water's sound speed (so the Mach stub never acts) and no base pressure,
+/// against `u = orbital − v̄`: the orbital velocity of the water at the element's weighted point
+/// and depth, minus the element's weighted velocity. The force is scaled by the wetted fraction the
+/// air pass found, then **capped**: the impulse of one step may not exceed half the momentum that
+/// would stop the relative flow, `|F| Δt ≤ ½ m_e |u|`, with `m_e` the element's reduced mass
+/// ([`World::element_reduced_mass`]). A capped force keeps its direction and is counted in
+/// `World::water_drag_capped`. The force is added to `aero_force[e]` and split over the nodes by
+/// weight through [`World::add_env_force`].
+pub fn apply_water_drag(world: &mut World) {
+    let count = world.aero_el.kind.len();
+    if count == 0 || !world.water_present() {
+        return;
+    }
+    let rho = world.water.density;
+    let step = world.step_count;
+    for e in 0..count {
+        let wet = world.water_wet[e];
+        if !(wet > 0.0) {
+            continue;
+        }
+        let Some(st) = world.element_state(e) else { continue };
+        let depth = world.water.height(st.pos.x, st.pos.z, step) - st.pos.y;
+        let orbital = world.water.sample(st.pos.x, st.pos.z, depth, step).velocity;
+        let u = orbital - st.vel;
+        let Some((f, _)) = world.element_force(e, u, rho, WATER_SOUND_SPEED, false) else { continue };
+        let mut f = f * wet;
+        let me = world.element_reduced_mass(e);
+        let limit = 0.5 * me * u.length() / crate::STEP_SECONDS;
+        let fl = f.length();
+        if fl > limit {
+            f = f * (limit / fl);
+            world.water_drag_capped += 1;
+        }
         if !f.is_finite() {
             continue;
         }
-        world.aero_force[e] = f;
-        world.aero_flow[e] = u;
-        for k in s..s + n {
-            let (i, w) = (world.aero_el.node[k], world.aero_el.weight[k]);
-            world.add_env_force(i, f * (w / wsum));
+        world.aero_force[e] = world.aero_force[e] + f;
+        if !(wet < 0.5) {
+            world.aero_flow[e] = u;
         }
+        world.spread_element_force(e, f, st.wsum);
     }
 }

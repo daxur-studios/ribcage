@@ -87,6 +87,13 @@ pub struct World {
     /// Aero elements evaluated in the last step above Mach 0.85, where the Prandtl-Glauert factor is
     /// held at its Mach 0.7 value (plan 006, phase 6.4). Reset every step; a debugging number.
     pub aero_mach_clamped: u32,
+    /// Aero elements whose water drag hit the impulse cap in the last step (plan 007, phase 7.6).
+    /// Reset every step; a debugging number.
+    pub water_drag_capped: u32,
+    /// How far ahead, in steps, buoyancy reads the node positions: `pos + vel · lead · Δt` (plan
+    /// 007, phase 7.6, which measured why). Set to [`crate::hull::BUOYANCY_LEAD`] by default and by
+    /// no command; tests change it to measure the explicit read. Not hashed.
+    pub buoyancy_lead: Real,
     /// The ground, if any. Read-only for the solver; it changes only through the terrain commands
     /// ([`crate::command`]). `None` means no ground, and then the world hashes and steps exactly
     /// as it did before terrain existed.
@@ -177,6 +184,10 @@ pub struct World {
     /// for the host's lift and drag arrows; in no hash and read by nothing in the step.
     pub aero_force: Vec<Vec3>,
     pub aero_flow: Vec<Vec3>,
+    /// The wetted fraction of each aero element in the last step (plan 007, phase 7.6): one entry
+    /// per element, zero with no water. Written by the air pass, read by the water drag pass; in no
+    /// hash.
+    pub water_wet: Vec<Real>,
 }
 
 impl Default for World {
@@ -208,6 +219,8 @@ impl Default for World {
             max_speed: DEFAULT_MAX_SPEED,
             clamped_nodes: 0,
             aero_mach_clamped: 0,
+            water_drag_capped: 0,
+            buoyancy_lead: crate::hull::BUOYANCY_LEAD,
             terrain: None,
             thr_tail: Vec::new(),
             thr_head: Vec::new(),
@@ -261,6 +274,7 @@ impl Default for World {
             aero_el: crate::aero::Elements::default(),
             aero_force: Vec::new(),
             aero_flow: Vec::new(),
+            water_wet: Vec::new(),
         }
     }
 }

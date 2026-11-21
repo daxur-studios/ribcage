@@ -69,6 +69,42 @@ export function aeroRate(part: Part): number {
   return worst;
 }
 
+/** Water density (kg/m^3) and the speed the water drag rate is reported at (m/s, a splashdown) (plan 007, phase 7.6). */
+export const WATER_RHO = 1025;
+export const WATER_DRAG_SPEED = 15;
+/** The core's crossflow constants (`ETA`, `C_DC`) and a plate's normal coefficient broadside (`PLATE_CN`). */
+const ETA = 0.7;
+const C_DC = 1.2;
+const PLATE_CN = 1.2;
+
+/**
+ * The worst water drag rate over a part's elements at 15 m/s: `r = ρ_w V (C A) Δt / m_e`, the
+ * slope of the element's drag in water times a step over its reduced mass, with `C A` its largest
+ * drag-area: a station's `max(C_A A_front, η C_dc A_plan)`, a strip's `a S` at Mach 0, a plate's
+ * `C_N A` broadside. Reported, never refused: the core caps water drag per element so one step
+ * never takes more than half the element's momentum relative to the water (`water_drag_capped`),
+ * and phase 7.6 measured no energy gain from 15 to 150 m/s on the lightest budget node (rate 4.9
+ * at 15 m/s, so about 49 at 150 m/s, the rate growing with speed). Counts the fallback stations the part is sent with ([`aeroElementsFor`]).
+ */
+export function waterDragRate(part: Part): number {
+  let worst = 0;
+  for (const e of aeroElementsFor(part)) {
+    let wsum = 0;
+    for (const n of e.nodes) wsum += n.weight;
+    if (!(wsum > 0)) continue;
+    let inv = 0;
+    for (const n of e.nodes) inv += ((n.weight / wsum) * (n.weight / wsum)) / part.nodes[n.node]!.mass;
+    let ca = 0;
+    const kind = e.kind ?? AERO_STATION;
+    if (kind === AERO_STATION) ca = Math.max(e.coef[1] * e.coef[0], ETA * C_DC * e.coef[3]);
+    else if (kind === AERO_STRIP) ca = stripLiftSlope(e.coef[1], 0) * e.coef[0];
+    else if (kind === AERO_PLATE) ca = PLATE_CN * e.coef[0];
+    const r = WATER_RHO * WATER_DRAG_SPEED * ca * AERO_STEP * inv;
+    if (r > worst) worst = r;
+  }
+  return worst;
+}
+
 /** Equal weights over `nodes`. */
 export function equalWeights(nodes: readonly number[]): { node: number; weight: number }[] {
   return nodes.map((node) => ({ node, weight: 1 }));
