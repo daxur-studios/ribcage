@@ -10,7 +10,7 @@
 import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
 
 /** The ABI version this loader was written for (`ABI_VERSION` in core/src/ffi.rs). */
-export const ABI_VERSION = 18;
+export const ABI_VERSION = 19;
 
 /** A host pointer inside the core (an integer to JavaScript). */
 export type HostPtr = number;
@@ -99,6 +99,7 @@ interface Exports {
   rc_vessel_segments(h: number): number;
   rc_vessel_props(h: number, vessel: number): number;
   rc_water_sample(h: number, x: number, z: number, depth: number): number;
+  rc_compartment_flooded(h: number, index: number): number;
   rc_vessel_check_count(h: number): number;
   rc_vessel_checks_ptr(h: number): number;
   rc_deform_grid_ptr(h: number): number;
@@ -233,6 +234,8 @@ export const EVENT_SLEEP = 5;
 export const EVENT_SPLIT = 6;
 /** One segment of the vessel just split off: `index` is the segment, `value` the vessel's id. */
 export const EVENT_VESSEL_SEGMENT = 7;
+/** A compartment opened (phase 7.8): `index` is the compartment, `value` the area of its opening in m². */
+export const EVENT_COMPARTMENT_BREACHED = 8;
 /** No vessel: a dead node slot, a node added since the last check (`vessel::NO_VESSEL`). */
 export const NO_VESSEL = 0xffff_ffff;
 /** Wake reasons (`sleep::WAKE_*`). */
@@ -573,6 +576,11 @@ export class Core {
       z0: x.rc_deform_grid_corner(h, 1),
       heights: new Float64Array(x.memory.buffer, ptr, 128 * 128).slice(),
     };
+  }
+
+  /** The flooded fraction of a compartment, 0 to 1 (0 for one that does not exist). */
+  compartmentFlooded(h: HostPtr, index: number): number {
+    return this.#x.rc_compartment_flooded(h, index);
   }
 
   /** Water height, surface normal and orbital velocity at `(x, z)` and `depth` below the surface; height is NaN with no water. */

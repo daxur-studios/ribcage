@@ -380,9 +380,12 @@ export class CommandBatch {
    * the body), bounding compartment `compartment` (`NO_COMPARTMENT` for an open shell, which gives
    * no buoyancy). The result is the triangle's index; rejected for a node that is not live, two
    * the same, or a compartment that does not exist (send compartments first).
+   * `edgeBeams` (ABI 19) are the beams along the edges `a→b`, `b→c`, `c→a`, each a beam index or -1
+   * for none (written as the index plus one, so an older list's zeros still mean none): the
+   * compartment breaches when one breaks.
    */
-  addHullTri(a: number, b: number, c: number, compartment: number): number {
-    return this.#push(CMD_ADD_HULL_TRI, a, b, [c, compartment]);
+  addHullTri(a: number, b: number, c: number, compartment: number, edgeBeams: readonly [number, number, number] = [-1, -1, -1]): number {
+    return this.#push(CMD_ADD_HULL_TRI, a, b, [c, compartment, edgeBeams[0] + 1, edgeBeams[1] + 1, edgeBeams[2] + 1]);
   }
 
   /** Adds a compartment of rest volume `volume` (m3, above zero). The result is its index. */

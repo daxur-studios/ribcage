@@ -123,9 +123,14 @@ fn step_inner(world: &mut World, choice: Choice) -> StepStats {
             world.est.contact[i] = world.est.contact[i] + j;
         }
     }
+    // Breaches (plan 007, phase 7.8): after the break pass has copied its flags back, one event per
+    // compartment that opened, in ascending order. No-op without edge beams.
+    world.breach_pass(done);
     // The deform stamp (phase 7.2): after every island has been solved and copied back, one
     // commutative min over every soft contact's request. No-op without a grid.
     stamp_ground(world, &islands);
+    // Flooding (phase 7.8): after every island, positions as the step ended.
+    world.flood_pass(done);
     // Splitting into vessels (phase 5.10): before the estimate and sleeping read the step, so both
     // see the vessels it ended with. No-op without segments or without a cut.
     world.vessel_after_solve(done);
@@ -479,6 +484,20 @@ fn physics_hash_state(world: &World) -> u64 {
                 mix(&mut h, hl.gen[t][k] as u64);
             }
             mix(&mut h, hl.compartment[t] as u64);
+        }
+        // Edge beams, the breach flags and the flooded fractions (phase 7.8), only once a triangle
+        // declared an edge beam: a hull sent without them hashes as before.
+        if hl.has_edges() {
+            for t in 0..hl.a.len() {
+                for k in 0..3 {
+                    mix(&mut h, hl.edge[t][k] as u64);
+                    mix(&mut h, hl.edge_gen[t][k] as u64);
+                }
+            }
+            for c in 0..hl.volume.len() {
+                mix(&mut h, hl.opened[c] as u64);
+                mix_real(&mut h, hl.flooded[c]);
+            }
         }
     }
     // Aero elements (phase 6.2), only once one exists.

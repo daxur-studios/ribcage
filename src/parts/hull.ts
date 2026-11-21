@@ -179,5 +179,18 @@ export function buoyancyRate(part: Part): number {
  */
 export function compileHull(batch: CommandBatch, part: Part): void {
   for (let c = 0; c < part.compartments.length; c++) batch.addCompartment(compartmentVolume(part, c));
-  for (const t of part.hull) batch.addHullTri(t.nodes[0], t.nodes[1], t.nodes[2], t.compartment);
+  // The beam along each edge, the lowest-numbered one between its two nodes (-1 when there is none):
+  // a compartment breaches when one of them breaks (ABI 19). Beam `i` of the part is beam `i` of an
+  // empty world, as `compilePart` sends them in order.
+  const beamOf = new Map<number, number>();
+  const key = (a: number, b: number) => (a < b ? a * 4294967296 + b : b * 4294967296 + a);
+  for (const [i, b] of part.beams.entries()) {
+    const k = key(b.a, b.b);
+    if (!beamOf.has(k)) beamOf.set(k, i);
+  }
+  const edge = (a: number, b: number) => beamOf.get(key(a, b)) ?? -1;
+  for (const t of part.hull) {
+    const [a, b, c] = t.nodes;
+    batch.addHullTri(a, b, c, t.compartment, [edge(a, b), edge(b, c), edge(c, a)]);
+  }
 }

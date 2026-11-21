@@ -110,7 +110,7 @@ Roadmap checks (a third of the milestone each): "rock, sand, mud and snow feel d
   Done when: nothing afloat is kept awake by waves alone, and the ascent cost is a number.
   Demo: skip.
 
-- [ ] **7.8 Compartments flood.** Build with: Sonnet (the formula from "Settled" and its tests).
+- [x] **7.8 Compartments flood.** Build with: Sonnet (the formula from "Settled" and its tests).
   `hull_edge_beams` sent with each triangle, the breach test after the break pass, the flood update after the islands, buoyancy scaled by `1 − flooded`, flooded fractions in the hash, a `compartment_breached` event per compartment the step it opens (rule 8 order: ascending compartment). ABI 19.
   **Test:** a two-compartment hull with one compartment breached below the waterline by `CMD_BREAK_BEAM` floods in the orifice time `V / (C_d A sqrt(2 g d))` within 5% (held at fixed depth), then settles lower and trimmed to the side of the breach (stated angle band); a breach above the waterline does not flood until the hull is pushed under; both breached, it sinks; an unbreached compartment's buoyancy is unchanged to the last bit; deterministic hash; the goldens replay.
   Done when: a broken hull loses what it held.

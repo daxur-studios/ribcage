@@ -23,7 +23,7 @@
 //! `∫ p λ_i n dA`: in still water the buoyancy is exactly minus the gradient of the hydrostatic
 //! potential `ρ g ∫ δ dV`, so it does no net work round a closed path (phase 7.6; 7.5 split at the
 //! centroid, which leaked a yaw torque on a chirally triangulated tank). A triangle with
-//! no compartment gives no buoyancy: an open shell fills with water. Flooding (7.8) will scale the
+//! no compartment gives no buoyancy: an open shell fills with water. Flooding (7.8) scales the
 //! force of a compartment by `1 − flooded`.
 //!
 //! **Stability (phase 7.6).** Two changes make explicit water add no energy:
@@ -44,6 +44,7 @@
 //! Only add, subtract, multiply, divide and square root appear here; the water's sin, cos and exp
 //! are the core's own.
 
+use crate::event::{Event, EVENT_COMPARTMENT_BREACHED};
 use crate::real::{Real, Vec3};
 use crate::sim::gravity_at;
 use crate::water::ITERATIONS;
@@ -61,6 +62,13 @@ pub const CLOSED_TOLERANCE: Real = 1e-9;
 /// Compartment id of a triangle that bounds none (an open shell).
 pub const NO_COMPARTMENT: u32 = u32::MAX;
 
+/// Beam id of a triangle edge that has no beam under it (it can never breach its compartment).
+pub const NO_BEAM: u32 = u32::MAX;
+
+/// Discharge coefficient of a breach opening (plan 007, phase 7.8): flooded volume per second is
+/// `C_d · A_open · sqrt(2 g d)`, Torricelli's law with a sharp-edged orifice's coefficient.
+pub const DISCHARGE: Real = 0.6;
+
 /// The hull triangles and compartments, as flat arrays (layout rule 3).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Hull {
@@ -73,11 +81,26 @@ pub struct Hull {
     pub compartment: Vec<u32>,
     /// Rest volume of each compartment, m³.
     pub volume: Vec<Real>,
+    /// The beams along each triangle's edges `a→b`, `b→c`, `c→a` ([`NO_BEAM`] for none) and their
+    /// generations when the triangle was made. A compartment breaches when one of these is broken
+    /// or gone (phase 7.8).
+    pub edge: Vec<[u32; 3]>,
+    pub edge_gen: Vec<[u32; 3]>,
+    /// Per compartment: 1 once it has breached (set by [`World::breach_pass`], never cleared).
+    pub opened: Vec<u8>,
+    /// Per compartment: the fraction of its volume that has flooded, 0 to 1, never falling.
+    pub flooded: Vec<Real>,
 }
 
 impl Hull {
     pub fn is_empty(&self) -> bool {
         self.a.is_empty() && self.volume.is_empty()
+    }
+
+    /// Whether any triangle declared an edge beam. Only then do the breach state and the beams
+    /// enter the state hash, so a hull sent without them (every ABI 18 list) hashes as before.
+    pub fn has_edges(&self) -> bool {
+        self.edge.iter().any(|e| e.iter().any(|&b| b != NO_BEAM))
     }
 }
 
@@ -196,12 +219,21 @@ impl World {
             return None;
         }
         self.hull.volume.push(volume);
+        self.hull.opened.push(0);
+        self.hull.flooded.push(0.0);
         Some(self.hull.volume.len() as u32 - 1)
     }
 
     /// Adds a hull triangle on three distinct live nodes. `compartment` is an existing compartment
-    /// or [`NO_COMPARTMENT`]. `None`, and nothing changed, otherwise.
+    /// or [`NO_COMPARTMENT`]. `None`, and nothing changed, otherwise. No edge beams are declared,
+    /// so it can never breach.
     pub fn add_hull_tri(&mut self, a: u32, b: u32, c: u32, compartment: u32) -> Option<u32> {
+        self.add_hull_tri_edges(a, b, c, compartment, [NO_BEAM; 3])
+    }
+
+    /// [`World::add_hull_tri`] with the beams along the edges `a→b`, `b→c`, `c→a` ([`NO_BEAM`] for
+    /// none). A beam that is not a live slot is refused.
+    pub fn add_hull_tri_edges(&mut self, a: u32, b: u32, c: u32, compartment: u32, edges: [u32; 3]) -> Option<u32> {
         let ok = |i: u32| i < self.node_count() && self.node_alive(i);
         if !(ok(a) && ok(b) && ok(c)) || a == b || b == c || a == c {
             return None;
@@ -209,14 +241,100 @@ impl World {
         if compartment != NO_COMPARTMENT && compartment >= self.compartment_count() {
             return None;
         }
+        if edges.iter().any(|&e| e != NO_BEAM && (e >= self.beam_count() || self.beam_flags[e as usize] & crate::world::BEAM_ALIVE == 0)) {
+            return None;
+        }
         let gen = [self.node_gen[a as usize], self.node_gen[b as usize], self.node_gen[c as usize]];
+        let edge_gen = edges.map(|e| if e == NO_BEAM { 0 } else { self.beam_gen[e as usize] });
         let h = &mut self.hull;
+        h.edge.push(edges);
+        h.edge_gen.push(edge_gen);
         h.a.push(a);
         h.b.push(b);
         h.c.push(c);
         h.gen.push(gen);
         h.compartment.push(compartment);
         Some(h.a.len() as u32 - 1)
+    }
+
+    /// Whether beam `k` of triangle `t`'s edges is broken, deleted or replaced. A triangle edge with
+    /// no beam never is.
+    fn hull_edge_breached(&self, t: usize, k: usize) -> bool {
+        let e = self.hull.edge[t][k];
+        e != NO_BEAM && (e >= self.beam_count() || self.beam_gen[e as usize] != self.hull.edge_gen[t][k] || !self.beam_alive(e))
+    }
+
+    /// The breach test (plan 007, phase 7.8), run once a step after the break pass has copied its
+    /// flags back: a compartment opens when any beam along any of its triangles' edges is broken
+    /// (or gone). One [`EVENT_COMPARTMENT_BREACHED`] per compartment the step it opens, in
+    /// ascending compartment order (rule 8); `index` is the compartment and `value` the area of
+    /// its opening, m². A compartment never closes again.
+    pub fn breach_pass(&mut self, step: u64) {
+        let comps = self.hull.volume.len();
+        if comps == 0 || !self.hull.has_edges() {
+            return;
+        }
+        let mut hit = vec![false; comps];
+        for t in 0..self.hull.a.len() {
+            let c = self.hull.compartment[t];
+            if c == NO_COMPARTMENT || self.hull.opened[c as usize] != 0 {
+                continue;
+            }
+            if (0..3).any(|k| self.hull_edge_breached(t, k)) {
+                hit[c as usize] = true;
+            }
+        }
+        for c in 0..comps {
+            if hit[c] {
+                self.hull.opened[c] = 1;
+                let (area, _) = self.opening(c as u32);
+                self.events.push(Event { kind: EVENT_COMPARTMENT_BREACHED, index: c as u32, step, value: area });
+            }
+        }
+    }
+
+    /// A compartment's opening now: the summed area of its live triangles with a broken edge beam,
+    /// and the area-weighted centre of those triangles.
+    pub fn opening(&self, compartment: u32) -> (Real, Vec3) {
+        let h = &self.hull;
+        let (mut area, mut sum) = (0.0, Vec3::ZERO);
+        for t in 0..h.a.len() {
+            if h.compartment[t] != compartment || !self.hull_tri_live(t) || !(0..3).any(|k| self.hull_edge_breached(t, k)) {
+                continue;
+            }
+            let (a, b, c) = (self.pos[h.a[t] as usize], self.pos[h.b[t] as usize], self.pos[h.c[t] as usize]);
+            let s = (b - a).cross(c - a).length() * 0.5;
+            area += s;
+            sum = sum + (a + b + c) * (s / 3.0);
+        }
+        if area > 0.0 { (area, sum / area) } else { (0.0, Vec3::ZERO) }
+    }
+
+    /// The flood update (plan 007, phase 7.8), once a step after every island has been solved. For
+    /// each breached compartment, in ascending order: with `d` the depth of its opening's centre
+    /// under the water surface of the step just taken (zero if above), the flooded fraction rises by
+    /// `C_d · A_open · sqrt(2 g d) · Δt / V_c`, capped at 1. It never falls: nothing drains.
+    pub fn flood_pass(&mut self, step: u64) {
+        if !self.water.ever || self.hull.opened.iter().all(|&o| o == 0) {
+            return;
+        }
+        let g = -gravity_at(Vec3::ZERO).y;
+        for c in 0..self.hull.volume.len() {
+            if self.hull.opened[c] == 0 || self.hull.flooded[c] >= 1.0 {
+                continue;
+            }
+            let (area, centre) = self.opening(c as u32);
+            if !(area > 0.0) {
+                continue;
+            }
+            let surface = self.water.sample(centre.x, centre.z, 0.0, step).height;
+            let d = surface - centre.y;
+            if !(d > 0.0) {
+                continue;
+            }
+            let rise = DISCHARGE * area * (2.0 * g * d).sqrt() * crate::STEP_SECONDS / self.hull.volume[c];
+            self.hull.flooded[c] = (self.hull.flooded[c] + rise).min(1.0);
+        }
     }
 
     /// Whether triangle `t`'s three nodes are the live nodes it was made on.
@@ -319,11 +437,21 @@ pub fn apply_buoyancy_with(world: &mut World, iterations: u32) {
         if !(d[0] > 0.0 || d[1] > 0.0 || d[2] > 0.0) {
             continue;
         }
+        // Water inside cancels water displaced (phase 7.8): a flooded compartment gives
+        // `1 − flooded` of its buoyancy. An unflooded one takes the old path, bit for bit.
+        let flooded = if c == NO_COMPARTMENT { 0.0 } else { world.hull.flooded[c as usize] };
+        if flooded >= 1.0 {
+            continue;
+        }
         let nodes = [world.hull.a[t], world.hull.b[t], world.hull.c[t]];
         let (out, n) = pieces(corners[t], d, rho, g);
         for piece in &out[..n] {
             for k in 0..3 {
-                world.add_env_force(nodes[k], piece.force * piece.weight[k]);
+                if flooded > 0.0 {
+                    world.add_env_force(nodes[k], piece.force * (piece.weight[k] * (1.0 - flooded)));
+                } else {
+                    world.add_env_force(nodes[k], piece.force * piece.weight[k]);
+                }
             }
         }
     }

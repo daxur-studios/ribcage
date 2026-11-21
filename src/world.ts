@@ -118,6 +118,11 @@ export class World {
     return this.#core.beamCount(this.#h);
   }
 
+  /** The flooded fraction of a hull compartment, 0 to 1 (ABI 19). */
+  compartmentFlooded(index: number): number {
+    return this.#core.compartmentFlooded(this.#h, index);
+  }
+
   /** Full-precision positions, three numbers per node (tests and the recorder). */
   positions(): Float64Array {
     return this.#core.positions(this.#h);

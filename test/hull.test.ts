@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { CMD_ADD_COMPARTMENT, CMD_ADD_HULL_TRI, CommandBatch, NO_COMPARTMENT } from '../src/commands.ts';
-import { Core } from '../src/core.ts';
+import { Core, EVENT_COMPARTMENT_BREACHED } from '../src/core.ts';
 import { prepareFlight } from '../src/flight.ts';
 import { WATER_DRAG_SPEED, waterDragRate } from '../src/parts/aero.ts';
 import { compileCraft } from '../src/parts/assemble.ts';
@@ -115,4 +115,33 @@ test('a craft with its hull sent is accepted whole, buoys in water, and repeats 
   };
   assert.equal(run(true), run(true));
   assert.notEqual(run(true), run(false), 'the hull changes what the world does');
+});
+
+test('the hull sends its edge beams, and a broken one breaches its compartment and floods it', async () => {
+  const b = new CommandBatch();
+  b.addHullTri(4, 5, 6, 0, [7, -1, 0]);
+  const v = new DataView(b.bytes.buffer, b.bytes.byteOffset, b.bytes.byteLength);
+  assert.deepEqual([2, 3, 4].map((i) => v.getFloat64(16 + i * 8, true)), [8, 0, 1], 'beam index plus one, zero for none');
+
+  const core = await loadCore();
+  const { loaded } = prepareFlight(HOPPER);
+  const batch = new CommandBatch();
+  compileCraft(batch, loaded.craft, { segments: false, hull: true });
+  batch.setWater(50, 1025);
+  const world = new World(core);
+  assert.equal(world.apply(batch).rejected, 0);
+  world.step();
+  assert.ok(world.events().every((e) => e.kind !== EVENT_COMPARTMENT_BREACHED));
+  assert.equal(world.compartmentFlooded(0), 0);
+  // Break every beam: every compartment's edges are among them.
+  const cut = new CommandBatch();
+  for (let i = 0; i < world.beamCount; i++) cut.breakBeam(i);
+  assert.equal(world.apply(cut).rejected, 0);
+  world.step();
+  const breached = world.events().filter((e) => e.kind === EVENT_COMPARTMENT_BREACHED).map((e) => e.index);
+  assert.deepEqual(breached, [...breached].sort((x, y) => x - y), 'in ascending compartment order');
+  assert.ok(breached.length > 0);
+  for (let s = 0; s < 30; s++) world.step();
+  assert.ok(world.compartmentFlooded(breached[0]) > 0, 'it takes water');
+  world.free();
 });

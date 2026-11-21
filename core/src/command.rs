@@ -156,6 +156,9 @@ pub const CMD_ADD_WAVE: u32 = 29;
 /// (`-1` for no compartment, an open shell). The winding `a, b, c` is outward. Rejected, and
 /// nothing changed, when a node is not live, two nodes are the same, a number is not a whole
 /// number, or the compartment does not exist. Result: the triangle's index.
+/// ABI 19 (phase 7.8): `f[2]`, `f[3]`, `f[4]` = the beams along the edges `a→b`, `b→c`, `c→a`,
+/// each the beam's index plus one (zero, as in every older list, for none). The triangle's
+/// compartment breaches when one of them breaks; a beam that is not a live slot rejects the record.
 pub const CMD_ADD_HULL_TRI: u32 = 30;
 /// Adds a compartment (phase 7.5): `f[0]` = its rest volume in m³ (finite, above zero). Result:
 /// the compartment's index. Triangles refer to a compartment, so it is sent before them.
@@ -514,13 +517,17 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             w.water.count - 1
         }
         CMD_ADD_HULL_TRI => {
-            let [third, comp, ..] = c.f;
+            let [third, comp, e0, e1, e2, _] = c.f;
             let whole = |v: Real| v.is_finite() && v.abs() < 4.0e9 && v == v.floor();
             if !whole(third) || !whole(comp) || third < 0.0 || comp < -1.0 {
                 return REJECTED;
             }
+            if ![e0, e1, e2].iter().all(|&e| whole(e) && e >= 0.0) {
+                return REJECTED;
+            }
             let comp = if comp < 0.0 { crate::hull::NO_COMPARTMENT } else { comp as u32 };
-            match w.add_hull_tri(c.a, c.b, third as u32, comp) {
+            let edge = |e: Real| if e == 0.0 { crate::hull::NO_BEAM } else { e as u32 - 1 };
+            match w.add_hull_tri_edges(c.a, c.b, third as u32, comp, [edge(e0), edge(e1), edge(e2)]) {
                 Some(t) => t,
                 None => REJECTED,
             }

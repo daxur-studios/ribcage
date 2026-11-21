@@ -53,9 +53,13 @@ use crate::world::{BeamSpec, World};
 /// `rc_water_sample`. 18 added the hull triangles and compartments (kinds 30 and 31,
 /// `CMD_ADD_HULL_TRI`, `CMD_ADD_COMPARTMENT`), puts them in both hashes (only once one exists) and
 /// adds buoyancy to the step (nothing acts until water is set and a compartment has triangles).
-/// Nothing else changed, so a recording made at ABI 2 to 18 still means the same thing and replays
+/// 19 added the beams along each hull triangle's edges (`f[2..4]` of `CMD_ADD_HULL_TRI`, written
+/// as the index plus one, zero for none), the event `EVENT_COMPARTMENT_BREACHED` (kind 8), the
+/// flood update and buoyancy scaled by `1 - flooded`, and puts the edge beams, breach flags and
+/// flooded fractions in both hashes (only once a triangle declares an edge beam), with the reader
+/// `rc_compartment_flooded`. Nothing else changed, so a recording made at ABI 2 to 18 still means the same thing and replays
 /// (`src/recording.ts`).
-pub const ABI_VERSION: u32 = 18;
+pub const ABI_VERSION: u32 = 19;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -930,4 +934,14 @@ pub unsafe extern "C" fn rc_water_sample(h: *mut Host, x: Real, z: Real, depth: 
         host.water_out.extend_from_slice(&[Real::NAN, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]);
     }
     host.water_out.as_ptr()
+}
+
+/// The flooded fraction of compartment `index` (plan 007, phase 7.8), 0 to 1; 0 for an index that
+/// does not exist. A reader only: it changes no state and no hash.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_compartment_flooded(h: *const Host, index: u32) -> Real {
+    (&(*h).world.hull.flooded).get(index as usize).copied().unwrap_or(0.0)
 }

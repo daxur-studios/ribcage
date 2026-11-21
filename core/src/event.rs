@@ -30,6 +30,11 @@ pub const EVENT_SPLIT: u32 = 6;
 /// vessel's id as a `Real`. In ascending segment order, right after their [`EVENT_SPLIT`].
 pub const EVENT_VESSEL_SEGMENT: u32 = 7;
 
+/// A compartment opened (plan 007, phase 7.8): a beam along one of its hull triangles' edges
+/// broke. `index` is the compartment; `value` is the area of its opening in m². One per
+/// compartment, the step it opens, in ascending compartment order, after the island events.
+pub const EVENT_COMPARTMENT_BREACHED: u32 = 8;
+
 /// One event. `index` is a world index (a beam for yield and break, a node for freeze), never a
 /// packed one.
 /// `step` is the world's step count after the step that produced the event. `value` is the
