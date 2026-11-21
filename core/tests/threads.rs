@@ -710,3 +710,189 @@ fn b3_layout_cell_sizes_give_one_pair_list() {
     assert_eq!(lists[1], lists[2]);
     assert!(!lists[0].is_empty(), "the touching wreck pairs should be listed");
 }
+
+// ---- Craft that join and separate (phase 8.6) ------------------------------------------------
+
+/// The join-and-separate scene's state hash after [`JOIN_STEPS`], on any thread count, in any task
+/// order, natively and in WebAssembly (`test/threads.test.ts`).
+const JOIN_HASH: u64 = 0x2e22_d08c_4d36_5da4;
+const JOIN_STEPS: usize = 1200;
+const JOIN_SETTLE: usize = 120;
+/// The step the drives reverse: about 4 s after they start, so each pair has met and pushed.
+const JOIN_BACK: usize = 360;
+/// Four rovers on rock, two pairs along x: each pair's two rovers start 5 m (5.4 m) apart centre
+/// to centre, about 2 m (2.4 m) of clear ground between their wheels, so the second pair meets
+/// later. Even ones drive forward (+x), odd ones in reverse; after [`JOIN_BACK`] all reverse.
+const JOIN_AT: [(Real, Real); 4] = [(-2.5, 3.0), (2.5, 3.0), (-2.7, -3.0), (2.7, -3.0)];
+
+/// `CMD_SET_COLLIDE` records flagging slots `0..count` of nodes or beams, 144 to a record (the
+/// bytes `CommandBatch.allCollide` writes).
+fn collide_all(beams: bool, count: u32) -> Vec<Command> {
+    (0..count)
+        .step_by(144)
+        .map(|start| {
+            let mut f = [0.0; 6];
+            for i in start..count.min(start + 144) {
+                f[((i - start) / 24) as usize] += (2.0 as Real).powi(((i - start) % 24) as i32);
+            }
+            Command { kind: 32, a: beams as u32, b: start, reserved: 0, f }
+        })
+        .collect()
+}
+
+/// Flat rock (65 × 65, 0.5 m cells from −16 m, friction 0.8), the listed rovers of [`JOIN_AT`]
+/// (copy `n` at spot `which[n]`), then every node and beam flagged for craft contact. Returns the
+/// setup, the drive towards the partner and the drive back.
+fn join_scene(which: &[usize], at: &[(Real, Real)], toward: &[Real]) -> (Vec<Command>, Vec<Command>, Vec<Command>) {
+    let mut setup = vec![cmd(7, 65, 65, &[-16.0, -16.0, 0.5, 0.8])];
+    let (mut go, mut back) = (Vec::new(), Vec::new());
+    for (n, &k) in which.iter().enumerate() {
+        let (s, d) = copy_rover(n as u32, at[k].0, at[k].1);
+        setup.extend(s);
+        for c in d {
+            let (mut g, mut b) = (c.clone(), c.clone());
+            g.f[0] *= toward[k];
+            b.f[0] *= -toward[k];
+            go.push(g);
+            back.push(b);
+        }
+    }
+    let count = |kind| setup.iter().filter(|c| c.kind == kind).count() as u32;
+    let (nodes, beams) = (count(1), count(2));
+    setup.extend(collide_all(false, nodes));
+    setup.extend(collide_all(true, beams));
+    (setup, go, back)
+}
+
+struct JoinRun {
+    world: World,
+    /// Islands per step.
+    islands: Vec<u32>,
+    contacts: u32,
+    began: u32,
+}
+
+fn run_join(setup: &[Command], go: &[Command], back: &[Command], steps: usize, threads: u32, order: TaskOrder) -> JoinRun {
+    let mut world = World::new();
+    world.threads = threads;
+    world.task_order = order;
+    let mut results = Vec::new();
+    apply_commands(&mut world, setup, &mut results);
+    assert!(results.iter().all(|&r| r != beam_core::command::REJECTED), "a scene command was rejected");
+    let (mut islands, mut contacts, mut began) = (Vec::new(), 0, 0);
+    for s in 0..steps {
+        let list = if s == JOIN_SETTLE { go } else if s == JOIN_BACK { back } else { &[][..] };
+        if !list.is_empty() {
+            results.clear();
+            apply_commands(&mut world, list, &mut results);
+            assert!(results.iter().all(|&r| r != beam_core::command::REJECTED), "a drive command was rejected");
+        }
+        let stats = beam_core::sim::step_with_rule(&mut world, beam_core::solver::SubstepRule::DEFAULT);
+        islands.push(stats.islands);
+        contacts += stats.craft_contacts;
+        began += world.events.iter().filter(|e| e.kind == beam_core::event::EVENT_CONTACT_BEGAN).count() as u32;
+    }
+    JoinRun { world, islands, contacts, began }
+}
+
+/// Four rovers driven into each other in pairs and backed apart: while a pair pushes, its two
+/// rovers are one island (four islands become two), and apart again they are two. One hash on 1,
+/// 2 and 8 threads and every order over 1,200 steps.
+#[test]
+fn rovers_that_join_and_separate_give_one_hash_on_every_thread_count_and_order() {
+    let mut runs = vec![(1, TaskOrder::Forward)];
+    runs.extend(CONFIGS);
+    let toward = [1.0, -1.0, 1.0, -1.0];
+    let results: Vec<JoinRun> = std::thread::scope(|s| {
+        let handles: Vec<_> = runs
+            .iter()
+            .map(|&(t, o)| {
+                s.spawn(move || {
+                    let (setup, go, back) = join_scene(&[0, 1, 2, 3], &JOIN_AT, &toward);
+                    run_join(&setup, &go, &back, JOIN_STEPS, t, o)
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().expect("a join run panicked")).collect()
+    });
+    let one = &results[0];
+    let hash = state_hash(&one.world);
+    let isl = &one.islands;
+    let first_two = isl.iter().position(|&n| n == 2);
+    let last_two = isl.iter().rposition(|&n| n == 2);
+    println!(
+        "join and separate: {JOIN_STEPS} steps, hash {hash:016x}, {} craft contacts solved, {} contact_began events, \
+         islands {}..{}, two islands from step {first_two:?} to {last_two:?}, {} at the end",
+        one.contacts,
+        one.began,
+        isl.iter().min().unwrap(),
+        isl.iter().max().unwrap(),
+        isl[JOIN_STEPS - 1]
+    );
+    assert_eq!(isl[JOIN_SETTLE - 1], 4, "four rovers apart are four islands");
+    assert!(first_two.is_some(), "both pairs should be joined at once (two islands)");
+    assert!(first_two.unwrap() < JOIN_BACK, "the pairs should meet before the drives reverse");
+    assert_eq!(isl[JOIN_STEPS - 1], 4, "backed apart, the rovers are four islands again");
+    assert!(one.contacts > 0 && one.began >= 2, "both pairs should touch");
+    for (&(threads, order), run) in runs.iter().zip(&results) {
+        assert_eq!(state_hash(&run.world), hash, "join and separate: hash differs on {threads} threads, {order:?}");
+        assert_eq!(&run.islands, isl, "join and separate: islands differ on {threads} threads, {order:?}");
+    }
+    assert_eq!(hash, JOIN_HASH, "the join-and-separate hash moved (it is also checked in WebAssembly)");
+}
+
+/// FNV-1a over the position and velocity bits of nodes `from..to` and the angles of joints
+/// `jfrom..jto`: one craft's state, comparable between worlds that number it differently.
+fn craft_hash(w: &World, from: u32, to: u32, jfrom: u32, jto: u32) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut eat = |x: Real| {
+        for b in x.to_bits().to_le_bytes() {
+            h = (h ^ b as u64).wrapping_mul(0x100_0000_01b3);
+        }
+    };
+    for i in from..to {
+        let (p, v) = (w.pos[i as usize], w.vel[i as usize]);
+        for x in [p.x, p.y, p.z, v.x, v.y, v.z] {
+            eat(x);
+        }
+    }
+    for j in jfrom..jto {
+        eat(w.joint_angle[j as usize]);
+    }
+    h
+}
+
+/// Two flagged rovers driven side by side 0.2 m apart (wheel to wheel) never touch: each one's
+/// state is bit for bit what it is when it runs alone.
+#[test]
+fn craft_that_never_touch_give_the_same_hash_as_each_alone() {
+    let at = [(-6.0, 1.05), (-6.0, -1.05)];
+    let toward = [1.0, 1.0];
+    let (both, alone): (JoinRun, Vec<JoinRun>) = std::thread::scope(|s| {
+        let both = s.spawn(|| {
+            let (setup, go, back) = join_scene(&[0, 1], &at, &toward);
+            run_join(&setup, &go, &back, JOIN_STEPS, 2, TaskOrder::Forward)
+        });
+        let alone: Vec<_> = [0usize, 1]
+            .iter()
+            .map(|&k| {
+                s.spawn(move || {
+                    let (setup, go, back) = join_scene(&[k], &at, &toward);
+                    run_join(&setup, &go, &back, JOIN_STEPS, 1, TaskOrder::Forward)
+                })
+            })
+            .collect();
+        (both.join().unwrap(), alone.into_iter().map(|h| h.join().unwrap()).collect())
+    });
+    let nodes = alone[0].world.node_count();
+    let joints = alone[0].world.joint_count() as u32;
+    assert_eq!(both.world.node_count(), 2 * nodes);
+    assert_eq!(both.contacts, 0, "the rovers should never touch");
+    assert_eq!(both.islands.iter().max(), Some(&2));
+    for k in 0..2u32 {
+        let together = craft_hash(&both.world, k * nodes, (k + 1) * nodes, k * joints, (k + 1) * joints);
+        let solo = craft_hash(&alone[k as usize].world, 0, nodes, 0, joints);
+        println!("never touch: rover {k} {together:016x} together, {solo:016x} alone");
+        assert_eq!(together, solo, "rover {k} moved differently next to the other");
+    }
+}

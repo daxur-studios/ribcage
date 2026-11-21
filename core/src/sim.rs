@@ -100,6 +100,10 @@ fn step_inner(world: &mut World, choice: Choice) -> StepStats {
     } else {
         (0, 0)
     };
+    // Touched sleeping segments wake, then craft that touch join one island (phase 8.6).
+    if world.collide.ever {
+        world.craft_touch_pass(done);
+    }
     let mut islands = build_islands(world);
     // An island holding a frozen node is not solved and reports nothing; its nodes keep their
     // position and zero velocity. Its buffer is dropped without a copy back. Marked before any

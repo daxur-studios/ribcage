@@ -38,6 +38,7 @@
 //! recovery cap are [`Collide::contact`] (`CMD_SET_CONTACT`), hashed only once sent.
 
 use crate::contact::CONTACT_SKIN;
+use crate::event::{Event, EVENT_CONTACT_BEGAN};
 use crate::real::{Real, Vec3};
 use crate::vessel::NO_VESSEL;
 use crate::world::{World, NODE_PINNED};
@@ -105,13 +106,14 @@ pub struct Collide {
     /// run (phase 8.5); hashed only then. `None` means [`DEFAULT_CRAFT_FRICTION`] and
     /// [`DEFAULT_CRAFT_RECOVERY`].
     pub contact: Option<(Real, Real)>,
-    /// Not hashed; tests only. Every movable node in one island, with no beam added, so two craft
-    /// in empty space can meet before islands merge on contact (8.6).
-    pub join_for_test: bool,
+    /// Not hashed (it decides events only). The vessel pairs `(lower, higher)` that had at least
+    /// one listed pair at the last search, ascending (phase 8.6): a pair missing from it is a
+    /// new touch, for [`crate::event::EVENT_CONTACT_BEGAN`] and the craft contact wake.
+    pub touching: Vec<(u32, u32)>,
 }
 
 /// One pair of surface features from different vessels that may touch this step, solved as a craft
-/// contact when both sides are in one island (8.5); `gap` is the distance between the shapes' surfaces at the step's start and `margin` is
+/// contact in the island its two sides were joined into (8.5, 8.6); `gap` is the distance between the shapes' surfaces at the step's start and `margin` is
 /// `|Δv| · Δt + CONTACT_SKIN`, with `gap < margin`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CraftPair {
@@ -802,4 +804,29 @@ fn cell(x: Real, size: Real) -> i64 {
 fn cell_key(ix: i64, iy: i64, iz: i64) -> u64 {
     let k = |c: i64| (c + CELL_LIMIT) as u64;
     k(ix) << 42 | k(iy) << 21 | k(iz)
+}
+
+impl World {
+    /// After the search, before the islands (phase 8.6): the vessel pairs touching this step, the
+    /// craft contact wake ([`World::sleep_wake_crafts`]), then one [`EVENT_CONTACT_BEGAN`] per
+    /// vessel pair that touches now and did not at the last search, in ascending `(lower,
+    /// higher)` order. Vessel ids are current (the search made them so).
+    pub(crate) fn craft_touch_pass(&mut self, step: u64) {
+        let vessels = |w: &World, pair: &CraftPair| {
+            let ns = crate::island::pair_nodes(w, pair.kind, pair.a, pair.b);
+            let (va, vb) = (w.node_vessel(ns[0]), w.node_vessel(ns[2]));
+            (va.min(vb), va.max(vb))
+        };
+        let mut now: Vec<(u32, u32)> = self.collide.pairs.iter().map(|p| vessels(self, p)).collect();
+        let fresh: Vec<bool> = now.iter().map(|v| self.collide.touching.binary_search(v).is_err()).collect();
+        now.sort_unstable();
+        now.dedup();
+        self.sleep_wake_crafts(&fresh, step);
+        for &(lo, hi) in &now {
+            if self.collide.touching.binary_search(&(lo, hi)).is_err() {
+                self.events.push(Event { kind: EVENT_CONTACT_BEGAN, index: lo, step, value: hi as Real });
+            }
+        }
+        self.collide.touching = now;
+    }
 }

@@ -68,7 +68,11 @@ use crate::world::{BeamSpec, World};
 /// (kind 35: friction and recovery cap between craft), which goes in both hashes only once sent,
 /// and the test-only `rc_set_test_join`. Craft meet only inside one island (no merging yet), which
 /// no older recording can make, so every older recording replays.
-pub const ABI_VERSION: u32 = 22;
+/// 23 joins touching craft into one island (phase 8.6), wakes sleeping segments a live craft
+/// touches (wake reason 10), adds the event `EVENT_CONTACT_BEGAN` (kind 9) and removes the
+/// test-only `rc_set_test_join`. A recording with collide flags can now end on another hash (its
+/// craft meet); one without them replays unchanged.
+pub const ABI_VERSION: u32 = 23;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -152,16 +156,6 @@ pub unsafe extern "C" fn rc_host_free(h: *mut Host) {
     if !h.is_null() {
         drop(Box::from_raw(h));
     }
-}
-
-/// Tests only (phase 8.5): `on` non-zero puts every movable node in one island without adding a
-/// beam, so craft can meet in empty space before islands merge on contact. Not hashed.
-///
-/// # Safety
-/// `h` is a live host pointer.
-#[no_mangle]
-pub unsafe extern "C" fn rc_set_test_join(h: *mut Host, on: u32) {
-    (*h).world.collide.join_for_test = on != 0;
 }
 
 /// Adds a node and returns its index. `inv_mass` of zero pins it.

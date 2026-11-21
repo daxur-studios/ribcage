@@ -119,3 +119,103 @@ test("the rover fixture is the ground scenes' rover", () => {
   const file = readFileSync(new URL("./fixtures/rover.cmds", import.meta.url));
   assert.deepEqual(Buffer.from(roverFixture()), file, "run node scripts/rover-fixture.mjs");
 });
+
+// Phase 8.6. The join-and-separate scene of core/tests/threads.rs: four rovers on flat rock, every
+// node and beam flagged for craft contact, driven into each other in pairs from step 120 and backed
+// apart from step 360. Natively it gives this hash on 1, 2 and 8 threads and every task order.
+const JOIN_HASH = 0x2e22d08c4d365da4n;
+const JOIN_STEPS = 1200;
+const JOIN_SETTLE = 120;
+const JOIN_BACK = 360;
+const JOIN_AT: [number, number][] = [[-2.5, 3], [2.5, 3], [-2.7, -3], [2.7, -3]];
+const ROVER_DRIVE = 4;
+
+function joinScene(): { setup: CommandBatch; go: CommandBatch; back: CommandBatch } {
+  const fixture = roverFixture();
+  const all: Uint8Array[] = [];
+  for (let o = 0; o < fixture.byteLength; o += COMMAND_BYTES) all.push(fixture.slice(o, o + COMMAND_BYTES));
+  const kind = (r: Uint8Array) => new DataView(r.buffer, r.byteOffset).getUint32(0, true);
+  const count = (k: number) => all.filter((r) => kind(r) === k).length;
+  const [nodes, segments, joints] = [count(1), count(11), count(15)];
+  const ground = new CommandBatch();
+  ground.setTerrain(65, 65, -16, -16, 0.5, 0.8);
+  const setup: Uint8Array[] = [ground.bytes];
+  const go: Uint8Array[] = [];
+  const back: Uint8Array[] = [];
+  JOIN_AT.forEach(([x, z], k) => {
+    const node = (i: number) => (i === NONE ? NONE : i + k * nodes);
+    const seg = (i: number) => (i === NONE ? NONE : i + k * segments);
+    const toward = k % 2 === 0 ? 1 : -1;
+    all.forEach((src, n) => {
+      const r = src.slice();
+      const v = new DataView(r.buffer);
+      const [a, b] = [v.getUint32(4, true), v.getUint32(8, true)];
+      const f = (i: number) => 16 + 8 * i;
+      switch (kind(r)) {
+        case 1:
+          v.setFloat64(f(0), v.getFloat64(f(0), true) + x, true);
+          v.setFloat64(f(2), v.getFloat64(f(2), true) + z, true);
+          break;
+        case 2:
+        case 15:
+          v.setUint32(4, node(a), true);
+          v.setUint32(8, node(b), true);
+          if (kind(r) === 15) for (let i = 0; i < 4; i++) v.setFloat64(f(i), node(v.getFloat64(f(i), true)), true);
+          break;
+        case 11:
+          v.setUint32(4, seg(a), true);
+          break;
+        case 12:
+          v.setUint32(4, node(a), true);
+          v.setUint32(8, seg(b), true);
+          break;
+        case 13:
+          v.setUint32(4, seg(a), true);
+          v.setUint32(8, seg(b), true);
+          break;
+        case 16:
+          v.setUint32(4, a + k * joints, true);
+          break;
+        default:
+          throw new Error(`the rover has a command kind ${kind(r)} this scene does not copy`);
+      }
+      if (n < all.length - ROVER_DRIVE) {
+        setup.push(r);
+      } else {
+        const [g, h] = [r.slice(), r.slice()];
+        const speed = v.getFloat64(f(0), true);
+        new DataView(g.buffer).setFloat64(f(0), speed * toward, true);
+        new DataView(h.buffer).setFloat64(f(0), -speed * toward, true);
+        go.push(g);
+        back.push(h);
+      }
+    });
+  });
+  const flags = new CommandBatch();
+  flags.allCollide("nodes", new Array<boolean>(4 * nodes).fill(true));
+  flags.allCollide("beams", new Array<boolean>(4 * count(2)).fill(true));
+  setup.push(flags.bytes);
+  const join = (parts: Uint8Array[]) => {
+    const bytes = new Uint8Array(parts.reduce((n, p) => n + p.byteLength, 0));
+    let o = 0;
+    for (const p of parts) {
+      bytes.set(p, o);
+      o += p.byteLength;
+    }
+    return CommandBatch.fromBytes(bytes);
+  };
+  return { setup: join(setup), go: join(go), back: join(back) };
+}
+
+test("rovers that join and separate give the native hash in WebAssembly", async () => {
+  const core = await Core.load(new Uint8Array(readFileSync(WASM_PATH)));
+  const world = new World(core);
+  const { setup, go, back } = joinScene();
+  assert.equal(world.apply(setup).rejected, 0, "a scene command was rejected");
+  for (let s = 0; s < JOIN_STEPS; s++) {
+    if (s === JOIN_SETTLE) assert.equal(world.apply(go).rejected, 0);
+    if (s === JOIN_BACK) assert.equal(world.apply(back).rejected, 0);
+    world.step();
+  }
+  assert.equal(world.stateHash, JOIN_HASH);
+});

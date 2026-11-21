@@ -218,12 +218,14 @@ pub fn build_islands(world: &World) -> Vec<Island> {
             }
         }
     }
-    // Tests only (phase 8.5): every movable node in the first one's island, no beam added.
-    if world.collide.join_for_test {
-        if let Some(first) = (0..n).find(|&i| movable(i)) {
-            for i in first + 1..n {
-                if movable(i) {
-                    union(&mut parent, first as u32, i as u32);
+    // Craft pairs (phase 8.6), in the search's order: the movable nodes of both features in one
+    // island, so touching craft solve together. Pinned nodes join nothing.
+    for pair in &world.collide.pairs {
+        let ns = pair_nodes(world, pair.kind, pair.a, pair.b);
+        if let Some(&first) = ns.iter().find(|&&i| i != NO_NODE && movable(i as usize)) {
+            for &i in &ns {
+                if i != NO_NODE && movable(i as usize) {
+                    union(&mut parent, first, i);
                 }
             }
         }
@@ -294,13 +296,19 @@ pub fn build_islands(world: &World) -> Vec<Island> {
             }
         }
     }
-    // Craft pairs (phase 8.5), in the search's order, to the island of their first movable node.
-    // Packed below only if every node of both features is in that island.
+    // Craft pairs, in the search's order, to the island their movable nodes were joined into;
+    // a pinned node of a pair comes along as a pinned beam end does.
     let mut crafts: Vec<Vec<usize>> = vec![Vec::new(); count as usize];
     for (p, pair) in world.collide.pairs.iter().enumerate() {
         let ns = pair_nodes(world, pair.kind, pair.a, pair.b);
         if let Some(&first) = ns.iter().find(|&&i| i != NO_NODE && movable(i as usize)) {
-            crafts[island_of_root[find(&mut parent, first) as usize] as usize].push(p);
+            let id = island_of_root[find(&mut parent, first) as usize] as usize;
+            crafts[id].push(p);
+            for &i in &ns {
+                if i != NO_NODE && !movable(i as usize) {
+                    nodes[id].push(i);
+                }
+            }
         }
     }
     let mut packed = vec![u32::MAX; n];
@@ -430,7 +438,7 @@ fn pack_joints(world: &World, island: &mut Island, joints: &[u32], packed: &[u32
 }
 
 /// The nodes of a craft pair's two features: `[a0, a1, b0, b1]`, a sphere's second [`NO_NODE`].
-fn pair_nodes(world: &World, kind: u32, a: u32, b: u32) -> [u32; 4] {
+pub(crate) fn pair_nodes(world: &World, kind: u32, a: u32, b: u32) -> [u32; 4] {
     let ends = |k: u32| (world.beam_a[k as usize], world.beam_b[k as usize]);
     match kind {
         PAIR_SPHERE_SPHERE => [a, NO_NODE, b, NO_NODE],
@@ -447,10 +455,9 @@ fn pair_nodes(world: &World, kind: u32, a: u32, b: u32) -> [u32; 4] {
 }
 
 /// Adds the listed craft pairs (indices into the search's list, ascending) to a packed island,
-/// after its nodes: each pair whose nodes are all in this island, with its sides' parameters
-/// and the direction between its nearest points measured at the step's start, as the search
-/// measured them. A pair reaching a node of another island (a pinned node no beam of this island
-/// holds) is left out: contacts are in empty space only until islands merge on contact (8.6).
+/// after its nodes, with its sides' parameters and the direction between its nearest points
+/// measured at the step's start, as the search measured them. Islands are joined on contact
+/// (8.6), so every listed pair's nodes are here; the check stays as a guard.
 fn pack_crafts(world: &World, island: &mut Island, pairs: &[usize], packed: &[u32]) {
     let (mu, recovery) = world.collide.contact_settings();
     island.craft_mu = mu;

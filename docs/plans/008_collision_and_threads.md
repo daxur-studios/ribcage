@@ -92,7 +92,7 @@ Once per 60 Hz step, after commands and before islands are built, on one thread 
 
 ### Determinism and goldens
 
-- New command kinds from 32: `CMD_SET_COLLIDE` (32), `CMD_ADD_COARSE_SHAPE` (33), `CMD_DOCK` (34), `CMD_SET_CONTACT` (35: craft friction, recovery cap). `ABI_VERSION` 20 becomes 21 in 8.3, 22 in 8.5 and 23 in 8.7; each mirrors the kinds in `src/commands.ts` and keeps the recording decoder accepting every earlier ABI.
+- New command kinds from 32: `CMD_SET_COLLIDE` (32), `CMD_ADD_COARSE_SHAPE` (33), `CMD_DOCK` (34), `CMD_SET_CONTACT` (35: craft friction, recovery cap). `ABI_VERSION` 20 becomes 21 in 8.3, 22 in 8.5, 23 in 8.6 (the test-only join export removed) and 24 in 8.7; each mirrors the kinds in `src/commands.ts` and keeps the recording decoder accepting every earlier ABI.
 - Collide flags, coarse shapes and contact settings enter the state hash only once sent. The committed recordings (`weak-bridge.rcrd`, `tower-collapse.rcrd`, `hard-landing.rcrd`, `hard-landing-rigid.rcrd`, `plane-circuit.rcrd`, `raft-breach.rcrd`) send none of the new commands and replay to their hashes at every phase, on 1 and 8 threads from 8.1 on.
 - `step_inner` order from 8.6: commands; sleep before solve; thrust, air, water, `take_forces`; vessel ids if pending; **find craft contacts; wake touched segments; join vessels**; build islands; **island tasks (any thread)**; **merge in island order**; breach, stamp, flood, vessel split, estimate, sleep.
 
@@ -151,14 +151,14 @@ Roadmap checks (a quarter of the milestone each): "two craft collide and damage 
   Done when: two craft push on each other where they touch, with momentum kept.
   Demo: skip.
 
-- [ ] **8.6 Islands joined by contact.** Build with: **Opus** (step order, waking, and the thread proof with islands that change every step).
+- [x] **8.6 Islands joined by contact.** Build with: **Opus** (step order, waking, and the thread proof with islands that change every step).
   The union-find over vessels after the search, the test-only join flag removed; waking of touched sleeping segments before islands are built; `contact_began` events; the step order from "Settled". The 8.1 harness extended to a scene where craft join and separate: four rovers driven into each other in pairs and backed apart.
   **Test:** two craft never touching give the same hash as each run alone (islands independent); the join-and-separate scene gives one hash on 1, 2 and 8 threads and every order, over 1,200 steps, natively and in WebAssembly; a sleeping craft touched by a live one wakes before the solve, with momentum kept to 1e-12 across the switch; the joined island's substep count is the larger of the two; 5.9's equivalence test and 6.7's flight tests pass; the goldens replay.
   Done when: touching craft are solved together and apart craft are not, on any thread count.
   Demo: skip.
 
 - [ ] **8.7 Spawning and docking without explosions.** Build with: **Opus** (the recovery cap's number and the weld at rest).
-  `CMD_DOCK` with rest lengths at current length; the vessel check after a dock; the recovery cap measured. Scenes: a tank spawned half inside another; a pod spawned inside a tank; two tanks docked ring to ring while drifting at 0.3 m/s relative; a docked pair undocked. ABI 23. Ticks the roadmap check "docked or spawned parts never explode apart".
+  `CMD_DOCK` with rest lengths at current length; the vessel check after a dock; the recovery cap measured. Scenes: a tank spawned half inside another; a pod spawned inside a tank; two tanks docked ring to ring while drifting at 0.3 m/s relative; a docked pair undocked. ABI 24. Ticks the roadmap check "docked or spawned parts never explode apart".
   **Test:** a spawned overlap separates with relative speed never above the cap plus gravity's share (stated), no yield, no clamp, no freeze; the deepest overlap tried (a pod fully inside a tank) still separates without flinging (stated time); a fresh dock carries zero beam force on its first step (to rounding) and the docked pair keeps momentum; undocking adds no energy; the cap at 1, 2 and 4 m/s is measured for separation time and the 2 m/s choice confirmed or changed and logged; deterministic hash; the goldens replay.
   Done when: nothing spawned or docked is ever thrown apart.
   Demo: skip.

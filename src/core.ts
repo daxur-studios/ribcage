@@ -10,7 +10,7 @@
 import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
 
 /** The ABI version this loader was written for (`ABI_VERSION` in core/src/ffi.rs). */
-export const ABI_VERSION = 22;
+export const ABI_VERSION = 23;
 
 /** A host pointer inside the core (an integer to JavaScript). */
 export type HostPtr = number;
@@ -78,7 +78,6 @@ interface Exports {
   rc_joint_torque_ptr(h: number): number;
   rc_joint_peak_ptr(h: number): number;
   rc_set_estimate(h: number, on: number): void;
-  rc_set_test_join(h: number, on: number): void;
   rc_est_seam_count(h: number): number;
   rc_est_seam_force_ptr(h: number): number;
   rc_est_seam_moment_ptr(h: number): number;
@@ -238,6 +237,11 @@ export const EVENT_SPLIT = 6;
 export const EVENT_VESSEL_SEGMENT = 7;
 /** A compartment opened (phase 7.8): `index` is the compartment, `value` the area of its opening in m². */
 export const EVENT_COMPARTMENT_BREACHED = 8;
+/**
+ * Two vessels began to touch (ABI 23): a craft pair between them was listed this step and none the
+ * step before. `index` is the lower vessel id; `value` the higher. One per vessel pair, ascending.
+ */
+export const EVENT_CONTACT_BEGAN = 9;
 /** No vessel: a dead node slot, a node added since the last check (`vessel::NO_VESSEL`). */
 export const NO_VESSEL = 0xffff_ffff;
 /** Wake reasons (`sleep::WAKE_*`). */
@@ -511,11 +515,6 @@ export class Core {
   /** Switches the stress estimate on or off. Not a command: recordings do not hold it. */
   setEstimate(h: HostPtr, on: boolean): void {
     this.#x.rc_set_estimate(h, on ? 1 : 0);
-  }
-
-  /** Tests only (ABI 22): every movable node in one island, no beam added, so craft can meet. Not hashed. */
-  setTestJoin(h: HostPtr, on: boolean): void {
-    this.#x.rc_set_test_join(h, on ? 1 : 0);
   }
 
   /** What each aero element did in the last step, as copies. */

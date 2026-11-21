@@ -35,6 +35,12 @@ pub const EVENT_VESSEL_SEGMENT: u32 = 7;
 /// compartment, the step it opens, in ascending compartment order, after the island events.
 pub const EVENT_COMPARTMENT_BREACHED: u32 = 8;
 
+/// Two vessels began to touch (plan 008, phase 8.6): at least one craft pair between them was
+/// listed by this step's contact search and none at the last search. `index` is the lower vessel
+/// id; `value` is the higher, as a `Real`. One per vessel pair, in ascending `(lower, higher)`
+/// order, after any wake events of the craft contact wake and before the island events.
+pub const EVENT_CONTACT_BEGAN: u32 = 9;
+
 /// One event. `index` is a world index (a beam for yield and break, a node for freeze), never a
 /// packed one.
 /// `step` is the world's step count after the step that produced the event. `value` is the

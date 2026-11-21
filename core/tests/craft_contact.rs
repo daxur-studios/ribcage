@@ -1,9 +1,11 @@
 //! Phase 8.5: the craft contact constraint. The search's pairs are pushed apart, after the ground,
 //! through the one kernel; these tests check the hand cases, momentum, a riding end, friction, no
-//! pull, and the hash. Craft meet only inside one island, so every scene sets the test-only join
-//! flag. Run with `--nocapture` to see the measured numbers.
+//! pull, and the hash. Since phase 8.6 the contact joins the craft into one island, so no scene
+//! needs a join flag. Run with `--nocapture` to see the measured numbers.
 
 use beam_core::command::{apply_commands, Command, CMD_ADD_FORCE, CMD_ADD_NODE, CMD_SET_COLLIDE, CMD_SET_CONTACT};
+use beam_core::event::{EVENT_CONTACT_BEGAN, EVENT_WAKE};
+use beam_core::sleep::WAKE_CRAFT;
 use beam_core::island::build_islands;
 use beam_core::real::{Real, Vec3};
 use beam_core::sim::{gravity_at, state_hash, step_with_rule};
@@ -33,10 +35,9 @@ fn flag(w: &mut World, beams: bool, on: &[u32]) {
     }
 }
 
+/// A world for one scene. Until phase 8.6 this set a test-only join flag; the contact joins now.
 fn joined() -> World {
-    let mut w = World::new();
-    w.collide.join_for_test = true;
-    w
+    World::new()
 }
 
 fn close(a: Vec3, b: Vec3, tol: Real, what: &str) {
@@ -44,8 +45,9 @@ fn close(a: Vec3, b: Vec3, tol: Real, what: &str) {
     assert!(e <= tol, "{what}: {a:?} against {b:?}, off by {e:e} (bound {tol:e})");
 }
 
-/// One step of a hand case: each listed node's move less the free fall of `witness`, a lone node
-/// with no contact. Also checks no node came out of the step with speed beyond the fall's by more
+/// One step of a hand case: each listed node's move less the free fall of `witness`, a node with
+/// no contact. The fall depends on the island's substep count, so a scene with beams takes its
+/// witness from [`witness_beam`] (since 8.6 the witness is in an island of its own). Also checks no node came out of the step with speed beyond the fall's by more
 /// than `speed` (recovery adds none; a tilted beam's own reaction to the push adds a little).
 fn moves(w: &mut World, nodes: &[u32], witness: u32, speed: Real) -> Vec<Vec3> {
     let before: Vec<Vec3> = nodes.iter().map(|&i| w.pos[i as usize]).collect();
@@ -58,6 +60,16 @@ fn moves(w: &mut World, nodes: &[u32], witness: u32, speed: Real) -> Vec<Vec3> {
         close(w.vel[i as usize], vfall, speed, "speed after recovery");
     }
     nodes.iter().zip(before).map(|(&i, p)| w.pos[i as usize] - p - fall).collect()
+}
+
+/// A copy of a scene's beam, 20 m away with the same inverse masses and length, unloaded: its
+/// island takes the same substep count, so its first node falls as the scene would without the
+/// contact. Returns that node.
+fn witness_beam(w: &mut World, inv_a: Real, inv_b: Real, along: Vec3) -> u32 {
+    let a = w.add_node(Vec3::new(20.0, 5.0, 0.0), inv_a, 0.1).index;
+    let b = w.add_node(Vec3::new(20.0, 5.0, 0.0) + along, inv_b, 0.1).index;
+    beam(w, a, b);
+    a
 }
 
 /// The pair as the island packs it: (side A's parameter, side B's, summed radius, normal).
@@ -102,7 +114,7 @@ fn sphere_capsule_hand_case() {
     let n1 = w.add_node(Vec3::new(1.0, 5.0, 0.0), 0.5, 0.1).index;
     let k = beam(&mut w, n0, n1);
     let sp = w.add_node(Vec3::new(-0.5, 5.299, 0.0), 1.0, 0.2).index;
-    let witness = w.add_node(Vec3::new(20.0, 5.0, 0.0), 1.0, 0.2).index;
+    let witness = witness_beam(&mut w, 1.0, 0.5, Vec3::new(2.0, 0.0, 0.0));
     flag(&mut w, false, &[sp]);
     flag(&mut w, true, &[k]);
     let (s, t, r, n) = packed(&mut w);
@@ -136,7 +148,7 @@ fn capsule_capsule_hand_case() {
     let b0 = w.add_node(Vec3::new(0.5, 5.199, -0.5), 1.0, 0.1).index;
     let b1 = w.add_node(Vec3::new(0.5, 5.199, 1.5), 1.0, 0.1).index;
     let kb = beam(&mut w, b0, b1);
-    let witness = w.add_node(Vec3::new(20.0, 5.0, 0.0), 1.0, 0.2).index;
+    let witness = witness_beam(&mut w, 1.0, 1.0, Vec3::new(2.0, 0.0, 0.0));
     flag(&mut w, true, &[ka, kb]);
     let (s, t, r, n) = packed(&mut w);
     assert!((s - 0.75).abs() < 1e-15 && (t - 0.25).abs() < 1e-15, "s {s} t {t}");
@@ -405,4 +417,105 @@ fn contact_scene_hash_is_pinned() {
     println!("contact scene: {contacts} contacts, hash {h:#018x}");
     assert!(contacts > 0);
     assert_eq!(h, CONTACT_HASH, "the contact scene's hash moved");
+}
+
+/// A sleeping craft touched by a live one wakes before the solve (phase 8.6): an 8 kg cube on one
+/// segment falls asleep in free fall, then a lone 1 kg node falling beside it drifts into it at
+/// 0.5 m/s. On the step the pair is first listed the cube's segment wakes with
+/// [`WAKE_CRAFT`], the vessels' contact begins and the contact is solved in that same step; the
+/// wake keeps the momentum to 1e-12.
+#[test]
+fn sleeping_craft_touched_by_a_live_one_wakes_before_the_solve() {
+    let mut w = joined();
+    let nodes: Vec<(Vec3, Real)> = (0..8)
+        .map(|k| {
+            let s = |bit: u32| if k & bit != 0 { 0.5 } else { -0.5 };
+            (Vec3::new(s(1), 100.0 + s(2), s(4)), 1.0)
+        })
+        .collect();
+    let (seg, cube) = segment_of(&mut w, &nodes, 0.1);
+    for i in 0..8u32 {
+        for bit in [1u32, 2, 4] {
+            if i & bit == 0 {
+                beam(&mut w, cube[i as usize], cube[(i | bit) as usize]);
+            }
+        }
+    }
+    // Face diagonals hold the cube's shape.
+    for (a, b) in [(0, 3), (4, 7), (0, 5), (2, 7), (0, 6), (1, 7)] {
+        beam(&mut w, cube[a], cube[b]);
+    }
+    let lone = w.add_node(Vec3::new(-1.7, 99.5, -0.5), 1.0, 0.1).index;
+    w.vel[lone as usize] = Vec3::new(0.5, 0.0, 0.0);
+    let mut all = cube.clone();
+    all.push(lone);
+    flag(&mut w, false, &all);
+    w.set_sleeping(true);
+    let mut woke = None;
+    for s in 0..240u32 {
+        let was_asleep = w.sleep.asleep.get(seg as usize).is_some_and(|&a| a != 0);
+        w.events.clear();
+        let stats = step_with_rule(&mut w, SubstepRule::DEFAULT);
+        let wake = w.events.iter().position(|e| e.kind == EVENT_WAKE && e.index == seg);
+        if let Some(at) = wake {
+            assert!(was_asleep, "step {s}: the cube woke without having slept");
+            assert_eq!(w.events[at].value, WAKE_CRAFT as Real, "step {s}: woken by the craft contact");
+            let began = w.events.iter().position(|e| e.kind == EVENT_CONTACT_BEGAN).expect("the contact began this step");
+            assert!(at < began, "the wake event comes before the contact-began event");
+            assert!(stats.craft_contacts > 0, "step {s}: the contact was solved in the step the cube woke");
+            assert_eq!(w.sleep.checks.len(), 1);
+            let c = &w.sleep.checks[0];
+            let p = c.momentum_before.length();
+            let dp = (c.momentum_after - c.momentum_before).length();
+            println!("craft wake at step {s}: momentum {p:.6} kg m/s, changed by {dp:e}");
+            assert!(dp <= 1e-12 * p.max(1.0), "the wake moved the momentum by {dp:e}");
+            woke = Some(s);
+            break;
+        }
+        assert_eq!(stats.craft_contacts, 0, "step {s}: contact before the cube woke");
+    }
+    let s = woke.expect("the cube should sleep, then wake when the node reaches it");
+    assert!(s > 60, "the cube slept before the touch (woke at step {s})");
+}
+
+/// The joined island's substep count is the larger of the two craft's (phase 8.6): a stiff light
+/// dumbbell and a soft heavy one, touching, are one island solved at the stiff one's count.
+#[test]
+fn joined_island_takes_the_larger_substep_count() {
+    let dumbbell = |w: &mut World, x: Real, inv: Real, compliance: Real| -> (u32, u32) {
+        let a = w.add_node(Vec3::new(x, 5.0, 0.0), inv, 0.2).index;
+        let b = w.add_node(Vec3::new(x, 6.0, 0.0), inv, 0.2).index;
+        let rest = 1.0;
+        w.add_beam(a, b, BeamSpec { rest, compliance, ..STIFF });
+        (a, b)
+    };
+    // (x, inverse mass, compliance): stiff and light, soft and heavy.
+    let crafts: [(Real, Real, Real); 2] = [(0.0, 10.0, 1e-8), (0.35, 0.1, 1e-4)];
+    let first = |which: &[usize]| -> StepStatsLite {
+        let mut w = joined();
+        let mut ids = Vec::new();
+        for &k in which {
+            let (x, inv, c) = crafts[k];
+            let (a, b) = dumbbell(&mut w, x, inv, c);
+            ids.extend([a, b]);
+        }
+        flag(&mut w, false, &ids);
+        let s = step_with_rule(&mut w, SubstepRule::DEFAULT);
+        StepStatsLite { islands: s.islands, max_substeps: s.max_substeps, beam_solves: s.beam_solves, contacts: s.craft_contacts }
+    };
+    let (stiff, soft, both) = (first(&[0]), first(&[1]), first(&[0, 1]));
+    println!("substeps: stiff {} alone, soft {} alone, joined {} ({} beam solves)", stiff.max_substeps, soft.max_substeps, both.max_substeps, both.beam_solves);
+    assert!(stiff.max_substeps > soft.max_substeps, "the scene needs two different counts");
+    assert_eq!(both.islands, 1, "touching, the two dumbbells are one island");
+    assert!(both.contacts > 0);
+    assert_eq!(both.max_substeps, stiff.max_substeps);
+    // One island: both beams solved at the larger count.
+    assert_eq!(both.beam_solves, 2 * stiff.max_substeps as u64);
+}
+
+struct StepStatsLite {
+    islands: u32,
+    max_substeps: u32,
+    beam_solves: u64,
+    contacts: u32,
 }

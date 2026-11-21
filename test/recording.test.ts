@@ -143,9 +143,9 @@ test("anything that is not exactly a recording is refused, with a reason", async
   assert.throws(() => decodeRecording(withByte(0, 0x58)), /first bytes/);
   assert.throws(() => decodeRecording(withByte(4, 9)), /format 9/);
   assert.throws(() => decodeRecording(withByte(8, 99)), /core ABI 99/);
-  assert.throws(() => decodeRecording(withByte(8, 1)), /core ABI 1, this build reads ABI 2 to 22/);
-  assert.throws(() => decodeRecording(withByte(8, 23)), /core ABI 23/);
-  // ABI 2 (before the terrain commands) and ABI 3 (before the thrusters) are still read; ABI 4 to 21 too; ABI 22 is the current one.
+  assert.throws(() => decodeRecording(withByte(8, 1)), /core ABI 1, this build reads ABI 2 to 23/);
+  assert.throws(() => decodeRecording(withByte(8, 24)), /core ABI 24/);
+  // ABI 2 (before the terrain commands) and ABI 3 (before the thrusters) are still read; ABI 4 to 22 too; ABI 23 is the current one.
   assert.equal(decodeRecording(withByte(8, 2)).steps, 10);
   assert.equal(decodeRecording(withByte(8, 3)).steps, 10);
   assert.equal(decodeRecording(withByte(8, 4)).steps, 10);
@@ -167,6 +167,7 @@ test("anything that is not exactly a recording is refused, with a reason", async
   assert.equal(decodeRecording(withByte(8, 20)).steps, 10);
   assert.equal(decodeRecording(withByte(8, 21)).steps, 10);
   assert.equal(decodeRecording(withByte(8, 22)).steps, 10);
+  assert.equal(decodeRecording(withByte(8, 23)).steps, 10);
   assert.throws(() => decodeRecording(withByte(12, 32)), /32-byte records/);
   assert.throws(() => decodeRecording(good.slice(0, good.byteLength - 1)), /truncated/);
   const extra = new Uint8Array(good.byteLength + 1);

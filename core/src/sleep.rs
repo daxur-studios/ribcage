@@ -47,6 +47,13 @@
 //! estimate reading only. A body asleep in waves rides them as one rigid body under its riders'
 //! summed buoyancy. No threshold changed.
 //!
+//! **Craft contact (plan 008, phase 8.6).** After the contact search and before the islands are
+//! built, a listed craft pair with one side on a sleeping segment and the other on a live movable
+//! node wakes the sleeping side's segments with [`WAKE_CRAFT`] when the two vessels did not touch
+//! at the last search or the pair's relative speed is over [`CONTACT_WAKE_SPEED`], the ground's
+//! two triggers. Over [`CRASH_WAKE_SPEED`] the whole craft wakes, otherwise the segment's body
+//! and neighbours. Two sleeping sides wake nothing, so resting stacks can sleep.
+//!
 //! **Bodies.** On any pass that switched something, the bodies are recomputed by a union-find
 //! over segments: two rigid segments are joined when an unbroken beam has one end in each, and
 //! each group is one body (named by its lowest segment, as before). A body cut by a wake into
@@ -122,6 +129,9 @@ pub const WAKE_OFF: u32 = 7;
 pub const WAKE_FORCE: u32 = 8;
 /// Its vessel entered flight (plan 006, phase 6.7).
 pub const WAKE_FLIGHT: u32 = 9;
+/// A live craft began to touch it, or closes on it faster than [`CONTACT_WAKE_SPEED`] (plan 008,
+/// phase 8.6).
+pub const WAKE_CRAFT: u32 = 10;
 
 /// Dynamic pressure, Pa, above which a vessel with no node in contact range enters flight (plan
 /// 006, "Settled": 50 Pa, about 9 m/s at sea level) **[assumption]**.
@@ -354,6 +364,64 @@ impl World {
             if seen[t] && out[t] == 0 {
                 out[t] = if t == s { reason } else { WAKE_NEIGHBOUR };
             }
+        }
+    }
+
+    /// The craft contact wake (phase 8.6; see the module notes): `fresh[p]` says pair `p` of the
+    /// search's list is between vessels that did not touch at the last search. The pair's
+    /// relative speed is the one its margin was made from, `(margin - skin) / dt`. Runs one
+    /// [`World::sleep_wake_pass`]; if it woke anything, the estimate's start velocities are taken
+    /// again (thrust and air set forces only, so no velocity moved since they were taken).
+    pub(crate) fn sleep_wake_crafts(&mut self, fresh: &[bool], step: u64) {
+        if !self.sleep.on || !self.sleep.asleep.iter().any(|&a| a != 0) {
+            return;
+        }
+        use crate::island::{pair_nodes, NO_NODE};
+        let asleep = |w: &World, i: u32| {
+            let s = w.node_segment[i as usize];
+            s != NO_SEGMENT && w.sleep.asleep[s as usize] != 0
+        };
+        let live = |w: &World, i: u32| {
+            let u = i as usize;
+            w.node_flags[u] & NODE_ALIVE != 0
+                && (w.node_body[u] != NO_BODY || w.inv_mass[u] != 0.0)
+                && !asleep(w, i)
+        };
+        let mut trig: Vec<(usize, bool)> = Vec::new();
+        for (p, pair) in self.collide.pairs.iter().enumerate() {
+            let speed = (pair.margin - crate::contact::CONTACT_SKIN) / STEP_SECONDS;
+            if !fresh[p] && speed <= CONTACT_WAKE_SPEED {
+                continue;
+            }
+            let ns = pair_nodes(self, pair.kind, pair.a, pair.b);
+            for (mine, other) in [(&ns[0..2], &ns[2..4]), (&ns[2..4], &ns[0..2])] {
+                if other.iter().any(|&i| i != NO_NODE && live(self, i)) {
+                    for &i in mine {
+                        if i != NO_NODE && asleep(self, i) {
+                            trig.push((self.node_segment[i as usize] as usize, speed > CRASH_WAKE_SPEED));
+                        }
+                    }
+                }
+            }
+        }
+        if trig.is_empty() {
+            return;
+        }
+        let mut wake = vec![0u32; self.sleep.asleep.len()];
+        for (s, crash) in trig {
+            if crash {
+                self.sleep_spread_craft(s, WAKE_CRAFT, &mut wake);
+            } else {
+                self.sleep_spread_body(s, WAKE_CRAFT, &mut wake);
+            }
+        }
+        let checks = self.sleep.checks.len();
+        self.sleep_wake_pass(&wake, step);
+        if self.sleep.checks.len() != checks && self.est.on {
+            let mut prev = core::mem::take(&mut self.est.prev_vel);
+            prev.clear();
+            prev.extend_from_slice(&self.vel);
+            self.est.prev_vel = prev;
         }
     }
 
