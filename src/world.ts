@@ -123,6 +123,11 @@ export class World {
     return this.#core.compartmentFlooded(this.#h, index);
   }
 
+  /** How many aero elements had their water drag capped in the last step (ABI 20). */
+  waterDragCapped(): number {
+    return this.#core.waterDragCapped(this.#h);
+  }
+
   /** Full-precision positions, three numbers per node (tests and the recorder). */
   positions(): Float64Array {
     return this.#core.positions(this.#h);

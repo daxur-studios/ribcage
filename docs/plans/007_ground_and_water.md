@@ -122,7 +122,7 @@ Roadmap checks (a third of the milestone each): "rock, sand, mud and snow feel d
   Done when: a craft floats, rides waves, and sinks when holed, all headless.
   Demo: skip (shown in 7.10).
 
-- [ ] **7.10 Ground and water on the page.** Build with: Sonnet.
+- [x] **7.10 Ground and water on the page.** Build with: Sonnet.
   Craft page: terrain shaded by material; the deform grid uploaded each frame it changes and drawn as the terrain's height near the craft; the water surface drawn by a shader from `src/water.ts` (32-bit, the same waves); the rover on mud, the raft in waves and a breach button as scenes; flooded fractions and `water_drag_capped` in the status line.
   **Test:** in Node, the rendered surface heights equal the core's at the sample points within 32-bit rounding; in the browser (headless), the rover rut scene and the raft breach scene end on the same hashes as Node, no page errors. By eye: the rut follows the wheels, the raft rides the waves, the holed tank goes under.
   Demo: the rover leaves ruts in mud and the raft floods (the slice demo), narrated with Kokoro as AGENTS.md says, kept local.

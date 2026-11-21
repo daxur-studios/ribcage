@@ -386,3 +386,14 @@ fn body_scene_through_the_boundary_matches_the_direct_world() {
 fn abi_version_is_exported() {
     assert_eq!(rc_abi_version(), ABI_VERSION);
 }
+
+#[test]
+fn water_drag_capped_reader_reads_zero_on_a_dry_world() {
+    unsafe {
+        let h = rc_host_new();
+        assert_eq!(rc_water_drag_capped(h), 0);
+        rc_step(h);
+        assert_eq!(rc_water_drag_capped(h), 0, "nothing is in water");
+        rc_host_free(h);
+    }
+}

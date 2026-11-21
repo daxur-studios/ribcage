@@ -13,6 +13,8 @@
  */
 
 import { CommandBatch } from '../src/commands.ts';
+import { atSurface, SEA } from '../src/water-scenes.ts';
+import { packSea } from '../src/water-f32.ts';
 import { Core, EVENT_BREAK, EVENT_YIELD, type BodyView, type SegmentView, type VesselView } from '../src/core.ts';
 import {
   CIRCUIT_STEPS,
@@ -31,6 +33,7 @@ import {
   type Scenario,
   type ScenarioKind,
 } from '../src/craft-page.ts';
+import { GROUNDS, ROVER_DRIVE_STEPS, ROVER_REST_STEPS, ROVER_SETTLE_STEPS } from '../src/ground-scenes.ts';
 import { craftPanels } from '../src/craft-panels.ts';
 import { STEP_SECONDS } from '../src/design.ts';
 import { prepareFlight } from '../src/flight.ts';
@@ -55,6 +58,10 @@ import { createBuilder } from './assemble3d.ts';
 import { Stage } from './stage3d.ts';
 
 let MAX_STEPS_PER_FRAME = 8;
+/** The rover on mud runs its settle, drive and rest (`runRover`), then stops. */
+const MUD_STEPS = ROVER_SETTLE_STEPS + ROVER_DRIVE_STEPS + ROVER_REST_STEPS;
+/** The raft scene's length when started from its button (`?steps=` overrides; no stop by default from the URL). */
+const RAFT_PAGE_STEPS = -1;
 /** Seconds in which the follow camera closes half the gap to the craft. */
 const FOLLOW_HALF_LIFE = 0.3;
 /** Radius of a drawn node, metres. */
@@ -75,6 +82,9 @@ const flyBtn = $<HTMLButtonElement>('fly');
 const hopBtn = $<HTMLButtonElement>('hop');
 const rocketBtn = $<HTMLButtonElement>('rocket');
 const roverBtn = $<HTMLButtonElement>('rover');
+const mudBtn = $<HTMLButtonElement>('mud');
+const raftBtn = $<HTMLButtonElement>('raft');
+const breachBtn = $<HTMLButtonElement>('breach');
 const planeBtn = $<HTMLButtonElement>('plane');
 const circuitBtn = $<HTMLButtonElement>('circuit');
 const pullBtn = $<HTMLButtonElement>('pull');
@@ -163,6 +173,10 @@ interface Run {
   rootNodes: number[] | null;
   vesselCount: number;
   beamRgb: Uint8Array;
+  /** The breach button was pressed: the next step carries the command that holes the raft's tank. */
+  breachAsk: boolean;
+  /** The deform grid as last uploaded, so it is uploaded only when it changed. */
+  gridSeen: Float64Array | null;
 }
 
 const stage = new Stage(canvas, new URLSearchParams(location.search).get('webgl') === '1');
@@ -177,6 +191,12 @@ let craftText = '';
 let craftName = 'hopper.craft.json';
 /** The tall rocket's craft file text. */
 let rocketText = '';
+/** The raft's craft file as shipped (the page raises it to the sea's surface when it starts). */
+let raftRaw = '';
+/** `?breachat=N`: the raft's tank is holed at step N, as the recorded scene does (test hook; -1 for never). */
+let breachAtParam = -1;
+/** `?ground=sand|mud|snow`: the soft ground of the rover scene (test hook). */
+let groundParam = 'mud';
 /** The reference plane's craft file text (the plane, circuit and hard-pull scenarios). */
 let planeText = '';
 let dropSpeed = 7;
@@ -232,6 +252,12 @@ const builder = createBuilder({
 
 // ---- drawing -------------------------------------------------------------------------------
 
+function sameHeights(a: Float64Array, b: Float64Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
 function drawRun(r: Run): void {
   let positions = r.snap.positions;
   if (r.playing && r.alpha < 1) {
@@ -246,6 +272,17 @@ function drawRun(r: Run): void {
     stage.drawArrows(arrowLines(elementArrows(plane.flight, positions, r.world.aero()), arrowScale(plane.flight.mass)));
   } else stage.drawArrows(null);
   stage.drawPanels(positions);
+  if (r.scenario.ground) {
+    const g = r.world.deformGrid();
+    if (g && (r.gridSeen === null || !sameHeights(g.heights, r.gridSeen))) {
+      stage.drawDeform(g.heights);
+      r.gridSeen = g.heights;
+    }
+  }
+  if (r.scenario.sea) {
+    const at = r.playing && r.alpha < 1 ? Math.max(0, r.step - 1 + r.alpha) : r.step;
+    stage.drawWater(packSea(r.scenario.sea, at));
+  }
   if (state && r.bodies && r.vessels) {
     stage.drawBoxes('body', bodyBoxes(r.bodies, positions).boxes);
     stage.drawBoxes('vessel', vesselBoxes(r.vessels, positions).boxes);
@@ -273,7 +310,7 @@ function refreshState(r: Run): void {
 function resetView(): void {
   if (!run) return;
   const c = craftCentre(run.craft, run.snap.positions);
-  const o: [number, number, number] = run.kind === 'part' ? [5, 3, 7] : run.kind === 'rocket' ? [20, 8, 26] : run.kind === 'rover' ? [5, 2, 7] : run.scenario.plane ? [-16, 6, -24] : [10, 5, 13];
+  const o: [number, number, number] = run.kind === 'part' ? [5, 3, 7] : run.kind === 'rocket' ? [20, 8, 26] : run.kind === 'rover' || run.kind === 'mud' ? [5, 2, 7] : run.kind === 'raft' ? [12, 6, 16] : run.scenario.plane ? [-16, 6, -24] : [10, 5, 13];
   stage.setView([c[0] + o[0], c[1] + o[1], c[2] + o[2]], c);
 }
 
@@ -290,6 +327,13 @@ function followCraft(r: Run, dt: number): void {
   t.set(next[0], next[1], next[2]);
 }
 
+/** What each soft ground is drawn as (0..1 RGB); sand pale, mud brown, snow white. */
+const GROUND_RGB: Record<string, [number, number, number]> = {
+  sand: [0.76, 0.66, 0.44],
+  mud: [0.36, 0.26, 0.17],
+  snow: [0.88, 0.9, 0.94],
+};
+
 // ---- running -------------------------------------------------------------------------------
 
 /** Opens a run on `world`, which has had its setup applied. Returns false (and frees the world) when it does not fit the craft. */
@@ -301,6 +345,16 @@ function openRun(world: World, kind: ScenarioKind, scenario: Scenario, recorder:
     return false;
   }
   stage.showTerrain(scenario.flight.field);
+  stage.clearGround();
+  if (scenario.ground) {
+    const g = world.deformGrid();
+    if (g) stage.showDeform(g.x0, g.z0, 128, 0.25, GROUND_RGB[scenario.ground.name] ?? [0.4, 0.34, 0.26]);
+  }
+  if (scenario.sea) {
+    stage.showWater();
+    // The raft has no ground: the core's field there is a stub for the readouts, not a place to draw.
+    if (!scenario.ground && stage.terrainMesh) stage.terrainMesh.visible = false;
+  }
   stage.makeInstances(world.nodeCount, world.beamCount, NODE_DRAW_RADIUS);
   stage.makePanels(craftPanels(craft), world.nodeCount);
   stage.applyLayers();
@@ -350,6 +404,8 @@ function openRun(world: World, kind: ScenarioKind, scenario: Scenario, recorder:
     rootNodes: null,
     vesselCount: 1,
     beamRgb: new Uint8Array(snap.beams.flags.length * 3),
+    breachAsk: false,
+    gridSeen: null,
   };
   message = '';
   refreshState(run);
@@ -367,7 +423,7 @@ function currentSpot(): Spot {
 function startScenario(kind: ScenarioKind, until = -1): void {
   let scenario: Scenario;
   try {
-    scenario = scenarioFor(kind, craftText, { spot: currentSpot(), speed: dropSpeed, part: partSel.value, sleeping: sleepBox.checked, rocketText, planeText });
+    scenario = scenarioFor(kind, craftText, { spot: currentSpot(), speed: dropSpeed, part: partSel.value, sleeping: sleepBox.checked, rocketText, planeText, raftText: kind === 'raft' && raftRaw !== '' ? atSurface(core, raftRaw, SEA) : undefined, breachAt: breachAtParam >= 0 ? breachAtParam : undefined, ground: GROUNDS.find((g) => g.name === groundParam) });
   } catch (e) {
     message = `Could not start ${kind}: ${e instanceof Error ? e.message : String(e)}`;
     return;
@@ -430,6 +486,10 @@ function stepOnce(r: Run): void {
       r.sleepAsk = null;
     }
     if (r.scenario.script) r.scenario.script(batch, r.step);
+    if (r.breachAsk) {
+      r.breachAsk = false;
+      r.scenario.breach?.(batch);
+    }
     else if (r.kind === 'fly') r.sent = throttleCommands(batch, r.scenario.flight.thrusterCount, r.wanted, r.sent);
     r.substeps = r.recorder!.step(batch);
   }
@@ -570,6 +630,9 @@ function syncButtons(): void {
   flyBtn.classList.toggle('on', run?.kind === 'fly' && run.player === null);
   rocketBtn.classList.toggle('on', run?.kind === 'rocket');
   roverBtn.classList.toggle('on', run?.kind === 'rover');
+  mudBtn.classList.toggle('on', run?.kind === 'mud');
+  raftBtn.classList.toggle('on', run?.kind === 'raft');
+  breachBtn.disabled = run === null || run.player !== null || !run.scenario.breach;
   planeBtn.classList.toggle('on', run?.kind === 'plane');
   circuitBtn.classList.toggle('on', run?.kind === 'circuit');
   pullBtn.classList.toggle('on', run?.kind === 'pull');
@@ -647,9 +710,16 @@ function updateText(): void {
       (st.flying === 0 || fs.includes('stall') ? `<span class="warn">${fs}</span>` : fs) +
       (st.vessels > 1 ? ` · <span class="warn">${st.vessels} vessels</span>` : '');
   }
+  let waterLine = '';
+  if (run.scenario.sea) {
+    const n = run.craft.compartments?.length ?? 0;
+    const fl: string[] = [];
+    for (let i = 0; i < n; i++) fl.push(`${Math.round(run.world.compartmentFlooded(i) * 100)}%`);
+    waterLine = ` · flooded ${fl.join(' ')} · drag capped ${run.world.waterDragCapped()}`;
+  }
   const what = builder.building ? 'assembling' : run.kind === 'part' ? `part ${partSel.value}` : run.kind === 'drop' ? `drop ${dropSpeed} m/s at ${currentSpot().name}` : run.kind;
   statusEl.innerHTML =
-    `<b>${state}</b> · ${p ? 'replay' : what} · step ${run.step}${of} (${(run.step * STEP_SECONDS).toFixed(2)} s)${planeLine} · ${run.substeps} substeps · ` +
+    `<b>${state}</b> · ${p ? 'replay' : what} · step ${run.step}${of} (${(run.step * STEP_SECONDS).toFixed(2)} s)${planeLine}${waterLine} · ${run.substeps} substeps · ` +
     (run.coreSteps > 0 ? `core ${(run.coreMs / run.coreSteps).toFixed(2)} ms/step (worst ${run.coreMsMax.toFixed(2)}) · ` : '') +
     stateText(run) +
     `${run.world.nodeCount} nodes, ${run.world.beamCount} beams · hash ${hex(run.world.stateHash)} · ${rendererName}${check}` +
@@ -739,13 +809,19 @@ async function main(): Promise<void> {
   const params = new URLSearchParams(location.search);
   const sceneParam = params.get('scene');
   const kind: ScenarioKind =
-    sceneParam === 'hop' || sceneParam === 'drop' || sceneParam === 'part' || sceneParam === 'rocket' || sceneParam === 'rover' || sceneParam === 'plane' || sceneParam === 'circuit' || sceneParam === 'pull' ? sceneParam : 'fly';
+    sceneParam === 'hop' || sceneParam === 'drop' || sceneParam === 'part' || sceneParam === 'rocket' || sceneParam === 'rover' || sceneParam === 'mud' || sceneParam === 'raft' || sceneParam === 'plane' || sceneParam === 'circuit' || sceneParam === 'pull' ? sceneParam : 'fly';
   const rocketRes = await fetch('./tall-rocket.craft.json');
   if (rocketRes.ok) rocketText = await rocketRes.text();
   rocketBtn.disabled = rocketText === '';
   const planeRes = await fetch('./plane.craft.json');
   if (planeRes.ok) planeText = await planeRes.text();
   for (const b of [planeBtn, circuitBtn, pullBtn]) b.disabled = planeText === '';
+  const raftRes = await fetch('./raft.craft.json');
+  if (raftRes.ok) raftRaw = await raftRes.text();
+  raftBtn.disabled = raftRaw === '';
+  const breachParam = params.get('breachat');
+  if (breachParam !== null) breachAtParam = Math.max(0, Number(breachParam) | 0);
+  groundParam = params.get('ground') ?? 'mud';
   if (params.get('sleep') === '0') sleepBox.checked = false;
   if (params.get('view') === 'state') stateBox.checked = true;
   if (params.get('arrows') === '1') arrowsBox.checked = true;
@@ -778,6 +854,11 @@ async function main(): Promise<void> {
   hopBtn.addEventListener('click', () => startScenario('hop', HOP_STEPS));
   rocketBtn.addEventListener('click', () => startScenario('rocket'));
   roverBtn.addEventListener('click', () => startScenario('rover'));
+  mudBtn.addEventListener('click', () => startScenario('mud', MUD_STEPS));
+  raftBtn.addEventListener('click', () => startScenario('raft', RAFT_PAGE_STEPS));
+  breachBtn.addEventListener('click', () => {
+    if (run && run.scenario.breach) run.breachAsk = true;
+  });
   planeBtn.addEventListener('click', () => startScenario('plane'));
   circuitBtn.addEventListener('click', () => startScenario('circuit', CIRCUIT_STEPS));
   pullBtn.addEventListener('click', () => startScenario('pull', PULL_STEPS));
@@ -870,7 +951,7 @@ async function main(): Promise<void> {
     if (buildParam === 'hopper') void builder.demo();
   } else if (params.get('replay') === 'sample') await replaySample(steps === null ? -1 : Math.max(0, Number(steps) | 0));
   else {
-    const until = steps !== null ? Math.max(0, Number(steps) | 0) : kind === 'hop' ? HOP_STEPS : kind === 'part' ? 0 : kind === 'circuit' ? CIRCUIT_STEPS : kind === 'pull' ? PULL_STEPS : -1;
+    const until = steps !== null ? Math.max(0, Number(steps) | 0) : kind === 'hop' ? HOP_STEPS : kind === 'part' ? 0 : kind === 'circuit' ? CIRCUIT_STEPS : kind === 'pull' ? PULL_STEPS : kind === 'mud' ? MUD_STEPS : -1;
     if (kind === 'part' && partSel.value === '') partSel.value = GALLERY_PARTS[0]!.type;
     startScenario(kind, until);
     // Test hook: run straight to the step in one go (no frames), so a headless run with slow software rendering gets there.

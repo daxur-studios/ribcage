@@ -10,7 +10,7 @@
 import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
 
 /** The ABI version this loader was written for (`ABI_VERSION` in core/src/ffi.rs). */
-export const ABI_VERSION = 19;
+export const ABI_VERSION = 20;
 
 /** A host pointer inside the core (an integer to JavaScript). */
 export type HostPtr = number;
@@ -100,6 +100,7 @@ interface Exports {
   rc_vessel_props(h: number, vessel: number): number;
   rc_water_sample(h: number, x: number, z: number, depth: number): number;
   rc_compartment_flooded(h: number, index: number): number;
+  rc_water_drag_capped(h: number): number;
   rc_vessel_check_count(h: number): number;
   rc_vessel_checks_ptr(h: number): number;
   rc_deform_grid_ptr(h: number): number;
@@ -581,6 +582,11 @@ export class Core {
   /** The flooded fraction of a compartment, 0 to 1 (0 for one that does not exist). */
   compartmentFlooded(h: HostPtr, index: number): number {
     return this.#x.rc_compartment_flooded(h, index);
+  }
+
+  /** How many aero elements had their water drag capped in the last step (ABI 20). */
+  waterDragCapped(h: HostPtr): number {
+    return this.#x.rc_water_drag_capped(h);
   }
 
   /** Water height, surface normal and orbital velocity at `(x, z)` and `depth` below the surface; height is NaN with no water. */

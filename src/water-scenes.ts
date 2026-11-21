@@ -18,6 +18,7 @@ import { EVENT_BREAK, EVENT_COMPARTMENT_BREACHED, EVENT_FREEZE, EVENT_YIELD, typ
 import { compileCraft, type Craft } from './parts/assemble.ts';
 import { loadCraft } from './parts/craft-file.ts';
 import { Recorder, type Recording } from './recording.ts';
+import { Water } from './water.ts';
 import { World } from './world.ts';
 
 /** Water density (kg/m³) of every scene. */
@@ -37,6 +38,18 @@ export function addSea(batch: CommandBatch, sum: number = SEA): void {
     const k = (2 * Math.PI) / length;
     batch.addWave(Math.cos(SEA_DIRS[i]!), Math.sin(SEA_DIRS[i]!), length, sum / 4 / k, 1);
   }
+}
+
+/** The same sea as a TypeScript `Water`, for a host that draws the surface (`src/water.ts` mirrors the core). */
+export function seaWater(sum: number = SEA): Water {
+  const water = new Water();
+  water.set(0, WATER_DENSITY);
+  if (!(sum > 0)) return water;
+  for (const [i, length] of SEA_LENGTHS.entries()) {
+    const k = (2 * Math.PI) / length;
+    water.addWave(Math.cos(SEA_DIRS[i]!), Math.sin(SEA_DIRS[i]!), length, sum / 4 / k, 1);
+  }
+  return water;
 }
 
 /** What went wrong in a run, summed over its steps. */

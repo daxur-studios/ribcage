@@ -59,7 +59,9 @@ use crate::world::{BeamSpec, World};
 /// flooded fractions in both hashes (only once a triangle declares an edge beam), with the reader
 /// `rc_compartment_flooded`. Nothing else changed, so a recording made at ABI 2 to 18 still means the same thing and replays
 /// (`src/recording.ts`).
-pub const ABI_VERSION: u32 = 19;
+/// 20 added only the reader `rc_water_drag_capped` (how many elements had their water drag capped
+/// in the last step); no command, no state and no hash changed, so every older recording replays.
+pub const ABI_VERSION: u32 = 20;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -944,4 +946,14 @@ pub unsafe extern "C" fn rc_water_sample(h: *mut Host, x: Real, z: Real, depth: 
 #[no_mangle]
 pub unsafe extern "C" fn rc_compartment_flooded(h: *const Host, index: u32) -> Real {
     (&(*h).world.hull.flooded).get(index as usize).copied().unwrap_or(0.0)
+}
+
+/// How many aero elements had their water drag capped in the last step (plan 007, phase 7.10).
+/// A reader only: it changes no state and no hash.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_water_drag_capped(h: *const Host) -> u32 {
+    (*h).world.water_drag_capped
 }

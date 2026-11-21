@@ -29,11 +29,15 @@ import {
   RGBAFormat,
   Scene,
   SphereGeometry,
+  PlaneGeometry,
   Vector3,
+  Vector4,
   WebGPURenderer,
 } from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { attribute, cross, Fn, int, ivec2, textureLoad, transformNormalToView, varyingProperty } from 'three/tsl';
+import { attribute, cos, cross, float, Fn, int, ivec2, positionLocal, sin, sqrt, textureLoad, transformNormalToView, uniform, varyingProperty, vec3 } from 'three/tsl';
+import { ITERATIONS, MAX_WAVES } from '../src/water.ts';
+import type { PackedSea } from '../src/water-f32.ts';
 import type { PanelSet } from '../src/panels3d.ts';
 import { BEAM_ALIVE, BEAM_BROKEN, BEAM_YIELDED } from '../src/core.ts';
 import { newPlacement, placeBeam, terrainTriangles } from '../src/render3d.ts';
@@ -66,6 +70,14 @@ export class Stage {
   readonly canvas: HTMLCanvasElement;
 
   terrainMesh: Mesh | null = null;
+  /** The deformable ground near the craft (plan 007, phase 7.10), and the water surface. */
+  deformMesh: Mesh | null = null;
+  waterMesh: Mesh | null = null;
+  #deformRef = 0;
+  readonly #waveA = Array.from({ length: MAX_WAVES }, () => uniform(new Vector4()));
+  readonly #waveB = Array.from({ length: MAX_WAVES }, () => uniform(new Vector4()));
+  readonly #seaLevel = uniform(0);
+  readonly #waterCentre = uniform(new Vector4());
   beamMesh: InstancedMesh | null = null;
   nodeMesh: InstancedMesh | null = null;
   /** The skinned panels, and the texture their vertex function reads node positions from. */
@@ -158,6 +170,156 @@ export class Stage {
     g.computeVertexNormals();
     this.terrainMesh = new Mesh(g, new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1, metalness: 0 }));
     this.scene.add(this.terrainMesh);
+  }
+
+  /** The deform grid as a mesh of its own, coloured by `rgb` (0..1) and darkened where it sits below the untouched ground. */
+  showDeform(x0: number, z0: number, n: number, cell: number, rgb: readonly [number, number, number]): void {
+    this.#dispose(this.deformMesh);
+    const g = new BufferGeometry();
+    const pos = new Float32Array(n * n * 3);
+    for (let j = 0; j < n; j++) {
+      for (let i = 0; i < n; i++) {
+        const o = (i + j * n) * 3;
+        pos[o] = x0 + i * cell;
+        pos[o + 2] = z0 + j * cell;
+      }
+    }
+    const idx = new Uint32Array((n - 1) * (n - 1) * 6);
+    let w = 0;
+    for (let j = 0; j < n - 1; j++) {
+      for (let i = 0; i < n - 1; i++) {
+        const a = i + j * n;
+        idx.set([a, a + n, a + 1, a + 1, a + n, a + n + 1], w);
+        w += 6;
+      }
+    }
+    g.setAttribute('position', new BufferAttribute(pos, 3));
+    g.setAttribute('color', new BufferAttribute(new Float32Array(n * n * 3), 3));
+    g.setIndex(new BufferAttribute(idx, 1));
+    this.deformMesh = new Mesh(g, new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1, metalness: 0 }));
+    this.deformMesh.frustumCulled = false;
+    this.deformMesh.userData['rgb'] = rgb;
+    this.#deformRef = Number.NaN;
+    if (this.terrainMesh) this.terrainMesh.visible = false;
+    this.scene.add(this.deformMesh);
+  }
+
+  /** Uploads the grid's heights (the page calls this only when the grid changed). */
+  drawDeform(heights: Float64Array): void {
+    const m = this.deformMesh;
+    if (!m) return;
+    const p = m.geometry.getAttribute('position') as BufferAttribute;
+    const c = m.geometry.getAttribute('color') as BufferAttribute;
+    const rgb = m.userData['rgb'] as [number, number, number];
+    if (Number.isNaN(this.#deformRef)) this.#deformRef = heights[0]!; // a corner, far from any track
+    const ref = this.#deformRef;
+    for (let i = 0; i < heights.length; i++) {
+      const h = heights[i]!;
+      p.setY(i, h);
+      const dark = 1 - 0.5 * Math.min(1, Math.max(0, (ref - h) / 0.12));
+      c.setXYZ(i, rgb[0] * dark, rgb[1] * dark, rgb[2] * dark);
+    }
+    p.needsUpdate = true;
+    c.needsUpdate = true;
+    m.geometry.computeVertexNormals();
+  }
+
+  /** The water surface: a grid that follows the camera target, its height and normal from the 32-bit formula of `src/water-f32.ts`. */
+  showWater(): void {
+    this.#dispose(this.waterMesh);
+    const geo = new PlaneGeometry(160, 160, 320, 320);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new MeshStandardNodeMaterial({ color: 0x2f7fa6, roughness: 0.25, metalness: 0.1, transparent: true, opacity: 0.88 });
+    const surfN = varyingProperty('vec3', 'surfN');
+    const A = this.#waveA;
+    const B = this.#waveB;
+    const level = this.#seaLevel;
+    const centre = this.#waterCentre;
+    mat.positionNode = Fn(() => {
+      const xf = positionLocal.x.add(centre.x).toVar();
+      const zf = positionLocal.z.add(centre.z).toVar();
+      const x0 = xf.toVar();
+      const z0 = zf.toVar();
+      for (let it = 0; it < ITERATIONS; it++) {
+        const px = x0.toVar();
+        const pz = z0.toVar();
+        const a = float(0).toVar();
+        const b = float(0).toVar();
+        const c = float(0).toVar();
+        for (let i = 0; i < MAX_WAVES; i++) {
+          const dx = A[i]!.x, dz = A[i]!.y, k = A[i]!.z, amp = A[i]!.w, q = B[i]!.x;
+          const th = k.mul(dx.mul(x0).add(dz.mul(z0))).sub(B[i]!.y);
+          const s = sin(th);
+          const co = cos(th);
+          px.subAssign(q.mul(amp).mul(dx).mul(s));
+          pz.subAssign(q.mul(amp).mul(dz).mul(s));
+          const g = q.mul(k).mul(amp).mul(co);
+          a.addAssign(g.mul(dx).mul(dx));
+          b.addAssign(g.mul(dx).mul(dz));
+          c.addAssign(g.mul(dz).mul(dz));
+        }
+        const rx = xf.sub(px);
+        const rz = zf.sub(pz);
+        const jxx = float(1).sub(a);
+        const jxz = b.negate();
+        const jzz = float(1).sub(c);
+        const det = jxx.mul(jzz).sub(jxz.mul(jxz));
+        x0.addAssign(jzz.mul(rx).sub(jxz.mul(rz)).div(det));
+        z0.addAssign(jxx.mul(rz).sub(jxz.mul(rx)).div(det));
+      }
+      const height = level.toVar();
+      const a = float(0).toVar();
+      const b = float(0).toVar();
+      const c = float(0).toVar();
+      const hx = float(0).toVar();
+      const hz = float(0).toVar();
+      for (let i = 0; i < MAX_WAVES; i++) {
+        const dx = A[i]!.x, dz = A[i]!.y, k = A[i]!.z, amp = A[i]!.w, q = B[i]!.x;
+        const th = k.mul(dx.mul(x0).add(dz.mul(z0))).sub(B[i]!.y);
+        const s = sin(th);
+        const co = cos(th);
+        height.addAssign(amp.mul(co));
+        const g = q.mul(k).mul(amp).mul(co);
+        a.addAssign(g.mul(dx).mul(dx));
+        b.addAssign(g.mul(dx).mul(dz));
+        c.addAssign(g.mul(dz).mul(dz));
+        const ak = amp.mul(k).mul(s);
+        hx.addAssign(ak.mul(dx));
+        hz.addAssign(ak.mul(dz));
+      }
+      const ux = float(1).sub(a), uy = hx.negate(), uz = b.negate();
+      const wx = b.negate(), wy = hz.negate(), wz = float(1).sub(c);
+      const n = vec3(wy.mul(uz).sub(wz.mul(uy)), wz.mul(ux).sub(wx.mul(uz)), wx.mul(uy).sub(wy.mul(ux)));
+      surfN.assign(n.div(sqrt(n.dot(n))));
+      return vec3(xf, height, zf);
+    })();
+    mat.normalNode = transformNormalToView(surfN).normalize();
+    this.waterMesh = new Mesh(geo, mat);
+    this.waterMesh.frustumCulled = false;
+    this.waterMesh.renderOrder = 1;
+    this.scene.add(this.waterMesh);
+  }
+
+  /** Sets the sea for this frame (`packSea` at the drawn step) and keeps the grid under the camera target, snapped to its spacing. */
+  drawWater(sea: PackedSea): void {
+    if (!this.waterMesh) return;
+    const t = this.controls.target;
+    this.#waterCentre.value.set(Math.round(t.x / 0.5) * 0.5, 0, Math.round(t.z / 0.5) * 0.5, 0);
+    this.#seaLevel.value = sea.level;
+    const w = sea.waves;
+    for (let i = 0; i < MAX_WAVES; i++) {
+      this.#waveA[i]!.value.set(w[i * 6]!, w[i * 6 + 1]!, w[i * 6 + 2]!, w[i * 6 + 3]!);
+      this.#waveB[i]!.value.set(w[i * 6 + 4]!, w[i * 6 + 5]!, 0, 0);
+    }
+  }
+
+  /** Takes the ground and water extras off the stage (a new scene). */
+  clearGround(): void {
+    this.#dispose(this.deformMesh);
+    this.#dispose(this.waterMesh);
+    this.deformMesh = null;
+    this.waterMesh = null;
+    if (this.terrainMesh) this.terrainMesh.visible = true;
   }
 
   /** One instanced cylinder per beam and one sphere per node, sized for this world. */

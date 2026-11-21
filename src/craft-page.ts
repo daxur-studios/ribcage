@@ -22,7 +22,21 @@ import { LoadMeter, PlaneKeyboard } from './plane-page.ts';
 import { loadCraft } from './parts/craft-file.ts';
 import type { World } from './world.ts';
 import { prepareTallRocket, tallRocketCommands } from './tall-rocket.ts';
-import { compileTerrain, landingField, type Terrain } from './terrain.ts';
+import { compileTerrain, flatTerrain, landingField, type Terrain } from './terrain.ts';
+import { compileCraft } from './parts/assemble.ts';
+import {
+  placeGround,
+  ROVER_CAP as MUD_ROVER_CAP,
+  ROVER_DRIVE_STEPS,
+  ROVER_PARAMS as MUD_ROVER_PARAMS,
+  ROVER_ROTOR,
+  ROVER_SETTLE_STEPS,
+  roverField,
+  type Ground,
+} from './ground-scenes.ts';
+import { MUD } from './surface.ts';
+import { addSea, keelBeam, RECORDED_BREACH_TANK, SEA, seaWater } from './water-scenes.ts';
+import type { Water } from './water.ts';
 
 type V = [number, number, number];
 
@@ -162,7 +176,7 @@ export function craftCentre(craft: LoadedCraft['craft'], positions: ArrayLike<nu
 
 // ---- scenarios -----------------------------------------------------------------------------
 
-export type ScenarioKind = 'fly' | 'hop' | 'drop' | 'part' | 'rocket' | 'rover' | 'plane' | 'circuit' | 'pull';
+export type ScenarioKind = 'fly' | 'hop' | 'drop' | 'part' | 'rocket' | 'rover' | 'plane' | 'circuit' | 'pull' | 'mud' | 'raft';
 
 /**
  * What the page starts: a flight, and the commands a script adds on each step (none for hand flying).
@@ -180,6 +194,12 @@ export interface Scenario {
   bind?: (world: World) => void;
   /** The plane kinds: the flight, the keyboard (hand flying only) and the load meter the status line reads. */
   plane?: { flight: PlaneFlight; keyboard: PlaneKeyboard | null; meter: LoadMeter };
+  /** The ground has a deformable grid and this surface material: the page draws the grid, shaded by the material. */
+  ground?: Ground;
+  /** The scene has water: the page draws this surface (the TypeScript mirror of the core's sea). */
+  sea?: Water;
+  /** Holes the raft's tank: appends the command that breaks a keel beam (the page's breach button, and `breachAt`). */
+  breach?: (batch: CommandBatch) => void;
 }
 
 export interface ScenarioOptions {
@@ -194,6 +214,12 @@ export interface ScenarioOptions {
   rocketText?: string;
   /** The reference plane's craft file text (for `plane`, `circuit` and `pull`). */
   planeText?: string;
+  /** The raft's craft file text, already raised to the sea's surface (`atSurface`), for `raft`. */
+  raftText?: string;
+  /** The raft: breach the recorded tank at this step, as the recorded script does. */
+  breachAt?: number;
+  /** The ground of `mud` (default mud). */
+  ground?: Ground;
 }
 
 /** The test rover of phase 5.6: a truss on four rotor-driven wheels, set down on the landing field's pad. */
@@ -233,6 +259,53 @@ function roverScenario(sleeping: boolean): Scenario {
       if (step === ROVER_DRIVE_TO) driveRover(batch, r, 0, ROVER_CAP);
     },
     steps: null,
+  };
+}
+
+/** The rover on a soft ground (plan 007, phase 7.10): the 7.3 scene, `runRover`'s setup and drive, step for step. */
+function mudScenario(ground: Ground): Scenario {
+  const r = rover(MUD_ROVER_PARAMS);
+  const field = roverField();
+  const setup = new CommandBatch();
+  placeGround(setup, field, ground);
+  compileRover(setup, r);
+  const craft = { ...r.craft, beams: r.craft.beams, tree: [], thrusters: [] } as unknown as Craft;
+  const flight: Flight = { loaded: { craft } as unknown as LoadedCraft, field, setup, thrusterCount: 0, segmentOf: [] };
+  return {
+    kind: 'mud',
+    flight,
+    script: (batch, step) => {
+      if (step === ROVER_SETTLE_STEPS) driveRover(batch, r, ROVER_ROTOR, MUD_ROVER_CAP);
+      if (step === ROVER_SETTLE_STEPS + ROVER_DRIVE_STEPS) driveRover(batch, r, 0, MUD_ROVER_CAP);
+    },
+    steps: null,
+    ground,
+  };
+}
+
+/** The raft in the reference sea (plan 007, phase 7.10): `recordRaft`'s setup, with the breach on a button or at `breachAt`. */
+function raftScenario(liftedText: string, breachAt: number | undefined): Scenario {
+  const loaded = loadCraft(liftedText);
+  const setup = new CommandBatch();
+  const segmentOf = compileCraft(setup, loaded.craft, { segments: true, rigid: true, aero: true, hull: true });
+  setup.setSleeping(true);
+  addSea(setup, SEA);
+  const beam = keelBeam(loaded.craft, RECORDED_BREACH_TANK);
+  const breach = (batch: CommandBatch): void => {
+    batch.breakBeam(beam);
+  };
+  // No terrain in the core: the field is a small flat patch at the water level that only the readouts look at.
+  const field = flatTerrain(2, 2, -1, -1, 2);
+  const flight: Flight = { loaded, field, setup, thrusterCount: 0, segmentOf };
+  return {
+    kind: 'raft',
+    flight,
+    script: (batch, step) => {
+      if (step === breachAt) breach(batch);
+    },
+    steps: null,
+    sea: seaWater(SEA),
+    breach,
   };
 }
 
@@ -346,6 +419,10 @@ export function scenarioFor(kind: ScenarioKind, craftText: string, opts: Scenari
     }
     case 'rover':
       return roverScenario(sleeping);
+    case 'mud':
+      return mudScenario(opts.ground ?? { name: 'mud', material: MUD });
+    case 'raft':
+      return raftScenario(opts.raftText ?? craftText, opts.breachAt);
     case 'plane':
     case 'circuit':
     case 'pull':
