@@ -20,6 +20,7 @@ pub mod segment;
 pub mod sim;
 pub mod sleep;
 pub mod solver;
+pub mod task;
 pub mod terrain;
 pub mod thrust;
 pub mod vessel;

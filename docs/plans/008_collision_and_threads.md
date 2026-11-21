@@ -121,7 +121,7 @@ Order: 8.1 → 8.2 → 8.3 → 8.4 → 8.5 → 8.6 → 8.7 and 8.8 (side by side
 
 Roadmap checks (a quarter of the milestone each): "two craft collide and damage each other" in 8.10; "docked or spawned parts never explode apart" in 8.7; "islands solve on worker threads with the same result as single-threaded, with a single-thread fallback" in 8.11; "the benchmark meets the performance budget" in 8.13 (with "(budget still to be set)" replaced by the table above in this phase's first commit).
 
-- [ ] **8.1 Island tasks on threads, identical to one thread.** Build with: **Opus** (the refactor must change no bit, and the test is the guarantee every later phase leans on).
+- [x] **8.1 Island tasks on threads, identical to one thread.** Build with: **Opus** (the refactor must change no bit, and the test is the guarantee every later phase leans on).
   `solve_island_task` and `IslandOut` from "Settled"; `Shared` built once per step; the native pool on `std::thread::scope` with `World::threads`; the test-only order shuffler; outputs stored by island index. Ground contacts are still found inside each task. No collision yet. A new scene in `core/tests/threads.rs`: 16 hoppers dropped apart on sand with sleeping on (16 islands).
   **Test:** every golden replays to its hash on 1, 2 and 8 threads and with tasks reversed and permuted; the 16-hopper scene gives one hash for every thread count and order over 600 steps, natively and in WebAssembly (1 thread there); a grep test that `solve_island_task` and everything it calls take no `&mut World`; the maths scan test passes.
   Done when: thread count and task order provably cannot change a result.

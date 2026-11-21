@@ -2,11 +2,11 @@
 //! Islands and nodes visited in ascending index order (determinism list).
 
 use crate::body::NO_BODY;
-use crate::contact::find_contacts;
 use crate::event::Event;
 use crate::island::{build_islands, copy_back};
 use crate::real::{Real, Vec3};
-use crate::solver::{solve_island, substep_count_with, SubstepRule};
+use crate::solver::SubstepRule;
+use crate::task::{run_tasks, Shared, Substeps};
 use crate::thrust::apply_thrust;
 use crate::world::{World, NODE_FROZEN};
 
@@ -75,30 +75,36 @@ fn step_inner(world: &mut World, choice: Choice) -> StepStats {
         world.joints_begin_step();
     }
     let mut islands = build_islands(world);
-    let mut stats = StepStats::default();
+    // An island holding a frozen node is not solved and reports nothing; its nodes keep their
+    // position and zero velocity. Its buffer is dropped without a copy back. Marked before any
+    // task runs: a freeze this step flags only the frozen island's own nodes, so no later island
+    // of the same step could have read it.
     for isl in islands.iter_mut() {
-        // An island holding a frozen node is not solved and reports nothing; its nodes keep
-        // their position and zero velocity. Its buffer is dropped without a copy back.
-        if isl
+        isl.skipped = isl
             .node_world
             .iter()
-            .any(|&i| world.node_flags[i as usize] & NODE_FROZEN != 0)
-        {
-            isl.skipped = true;
+            .any(|&i| world.node_flags[i as usize] & NODE_FROZEN != 0);
+    }
+    // The solve phase (plan 008, phase 8.1): one pure task per island, on `world.threads`
+    // threads, reading only `Shared`; outputs come back by island index.
+    let outs = {
+        let shared = Shared {
+            terrain: world.terrain.as_ref(),
+            max_speed: world.max_speed,
+            estimate: world.est.on,
+            substeps: match choice {
+                Choice::Rule(rule) => Substeps::Rule(rule),
+                Choice::Fixed(n) => Substeps::Fixed(n),
+            },
+        };
+        run_tasks(&mut islands, &shared, world.threads, world.task_order)
+    };
+    // The merge: one thread, island order, whatever order the tasks finished in.
+    let mut stats = StepStats::default();
+    for (isl, out) in islands.iter().zip(outs) {
+        if !out.solved {
             continue;
         }
-        if let Some(terrain) = &world.terrain {
-            find_contacts(isl, terrain);
-        }
-        if world.est.on {
-            // Asks the solver to read off each node's contact impulse (output only).
-            isl.contact_impulse = vec![Vec3::ZERO; isl.node_world.len()];
-        }
-        let n = match choice {
-            Choice::Rule(rule) => substep_count_with(isl, rule),
-            Choice::Fixed(n) => n,
-        };
-        let out = solve_island(isl, n, world.max_speed);
         world.clamped_nodes += out.clamped;
         if out.frozen {
             for (p, &i) in isl.node_world.iter().enumerate() {
@@ -111,10 +117,10 @@ fn step_inner(world: &mut World, choice: Choice) -> StepStats {
             .events
             .extend(out.events.into_iter().map(|e| Event { step: done, ..e }));
         stats.islands += 1;
-        stats.max_substeps = stats.max_substeps.max(n);
-        stats.beam_solves += n as u64 * isl.beam_a.len() as u64;
-        stats.contacts += isl.contact_node.len() as u32;
-        stats.beam_contacts += isl.beam_contact.len() as u32;
+        stats.max_substeps = stats.max_substeps.max(out.substeps);
+        stats.beam_solves += out.substeps as u64 * isl.beam_a.len() as u64;
+        stats.contacts += out.contacts;
+        stats.beam_contacts += out.beam_contacts;
     }
     for isl in islands.iter().filter(|isl| !isl.skipped) {
         copy_back(world, isl);

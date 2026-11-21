@@ -81,6 +81,12 @@ pub struct World {
     /// Speed limit for every node, in metres per second ([`DEFAULT_MAX_SPEED`]). After each
     /// substep a faster node is scaled down to this speed and its position is reset to match.
     pub max_speed: Real,
+    /// Threads the island tasks of a step run on (plan 008, phase 8.1). Default 1. Changes no
+    /// bit of the result, so it is not in the state hash; WebAssembly always runs one.
+    pub threads: u32,
+    /// The order island tasks are started in. A test setting: changes no bit, not hashed.
+    #[doc(hidden)]
+    pub task_order: crate::task::TaskOrder,
     /// Nodes that were clamped to `max_speed` in the last step, each counted once however many
     /// substeps clamped it. Reset every step. A debugging number; there is no event for it.
     pub clamped_nodes: u32,
@@ -217,6 +223,8 @@ impl Default for World {
             events: Vec::new(),
             step_count: 0,
             max_speed: DEFAULT_MAX_SPEED,
+            threads: 1,
+            task_order: crate::task::TaskOrder::Forward,
             clamped_nodes: 0,
             aero_mach_clamped: 0,
             water_drag_capped: 0,
