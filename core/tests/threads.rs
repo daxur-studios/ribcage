@@ -565,3 +565,148 @@ fn the_task_code_takes_no_world() {
         }
     }
 }
+
+/// Rover commands from [`copy_rover`] moved past `nodes` earlier nodes and `segments` earlier
+/// segments (joints keep their numbers: nothing before the rovers has any).
+fn shift_rover(cmds: &mut [Command], nodes: u32, segments: u32) {
+    let seg = |i: u32| if i == NONE { NONE } else { i + segments };
+    for c in cmds {
+        match c.kind {
+            1 | 16 => {}
+            2 => {
+                c.a += nodes;
+                c.b += nodes;
+            }
+            11 => c.a = seg(c.a),
+            12 => {
+                c.a += nodes;
+                c.b = seg(c.b);
+            }
+            13 => {
+                c.a = seg(c.a);
+                c.b = seg(c.b);
+            }
+            15 => {
+                c.a += nodes;
+                c.b += nodes;
+                for v in &mut c.f[0..4] {
+                    *v += nodes as Real;
+                }
+            }
+            other => panic!("unexpected rover command kind {other}"),
+        }
+    }
+}
+
+/// B3's layout (Plan 008, "The performance budget"), for the contact search only: 8 hoppers and
+/// 8 rovers parked apart, plus 40 loose wreck cubes in 20 touching pairs between them. Every node
+/// and beam is a surface feature (the fixtures carry no flags; all flagged is the worst case), and
+/// each vessel gets one coarse capsule over its farthest pair of nodes holding all its spheres.
+fn b3_search_world() -> World {
+    use beam_core::real::Vec3;
+    use beam_core::world::BeamSpec;
+    let (craft, _) = hopper_craft();
+    let mut out = Vec::new();
+    for k in 0..8u32 {
+        let (x, z) = (HOPPER_SPOTS[(k % 4) as usize], -12.0 + 8.0 * (k / 4) as Real);
+        copy_hopper(&mut out, &craft, k, x, z, 0.0);
+    }
+    let count = |kind| out.iter().filter(|c: &&Command| c.kind == kind).count() as u32;
+    let (nodes, segments) = (count(1), count(11));
+    for k in 0..8u32 {
+        let (x, z) = (HOPPER_SPOTS[(k % 4) as usize], 4.0 + 8.0 * (k / 4) as Real);
+        let (mut setup, _) = copy_rover(k, x, z);
+        shift_rover(&mut setup, nodes, segments);
+        out.extend(setup);
+    }
+    let mut w = World::new();
+    let mut results = Vec::new();
+    apply_commands(&mut w, &out, &mut results);
+    assert!(results.iter().all(|&r| r != beam_core::command::REJECTED), "a layout command was rejected");
+    let spec = BeamSpec { rest: 0.4, compliance: 1e-8, damping: 0.0, yield_strain: 1.0, break_strain: 2.0 };
+    for p in 0..20 {
+        let base = Vec3::new(-15.0 + 1.5 * p as Real, 0.5, if p % 2 == 0 { -0.5 } else { 0.5 });
+        for c in 0..2 {
+            let o = base + Vec3::new(0.0, 0.0, c as Real * (0.4 + 0.1 - 0.004));
+            let n0 = w.node_count();
+            for i in 0..8 {
+                let d = Vec3::new((i & 1) as Real, (i >> 1 & 1) as Real, (i >> 2 & 1) as Real) * 0.4;
+                w.add_node(o + d, 1.0, 0.05);
+            }
+            for (a, b) in [(0, 1), (2, 3), (4, 5), (6, 7), (0, 2), (1, 3), (4, 6), (5, 7), (0, 4), (1, 5), (2, 6), (3, 7), (0, 7), (1, 6), (2, 5), (3, 4)] {
+                w.add_beam(n0 + a, n0 + b, spec);
+            }
+        }
+    }
+    let flag_all = |w: &mut World, beams: bool| {
+        let n = if beams { w.beam_count() } else { w.node_count() };
+        for start in (0..n).step_by(24) {
+            let mut m = 0u32;
+            for k in 0..24.min(n - start) {
+                let i = start + k;
+                if if beams { w.beam_alive(i) } else { w.node_alive(i) } {
+                    m |= 1 << k;
+                }
+            }
+            assert!(w.set_collide(beams, start, &[m]));
+        }
+    };
+    flag_all(&mut w, false);
+    flag_all(&mut w, true);
+    w.find_craft_pairs(); // vessel ids
+    for v in 0..w.vessel_ids() {
+        let mine: Vec<u32> = (0..w.node_count()).filter(|&i| w.node_alive(i) && w.node_vessel(i) == v).collect();
+        let (mut best, mut ab) = (-1.0, (0, 0));
+        for (x, &i) in mine.iter().enumerate() {
+            for &j in &mine[x + 1..] {
+                let d = (w.pos[i as usize] - w.pos[j as usize]).length();
+                if d > best {
+                    best = d;
+                    ab = (i, j);
+                }
+            }
+        }
+        if best <= 0.0 {
+            continue;
+        }
+        let (a, b) = (w.pos[ab.0 as usize], w.pos[ab.1 as usize]);
+        let mut r: Real = 0.0;
+        for &i in &mine {
+            let t = beam_core::collide::closest_on_segment(w.pos[i as usize], a, b);
+            r = r.max((w.pos[i as usize] - (a + (b - a) * t)).length() + w.radius[i as usize]);
+        }
+        w.add_coarse_shape(ab.0, ab.1, r * 1.001, v).expect("a shape");
+    }
+    w
+}
+
+/// Phase 8.4: on B3's layout the cell size changes only the time, never the pairs; prints each
+/// size's search time (run with `--release --nocapture` for the numbers ER 008 logs).
+#[test]
+fn b3_layout_cell_sizes_give_one_pair_list() {
+    let mut w = b3_search_world();
+    let runs = if cfg!(debug_assertions) { 3 } else { 300 };
+    let mut lists = Vec::new();
+    // Warm the caches first so the first size timed is not the slowest by order alone.
+    for _ in 0..runs {
+        w.find_craft_pairs();
+    }
+    for size in [0.5, 1.0, 2.0] {
+        w.set_cell_size(size);
+        w.find_craft_pairs();
+        let t = std::time::Instant::now();
+        for _ in 0..runs {
+            w.find_craft_pairs();
+        }
+        let us = t.elapsed().as_secs_f64() * 1e6 / runs as f64;
+        let s = w.craft_search_stats();
+        println!(
+            "  cell {size} m: {us:.0} us per search; {} nodes, {} features, {} vessel pairs, {} coarse pairs, {} kept, {} candidates, {} pairs",
+            w.node_count(), s.features, s.vessel_pairs, s.coarse_pairs, s.kept, s.candidates, s.pairs
+        );
+        lists.push(w.craft_pairs().iter().map(|p| (p.kind, p.a, p.b, p.gap.to_bits())).collect::<Vec<_>>());
+    }
+    assert_eq!(lists[0], lists[1]);
+    assert_eq!(lists[1], lists[2]);
+    assert!(!lists[0].is_empty(), "the touching wreck pairs should be listed");
+}

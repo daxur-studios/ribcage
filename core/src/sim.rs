@@ -36,6 +36,12 @@ pub struct StepStats {
     pub beam_contacts: u32,
     /// Requests to lower the deform grid made this step, over all solved islands (phase 8.2).
     pub stamp_requests: u32,
+    /// Craft-against-craft pairs the contact search listed this step (phase 8.4); 0 in a world
+    /// with no collide data.
+    pub craft_pairs: u32,
+    /// Wall time of the vessel id guarantee and the search, nanoseconds (0 in WebAssembly, where
+    /// there is no clock, and in a world with no collide data). Not state.
+    pub search_nanos: u64,
 }
 
 /// Same as [`step`] with an explicit substep rule, and a report. `SubstepRule::DEFAULT` is
@@ -76,6 +82,21 @@ fn step_inner(world: &mut World, choice: Choice) -> StepStats {
     if world.joint_count() > 0 {
         world.joints_begin_step();
     }
+    // The contact search (phase 8.4): vessel ids made current, then the pairs listed from the
+    // step's start. Only in a world with collide data; nothing is solved from them yet.
+    let (craft_pairs, search_nanos) = if world.collide.ever {
+        #[cfg(not(target_arch = "wasm32"))]
+        let t0 = std::time::Instant::now();
+        world.ensure_vessel_ids(done);
+        world.search_craft_pairs();
+        #[cfg(not(target_arch = "wasm32"))]
+        let nanos = t0.elapsed().as_nanos() as u64;
+        #[cfg(target_arch = "wasm32")]
+        let nanos = 0u64;
+        (world.collide.pairs.len() as u32, nanos)
+    } else {
+        (0, 0)
+    };
     let mut islands = build_islands(world);
     // An island holding a frozen node is not solved and reports nothing; its nodes keep their
     // position and zero velocity. Its buffer is dropped without a copy back. Marked before any
@@ -103,7 +124,7 @@ fn step_inner(world: &mut World, choice: Choice) -> StepStats {
     };
     // The merge (phase 8.2): one thread, island order, whatever order the tasks finished in. Per
     // island: copy back, events, contact impulses into the estimate, its stamp requests queued.
-    let mut stats = StepStats::default();
+    let mut stats = StepStats { craft_pairs, search_nanos, ..StepStats::default() };
     let mut stamps = Vec::new();
     for (isl, out) in islands.iter().zip(outs) {
         if !out.solved {

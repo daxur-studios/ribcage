@@ -327,6 +327,8 @@ impl World {
     /// `inv_mass` of zero pins the node in place.
     pub fn add_node(&mut self, pos: Vec3, inv_mass: Real, radius: Real) -> Handle {
         let flags = NODE_ALIVE | if inv_mass == 0.0 { NODE_PINNED } else { 0 };
+        // A new node has no vessel id until a check gives it one (the 8.4 guarantee).
+        self.collide.ids_stale = true;
         if let Some(Reverse(i)) = self.free_nodes.pop() {
             let u = i as usize;
             self.pos[u] = pos;
@@ -383,6 +385,7 @@ impl World {
             a != b && self.node_alive(a) && self.node_alive(b),
             "beam endpoints must be distinct live nodes"
         );
+        self.collide.ids_stale = true;
         if let Some(Reverse(i)) = self.free_beams.pop() {
             let u = i as usize;
             self.beam_a[u] = a;

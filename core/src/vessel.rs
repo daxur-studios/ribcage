@@ -141,13 +141,29 @@ impl World {
     pub(crate) fn vessel_after_solve(&mut self, step: u64) {
         self.vessel.checks.clear();
         let pending = core::mem::take(&mut self.vessel.pending);
-        if self.seg_parent.is_empty() {
+        if self.seg_parent.is_empty() && !self.collide.ever {
             return;
         }
         let broke = self.events.iter().any(|e| e.kind == crate::event::EVENT_BREAK);
         if !broke && !pending {
             return;
         }
+        self.vessel_check(step);
+    }
+
+    /// The vessel id guarantee (plan 008, phase 8.4), before the contact search: in a world with
+    /// collide data, once nodes or beams were added or flags set since the last check, every live
+    /// node gets a current vessel id. A spawned craft is a new vessel, reported with a split event
+    /// like any other (its parent the lowest id it touches, or `NO_VESSEL`). Cuts made by commands
+    /// are still checked after the solve, as before.
+    pub fn ensure_vessel_ids(&mut self, step: u64) {
+        if self.collide.ever && core::mem::take(&mut self.collide.ids_stale) {
+            self.vessel_check(step);
+        }
+    }
+
+    /// The union-find and what follows it (module docs).
+    fn vessel_check(&mut self, step: u64) {
         let n = self.pos.len();
         let segs = self.seg_parent.len();
         // The union-find over nodes; a group's root is its lowest node.

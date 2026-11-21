@@ -1,16 +1,70 @@
-//! Collision surface flags and coarse shapes (plan 008, phase 8.3). Which nodes and beams are on the
-//! outside of a part (`CMD_SET_COLLIDE`), and one coarse capsule per part (`CMD_ADD_COARSE_SHAPE`)
-//! that holds every surface sphere of the part. Stored and hashed only; nothing searches for
-//! contacts from them yet (phase 8.4). In the state hash only once a command has run, so a world
-//! that never sent either hashes as before.
+//! Collision surface flags and coarse shapes (plan 008, phase 8.3), and the contact search over
+//! them (phase 8.4).
+//!
+//! **Data (8.3).** Which nodes and beams are on the outside of a part (`CMD_SET_COLLIDE`), and one
+//! coarse capsule per part (`CMD_ADD_COARSE_SHAPE`) that holds every surface sphere of the part. In
+//! the state hash only once a command has run, so a world that never sent either hashes as before.
+//!
+//! **The search (8.4).** Each step, before islands are built, in a world with collide data: the
+//! vessel id guarantee (every live node has a current vessel id; a spawn is checked like a split),
+//! then three levels, every one conservative, so the result is exactly the pairs a brute-force
+//! all-pairs test keeps:
+//!
+//! 1. *Vessel boxes.* A surface feature (a flagged node's sphere, a flagged beam's capsule) gets
+//!    its box grown by its radius, its fastest point's travel in one step, half the skin and
+//!    [`BROAD_SLACK`]. A vessel's box is its surface points' box grown by its largest radius and
+//!    speed, so it holds its features' boxes without making them. Boxes are sorted by
+//!    `(min x, id)` and swept on x; overlapping pairs of vessels go on, and only their vessels'
+//!    features are made.
+//! 2. *Coarse capsules.* A coarse shape counts for a vessel when both its nodes are alive and in
+//!    it. A feature inside such a shape (every point within its radius) can only touch something
+//!    the shape itself comes within reach of. A shape is *hot* when, for some vessel pair, some
+//!    feature of the other vessel is not shown out of reach (by lying in one of that vessel's
+//!    shapes that is out of reach, or by a direct distance). A feature inside a shape that is not
+//!    hot is dropped.
+//! 3. *Sorted cell keys.* Each feature left adds `(key, feature)` for every cell its box touches;
+//!    the list is sorted, and features sharing a key from different vessels whose boxes overlap
+//!    are candidates. A feature over more than [`MAX_CELLS_PER_FEATURE`] cells is tried against
+//!    every kept feature instead.
+//!
+//! Candidates are measured exactly ([`measure_pair`]) in their canonical form and kept when
+//! `gap < margin`, `margin = |Δv| · Δt + CONTACT_SKIN`, after the rules in [`pair_allowed`]. The
+//! list is sorted by `(kind, a, b)`. Nothing is solved yet (8.5), and nothing of the search is in
+//! the state hash: it is a pure function of the hashed state.
 
-use crate::real::Real;
-use crate::world::World;
+use crate::contact::CONTACT_SKIN;
+use crate::real::{Real, Vec3};
+use crate::vessel::NO_VESSEL;
+use crate::world::{World, NODE_PINNED};
+use crate::STEP_SECONDS;
 
 /// Slots one `CMD_SET_COLLIDE` number carries: 24 bits, exact in any float.
 pub const COLLIDE_BITS_PER_NUMBER: u32 = 24;
 /// Slots one `CMD_SET_COLLIDE` record carries (six numbers).
 pub const COLLIDE_SLOTS_PER_RECORD: u32 = 6 * COLLIDE_BITS_PER_NUMBER;
+
+/// A surface node's sphere against another's. `a < b`, both node indices.
+pub const PAIR_SPHERE_SPHERE: u32 = 0;
+/// A surface node's sphere against a surface beam's capsule. `a` is the node, `b` the beam.
+pub const PAIR_SPHERE_CAPSULE: u32 = 1;
+/// Two surface beams' capsules. `a < b`, both beam indices.
+pub const PAIR_CAPSULE_CAPSULE: u32 = 2;
+
+/// Cell size of the surface grid, metres, when none is set (0.5, 1 and 2 m give the same pairs;
+/// 1 m and 2 m tied fastest on B3's layout, 0.5 m was slower; ER 008 phase 8.4).
+pub const DEFAULT_CELL_SIZE: Real = 1.0;
+
+/// Added to every broad-phase reach, metres, so rounding in a box, a containment test or a coarse
+/// distance can never drop a pair the exact test keeps. Only costs candidates.
+pub const BROAD_SLACK: Real = 1.0e-4;
+
+/// A feature whose grown box covers more cells than this skips the grid and is tried against
+/// every kept feature (a very fast or very long one), so one box never floods the key list.
+pub const MAX_CELLS_PER_FEATURE: u64 = 512;
+
+/// Cell coordinates are clamped to ±(2^20 − 1) before packing 21 bits each into a key. Clamping
+/// keeps order, so two boxes that share a cell still share one after it.
+const CELL_LIMIT: i64 = (1 << 20) - 1;
 
 #[derive(Default)]
 pub struct Collide {
@@ -24,6 +78,45 @@ pub struct Collide {
     pub shape_b: Vec<u32>,
     pub shape_radius: Vec<Real>,
     pub shape_vessel: Vec<u32>,
+    /// Not hashed. Grid cell size, metres; 0 means [`DEFAULT_CELL_SIZE`]. Any size gives the same
+    /// pairs; only the time changes.
+    pub cell_size: Real,
+    /// Not hashed. Nodes or beams were added, or flags set, since the last vessel check: the next
+    /// search checks vessel ids first (the vessel id guarantee).
+    pub ids_stale: bool,
+    /// Not hashed. The last search's pairs, sorted by `(kind, a, b)`.
+    pub pairs: Vec<CraftPair>,
+    /// Not hashed. The last search's counters.
+    pub stats: SearchStats,
+}
+
+/// One pair of surface features from different vessels that may touch this step. Not solved yet
+/// (8.5); `gap` is the distance between the shapes' surfaces at the step's start and `margin` is
+/// `|Δv| · Δt + CONTACT_SKIN`, with `gap < margin`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CraftPair {
+    pub kind: u32,
+    pub a: u32,
+    pub b: u32,
+    pub gap: Real,
+    pub margin: Real,
+}
+
+/// What one search did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SearchStats {
+    /// Surface features (spheres and capsules) with a vessel.
+    pub features: u32,
+    /// Vessel pairs whose boxes overlap (level 1).
+    pub vessel_pairs: u32,
+    /// Coarse capsule pairs within reach (level 2).
+    pub coarse_pairs: u32,
+    /// Features that went on to the grid (level 3).
+    pub kept: u32,
+    /// Distinct feature pairs measured exactly.
+    pub candidates: u32,
+    /// Pairs listed.
+    pub pairs: u32,
 }
 
 fn get(words: &[u64], i: u32) -> bool {
@@ -108,6 +201,7 @@ impl World {
             }
         }
         self.collide.ever = true;
+        self.collide.ids_stale = true;
         true
     }
 
@@ -126,6 +220,561 @@ impl World {
         c.shape_radius.push(radius);
         c.shape_vessel.push(part);
         c.ever = true;
+        c.ids_stale = true;
         Some(c.shape_a.len() as u32 - 1)
     }
+
+    /// The pairs the last search found (the step's, or [`World::find_craft_pairs`]'s), sorted by
+    /// `(kind, a, b)`. Empty in a world that never sent collide data.
+    pub fn craft_pairs(&self) -> &[CraftPair] {
+        &self.collide.pairs
+    }
+
+    /// The last search's counters.
+    pub fn craft_search_stats(&self) -> SearchStats {
+        self.collide.stats
+    }
+
+    /// Sets the grid cell size, metres (0 for the default). Not state: any size gives the same
+    /// pairs.
+    pub fn set_cell_size(&mut self, size: Real) {
+        self.collide.cell_size = if size.is_finite() && size > 0.0 { size } else { 0.0 };
+    }
+
+    /// What the step does before building islands, on the world as it is now: the vessel id
+    /// guarantee, then the search. Nothing, and zeros, in a world with no collide data.
+    pub fn find_craft_pairs(&mut self) -> SearchStats {
+        if !self.collide.ever {
+            self.collide.pairs.clear();
+            self.collide.stats = SearchStats::default();
+            return self.collide.stats;
+        }
+        self.ensure_vessel_ids(self.step_count + 1);
+        self.search_craft_pairs();
+        self.collide.stats
+    }
+
+    /// The three-level search (module docs). Fills `collide.pairs` and `collide.stats`.
+    pub(crate) fn search_craft_pairs(&mut self) {
+        let mut stats = SearchStats::default();
+        let dt = STEP_SECONDS;
+        let reach0 = 0.5 * CONTACT_SKIN + BROAD_SLACK;
+        let ids = self.vessel_ids() as usize;
+        // Level 1: a box per vessel, sort and sweep on x. The box is built from the surface points
+        // (flagged nodes and the ends of flagged beams) without making features, grown by the
+        // vessel's largest radius and speed: it holds every feature box of the vessel, so it is a
+        // safe cull. Features are then made only for vessels in a pair.
+        let mut vlo = vec![Vec3::ZERO; ids];
+        let mut vhi = vec![Vec3::ZERO; ids];
+        let mut vspeed = vec![0.0 as Real; ids];
+        let mut vrad = vec![0.0 as Real; ids];
+        let mut vcount = vec![0u32; ids];
+        let mut total = 0u32;
+        // Each node's speed once; dead nodes get 0 and are never read.
+        let nspeed: Vec<Real> =
+            (0..self.node_count()).map(|i| if self.node_alive(i) { node_velocity(self, i).length() } else { 0.0 }).collect();
+        {
+            let mut take = |w: &World, v: usize, i: u32| {
+                let p = w.pos[i as usize];
+                let s = nspeed[i as usize];
+                let r = w.radius[i as usize];
+                if vcount[v] == 0 {
+                    vlo[v] = p;
+                    vhi[v] = p;
+                    vspeed[v] = s;
+                    vrad[v] = r;
+                } else {
+                    vlo[v] = vmin(vlo[v], p);
+                    vhi[v] = vmax(vhi[v], p);
+                    if s > vspeed[v] {
+                        vspeed[v] = s;
+                    }
+                    if r > vrad[v] {
+                        vrad[v] = r;
+                    }
+                }
+                vcount[v] += 1;
+            };
+            // Beam ends are marked and taken once in the node pass; an end whose own vessel is
+            // not the beam's (a cut not yet checked) is taken for the beam's vessel directly.
+            let mut end = vec![false; self.node_count() as usize];
+            for k in 0..self.beam_count() {
+                if !self.beam_alive(k) || !self.collide.beam_flag(k) {
+                    continue;
+                }
+                let (n0, n1) = (self.beam_a[k as usize], self.beam_b[k as usize]);
+                if !self.node_alive(n0) || !self.node_alive(n1) {
+                    continue;
+                }
+                let v = self.node_vessel(n0);
+                if (v as usize) < ids {
+                    end[n0 as usize] = true;
+                    if self.node_vessel(n1) == v {
+                        end[n1 as usize] = true;
+                    } else {
+                        take(self, v as usize, n1);
+                    }
+                    total += 1;
+                }
+            }
+            for i in 0..self.node_count() {
+                let flagged = self.node_alive(i) && self.collide.node_flag(i);
+                if flagged || end[i as usize] {
+                    let v = self.node_vessel(i);
+                    if (v as usize) < ids {
+                        take(self, v as usize, i);
+                        total += flagged as u32;
+                    }
+                }
+            }
+        }
+        stats.features = total;
+        for v in 0..ids {
+            if vcount[v] > 0 {
+                let g = vrad[v] + vspeed[v] * dt + reach0;
+                let gv = Vec3::new(g, g, g);
+                vlo[v] = vlo[v] - gv;
+                vhi[v] = vhi[v] + gv;
+            }
+        }
+        let mut order: Vec<u32> = (0..ids as u32).filter(|&v| vcount[v as usize] > 0).collect();
+        order.sort_unstable_by(|&a, &b| vlo[a as usize].x.total_cmp(&vlo[b as usize].x).then(a.cmp(&b)));
+        let mut vpairs: Vec<(u32, u32)> = Vec::new();
+        for (n, &a) in order.iter().enumerate() {
+            for &b in &order[n + 1..] {
+                if vlo[b as usize].x > vhi[a as usize].x {
+                    break;
+                }
+                if overlaps(vlo[a as usize], vhi[a as usize], vlo[b as usize], vhi[b as usize]) {
+                    vpairs.push(if a < b { (a, b) } else { (b, a) });
+                }
+            }
+        }
+        vpairs.sort_unstable();
+        stats.vessel_pairs = vpairs.len() as u32;
+        let mut active = vec![false; ids];
+        for &(a, b) in &vpairs {
+            active[a as usize] = true;
+            active[b as usize] = true;
+        }
+        let feats = features(self, reach0, &active, &nspeed);
+        let mut vfeats: Vec<Vec<u32>> = vec![Vec::new(); ids];
+        for (n, f) in feats.iter().enumerate() {
+            vfeats[f.vessel as usize].push(n as u32);
+        }
+        // `vspeed` is already the largest feature speed per vessel: a feature's speed is the
+        // largest of its nodes', and the first pass took every such node.
+
+        // Level 2: coarse capsules. Which shapes count for which active vessel, which features
+        // lie inside which shapes, and which shapes are hot.
+        let c = &self.collide;
+        let shapes = c.shape_a.len();
+        let mut vshapes: Vec<Vec<u32>> = vec![Vec::new(); ids];
+        for s in 0..shapes {
+            let (a, b) = (c.shape_a[s], c.shape_b[s]);
+            if a < self.node_count() && b < self.node_count() && self.node_alive(a) && self.node_alive(b) {
+                let v = self.node_vessel(a);
+                if v != NO_VESSEL && v == self.node_vessel(b) && (v as usize) < ids && active[v as usize] {
+                    vshapes[v as usize].push(s as u32);
+                }
+            }
+        }
+        let axis = |s: u32| (self.pos[c.shape_a[s as usize] as usize], self.pos[c.shape_b[s as usize] as usize]);
+        // Per feature, the shapes of its vessel it lies inside, in shape order.
+        let mut inside: Vec<Vec<u32>> = vec![Vec::new(); feats.len()];
+        for (n, f) in feats.iter().enumerate() {
+            let v = f.vessel as usize;
+            if !active[v] {
+                continue;
+            }
+            for &s in &vshapes[v] {
+                let (a, b) = axis(s);
+                let r = c.shape_radius[s as usize];
+                let holds = |p: Vec3| point_segment_distance(p, a, b) + f.radius <= r;
+                if holds(f.p0) && (!f.capsule || holds(f.p1)) {
+                    inside[n].push(s);
+                }
+            }
+        }
+        let mut hot = vec![false; shapes];
+        for &(va, vb) in &vpairs {
+            let reach = (vspeed[va as usize] + vspeed[vb as usize]) * dt + CONTACT_SKIN + 2.0 * BROAD_SLACK;
+            let (sa, sb) = (&vshapes[va as usize], &vshapes[vb as usize]);
+            if sa.is_empty() && sb.is_empty() {
+                continue;
+            }
+            // Shape against shape, once per pair: out of reach or not.
+            let mut near = vec![false; sa.len() * sb.len()];
+            for (i, &x) in sa.iter().enumerate() {
+                let (a0, a1) = axis(x);
+                for (j, &y) in sb.iter().enumerate() {
+                    let (b0, b1) = axis(y);
+                    let d = segment_segment_distance(a0, a1, b0, b1);
+                    if d - c.shape_radius[x as usize] - c.shape_radius[y as usize] < reach {
+                        near[i * sb.len() + j] = true;
+                        stats.coarse_pairs += 1;
+                    }
+                }
+            }
+            // Shape `x` of one side is hot when some feature of the other side is not shown out of
+            // its reach: inside a shape of its own vessel that is out of reach, or by distance.
+            let mark = |mine: &[u32], theirs: &[u32], other: u32, mine_first: bool, hot: &mut [bool]| {
+                for (i, &x) in mine.iter().enumerate() {
+                    if hot[x as usize] {
+                        continue;
+                    }
+                    let (a0, a1) = axis(x);
+                    let rx = c.shape_radius[x as usize];
+                    for &g in &vfeats[other as usize] {
+                        let gf = &feats[g as usize];
+                        let shown = inside[g as usize].iter().any(|&y| {
+                            let j = theirs.iter().position(|&t| t == y).unwrap_or(usize::MAX);
+                            let k = if mine_first { i * theirs.len() + j } else { j * mine.len() + i };
+                            j != usize::MAX && !near[k]
+                        });
+                        if shown {
+                            continue;
+                        }
+                        let d = if gf.capsule {
+                            segment_segment_distance(a0, a1, gf.p0, gf.p1)
+                        } else {
+                            point_segment_distance(gf.p0, a0, a1)
+                        };
+                        if d - rx - gf.radius < reach {
+                            hot[x as usize] = true;
+                            break;
+                        }
+                    }
+                }
+            };
+            mark(sa, sb, vb, true, &mut hot);
+            mark(sb, sa, va, false, &mut hot);
+        }
+        // A feature goes on when its vessel is in a pair and every shape it lies inside is hot.
+        let mut kept: Vec<u32> = Vec::new();
+        for (n, f) in feats.iter().enumerate() {
+            if active[f.vessel as usize] && inside[n].iter().all(|&s| hot[s as usize]) {
+                kept.push(n as u32);
+            }
+        }
+        stats.kept = kept.len() as u32;
+
+        // Level 3: the sorted cell-key grid.
+        let size = if c.cell_size > 0.0 { c.cell_size } else { DEFAULT_CELL_SIZE };
+        let mut keys: Vec<(u64, u32)> = Vec::new();
+        let mut big: Vec<u32> = Vec::new();
+        for &n in &kept {
+            let f = &feats[n as usize];
+            let (x0, y0, z0) = (cell(f.lo.x, size), cell(f.lo.y, size), cell(f.lo.z, size));
+            let (x1, y1, z1) = (cell(f.hi.x, size), cell(f.hi.y, size), cell(f.hi.z, size));
+            let count = (x1 - x0 + 1) as u64 * (y1 - y0 + 1) as u64 * (z1 - z0 + 1) as u64;
+            if count > MAX_CELLS_PER_FEATURE {
+                big.push(n);
+                continue;
+            }
+            for ix in x0..=x1 {
+                for iy in y0..=y1 {
+                    for iz in z0..=z1 {
+                        keys.push((cell_key(ix, iy, iz), n));
+                    }
+                }
+            }
+        }
+        keys.sort_unstable();
+        let mut cand: Vec<(u32, u32)> = Vec::new();
+        let near_boxes = |i: u32, j: u32| {
+            let (f, g) = (&feats[i as usize], &feats[j as usize]);
+            f.vessel != g.vessel && overlaps(f.lo, f.hi, g.lo, g.hi)
+        };
+        let mut start = 0;
+        while start < keys.len() {
+            let mut end = start + 1;
+            while end < keys.len() && keys[end].0 == keys[start].0 {
+                end += 1;
+            }
+            for i in start..end {
+                for j in i + 1..end {
+                    // Sorted by feature within a key, so keys[i].1 < keys[j].1.
+                    if near_boxes(keys[i].1, keys[j].1) {
+                        cand.push((keys[i].1, keys[j].1));
+                    }
+                }
+            }
+            start = end;
+        }
+        for &b in &big {
+            for &n in &kept {
+                if n != b && near_boxes(n, b) {
+                    cand.push(if n < b { (n, b) } else { (b, n) });
+                }
+            }
+        }
+        cand.sort_unstable();
+        cand.dedup();
+        stats.candidates = cand.len() as u32;
+
+        // The exact test in canonical form, after the rules.
+        let mut pairs: Vec<CraftPair> = Vec::new();
+        for &(i, j) in &cand {
+            let (f, g) = (&feats[i as usize], &feats[j as usize]);
+            let (kind, a, b) = canonical(f.capsule, f.index, g.capsule, g.index);
+            if !pair_allowed(self, kind, a, b) {
+                continue;
+            }
+            let (gap, margin) = measure_pair(self, kind, a, b);
+            if gap < margin {
+                pairs.push(CraftPair { kind, a, b, gap, margin });
+            }
+        }
+        pairs.sort_unstable_by(|p, q| (p.kind, p.a, p.b).cmp(&(q.kind, q.a, q.b)));
+        stats.pairs = pairs.len() as u32;
+        self.collide.pairs = pairs;
+        self.collide.stats = stats;
+    }
+}
+
+/// `(kind, a, b)` of a pair of features, each a capsule (a beam) or not (a node).
+pub fn canonical(f_capsule: bool, f: u32, g_capsule: bool, g: u32) -> (u32, u32, u32) {
+    match (f_capsule, g_capsule) {
+        (false, false) => (PAIR_SPHERE_SPHERE, f.min(g), f.max(g)),
+        (false, true) => (PAIR_SPHERE_CAPSULE, f, g),
+        (true, false) => (PAIR_SPHERE_CAPSULE, g, f),
+        (true, true) => (PAIR_CAPSULE_CAPSULE, f.min(g), f.max(g)),
+    }
+}
+
+/// One surface feature of the search: a node's sphere (`capsule` false, `index` a node, `p0` its
+/// centre) or a beam's capsule (`index` a beam, `p0`, `p1` its ends), its radius, vessel, grown
+/// box and its fastest point's speed.
+#[derive(Clone, Copy)]
+struct Feature {
+    capsule: bool,
+    index: u32,
+    vessel: u32,
+    p0: Vec3,
+    p1: Vec3,
+    radius: Real,
+    lo: Vec3,
+    hi: Vec3,
+}
+
+/// The surface features: live flagged nodes with a vessel in node order, then live flagged beams
+/// with both ends alive and a vessel in beam order. Boxes grown by `radius + speed Δt + reach0`.
+fn features(w: &World, reach0: Real, active: &[bool], nspeed: &[Real]) -> Vec<Feature> {
+    let dt = STEP_SECONDS;
+    let ids = w.vessel_ids();
+    let mut feats = Vec::with_capacity(64);
+    for i in 0..w.node_count() {
+        if !w.node_alive(i) || !w.collide.node_flag(i) {
+            continue;
+        }
+        let v = w.node_vessel(i);
+        if v >= ids || !active[v as usize] {
+            continue;
+        }
+        let speed = nspeed[i as usize];
+        let r = w.radius[i as usize];
+        let g = r + speed * dt + reach0;
+        let gv = Vec3::new(g, g, g);
+        let p = w.pos[i as usize];
+        feats.push(Feature { capsule: false, index: i, vessel: v, p0: p, p1: p, radius: r, lo: p - gv, hi: p + gv });
+    }
+    for k in 0..w.beam_count() {
+        if !w.beam_alive(k) || !w.collide.beam_flag(k) {
+            continue;
+        }
+        let (n0, n1) = (w.beam_a[k as usize], w.beam_b[k as usize]);
+        if !w.node_alive(n0) || !w.node_alive(n1) {
+            continue;
+        }
+        let v = w.node_vessel(n0);
+        if v >= ids || !active[v as usize] {
+            continue;
+        }
+        let (s0, s1) = (nspeed[n0 as usize], nspeed[n1 as usize]);
+        let speed = if s0 > s1 { s0 } else { s1 };
+        let r = capsule_radius(w, k);
+        let g = r + speed * dt + reach0;
+        let gv = Vec3::new(g, g, g);
+        let (p0, p1) = (w.pos[n0 as usize], w.pos[n1 as usize]);
+        feats.push(Feature { capsule: true, index: k, vessel: v, p0, p1, radius: r, lo: vmin(p0, p1) - gv, hi: vmax(p0, p1) + gv });
+    }
+    feats
+}
+
+/// The velocity of a node at the step's start: a rider's from its body.
+pub fn node_velocity(w: &World, i: u32) -> Vec3 {
+    let u = i as usize;
+    let b = w.node_body[u];
+    if b == crate::body::NO_BODY {
+        w.vel[u]
+    } else {
+        let b = b as usize;
+        w.body_vel[b] + w.body_omega[b].cross(w.pos[u] - w.body_centre[b])
+    }
+}
+
+/// A node the search treats as ground: pinned and riding nothing.
+fn node_static(w: &World, i: u32) -> bool {
+    w.node_flags[i as usize] & NODE_PINNED != 0 && w.node_body[i as usize] == crate::body::NO_BODY
+}
+
+/// A beam's capsule radius: the smaller end radius (the gap rule's, 8.3).
+pub fn capsule_radius(w: &World, k: u32) -> Real {
+    let (ra, rb) = (w.radius[w.beam_a[k as usize] as usize], w.radius[w.beam_b[k as usize] as usize]);
+    if ra < rb { ra } else { rb }
+}
+
+fn clamp01(t: Real) -> Real {
+    if t < 0.0 {
+        0.0
+    } else if t > 1.0 {
+        1.0
+    } else {
+        t
+    }
+}
+
+fn lerp(a: Vec3, b: Vec3, t: Real) -> Vec3 {
+    a + (b - a) * t
+}
+
+/// The parameter of the point of segment `a + t (b − a)` nearest `p`, in `[0, 1]`.
+pub fn closest_on_segment(p: Vec3, a: Vec3, b: Vec3) -> Real {
+    let d = b - a;
+    let dd = d.dot(d);
+    if dd <= 0.0 {
+        return 0.0;
+    }
+    clamp01((p - a).dot(d) / dd)
+}
+
+/// Parameters `(s, t)` of the nearest points of segments `p1 + s (q1 − p1)` and `p2 + t (q2 − p2)`
+/// (Ericson, Real-Time Collision Detection, 5.1.9), each in `[0, 1]`. Only `+ − × ÷` and
+/// comparisons: the same bits everywhere.
+pub fn closest_segments(p1: Vec3, q1: Vec3, p2: Vec3, q2: Vec3) -> (Real, Real) {
+    let d1 = q1 - p1;
+    let d2 = q2 - p2;
+    let r = p1 - p2;
+    let a = d1.dot(d1);
+    let e = d2.dot(d2);
+    let f = d2.dot(r);
+    if a <= 0.0 && e <= 0.0 {
+        return (0.0, 0.0);
+    }
+    if a <= 0.0 {
+        return (0.0, clamp01(f / e));
+    }
+    let c = d1.dot(r);
+    if e <= 0.0 {
+        return (clamp01(-c / a), 0.0);
+    }
+    let b = d1.dot(d2);
+    let denom = a * e - b * b;
+    let mut s = if denom > 0.0 { clamp01((b * f - c * e) / denom) } else { 0.0 };
+    let mut t = (b * s + f) / e;
+    if t < 0.0 {
+        t = 0.0;
+        s = clamp01(-c / a);
+    } else if t > 1.0 {
+        t = 1.0;
+        s = clamp01((b - c) / a);
+    }
+    (s, t)
+}
+
+fn point_segment_distance(p: Vec3, a: Vec3, b: Vec3) -> Real {
+    (p - lerp(a, b, closest_on_segment(p, a, b))).length()
+}
+
+fn segment_segment_distance(a0: Vec3, a1: Vec3, b0: Vec3, b1: Vec3) -> Real {
+    let (s, t) = closest_segments(a0, a1, b0, b1);
+    (lerp(a0, a1, s) - lerp(b0, b1, t)).length()
+}
+
+/// The exact test of one pair in canonical form (`kind`, `a`, `b` as [`CraftPair`] has them):
+/// `(gap, margin)` at the step's start. The pair may touch this step when `gap < margin`. Geometry
+/// only: the vessel, shared-node and ground rules are [`pair_allowed`]'s and the caller's. The
+/// relative velocity is taken at the nearest points, each end's velocity interpolated.
+pub fn measure_pair(w: &World, kind: u32, a: u32, b: u32) -> (Real, Real) {
+    let (dist, ra, rb, dv) = match kind {
+        PAIR_SPHERE_SPHERE => {
+            let (pa, pb) = (w.pos[a as usize], w.pos[b as usize]);
+            ((pa - pb).length(), w.radius[a as usize], w.radius[b as usize], node_velocity(w, a) - node_velocity(w, b))
+        }
+        PAIR_SPHERE_CAPSULE => {
+            let p = w.pos[a as usize];
+            let (n0, n1) = (w.beam_a[b as usize], w.beam_b[b as usize]);
+            let (c0, c1) = (w.pos[n0 as usize], w.pos[n1 as usize]);
+            let t = closest_on_segment(p, c0, c1);
+            let vq = lerp(node_velocity(w, n0), node_velocity(w, n1), t);
+            ((p - lerp(c0, c1, t)).length(), w.radius[a as usize], capsule_radius(w, b), node_velocity(w, a) - vq)
+        }
+        _ => {
+            let (a0, a1) = (w.beam_a[a as usize], w.beam_b[a as usize]);
+            let (b0, b1) = (w.beam_a[b as usize], w.beam_b[b as usize]);
+            let (pa0, pa1, pb0, pb1) = (w.pos[a0 as usize], w.pos[a1 as usize], w.pos[b0 as usize], w.pos[b1 as usize]);
+            let (s, t) = closest_segments(pa0, pa1, pb0, pb1);
+            let va = lerp(node_velocity(w, a0), node_velocity(w, a1), s);
+            let vb = lerp(node_velocity(w, b0), node_velocity(w, b1), t);
+            ((lerp(pa0, pa1, s) - lerp(pb0, pb1, t)).length(), capsule_radius(w, a), capsule_radius(w, b), va - vb)
+        }
+    };
+    (dist - ra - rb, dv.length() * STEP_SECONDS + CONTACT_SKIN)
+}
+
+/// The rules beyond geometry, for a pair already from two vessels: a sphere against a capsule
+/// that ends at its node is dropped, so is a capsule against one sharing a node (neither happens
+/// across vessels today; kept for self-collision later), and so is a pair with only ground
+/// (pinned, riding nothing) on both sides.
+pub fn pair_allowed(w: &World, kind: u32, a: u32, b: u32) -> bool {
+    let ends = |k: u32| (w.beam_a[k as usize], w.beam_b[k as usize]);
+    match kind {
+        PAIR_SPHERE_SPHERE => !(node_static(w, a) && node_static(w, b)),
+        PAIR_SPHERE_CAPSULE => {
+            let (b0, b1) = ends(b);
+            a != b0 && a != b1 && !(node_static(w, a) && node_static(w, b0) && node_static(w, b1))
+        }
+        _ => {
+            let (a0, a1) = ends(a);
+            let (b0, b1) = ends(b);
+            a0 != b0
+                && a0 != b1
+                && a1 != b0
+                && a1 != b1
+                && !(node_static(w, a0) && node_static(w, a1) && node_static(w, b0) && node_static(w, b1))
+        }
+    }
+}
+
+fn vmin(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3::new(if a.x < b.x { a.x } else { b.x }, if a.y < b.y { a.y } else { b.y }, if a.z < b.z { a.z } else { b.z })
+}
+
+fn vmax(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3::new(if a.x > b.x { a.x } else { b.x }, if a.y > b.y { a.y } else { b.y }, if a.z > b.z { a.z } else { b.z })
+}
+
+fn overlaps(alo: Vec3, ahi: Vec3, blo: Vec3, bhi: Vec3) -> bool {
+    alo.x <= bhi.x && blo.x <= ahi.x && alo.y <= bhi.y && blo.y <= ahi.y && alo.z <= bhi.z && blo.z <= ahi.z
+}
+
+/// Cell coordinate of `x`, clamped (see [`CELL_LIMIT`]). A NaN coordinate goes to cell 0; a
+/// feature with one cannot pass the exact test anyway.
+fn cell(x: Real, size: Real) -> i64 {
+    let c = (x / size).floor();
+    if c >= -(CELL_LIMIT as Real) && c <= CELL_LIMIT as Real {
+        c as i64
+    } else if c < 0.0 {
+        -CELL_LIMIT
+    } else if c > 0.0 {
+        CELL_LIMIT
+    } else {
+        0
+    }
+}
+
+fn cell_key(ix: i64, iy: i64, iz: i64) -> u64 {
+    let k = |c: i64| (c + CELL_LIMIT) as u64;
+    k(ix) << 42 | k(iy) << 21 | k(iz)
 }

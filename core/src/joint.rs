@@ -279,6 +279,7 @@ impl World {
         }
         let zero = measure(nodes.map(|i| self.pos[i as usize]), 0.0)?.angle;
         self.joint_nodes.push(nodes);
+        self.collide.ids_stale = true;
         self.joint_gen
             .push(nodes.map(|i| self.node_gen[i as usize]));
         self.joint_mode.push(JOINT_FREE);

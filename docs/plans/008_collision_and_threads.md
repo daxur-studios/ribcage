@@ -139,7 +139,7 @@ Roadmap checks (a quarter of the milestone each): "two craft collide and damage 
   Done when: every craft knows its skin and every part has a coarse shape.
   Demo: skip.
 
-- [ ] **8.4 The contact search.** Build with: **Opus** (determinism of the grid and pair order, and the margin).
+- [x] **8.4 The contact search.** Build with: **Opus** (determinism of the grid and pair order, and the margin).
   `core/src/collide.rs`: vessel boxes and sort and sweep, coarse capsule pairs, the sorted cell-key grid for surface features, pair kinds and sorting from "Settled", the same-vessel rule and the vessel id guarantee. Pairs are listed only (a debug dump, `World::craft_pairs()`), not solved. Search timing added to `StepStats`.
   **Test:** on 200 random scenes of 2 to 8 craft (seeded in the test, not the core), the pair list equals a brute-force all-pairs search exactly, including order; a pair whose gap is just under and just over the margin is in and out; no pair inside one vessel; spawn order changed gives the same pairs up to index renaming; cell size 0.5, 1 and 2 m give the same pairs (cell size changes only speed; the chosen size is logged with its search time on B3's layout); the goldens replay.
   Done when: the engine knows, deterministically, which features may touch this step.
