@@ -302,3 +302,44 @@ Every run floats at a draft of 0.0409 m with |vy| at or below 1e-9 m/s. Onset ag
 - **[finding]** **By eye.** The rut follows the wheels (two dark tracks behind the rover). The raft rides the waves; after the breach tank 3 reads 100% flooded, goes under the surface (seen through the water, drawn at 0.88 opacity) and the raft rolls toward it. **The 81° roll of a one-tank-holed raft in the reference sea looks plausible**: one of four tanks is lost, the 200 kg pod and heavy hub sit off centre and the waves are 2.5 m crests on a 3 m craft. There is no reference to measure it against, so this is a judgement, not a check; physics was not changed. The raft is still close to capsizing there (7.9 margin 1.41 against 1.571 rad).
 - **[open]** The card's own sin/cos output is not read back by any test: Node shows the formula is right, and the picture looks right, but the GPU's rounding of sin/cos is not measured.
 - **[verified]** `pnpm build:wasm`, `cargo test --release`, `pnpm typecheck` pass. `pnpm test` first run: one failure among 360 (a headless-browser test under load, the known flake); the rerun passed in full. Demo narrated with local Kokoro (4 clips, mean volume -26 dB, AAC stream present), kept local under `artifacts/videos/`.
+
+## 2026-11-21 (phase 7.11)
+
+- **[decision]** **No physics change.** The phase adds `core/examples/m7_share.rs` (native timing, a variant of `aero_share.rs` that also times buoyancy and water drag, with `--water0`, `--air0`, `--nosleep` and `--steps N`) and `scripts/m7-recordings.mjs` (records the rover on rock and mud, the hopper on sand and rock, and the free climbing rocket to a gitignored folder; the raft and the plane use their existing fixtures). Every replay with no flag ends on its recorded hash, so timing the passes changed nothing.
+- **[finding]** **Timing, native release build, ms per step (each pass fastest of three runs, mean over the run):**
+
+  | scene | nodes | beams | aero | hull tris | mean / max substeps | step | air | buoyancy | water drag |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | rover on rock (2280 steps) | 116 | 328 | 0 | 0 | 16.0 / 16 | 0.37 | - | - | - |
+  | rover on mud | 116 | 328 | 0 | 0 | 16.0 / 16 | 0.41 | - | - | - |
+  | hopper landing on rock (1320) | 123 | 612 | 10 | 0 | 18.6 / 19 | 1.28 | 0.002 | - | - |
+  | hopper landing on sand | 123 | 612 | 10 | 0 | 18.6 / 19 | 1.43 | 0.002 | - | - |
+  | raft in waves, one tank holed (3600) | 61 | 302 | 5 | 142 | 4.1 / 11 | 0.14 to 0.15 | 0.029 | 0.058 | 0.005 |
+  | plane circuit (5999) | 103 | 458 | 24 | 0 | 20.0 / 20 | 1.1 to 1.3 | 0.005 | - | - |
+  | climbing rocket, free (4200) | 147 | 808 | 17 | 0 | 11.0 / 11 | 1.13 | 0.004 | - | - |
+
+  Run to run the step time moves by up to about 10% on this machine (the plane read 1.09 to 1.34 ms in three runs), so only larger differences mean anything.
+- **[finding]** **Water passes.** On the raft, buoyancy plus drag take 0.063 ms of 0.15 ms (41% of a step) and the air pass, which also finds the wetted fractions, another 0.029 ms. Together that is about 0.09 ms of a 16.7 ms frame (0.5%). The raft is cheap because it sleeps in the waves (4.1 substeps on average); all live it costs 0.48 to 0.53 ms and the water passes are 12% of that.
+- **[finding]** **Ground share, by difference.** The ground pass runs inside the island solve and the deform stamp after it, so it cannot be timed alone from outside the core. The same scene on soft ground against rock: rover on mud +0.04 ms (+10 to +14%, about 0.25% of a 60 Hz frame); hopper on sand +0.15 ms (+12%). The 128 x 128 deform grid's stamp and lookup are inside those figures, so the grid is well under any share worth a pass of its own.
+- **[finding]** **The plane's ~17% (6.13) is the sleep state, not the loaded wings.** With sleeping on, the plane with air zero (`--air0`) costs 0.95 to 0.98 ms against 1.1 to 1.25 ms with air, the old gap. With air zero 5.3 of its segments are asleep on average; with air on, the in-flight rule keeps none asleep. Turn sleeping off for both and the gap is about 3% (1.11 to 1.13 ms against 1.14 ms). The cost is segments that can sleep once forces vanish, not an environment-force cost.
+- **[finding]** **Water.** The raft with water density zero cannot be compared with sleeping on: with no buoyancy it falls and is a different run (11.0 substeps, 0.39 ms). With sleeping off in both, the raft costs 0.48 to 0.53 ms with water and 0.38 ms with density zero; the 0.1 ms is the buoyancy and drag passes (0.063 ms) plus the wetting inside the air pass. So the pattern does not show: nothing on any scene has an unexplained cost over 10% of a step, and no `[oracle-candidate]` is recorded.
+- **[finding]** **Demo.** The milestone demo is six narrated segments (about 62 s): intro, the rover driving on mud, its ruts, the raft in the waves, the breach and the native numbers. One local Kokoro clip per segment (7.6 to 11.5 s, `af_heart`), each passed as the segment's `audio:`. Encoded HEVC with AAC mono; the audio stream is present and the mean volume is -22.7 dB (max -2.8 dB). Kept local under `artifacts/videos/`. The hopper's craters are not on the craft page, so the narration says they were measured headless.
+- **[decision]** Milestone 7 is closed. Its three roadmap checks were ticked from 7.3, 7.9 and 7.10; 7.11 adds the numbers above and this section.
+
+### What milestone 8 should know
+
+- **Contact materials and the stamp under threads.** Soft contact reads the material of the terrain cell under a node and writes its stamp into one shared deform grid. The stamp takes the deepest dent, so it does not depend on order, and it must stay deterministic when islands solve on worker threads: keep contact order inside an island fixed and apply the stamps after the islands join in ascending node order, or give each island its own copy of the cells it touches and merge by the same maximum. Nothing in the core takes a lock today.
+- **Body-against-body contact on soft ground.** Soft ground is a compliant spring and damper per contact with bearing capacity, against the ground only. A craft resting on another craft that rests on sand puts two kinds of contact in one island, and milestone 8's node-against-hull contact will be rigid. Their mix needs a stated rule for who takes the load (a stack on mud is the test), and the stamp should come from the node that touches the ground, not through the upper craft.
+- **Water on colliding craft.** Buoyancy and drag are per node and per hull triangle, applied before the islands, with no knowledge of other craft. Two hulls in the same water each get their own lift, so nothing double counts, but a craft inside another's compartment (a docked pod) would get lift for volume already displaced. Compartment flooding keys on a named edge beam breaking, so a collision that tears a hull must go through the same break pass.
+- **The wetted air cost.** The air pass includes the wetting of elements for water (0.03 ms on the raft); do not count it as air cost alone when budgeting many craft.
+- **Sleep with many craft.** A craft in flight never sleeps and costs what all live costs (about 1.1 ms for the climbing rocket, about 7% of a frame). Several craft in flight will cost that each; the sleep rule is the first thing to revisit if the benchmark is over budget.
+- **Numbers to beat.** Native, per step: rover 0.4 ms, hopper 1.3 to 1.5 ms, plane 1.1 to 1.3 ms, free rocket 1.1 ms, raft 0.15 ms asleep and 0.5 ms live.
+
+### Later passes (carried from the plan)
+
+- Soil that piles up: rims round craters, berms beside ruts, flow back; compaction that stiffens snow.
+- Slamming and dynamic pressure on hulls; planing hulls; per-triangle water drag.
+- Sloshing and a free surface inside a compartment; draining a compartment above water.
+- Currents and wind-driven waves set by the host; shallow-water waves near shore.
+- Splashes, wakes, spray and dust (milestone 9, visual only).
+- Left open from 7.9 and 7.10: a one-holed raft rolls to 81 degrees in the reference sea and the pod floats inverted; the card's own sin and cos output is not read back by a test.
