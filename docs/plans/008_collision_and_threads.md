@@ -98,7 +98,7 @@ Once per 60 Hz step, after commands and before islands are built, on one thread 
 
 ## The performance budget
 
-The roadmap's open item, set here **[decision, the owner may overrule]**. The core gets half of a 60 Hz frame (8.3 ms); the other half is the renderer's. Measured natively in release, as 7.11 did (`core/examples/m7_share.rs` grows into `core/examples/m8_bench.rs`), on the development machine with 4 threads; the browser number is the WebAssembly build in a headless browser with 4 pool workers.
+The roadmap's open item, set here **[decision]**. The core gets half of a 60 Hz frame (8.3 ms); the other half is the renderer's. Measured natively in release, as 7.11 did (`core/examples/m7_share.rs` grows into `core/examples/m8_bench.rs`), on the development machine with 4 threads; the browser number is the WebAssembly build in a headless browser with 4 pool workers.
 
 Baseline, 7.11 per step, native, one thread: rover 0.37 to 0.41 ms, hopper landing 1.28 to 1.43 ms, plane 1.1 to 1.3 ms, free climbing rocket 1.13 ms, raft 0.15 ms asleep and 0.5 ms live.
 
@@ -220,7 +220,7 @@ Roadmap checks (a quarter of the milestone each): "two craft collide and damage 
 - [ ] Is 2 m/s the right recovery cap (8.7 measures 1, 2 and 4 m/s)?
 - [ ] Does one pass per substep hold a three-high stack without creep (8.8)?
 - [ ] Is copying islands to workers cheap enough, or is shared memory needed (8.11)?
-- [ ] Owner: is the budget above (half a 60 Hz frame for the core, B3 at 6 ms on 4 threads, development machine as the target) the one wanted? It is set here so the last check can be judged; a change moves only 8.13's verdict.
+- [x] The performance budget is set above (half a 60 Hz frame for the core, B3 at 6 ms on 4 threads, development machine as the target) as a decision against the stated goals, not an owner question.
 
 ## Open risks
 

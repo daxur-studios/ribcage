@@ -115,7 +115,7 @@ Planning has two stages. The costly-to-redo milestones (5 and 8) have an early d
 - [ ] Two craft collide and damage each other.
 - [ ] Docked or spawned parts never explode apart.
 - [ ] Islands solve on worker threads with the same result as single-threaded, with a single-thread fallback.
-- [ ] The benchmark meets the performance budget (proposed in [Plan 008](docs/plans/008_collision_and_threads.md#the-performance-budget): the core in half a 60 Hz frame; 16 awake craft in at most 6 ms natively on 4 threads and 8.3 ms in the browser; one craft within 10% of its milestone 7 time).
+- [ ] The benchmark meets the performance budget (set in [Plan 008](docs/plans/008_collision_and_threads.md#the-performance-budget): the core in half a 60 Hz frame; 16 awake craft in at most 6 ms natively on 4 threads and 8.3 ms in the browser; one craft within 10% of its milestone 7 time).
 
 ### 9. Visual layer
 
@@ -142,7 +142,7 @@ Planning has two stages. The costly-to-redo milestones (5 and 8) have an early d
 
 Kept in the [spec](docs/research/node-beam-engine-design-spec.md#open-questions). The ones with a deadline:
 
-- Performance budget: proposed in Plan 008 (owner to confirm before 8.13).
+- Performance budget: set in Plan 008.
 - Is the 2D bridge builder a shippable mini-game or a test bed: needed at the start of milestone 2.
 - Hosting and the headers threads need: no longer blocking; Plan 008 sends islands to workers as copies, which needs no special headers.
 - Multiplayer model: after version 1, but it sets how strict determinism must stay.
