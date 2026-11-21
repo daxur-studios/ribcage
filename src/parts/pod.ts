@@ -32,6 +32,8 @@ export interface PodParams {
   mass: number;
   /** Collision radius of each node in metres (default 0.05). */
   nodeRadius?: number;
+  /** Turns the rings about the axis by this many 7.5° units (default 0), to meet a turned tank ring. */
+  turn?: number;
 }
 
 /**
@@ -50,6 +52,8 @@ export function pod(p: PodParams): Part {
   requirePositive('a pod apex rise (a flat nose would be a mechanism)', rise);
   const nodeRadius = p.nodeRadius ?? DEFAULT_NODE_RADIUS;
   requirePositive('a pod node radius', nodeRadius);
+  const turn = p.turn ?? 0;
+  if (!Number.isInteger(turn)) throw new Error(`a pod turn is a whole number of 7.5° units, not ${turn}`);
   const n = p.ringNodes;
   const part = buildFrustum({
     type: 'pod',
@@ -65,6 +69,7 @@ export function pod(p: PodParams): Part {
     nodeRadius,
     mass: p.mass,
     neverLive: true,
+    turn,
   });
   // The nose: a facet is the apex and two neighbours on the top ring; the fourth corner of each
   // tetrahedron is the bottom ring node across the axis, far from the facet's plane.

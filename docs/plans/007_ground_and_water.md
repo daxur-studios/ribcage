@@ -116,8 +116,8 @@ Roadmap checks (a third of the milestone each): "rock, sand, mud and snow feel d
   Done when: a broken hull loses what it held.
   Demo: skip.
 
-- [ ] **7.9 The raft on waves, and splashdown.** Build with: Sonnet (an assembly and measurements).
-  `test/fixtures/raft.craft.json`: four tanks laid flat on a truss frame with the pod on top, about 3 t, inside the budgets **[assumption]**. `src/water-scenes.ts`: the raft in the reference waves for 120 s; the raft with one tank breached; the hopper's pod splashing down from 300 m with drag only. Ticks the roadmap check "craft float on waves with buoyancy and drag, and a breached hull floods".
+- [x] **7.9 The raft on waves, and splashdown.** Build with: Sonnet (an assembly and measurements).
+  `test/fixtures/raft.craft.json`: four tanks laid flat and welded wall to wall with the pod on a tank's end ring, about 3 t, inside the budgets (no truss frame: the tanks are the frame; see ER 007, phase 7.9). `src/water-scenes.ts`: the raft in the reference waves for 120 s; the raft with one tank breached; the hopper's pod splashing down from 300 m with drag only. Ticks the roadmap check "craft float on waves with buoyancy and drag, and a breached hull floods".
   **Test:** the raft floats at its stated draft, heaves with the waves within a stated band of the wave height and drifts by less than a stated distance (no free energy from the waves); with one tank breached it lists toward it and stays afloat on the other three; with three breached it sinks; the pod splashes down, floats, and its yield count is stated; nothing freezes or clamps; the same script gives the same hash natively and in WebAssembly; the goldens replay.
   Done when: a craft floats, rides waves, and sinks when holed, all headless.
   Demo: skip (shown in 7.10).

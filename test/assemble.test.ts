@@ -419,3 +419,41 @@ test("the hopper stands on flat ground for 20 s with no yield and comes to rest,
 });
 
 void NODE_MASS_RATIO_BUDGET;
+
+test("tanks welded wall to wall: a patch faces outward on both parts and the tanks come out side by side", () => {
+  // Plan 007, phase 7.9. An octagon turned by 3 steps (22.5°) has a flat facing +x (patch side-0-7) and one
+  // facing -x (side-0-3). Welding a child's +x wall to its parent's +x wall turns the child half way round;
+  // the next child's +x wall to that tank's -x wall carries on in a row.
+  const flat = tank({ radius: 0.6, length: 1.8, ringNodes: 8, rings: 2, material: "aluminium", wallArea: 5e-4, mass: 700, turn: 3 });
+  const craft = assemble({
+    parts: [
+      { id: "a", part: flat },
+      { id: "b", part: flat },
+      { id: "c", part: flat },
+    ],
+    root: "a",
+    joins: [
+      { child: "b", childPort: "side-0-7", parent: "a", parentPort: "side-0-7", clock: 0 },
+      { child: "c", childPort: "side-0-7", parent: "b", parentPort: "side-0-3", clock: 0 },
+    ],
+  });
+  // Three tanks, two welds of four nodes each.
+  assert.equal(craft.nodes.length, 3 * flat.nodes.length - 2 * 4);
+  // No two nodes coincide: the tanks do not overlap.
+  for (let i = 0; i < craft.nodes.length; i++)
+    for (let j = i + 1; j < craft.nodes.length; j++) {
+      const d = dist([craft.nodes[i]!.x, craft.nodes[i]!.y, craft.nodes[i]!.z], [craft.nodes[j]!.x, craft.nodes[j]!.y, craft.nodes[j]!.z]);
+      assert.ok(d > 1e-3, `nodes ${i} and ${j} are ${d} m apart`);
+    }
+  // A row three octagons wide, every tank running the same way (one tank length in z).
+  const apothem = 0.6 * Math.cos(Math.PI / 8);
+  const xs = craft.nodes.map((n) => n.x);
+  const zs = craft.nodes.map((n) => n.y);
+  assert.ok(Math.abs(Math.max(...xs) - Math.min(...xs) - 6 * apothem) < 0.2, `a row ${(Math.max(...xs) - Math.min(...xs)).toFixed(3)} m wide`);
+  assert.ok(Math.abs(Math.max(...zs) - Math.min(...zs) - 1.8) < 1e-9, "all three run the same way: one tank length in y");
+  // A wall welded to a wall that faces the same way on the same side cannot be done: it is refused.
+  assert.throws(
+    () => assemble({ parts: [{ id: "a", part: flat }, { id: "b", part: flat }], root: "a", joins: [{ child: "b", childPort: "side-0-3", parent: "a", parentPort: "side-0-7", clock: 1 }] }),
+    (e: unknown) => e instanceof AssemblyError,
+  );
+});

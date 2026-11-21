@@ -362,6 +362,8 @@ export interface FrustumSpec {
   mass: number;
   /** True for a part that must never be simulated as a live lattice once rigid bodies exist (engine, pod). */
   neverLive: boolean;
+  /** Turns both rings about the axis by this many 7.5° units (default 0). */
+  turn?: number;
 }
 
 /**
@@ -375,7 +377,7 @@ export function buildFrustum(s: FrustumSpec): Part {
   part.segments.push({ neverLive: s.neverLive });
   for (const [k, r] of [s.lowerRadius, s.upperRadius].entries()) {
     for (let j = 0; j < n; j++) {
-      const [x, z] = ringPoint(s.count, j, r);
+      const [x, z] = ringPoint(s.count, j, r, s.turn ?? 0);
       part.nodes.push({ x, y: k === 0 ? 0 : s.height, z, mass: 0, radius: s.nodeRadius, segment: 0 });
     }
   }

@@ -1,0 +1,19 @@
+{
+  "format": "ribcage-craft",
+  "version": 1,
+  "root": "tank0",
+  "place": { "x": 0, "y": 0.1, "z": 0, "yaw": 0, "pitch": 1 },
+  "parts": [
+    { "id": "tank0", "type": "tank", "params": { "radius": 0.6, "length": 1.8, "ringNodes": 8, "rings": 2, "material": "aluminium", "wallArea": 0.0005, "mass": 670, "turn": 3 } },
+    { "id": "tank1", "type": "tank", "params": { "radius": 0.6, "length": 1.8, "ringNodes": 8, "rings": 2, "material": "aluminium", "wallArea": 0.0005, "mass": 700, "turn": 3 } },
+    { "id": "tank2", "type": "tank", "params": { "radius": 0.6, "length": 1.8, "ringNodes": 8, "rings": 2, "material": "aluminium", "wallArea": 0.0005, "mass": 700, "turn": 3 } },
+    { "id": "tank3", "type": "tank", "params": { "radius": 0.6, "length": 1.8, "ringNodes": 8, "rings": 2, "material": "aluminium", "wallArea": 0.0005, "mass": 730, "turn": 3 } },
+    { "id": "pod", "type": "pod", "params": { "ringNodes": 8, "bottomRadius": 0.6, "topRadius": 0.4, "height": 0.8, "material": "aluminium", "memberArea": 0.0004, "mass": 200, "turn": 3 } }
+  ],
+  "joins": [
+    { "child": "tank1", "childPort": "side-0-7", "parent": "tank0", "parentPort": "side-0-7", "clock": 0 },
+    { "child": "tank2", "childPort": "side-0-3", "parent": "tank1", "parentPort": "side-0-3", "clock": 0 },
+    { "child": "tank3", "childPort": "side-0-7", "parent": "tank2", "parentPort": "side-0-7", "clock": 0 },
+    { "child": "pod", "childPort": "bottom", "parent": "tank1", "parentPort": "top", "clock": 0 }
+  ]
+}

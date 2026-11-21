@@ -526,9 +526,30 @@ export function assemble(assembly: Assembly): Craft {
       if (!(dot(sub(pf.centre, body), pf.frame[0]) > 0)) {
         throw new AssemblyError('patch-inward', `${join.parent} ${join.parentPort} faces into its part, so nothing can stand on it; ${text}`);
       }
-      move = frameMove(cf.frame, cf.centre, pf.frame, pf.centre);
-      axis = pf.frame[0];
-      for (let k = 0; k < 4; k++) merge.set(cPatch.nodes[k]!, parent.nodeOf[pPatch.nodes[k]!]!);
+      // Whether the child's patch faces away from its own body (a tank's wall) or into it (a leg's or
+      // wing's mount). An inward patch is laid onto the parent's, the child standing on it. An
+      // outward one cannot be: the child would land inside the parent. It goes on the other side of
+      // the parent's patch instead, turned half a turn about its tube axis, so the two walls share
+      // the quad and the bodies lie side by side. Phase 7.9; the inward branch is untouched.
+      let childBody: V3 = [0, 0, 0];
+      for (const n of child.nodes) childBody = add(childBody, pos(n));
+      childBody = scale(childBody, 1 / child.nodes.length);
+      const facing = dot(sub(cf.centre, childBody), cf.frame[0]);
+      if (!(Math.abs(facing) > WELD_TOLERANCE)) {
+        throw new AssemblyError('patch-shape', `${join.child} ${join.childPort} lies in the plane through its part's centre, so neither side is its inside; ${text}`);
+      }
+      if (facing < 0) {
+        move = frameMove(cf.frame, cf.centre, pf.frame, pf.centre);
+        axis = pf.frame[0];
+        for (let k = 0; k < 4; k++) merge.set(cPatch.nodes[k]!, parent.nodeOf[pPatch.nodes[k]!]!);
+      } else {
+        const [o, u, t] = pf.frame;
+        move = frameMove(cf.frame, cf.centre, [scale(o, -1), u, scale(t, -1)], pf.centre);
+        axis = o;
+        // Turned about u, the child's corners swap along the ring: a with b, c with d.
+        const swap = [1, 0, 3, 2] as const;
+        for (let k = 0; k < 4; k++) merge.set(cPatch.nodes[k]!, parent.nodeOf[pPatch.nodes[swap[k]!]!]!);
+      }
     } else {
       throw new AssemblyError('port-kind', `a ring cannot be joined to a mount patch (${join.child} ${join.childPort} is a ${cRing !== undefined ? 'ring' : 'patch'}, ${join.parent} ${join.parentPort} is a ${pRing !== undefined ? 'ring' : 'patch'}); ${text}`);
     }

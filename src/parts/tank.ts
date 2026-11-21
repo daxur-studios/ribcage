@@ -37,6 +37,11 @@ export interface TankParams {
   mass: number;
   /** Collision radius of each node in metres (default 0.05). */
   nodeRadius?: number;
+  /**
+   * Turns the ring points about the axis by this many 7.5° units (default 0; 3 for an octagon turns a
+   * vertex at 0° into a flat wall at 0°, so a tank laid on its side has a flat keel and flat sides).
+   */
+  turn?: number;
 }
 
 export { ringBracing };
@@ -50,9 +55,11 @@ export function tank(p: TankParams): Part {
   if (!isRingCount(p.ringNodes)) throw new Error(`a tank ring has ${p.ringNodes} nodes; the counts allowed are ${RING_COUNTS.join(', ')}`);
   const nodeRadius = p.nodeRadius ?? DEFAULT_NODE_RADIUS;
   requirePositive('a tank node radius', nodeRadius);
+  const turn = p.turn ?? 0;
+  if (!Number.isInteger(turn)) throw new Error(`a tank turn is a whole number of 7.5° units, not ${turn}`);
   const section: [number, number][] = [];
   for (let j = 0; j < p.ringNodes; j++) {
-    const [x, z] = ringPoint(p.ringNodes, j, p.radius);
+    const [x, z] = ringPoint(p.ringNodes, j, p.radius, turn);
     section.push([x, z]);
   }
   return buildTube({

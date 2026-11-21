@@ -80,7 +80,7 @@ const material: Field = { key: 'material', kind: 'material' };
 
 /** The parameters of each part type, in the order they are written. */
 const SCHEMAS: Readonly<Record<CraftPartType, readonly Field[]>> = {
-  tank: [num('radius'), num('length'), num('ringNodes'), num('rings'), material, num('wallArea'), num('mass'), num('nodeRadius', true)],
+  tank: [num('radius'), num('length'), num('ringNodes'), num('rings'), material, num('wallArea'), num('mass'), num('nodeRadius', true), num('turn', true)],
   truss: [{ key: 'section', kind: 'section' }, num('length'), num('width'), num('bays'), material, num('memberArea'), num('mass', true), num('nodeRadius', true)],
   leg: [
     num('length'),
@@ -99,7 +99,7 @@ const SCHEMAS: Readonly<Record<CraftPartType, readonly Field[]>> = {
     num('nodeRadius', true),
   ],
   engine: [num('ringNodes'), num('topRadius'), num('nozzleRadius'), num('height'), material, num('memberArea'), num('mass'), num('maxThrust'), num('nodeRadius', true)],
-  pod: [num('ringNodes'), num('bottomRadius'), num('topRadius'), num('height'), num('apexRise', true), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
+  pod: [num('ringNodes'), num('bottomRadius'), num('topRadius'), num('height'), num('apexRise', true), material, num('memberArea'), num('mass'), num('nodeRadius', true), num('turn', true)],
   wing: [num('span'), num('chord'), num('taper'), num('thickness'), num('bays'), material, num('sparArea', true), num('skinArea', true), num('mass', true), num('control', true), num('controlBays', true), num('controlTau', true), num('nodeRadius', true), num('mirror', true)],
 };
 
