@@ -5,6 +5,9 @@
 //! live nodes it touches, with its riders and its own pose (phase 5.3).
 
 use crate::body::{SpinForm, NO_BODY};
+use crate::collide::{
+    capsule_radius, closest_on_segment, closest_segments, PAIR_SPHERE_CAPSULE, PAIR_SPHERE_SPHERE,
+};
 use crate::joint::JointSpec;
 use crate::maths::{Quat, Sym3};
 use crate::real::{Real, Vec3};
@@ -102,7 +105,22 @@ pub struct Island {
     /// that only drained old overlap), in N·s. Sized by the caller to ask for it (the stress
     /// estimate, phase 5.7); left empty, the solver records nothing. Never read by the solve.
     pub contact_impulse: Vec<Vec3>,
+    // Craft contacts (plan 008, phase 8.5), in the search's `(kind, a, b)` order. Each side is
+    // `(n0, n1, t)` in packed nodes: a sphere is `(node, NO_NODE, 0)`, a capsule the beam's two
+    // ends and the parameter of its nearest point at the step's start. `craft_radius` is the two
+    // radii summed; `craft_normal` the unit direction from side A to side B at the step's start,
+    // used only when a substep starts with the two points on top of each other.
+    pub craft_a: Vec<(u32, u32, Real)>,
+    pub craft_b: Vec<(u32, u32, Real)>,
+    pub craft_radius: Vec<Real>,
+    pub craft_normal: Vec<Vec3>,
+    /// Friction coefficient and recovery cap (m/s) of every craft contact.
+    pub craft_mu: Real,
+    pub craft_recovery: Real,
 }
+
+/// The second node of a craft contact side that is a sphere.
+pub const NO_NODE: u32 = u32::MAX;
 
 impl Island {
     /// Packed node `i` rides a body.
@@ -200,6 +218,16 @@ pub fn build_islands(world: &World) -> Vec<Island> {
             }
         }
     }
+    // Tests only (phase 8.5): every movable node in the first one's island, no beam added.
+    if world.collide.join_for_test {
+        if let Some(first) = (0..n).find(|&i| movable(i)) {
+            for i in first + 1..n {
+                if movable(i) {
+                    union(&mut parent, first as u32, i as u32);
+                }
+            }
+        }
+    }
     // Island ids in ascending root order; roots are visited in ascending index.
     let mut island_of_root = vec![u32::MAX; n];
     let mut count = 0u32;
@@ -266,6 +294,15 @@ pub fn build_islands(world: &World) -> Vec<Island> {
             }
         }
     }
+    // Craft pairs (phase 8.5), in the search's order, to the island of their first movable node.
+    // Packed below only if every node of both features is in that island.
+    let mut crafts: Vec<Vec<usize>> = vec![Vec::new(); count as usize];
+    for (p, pair) in world.collide.pairs.iter().enumerate() {
+        let ns = pair_nodes(world, pair.kind, pair.a, pair.b);
+        if let Some(&first) = ns.iter().find(|&&i| i != NO_NODE && movable(i as usize)) {
+            crafts[island_of_root[find(&mut parent, first) as usize] as usize].push(p);
+        }
+    }
     let mut packed = vec![u32::MAX; n];
     let mut islands = Vec::with_capacity(count as usize + 1);
     for (id, (ns, bs)) in nodes.iter_mut().zip(beams.iter()).enumerate() {
@@ -278,6 +315,7 @@ pub fn build_islands(world: &World) -> Vec<Island> {
         debug_assert_eq!(island_of_root[root as usize] as usize, id);
         let mut isl = pack(world, ns, bs, &mut packed, root);
         pack_joints(world, &mut isl, &joints[id], &packed);
+        pack_crafts(world, &mut isl, &crafts[id], &packed);
         islands.push(isl);
     }
     if !fixed_beams.is_empty() {
@@ -388,6 +426,68 @@ fn pack_joints(world: &World, island: &mut Island, joints: &[u32], packed: &[u32
         island.joint_torque.push(0.0);
         island.joint_peak.push(0.0);
         island.joint_moved.push(false);
+    }
+}
+
+/// The nodes of a craft pair's two features: `[a0, a1, b0, b1]`, a sphere's second [`NO_NODE`].
+fn pair_nodes(world: &World, kind: u32, a: u32, b: u32) -> [u32; 4] {
+    let ends = |k: u32| (world.beam_a[k as usize], world.beam_b[k as usize]);
+    match kind {
+        PAIR_SPHERE_SPHERE => [a, NO_NODE, b, NO_NODE],
+        PAIR_SPHERE_CAPSULE => {
+            let (b0, b1) = ends(b);
+            [a, NO_NODE, b0, b1]
+        }
+        _ => {
+            let (a0, a1) = ends(a);
+            let (b0, b1) = ends(b);
+            [a0, a1, b0, b1]
+        }
+    }
+}
+
+/// Adds the listed craft pairs (indices into the search's list, ascending) to a packed island,
+/// after its nodes: each pair whose nodes are all in this island, with its sides' parameters
+/// and the direction between its nearest points measured at the step's start, as the search
+/// measured them. A pair reaching a node of another island (a pinned node no beam of this island
+/// holds) is left out: contacts are in empty space only until islands merge on contact (8.6).
+fn pack_crafts(world: &World, island: &mut Island, pairs: &[usize], packed: &[u32]) {
+    let (mu, recovery) = world.collide.contact_settings();
+    island.craft_mu = mu;
+    island.craft_recovery = recovery;
+    let here = |i: u32| {
+        i == NO_NODE || {
+            let p = packed[i as usize] as usize;
+            p < island.node_world.len() && island.node_world[p] == i
+        }
+    };
+    let pk = |i: u32| if i == NO_NODE { NO_NODE } else { packed[i as usize] };
+    for &p in pairs {
+        let pair = world.collide.pairs[p];
+        let ns = pair_nodes(world, pair.kind, pair.a, pair.b);
+        if !ns.iter().all(|&i| here(i)) {
+            continue;
+        }
+        let pos = |i: u32| world.pos[i as usize];
+        let lerp = |a: Vec3, b: Vec3, t: Real| a + (b - a) * t;
+        let (s, t, ra, rb) = match pair.kind {
+            PAIR_SPHERE_SPHERE => (0.0, 0.0, world.radius[pair.a as usize], world.radius[pair.b as usize]),
+            PAIR_SPHERE_CAPSULE => {
+                let t = closest_on_segment(pos(ns[0]), pos(ns[2]), pos(ns[3]));
+                (0.0, t, world.radius[pair.a as usize], capsule_radius(world, pair.b))
+            }
+            _ => {
+                let (s, t) = closest_segments(pos(ns[0]), pos(ns[1]), pos(ns[2]), pos(ns[3]));
+                (s, t, capsule_radius(world, pair.a), capsule_radius(world, pair.b))
+            }
+        };
+        let side = |n0: u32, n1: u32, u: Real| if n1 == NO_NODE { pos(n0) } else { lerp(pos(n0), pos(n1), u) };
+        let d = side(ns[2], ns[3], t) - side(ns[0], ns[1], s);
+        let len = d.length();
+        island.craft_a.push((pk(ns[0]), pk(ns[1]), s));
+        island.craft_b.push((pk(ns[2]), pk(ns[3]), t));
+        island.craft_radius.push(ra + rb);
+        island.craft_normal.push(if len > 0.0 { d / len } else { Vec3::new(0.0, 1.0, 0.0) });
     }
 }
 

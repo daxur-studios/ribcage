@@ -145,7 +145,7 @@ Roadmap checks (a quarter of the milestone each): "two craft collide and damage 
   Done when: the engine knows, deterministically, which features may touch this step.
   Demo: skip.
 
-- [ ] **8.5 The craft contact constraint.** Build with: **Opus** (push-only, friction with two moving ends, riding ends, the recovery cap).
+- [x] **8.5 The craft contact constraint.** Build with: **Opus** (push-only, friction with two moving ends, riding ends, the recovery cap).
   Pairs become constraints solved after ground contacts in every substep, through `solve_distance`'s maths with `Node`, `Point` and `Riding` ends; friction through the ground friction function; the recovery cap; `CMD_SET_CONTACT`; contacts in empty space only (islands still per vessel, so this phase puts both test craft in one island by a test-only beam-free join flag). ABI 22.
   **Test:** sphere-sphere, sphere-capsule and capsule-capsule hand cases (depth, direction, the parameter along each beam, the push split by inverse mass); two craft colliding head-on and off-centre in empty space keep total linear and angular momentum to 1e-12 relative; a contact with a riding end pushes the body as a node would (the 5.3 riding test pattern); a block sliding on a block stops at `μ` within 2%; no pull on a separating pair; ground contacts alone are bit-identical to before (goldens replay); deterministic hash natively and in WebAssembly.
   Done when: two craft push on each other where they touch, with momentum kept.

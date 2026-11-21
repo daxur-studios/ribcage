@@ -61,6 +61,8 @@ export const CMD_ADD_COMPARTMENT = 31;
 export const CMD_SET_COLLIDE = 32;
 /** Adds a coarse capsule. See `CommandBatch.addCoarseShape`. */
 export const CMD_ADD_COARSE_SHAPE = 33;
+/** Sets the craft contact friction and recovery cap. See `CommandBatch.setContact`. */
+export const CMD_SET_CONTACT = 35;
 /** Slots one `CMD_SET_COLLIDE` record carries (six numbers of 24 bits). */
 export const COLLIDE_SLOTS_PER_RECORD = 144;
 /** The compartment of a hull triangle that bounds none, an open shell (`hull::NO_COMPARTMENT`). */
@@ -412,6 +414,14 @@ export class CommandBatch {
   /** Adds a coarse capsule on nodes `a` and `b` of radius `radius` for part `part` (ABI 21). Result: its index. */
   addCoarseShape(a: number, b: number, radius: number, part: number): number {
     return this.#push(CMD_ADD_COARSE_SHAPE, a, b, [radius, part]);
+  }
+
+  /**
+   * Sets the craft contact settings (ABI 22): `friction` between craft (zero or more) and the
+   * `recovery` cap, the fastest a contact drains overlap in m/s (above zero). Until sent, 0.5 and 2.
+   */
+  setContact(friction: number, recovery: number): number {
+    return this.#push(CMD_SET_CONTACT, 0, 0, [friction, recovery]);
   }
 
   /** Adds a compartment of rest volume `volume` (m3, above zero). The result is its index. */

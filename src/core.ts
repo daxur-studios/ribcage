@@ -10,7 +10,7 @@
 import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
 
 /** The ABI version this loader was written for (`ABI_VERSION` in core/src/ffi.rs). */
-export const ABI_VERSION = 21;
+export const ABI_VERSION = 22;
 
 /** A host pointer inside the core (an integer to JavaScript). */
 export type HostPtr = number;
@@ -78,6 +78,7 @@ interface Exports {
   rc_joint_torque_ptr(h: number): number;
   rc_joint_peak_ptr(h: number): number;
   rc_set_estimate(h: number, on: number): void;
+  rc_set_test_join(h: number, on: number): void;
   rc_est_seam_count(h: number): number;
   rc_est_seam_force_ptr(h: number): number;
   rc_est_seam_moment_ptr(h: number): number;
@@ -510,6 +511,11 @@ export class Core {
   /** Switches the stress estimate on or off. Not a command: recordings do not hold it. */
   setEstimate(h: HostPtr, on: boolean): void {
     this.#x.rc_set_estimate(h, on ? 1 : 0);
+  }
+
+  /** Tests only (ABI 22): every movable node in one island, no beam added, so craft can meet. Not hashed. */
+  setTestJoin(h: HostPtr, on: boolean): void {
+    this.#x.rc_set_test_join(h, on ? 1 : 0);
   }
 
   /** What each aero element did in the last step, as copies. */

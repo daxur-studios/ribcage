@@ -29,8 +29,13 @@
 //!
 //! Candidates are measured exactly ([`measure_pair`]) in their canonical form and kept when
 //! `gap < margin`, `margin = |Δv| · Δt + CONTACT_SKIN`, after the rules in [`pair_allowed`]. The
-//! list is sorted by `(kind, a, b)`. Nothing is solved yet (8.5), and nothing of the search is in
-//! the state hash: it is a pure function of the hashed state.
+//! list is sorted by `(kind, a, b)`. Nothing of the search is in the state hash: it is a pure
+//! function of the hashed state.
+//!
+//! **The solve (8.5).** Each pair whose features are all packed in one island becomes a craft
+//! contact of that island ([`crate::island::build_islands`]), solved after the ground contacts in
+//! every substep ([`crate::solver::push_craft_contact`]). The friction coefficient and the
+//! recovery cap are [`Collide::contact`] (`CMD_SET_CONTACT`), hashed only once sent.
 
 use crate::contact::CONTACT_SKIN;
 use crate::real::{Real, Vec3};
@@ -66,6 +71,14 @@ pub const MAX_CELLS_PER_FEATURE: u64 = 512;
 /// keeps order, so two boxes that share a cell still share one after it.
 const CELL_LIMIT: i64 = (1 << 20) - 1;
 
+/// Craft-against-craft friction coefficient when `CMD_SET_CONTACT` was never sent (phase 8.5): a
+/// middling metal-on-metal value.
+pub const DEFAULT_CRAFT_FRICTION: Real = 0.5;
+
+/// The fastest a craft contact drains overlap it started a substep with, m/s, when
+/// `CMD_SET_CONTACT` was never sent: the ground's [`crate::solver::RECOVERY_SPEED`].
+pub const DEFAULT_CRAFT_RECOVERY: Real = 2.0;
+
 #[derive(Default)]
 pub struct Collide {
     /// Set by the first `CMD_SET_COLLIDE` or `CMD_ADD_COARSE_SHAPE`.
@@ -88,10 +101,17 @@ pub struct Collide {
     pub pairs: Vec<CraftPair>,
     /// Not hashed. The last search's counters.
     pub stats: SearchStats,
+    /// Craft contact friction coefficient and recovery cap in m/s, once `CMD_SET_CONTACT` has
+    /// run (phase 8.5); hashed only then. `None` means [`DEFAULT_CRAFT_FRICTION`] and
+    /// [`DEFAULT_CRAFT_RECOVERY`].
+    pub contact: Option<(Real, Real)>,
+    /// Not hashed; tests only. Every movable node in one island, with no beam added, so two craft
+    /// in empty space can meet before islands merge on contact (8.6).
+    pub join_for_test: bool,
 }
 
-/// One pair of surface features from different vessels that may touch this step. Not solved yet
-/// (8.5); `gap` is the distance between the shapes' surfaces at the step's start and `margin` is
+/// One pair of surface features from different vessels that may touch this step, solved as a craft
+/// contact when both sides are in one island (8.5); `gap` is the distance between the shapes' surfaces at the step's start and `margin` is
 /// `|Δv| · Δt + CONTACT_SKIN`, with `gap < margin`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CraftPair {
@@ -154,6 +174,11 @@ impl Collide {
 
     pub fn clear_beam(&mut self, i: u32) {
         put(&mut self.beam, i, false);
+    }
+
+    /// The craft contact friction coefficient and recovery cap in force.
+    pub fn contact_settings(&self) -> (Real, Real) {
+        self.contact.unwrap_or((DEFAULT_CRAFT_FRICTION, DEFAULT_CRAFT_RECOVERY))
     }
 
     pub fn shape_count(&self) -> u32 {

@@ -39,6 +39,9 @@ pub struct StepStats {
     /// Craft-against-craft pairs the contact search listed this step (phase 8.4); 0 in a world
     /// with no collide data.
     pub craft_pairs: u32,
+    /// Craft contacts solved this step (phase 8.5): listed pairs with both sides in one solved
+    /// island.
+    pub craft_contacts: u32,
     /// Wall time of the vessel id guarantee and the search, nanoseconds (0 in WebAssembly, where
     /// there is no clock, and in a world with no collide data). Not state.
     pub search_nanos: u64,
@@ -83,7 +86,7 @@ fn step_inner(world: &mut World, choice: Choice) -> StepStats {
         world.joints_begin_step();
     }
     // The contact search (phase 8.4): vessel ids made current, then the pairs listed from the
-    // step's start. Only in a world with collide data; nothing is solved from them yet.
+    // step's start. Only in a world with collide data; solved as craft contacts (8.5).
     let (craft_pairs, search_nanos) = if world.collide.ever {
         #[cfg(not(target_arch = "wasm32"))]
         let t0 = std::time::Instant::now();
@@ -151,6 +154,7 @@ fn step_inner(world: &mut World, choice: Choice) -> StepStats {
         stats.beam_solves += out.substeps as u64 * isl.beam_a.len() as u64;
         stats.contacts += out.contacts;
         stats.beam_contacts += out.beam_contacts;
+        stats.craft_contacts += isl.craft_radius.len() as u32;
         stats.stamp_requests += out.stamps.len() as u32;
         stamps.extend(out.stamps);
     }
@@ -553,6 +557,11 @@ fn physics_hash_state(world: &World) -> u64 {
             mix_real(&mut h, c.shape_radius[s]);
             mix(&mut h, c.shape_vessel[s] as u64);
         }
+    }
+    // Craft contact settings (phase 8.5), only once `CMD_SET_CONTACT` has run.
+    if let Some((mu, recovery)) = world.collide.contact {
+        mix_real(&mut h, mu);
+        mix_real(&mut h, recovery);
     }
     // Aero elements (phase 6.2), only once one exists.
     let el = &world.aero_el;

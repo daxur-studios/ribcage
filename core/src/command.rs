@@ -173,6 +173,11 @@ pub const CMD_SET_COLLIDE: u32 = 32;
 /// `f[0]` = its radius (finite, above zero), `f[1]` = the part id (a whole number from zero),
 /// which the shape's `shape_vessel` keeps. Result: the shape's index.
 pub const CMD_ADD_COARSE_SHAPE: u32 = 33;
+/// Sets the craft contact settings (ABI 22, phase 8.5): `f[0]` = the friction coefficient between
+/// craft (finite, zero or more), `f[1]` = the recovery cap, the fastest a contact drains overlap,
+/// m/s (finite, above zero). Until sent, 0.5 and 2 m/s. Kind 34 is kept for docking (8.7).
+/// Result: 1.
+pub const CMD_SET_CONTACT: u32 = 35;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -565,6 +570,14 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 return REJECTED;
             }
             w.add_coarse_shape(c.a, c.b, radius, part as u32).unwrap_or(REJECTED)
+        }
+        CMD_SET_CONTACT => {
+            let [mu, recovery, ..] = c.f;
+            if !(mu.is_finite() && mu >= 0.0 && recovery.is_finite() && recovery > 0.0) {
+                return REJECTED;
+            }
+            w.collide.contact = Some((mu, recovery));
+            1
         }
         CMD_ADD_COMPARTMENT => match w.add_compartment(c.f[0]) {
             Some(i) => i,

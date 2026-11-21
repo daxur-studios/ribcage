@@ -549,25 +549,163 @@ pub fn ground_friction_rec(
     if dl_n == 0.0 {
         return Vec3::ZERO;
     }
-    let ground = Endpoint::Fixed;
     let p0 = if end.touches_body(m) {
         end.place(m, start.pos, start.centre, start.rot)
     } else {
         p0
     };
     let moved = end.place(m, s.pos, s.centre, s.rot) - p0;
+    contact_friction(s, m, Endpoint::Fixed, end, normal, dl_n, moved, mu)
+}
+
+/// The one friction kernel, for the ground ([`ground_friction_rec`], `a` [`Endpoint::Fixed`]) and
+/// between craft ([`craft_friction`], phase 8.5): `moved` is how far `b` moved against `a` in
+/// this substep; its part across `normal` is the slip, taken back along the slip by at most
+/// `mu * dl_n`, `a` moving one way and `b` the other through [`apply_correction`]. Returns the
+/// friction's `dl` times its direction, as `b` takes it (`a` takes the opposite).
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+pub fn contact_friction(
+    s: &mut Pose,
+    m: &Mass,
+    a: Endpoint,
+    b: Endpoint,
+    normal: Vec3,
+    dl_n: Real,
+    moved: Vec3,
+    mu: Real,
+) -> Vec3 {
     let slip = moved - normal * normal.dot(moved);
     let sl = slip.length();
     if sl > 0.0 {
         let along = slip / sl;
-        let wt = ground.weight(m, s.rot, along) + end.weight(m, s.rot, along);
+        let wt = a.weight(m, s.rot, along) + b.weight(m, s.rot, along);
         let full = sl / wt;
         let limit = mu * dl_n;
         let dl_t = if full <= limit { full } else { limit };
-        apply_correction(s, m, ground, end, along, -dl_t);
+        apply_correction(s, m, a, b, along, -dl_t);
         return along * -dl_t;
     }
     Vec3::ZERO
+}
+
+/// One side of a craft contact (phase 8.5) as a kernel end: a sphere is its node's end; a capsule
+/// is the [`Endpoint::Point`] at `t` on its beam, or, when both ends ride one body, the riding
+/// point between their offsets (so its weight is the body's exact one).
+#[inline(always)]
+pub fn craft_end(m: &Mass, side: CraftSide) -> Endpoint {
+    let (n0, n1, t) = side;
+    if n1 == crate::island::NO_NODE {
+        return m.end(n0);
+    }
+    match (m.end(n0), m.end(n1)) {
+        (Endpoint::Riding(b0, o0), Endpoint::Riding(b1, o1)) if b0 == b1 => {
+            Endpoint::Riding(b0, o0 + (o1 - o0) * t)
+        }
+        _ => Endpoint::Point(n0, n1, t),
+    }
+}
+
+/// The nearest points of a craft contact's two sides again (phase 8.5), from the places at the
+/// substep's start: a capsule's parameter follows its partner as they slide, so friction and the
+/// push act where the two touch now, not where they touched when the step began. Spheres keep
+/// theirs. One pass over all pairs before any push, so no pair sees another's move.
+#[inline]
+pub fn craft_sides_at(m: &Mass, start: &Pose, a: CraftSide, b: CraftSide) -> (CraftSide, CraftSide) {
+    use crate::collide::{closest_on_segment, closest_segments};
+    let at = |n: u32| m.end(n).place(m, start.pos, start.centre, start.rot);
+    let none = crate::island::NO_NODE;
+    let ((a0, a1, _), (b0, b1, _)) = (a, b);
+    match (a1 == none, b1 == none) {
+        (true, true) => (a, b),
+        (true, false) => (a, (b0, b1, closest_on_segment(at(a0), at(b0), at(b1)))),
+        (false, true) => ((a0, a1, closest_on_segment(at(b0), at(a0), at(a1))), b),
+        (false, false) => {
+            let (s, t) = closest_segments(at(a0), at(a1), at(b0), at(b1));
+            ((a0, a1, s), (b0, b1, t))
+        }
+    }
+}
+
+/// One side of a craft contact: a sphere `(node, NO_NODE, 0)` or a capsule `(end, end, t)`.
+pub type CraftSide = (u32, u32, Real);
+
+/// The craft contact push (plan 008, phase 8.5): the two sides `a` and `b` held at least `radius`
+/// (the two radii summed) apart, through the one kernel as [`solve_distance`] moves a beam's ends,
+/// but only ever pushing. The direction is from `a`'s place to `b`'s at the substep's start
+/// (`normal`, the step's, when they coincide), so the push is a pair of equal and opposite
+/// impulses along the line between the two points: it changes neither the linear nor the angular
+/// momentum of the pair. Overlap the substep started with is drained at most `recovery * h` per
+/// substep, split off as the ground does ([`push_ground_contact_rec`]): that part moves the start
+/// and predicted poses too and so adds no speed. Returns `(dl_n, direction, recovered)`, `b`
+/// moving `+direction * w_b * dl_n`.
+#[allow(clippy::too_many_arguments)]
+#[inline]
+pub fn push_craft_contact(
+    s: &mut Pose,
+    start: &mut Pose,
+    pred: &mut Pose,
+    m: &Mass,
+    a: Endpoint,
+    b: Endpoint,
+    radius: Real,
+    normal: Vec3,
+    recovery: Real,
+    h: Real,
+) -> (Real, Vec3, Real) {
+    let sep0 = b.place(m, start.pos, start.centre, start.rot) - a.place(m, start.pos, start.centre, start.rot);
+    let len0 = sep0.length();
+    let dir = if len0 > 0.0 { sep0 / len0 } else { normal };
+    let w = a.weight(m, s.rot, dir) + b.weight(m, s.rot, dir);
+    if w == 0.0 {
+        return (0.0, dir, 0.0);
+    }
+    let d = radius - dir.dot(b.place(m, s.pos, s.centre, s.rot) - a.place(m, s.pos, s.centre, s.rot));
+    let d0 = radius - len0;
+    let cap = recovery * h;
+    let allowed = if d0 > cap { d0 - cap } else { 0.0 };
+    #[allow(clippy::neg_cmp_op_on_partial_ord)] // also true for NaN: a bad number is not pushed
+    if !(d > allowed) {
+        return (0.0, dir, 0.0);
+    }
+    let push = d - allowed;
+    let dl_n = push / w;
+    apply_correction(s, m, a, b, dir, dl_n);
+    let old = d0 - allowed;
+    let mut rec = 0.0;
+    if old > 0.0 {
+        let recovered = if push < old { push } else { old };
+        rec = recovered / w;
+        a.shift(start, m, dir, rec, false, true);
+        b.shift(start, m, dir, rec, true, true);
+        a.shift(pred, m, dir, rec, false, false);
+        b.shift(pred, m, dir, rec, true, false);
+    }
+    (dl_n, dir, rec)
+}
+
+/// The friction of [`push_craft_contact`], after its push `dl_n` along `normal` (none without a
+/// push): [`contact_friction`] with `moved` how far `b` moved against `a` since the substep's start
+/// (the start pose after every recovery, so recovery is never slip). The caller passes the push
+/// less its recovery as `dl_n`, so the friction limit `μ · dl_n` grows with no recovery.
+#[allow(clippy::too_many_arguments)]
+#[inline]
+pub fn craft_friction(
+    s: &mut Pose,
+    start: &Pose,
+    m: &Mass,
+    a: Endpoint,
+    b: Endpoint,
+    normal: Vec3,
+    dl_n: Real,
+    mu: Real,
+) -> Vec3 {
+    if dl_n == 0.0 {
+        return Vec3::ZERO;
+    }
+    let ma = a.place(m, s.pos, s.centre, s.rot) - a.place(m, start.pos, start.centre, start.rot);
+    let mb = b.place(m, s.pos, s.centre, s.rot) - b.place(m, start.pos, start.centre, start.rot);
+    contact_friction(s, m, a, b, normal, dl_n, mb - ma, mu)
 }
 
 /// The one distance constraint (layout rule 6). A beam endpoint is a loose node or a point
@@ -780,6 +918,12 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
         }
     };
     let joint_start: Vec<Real> = (0..joints).map(|j| joint_angle_at(isl, j)).collect();
+    // Craft contacts (phase 8.5): each one's sides and kernel ends in the current substep (the
+    // nearest points found again at every substep's start), and its push.
+    let crafts = isl.craft_radius.len();
+    let mut craft_sides: Vec<(CraftSide, CraftSide)> = (0..crafts).map(|c| (isl.craft_a[c], isl.craft_b[c])).collect();
+    let mut craft_ends = vec![(Endpoint::Fixed, Endpoint::Fixed); crafts];
+    let mut craft_push = vec![(0.0 as Real, Vec3::ZERO, 0.0 as Real); crafts];
     let mut phi0 = joint_start.clone();
     let mut joint_torque = vec![0.0 as Real; joints];
     let mut joint_peak = vec![0.0 as Real; joints];
@@ -924,6 +1068,47 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                     let (a, b) = (a as usize, b as usize);
                     isl.contact_impulse[a] = isl.contact_impulse[a] + j * 0.5;
                     isl.contact_impulse[b] = isl.contact_impulse[b] + j * 0.5;
+                }
+            }
+            // Craft contacts after the ground (phase 8.5), in the search's order: every push,
+            // then every friction, as the node ground contacts are.
+            for c in 0..crafts {
+                let (a, b) = craft_sides_at(&m, &start, craft_sides[c].0, craft_sides[c].1);
+                craft_sides[c] = (a, b);
+                craft_ends[c] = (craft_end(&m, a), craft_end(&m, b));
+            }
+            for c in 0..crafts {
+                let (a, b) = craft_ends[c];
+                craft_push[c] = push_craft_contact(
+                    &mut s,
+                    &mut start,
+                    &mut pred,
+                    &m,
+                    a,
+                    b,
+                    isl.craft_radius[c],
+                    isl.craft_normal[c],
+                    isl.craft_recovery,
+                    h,
+                );
+            }
+            for c in 0..crafts {
+                let (a, b) = craft_ends[c];
+                let (dl_n, dir, rec) = craft_push[c];
+                let fr = craft_friction(&mut s, &start, &m, a, b, dir, dl_n - rec, isl.craft_mu);
+                if record && dl_n != 0.0 {
+                    let j = (dir * (dl_n - rec) + fr) / h;
+                    for (side, sign) in [(craft_sides[c].0, -1.0), (craft_sides[c].1, 1.0)] {
+                        let (n0, n1, t) = side;
+                        if n1 == crate::island::NO_NODE {
+                            let i = n0 as usize;
+                            isl.contact_impulse[i] = isl.contact_impulse[i] + j * sign;
+                        } else {
+                            let (i0, i1) = (n0 as usize, n1 as usize);
+                            isl.contact_impulse[i0] = isl.contact_impulse[i0] + j * (sign * (1.0 - t));
+                            isl.contact_impulse[i1] = isl.contact_impulse[i1] + j * (sign * t);
+                        }
+                    }
                 }
             }
         }

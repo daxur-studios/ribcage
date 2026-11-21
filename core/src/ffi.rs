@@ -64,7 +64,11 @@ use crate::world::{BeamSpec, World};
 /// 21 added the collision surface flags and coarse shapes (kinds 32 and 33, `CMD_SET_COLLIDE`,
 /// `CMD_ADD_COARSE_SHAPE`) and puts them in both hashes (only once one has run); nothing searches
 /// for contacts from them yet, so every older recording replays.
-pub const ABI_VERSION: u32 = 21;
+/// 22 solves the contact search's pairs as craft contacts (phase 8.5), adds `CMD_SET_CONTACT`
+/// (kind 35: friction and recovery cap between craft), which goes in both hashes only once sent,
+/// and the test-only `rc_set_test_join`. Craft meet only inside one island (no merging yet), which
+/// no older recording can make, so every older recording replays.
+pub const ABI_VERSION: u32 = 22;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -148,6 +152,16 @@ pub unsafe extern "C" fn rc_host_free(h: *mut Host) {
     if !h.is_null() {
         drop(Box::from_raw(h));
     }
+}
+
+/// Tests only (phase 8.5): `on` non-zero puts every movable node in one island without adding a
+/// beam, so craft can meet in empty space before islands merge on contact. Not hashed.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_set_test_join(h: *mut Host, on: u32) {
+    (*h).world.collide.join_for_test = on != 0;
 }
 
 /// Adds a node and returns its index. `inv_mass` of zero pins it.
