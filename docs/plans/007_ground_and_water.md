@@ -104,7 +104,7 @@ Roadmap checks (a third of the milestone each): "rock, sand, mud and snow feel d
   Done when: there is a stated speed range where water adds no energy, and the cap and budget match it.
   Demo: skip.
 
-- [ ] **7.7 Afloat and asleep; the climbing rocket measured.** Build with: **Opus** (touches the in-flight rule and the wake pass).
+- [x] **7.7 Afloat and asleep; the climbing rocket measured.** Build with: **Opus** (touches the in-flight rule and the wake pass).
   The afloat rule from "Settled" in `sleep.rs`: hull nodes below the surface count as grounded, entering water clears the flight latch. Then a free climbing tall rocket (no clamp, full thrust from the pad through 60 s of ascent) measured with the in-flight rule as it is: substeps, ms per step and sleeping segments per second, against the clamped run of 6.13.
   **Test:** a sealed raft afloat in still water goes to sleep and stays asleep; in the reference waves it sleeps as one body and rides them (heave and roll match the live run within stated bands); buoyancy never trips the jump trigger; the hopper falling into water from flight wakes once by the estimate on entry and may sleep once afloat and calm; momentum across every switch to 1e-12; 5.9's equivalence test and 6.7's flight tests pass; the climbing rocket's numbers are logged with a one-line recommendation (no rule change in this phase); the goldens replay.
   Done when: nothing afloat is kept awake by waves alone, and the ascent cost is a number.
@@ -149,7 +149,7 @@ Roadmap checks (a third of the milestone each): "rock, sand, mud and snow feel d
 
 - [x] Is three-iteration fixed point enough for the wave height on the steepest allowed waves? No: 0.18 m at the limit. Three Newton steps are (0.43 mm on the reference waves; 4.1 mm with every wave aligned), logged in 7.4.
 - [x] Does explicit per-step buoyancy pump heave on the lightest budget node, and is the 0.5 stiffness margin right (7.6 decides)? Yes, it pumped: explicit heave grew about 50 times in 30 s, and deep loads spun a light hull up. Fixed by buoyancy from predicted positions (one step ahead) and by taking off a closed compartment's uniform pressure; the 0.5 margin is kept, and no per-node damping was needed (ER 007, phase 7.6).
-- [ ] Is the in-flight cost on a free climbing rocket large enough to warrant releasing barely loaded segments in flight (7.7 measures; a later decision)?
+- [x] Is the in-flight cost on a free climbing rocket large enough to warrant releasing barely loaded segments in flight (7.7 measures; a later decision)? Not yet. The climb costs what all-live costs: 11 substeps and 0.94 ms per step with nothing asleep, against 0.89 all-live and 0.12 for the same rocket asleep on its clamp. That is about 6% of a 60 Hz frame for one 147-node rocket. Keep the rule, and revisit only when a scene with several craft in flight is over budget (ER 007, phase 7.7).
 - [ ] Does the plane's ~17% cost with loaded wings recur with loaded hulls, and what is it (7.11 re-measures)?
 
 ## Open risks
@@ -157,7 +157,7 @@ Roadmap checks (a third of the milestone each): "rock, sand, mud and snow feel d
 - **Explicit water on light nodes.** Measured and resolved in 7.6: with buoyancy one step ahead, the uniform pressure of closed compartments taken off and the drag impulse cap, water adds no energy from 0 to 150 m/s entry at the budget's substeps (buoyancy rate at most 0.5). Below the budget's substeps (8 forced) it gains, so the budget bound is a real limit. Costs: about 1.8% implied heave damping, and deep water no longer squeezes a hull (it matters only for crush, not in this milestone).
 - **Compliant contact and the rock path.** The soft branch must not change rock's bits, and friction against a soft impulse must not creep or pump. 7.1 is Opus for this; every golden replays at every phase.
 - **The plane's unexplained ~17% cost with loaded wings** (6.13: only when air forces are non-zero, not the air pass). If the cause is the estimate or sleep checks seeing loaded segments, loaded hulls in water may show it too. Re-measured in 7.11, chased only past 10% of a step.
-- **The in-flight sleeping cost on a freely climbing rocket is unmeasured.** The 6.13 rocket was clamped. 7.7 measures it; until then the cost of the 6.7 rule on a real ascent is unknown.
+- **The in-flight sleeping cost on a freely climbing rocket.** Measured in 7.7: a climb pays the all-live cost (7.8 times the clamped stack), plus about 5% for sleep checks that cannot sleep anything. It is acceptable for one craft. It becomes a risk again with many craft in flight.
 - **Hull closure.** Generators must emit closed, outward-wound hulls; a gap gives free buoyancy. The assembler's 2% volume check is the guard, and 7.5 checks every existing part.
 - **Feel bands.** The material table is a first guess; 7.3 may need retuning, which shifts every soft-ground number after it. Logged per change.
 - **Deform grid cost.** The stamp and the grid lookup run per contact per step; a 32 m grid is small but must stay under a stated share in 7.11.

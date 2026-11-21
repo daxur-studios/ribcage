@@ -39,6 +39,14 @@
 //! [`WAKE_FLIGHT`] and none of its segments sleeps until it is grounded again; see
 //! `sleep_flight`. The thresholds above are unchanged by it.
 //!
+//! **Afloat (plan 007, phase 7.7).** A vessel with a hull node under the local water surface at
+//! the step's start is *afloat*, and afloat counts as grounded: entering water clears the flight
+//! latch, and a craft afloat and not in flight may sleep under the usual rule. Buoyancy and water
+//! drag come through the environment channel, so neither trips the force-jump trigger, and water
+//! is not terrain, so it trips no contact trigger: a splashdown wakes a sleeping craft through its
+//! estimate reading only. A body asleep in waves rides them as one rigid body under its riders'
+//! summed buoyancy. No threshold changed.
+//!
 //! **Bodies.** On any pass that switched something, the bodies are recomputed by a union-find
 //! over segments: two rigid segments are joined when an unbroken beam has one end in each, and
 //! each group is one body (named by its lowest segment, as before). A body cut by a wake into
@@ -171,6 +179,9 @@ pub struct Sleep {
     /// Some vessel has been in flight: from then the flight latch is in the state hash, so a
     /// world that never flew hashes as before.
     pub flight_ever: bool,
+    /// Per segment: 1 when its vessel had a hull node under the local water surface at the start
+    /// of the last step (phase 7.7). Derived each step from hashed state, so not hashed itself.
+    pub afloat: Vec<u32>,
     /// The switch passes of the last step, in order. Not hashed.
     pub checks: Vec<SwitchCheck>,
 }
@@ -215,6 +226,7 @@ impl World {
         sl.ref_estimate.resize(segs, 0.0);
         sl.settle_left.resize(segs, 0);
         sl.flying.resize(segs, 0);
+        sl.afloat.resize(segs, 0);
         sl.throttle.resize(self.thr_throttle.len(), 0.0);
         sl.near.resize(self.pos.len(), false);
         sl.pushed.resize(self.pos.len(), Vec3::ZERO);
@@ -472,7 +484,8 @@ impl World {
 
     /// Plan 006, phase 6.7: the in-flight rule, after the contact check of the step's start. A
     /// vessel is grounded when a node of one of its segments is in contact range (the record the
-    /// contact wakes just wrote) or pinned (a launch clamp holds it). A vessel not grounded enters
+    /// contact wakes just wrote), pinned (a launch clamp holds it) or afloat (phase 7.7: a hull
+    /// node under the local water surface, [`World::sleep_afloat_nodes`]). A vessel not grounded enters
     /// flight when the largest dynamic pressure on any of its elements is over [`FLIGHT_Q`], and
     /// stays in flight (latched per segment) until it is grounded again, so the slow top of an arc
     /// cannot sleep. Every sleeping segment of a vessel in flight is marked [`WAKE_FLIGHT`] (one
@@ -480,7 +493,7 @@ impl World {
     /// Never-live segments are not asleep, so they stay rigid. An element belongs to the vessel of
     /// its first node. Integer work and `+ - * /` in ascending index order.
     fn sleep_flight(&mut self, wake: &mut [u32]) {
-        if self.aero_el.kind.is_empty() && !self.sleep.flight_ever {
+        if self.aero_el.kind.is_empty() && !self.sleep.flight_ever && !self.water.ever {
             return;
         }
         let segs = self.seg_parent.len();
@@ -495,6 +508,24 @@ impl World {
             let v = self.node_vessel(i as u32) as usize;
             if v < nv && (self.inv_mass[i] == 0.0 || self.sleep.near[i]) {
                 grounded[v] = true;
+            }
+        }
+        // Plan 007, phase 7.7: a vessel with a hull node under the local surface is afloat, and
+        // afloat counts as grounded, so entering water clears the flight latch.
+        let mut afloat = vec![false; nv];
+        for i in self.sleep_afloat_nodes() {
+            let v = self.node_vessel(i) as usize;
+            if v < nv {
+                afloat[v] = true;
+                grounded[v] = true;
+            }
+        }
+        self.sleep.afloat.clear();
+        self.sleep.afloat.resize(segs, 0);
+        for s in 0..segs {
+            let v = self.segment_vessel(s as u32) as usize;
+            if v < nv && afloat[v] {
+                self.sleep.afloat[s] = 1;
             }
         }
         for e in 0..self.aero_el.kind.len() {
@@ -522,6 +553,30 @@ impl World {
                 }
             }
         }
+    }
+
+    /// Plan 007, phase 7.7: the live hull nodes (corners of a live hull triangle, open shells
+    /// included) whose position at the step's start is below the local water surface, ascending
+    /// and each once. Empty without water.
+    pub fn sleep_afloat_nodes(&self) -> Vec<u32> {
+        if !self.water.ever || !(self.water.density > 0.0) || self.hull.a.is_empty() {
+            return Vec::new();
+        }
+        let mut hull = vec![false; self.pos.len()];
+        for t in 0..self.hull.a.len() {
+            if self.hull_tri_live(t) {
+                for n in [self.hull.a[t], self.hull.b[t], self.hull.c[t]] {
+                    hull[n as usize] = true;
+                }
+            }
+        }
+        let step = self.step_count;
+        (0..self.pos.len() as u32)
+            .filter(|&i| {
+                let p = self.pos[i as usize];
+                hull[i as usize] && p.y < self.water.sample(p.x, p.z, 0.0, step).height
+            })
+            .collect()
     }
 
     /// Phase 5.8, at the start of a step: the before-the-solve wakes. No-op unless sleeping was

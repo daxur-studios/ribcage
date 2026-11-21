@@ -68,6 +68,11 @@ export interface FlightOptions {
    * scenario; `aero: false` keeps the 5.10 hop.
    */
   aero?: boolean;
+  /**
+   * Send the hull (`compileCraft`'s `hull`; plan 007, phase 7.5). Default false, so every earlier
+   * flight sets up byte for byte as before; water scenes turn it on.
+   */
+  hull?: boolean;
 }
 
 /** Loads a craft file and builds its setup on the landing field. Throws what `loadCraft` throws. */
@@ -77,7 +82,7 @@ export function prepareFlight(craftText: string, field: Terrain = landingField()
   compileTerrain(setup, field);
   const rigid = options.rigid ?? true;
   const segments = options.segments ?? rigid;
-  const segmentOf = compileCraft(setup, loaded.craft, { segments, rigid, aero: options.aero ?? rigid });
+  const segmentOf = compileCraft(setup, loaded.craft, { segments, rigid, aero: options.aero ?? rigid, hull: options.hull ?? false });
   if (segments && (options.sleeping ?? rigid)) setup.setSleeping(true);
   return { loaded, field, setup, thrusterCount: loaded.craft.thrusters.length, segmentOf };
 }
