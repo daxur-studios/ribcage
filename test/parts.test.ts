@@ -43,9 +43,9 @@ const STEP = 1 / 60;
 function strut(material: MaterialId, area: number, length: number, massA: number, massB: number, zeta = ZETA_STRUCTURE): Part {
   const p = emptyPart("strut");
   p.segments.push({ neverLive: false });
-  p.nodes.push({ x: 0, y: 0, z: 0, mass: massA, radius: 0.05, segment: 0 });
-  p.nodes.push({ x: length, y: 0, z: 0, mass: massB, radius: 0.05, segment: 0 });
-  p.beams.push({ a: 0, b: 1, material, area, zeta, ring: false });
+  p.nodes.push({ x: 0, y: 0, z: 0, mass: massA, radius: 0.05, segment: 0, surface: true });
+  p.nodes.push({ x: length, y: 0, z: 0, mass: massB, radius: 0.05, segment: 0, surface: true });
+  p.beams.push({ a: 0, b: 1, material, area, zeta, ring: false, surface: true });
   return p;
 }
 
@@ -147,11 +147,11 @@ function cube(area: number, materialFor: (k: number) => MaterialId = () => "stee
   const p = emptyPart("cube");
   p.segments.push({ neverLive: false });
   for (let i = 0; i < 8; i++) {
-    p.nodes.push({ x: i & 1, y: (i >> 1) & 1, z: (i >> 2) & 1, mass: 10 + 3 * i, radius: 0.05, segment: 0 });
+    p.nodes.push({ x: i & 1, y: (i >> 1) & 1, z: (i >> 2) & 1, mass: 10 + 3 * i, radius: 0.05, segment: 0, surface: true });
   }
   const pairs: [number, number][] = [];
   for (let a = 0; a < 8; a++) for (let b = a + 1; b < 8; b++) pairs.push([a, b]); // edges, face and body diagonals: all 28
-  for (const [k, [a, b]] of pairs.entries()) p.beams.push({ a, b, material: materialFor(k), area, zeta: ZETA_STRUCTURE, ring: false });
+  for (const [k, [a, b]] of pairs.entries()) p.beams.push({ a, b, material: materialFor(k), area, zeta: ZETA_STRUCTURE, ring: false, surface: true });
   return p;
 }
 

@@ -57,6 +57,12 @@ export const CMD_ADD_WAVE = 29;
 export const CMD_ADD_HULL_TRI = 30;
 /** Adds one compartment. See `CommandBatch.addCompartment`. */
 export const CMD_ADD_COMPARTMENT = 31;
+/** Sets collision surface flags. See `CommandBatch.setCollide`. */
+export const CMD_SET_COLLIDE = 32;
+/** Adds a coarse capsule. See `CommandBatch.addCoarseShape`. */
+export const CMD_ADD_COARSE_SHAPE = 33;
+/** Slots one `CMD_SET_COLLIDE` record carries (six numbers of 24 bits). */
+export const COLLIDE_SLOTS_PER_RECORD = 144;
 /** The compartment of a hull triangle that bounds none, an open shell (`hull::NO_COMPARTMENT`). */
 export const NO_COMPARTMENT = -1;
 /** Vertices along one side of the deformable grid, and their spacing in metres (`terrain::GRID_N`, `GRID_CELL`). */
@@ -386,6 +392,26 @@ export class CommandBatch {
    */
   addHullTri(a: number, b: number, c: number, compartment: number, edgeBeams: readonly [number, number, number] = [-1, -1, -1]): number {
     return this.#push(CMD_ADD_HULL_TRI, a, b, [c, compartment, edgeBeams[0] + 1, edgeBeams[1] + 1, edgeBeams[2] + 1]);
+  }
+
+  /**
+   * Sets the collision surface flags (ABI 21) of one window of slots, nodes or beams, from `flags`
+   * (at most 144, one per slot from `start`; a missing slot is clear). Overwrites the window.
+   */
+  setCollide(target: 'nodes' | 'beams', start: number, flags: readonly boolean[]): number {
+    const f: number[] = [0, 0, 0, 0, 0, 0];
+    for (let i = 0; i < flags.length; i++) if (flags[i]) f[Math.floor(i / 24)]! += 2 ** (i % 24);
+    return this.#push(CMD_SET_COLLIDE, target === 'beams' ? 1 : 0, start, f);
+  }
+
+  /** Every slot's flag from slot 0, as records of 144. */
+  allCollide(target: 'nodes' | 'beams', flags: readonly boolean[]): void {
+    for (let i = 0; i < flags.length; i += COLLIDE_SLOTS_PER_RECORD) this.setCollide(target, i, flags.slice(i, i + COLLIDE_SLOTS_PER_RECORD));
+  }
+
+  /** Adds a coarse capsule on nodes `a` and `b` of radius `radius` for part `part` (ABI 21). Result: its index. */
+  addCoarseShape(a: number, b: number, radius: number, part: number): number {
+    return this.#push(CMD_ADD_COARSE_SHAPE, a, b, [radius, part]);
   }
 
   /** Adds a compartment of rest volume `volume` (m3, above zero). The result is its index. */

@@ -44,13 +44,14 @@ import {
   type PartThruster,
   type Seam,
   type Segment,
+  type SurfaceQuad,
   type V3,
 } from './part.ts';
 import { NO_SEGMENT, SEG_NEVER_LIVE, SEG_NEVER_SLEEP, type CommandBatch } from '../commands.ts';
 import { compileAero } from './aero.ts';
 import { compileHull, hullProblems, type Compartment, type HullTri } from './hull.ts';
 import { compilePart } from './part.ts';
-import { unitCosSin } from './shared.ts';
+import { markSurface, unitCosSin } from './shared.ts';
 
 /** How far apart two nodes to be merged may be after the child is placed, in metres (Plan 004: 1 mm). */
 export const WELD_TOLERANCE = 1e-3;
@@ -335,6 +336,7 @@ export function assemble(assembly: Assembly): Craft {
   const aero: AeroElement[] = [];
   const hull: HullTri[] = [];
   const compartments: Compartment[] = [];
+  const quads: SurfaceQuad[] = [];
   const tree: TreeEntry[] = [];
   const placedBy = new Map<string, Placed>();
   const used = new Map<string, Set<string>>();
@@ -377,11 +379,12 @@ export function assemble(assembly: Assembly): Craft {
         // The merged node stays where the parent has it, keeps the parent's segment, and the masses add.
         const target = nodes[into]!;
         target.mass += n.mass;
+        if (n.surface) target.surface = true;
         if (n.radius > target.radius) target.radius = n.radius;
         nodeOf.push(into);
       } else {
         nodeOf.push(nodes.length);
-        nodes.push({ x: at[i]![0], y: at[i]![1], z: at[i]![2], mass: n.mass, radius: n.radius, segment: segmentBase + n.segment });
+        nodes.push({ x: at[i]![0], y: at[i]![1], z: at[i]![2], mass: n.mass, radius: n.radius, segment: segmentBase + n.segment, surface: n.surface });
       }
     }
     const mergedNodes = new Set<number>(merge.values());
@@ -396,11 +399,12 @@ export function assemble(assembly: Assembly): Craft {
       }
       const touches = ma || mb;
       if (touches) seamBeams.push(beams.length);
-      const copy: CraftBeam = { a: nodeOf[b.a]!, b: nodeOf[b.b]!, material: b.material, area: b.area, zeta: b.zeta, ring: b.ring, seam: touches, part: entry };
+      const copy: CraftBeam = { a: nodeOf[b.a]!, b: nodeOf[b.b]!, material: b.material, area: b.area, zeta: b.zeta, ring: b.ring, surface: b.surface, seam: touches, part: entry };
       if (b.override !== undefined) copy.override = { ...b.override };
       beams.push(copy);
     }
     for (const cell of part.panels) panels.push({ tets: cell.tets.map((t): Tet => [nodeOf[t[0]]!, nodeOf[t[1]]!, nodeOf[t[2]]!, nodeOf[t[3]]!]) });
+    for (const q of part.quads) quads.push([nodeOf[q[0]]!, nodeOf[q[1]]!, nodeOf[q[2]]!, nodeOf[q[3]]!]);
     for (const t of part.thrusters) thrusters.push({ tail: nodeOf[t.tail]!, head: nodeOf[t.head]!, maxThrust: t.maxThrust });
     for (const e of part.aero) {
       aero.push({ segment: segmentBase + e.segment, coef: [...e.coef], nodes: e.nodes.map((w) => ({ node: nodeOf[w.node]!, weight: w.weight })), frame: e.frame.map((f) => nodeOf[f]!), ...(e.kind === undefined ? {} : { kind: e.kind }), ...(e.control === undefined ? {} : { control: e.control }) });
@@ -587,7 +591,9 @@ export function assemble(assembly: Assembly): Craft {
     }
   }
 
-  const craft = { type: 'craft', nodes, beams, panels, rings, patches, seams, segments, capsule: null, thrusters, aero, hull, compartments, tree } as Craft;
+  const craft = { type: 'craft', nodes, beams, panels, rings, patches, seams, segments, capsule: null, thrusters, aero, hull, compartments, quads, tree } as Craft;
+  // A beam along a face of another part (a cap fan edge on a truss rib) is skin once the parts are welded.
+  markSurface(craft, true);
   const hullProblemList = hullProblems(craft);
   if (hullProblemList.length > 0) throw new AssemblyError('hull-open', `the welded hull is not sound: ${hullProblemList[0]}`);
   const budget = partBudget(craft);
@@ -641,6 +647,73 @@ export interface CompileCraftOptions {
    * turn it on.
    */
   hull?: boolean;
+  /**
+   * Send the collision surface (default false; plan 008, phase 8.3): every node's and beam's surface
+   * flag, then one coarse capsule per part, after everything else. A craft sent without it has no
+   * collide section in its state hash, so the committed recordings regenerate byte for byte.
+   */
+  collide?: boolean;
+}
+
+/** One coarse capsule of a craft: on craft nodes `a` and `b`, of `radius`, brought by tree entry `part`. */
+export interface CoarseShape {
+  a: number;
+  b: number;
+  radius: number;
+  part: number;
+}
+
+/**
+ * The coarse capsules of a craft, one per part that has one, in tree order. A capsule rides on the two
+ * craft nodes of its part nearest its placed ends (ties: the lower index; the two are always
+ * different nodes), and its radius is grown from the part's own radius until every surface node's
+ * sphere of the part lies inside it, measured from the segment between those two nodes as placed.
+ */
+export function coarseShapes(craft: Craft): CoarseShape[] {
+  const out: CoarseShape[] = [];
+  const at = (i: number): V3 => pos(craft.nodes[i]!);
+  for (const [entry, t] of craft.tree.entries()) {
+    if (t.capsule === null) continue;
+    const mine = [...new Set(t.nodeOf)];
+    const nearest = (p: V3, not: number): number => {
+      let best = -1;
+      let bestD = Infinity;
+      for (const i of mine) {
+        if (i === not) continue;
+        const d = length(sub(at(i), p));
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+      return best;
+    };
+    const a = nearest(t.capsule.a, -1);
+    const b = nearest(t.capsule.b, a);
+    if (a < 0 || b < 0) continue;
+    const pa = at(a);
+    const ab = sub(at(b), pa);
+    const len2 = dot(ab, ab);
+    let radius = t.capsule.radius;
+    for (const i of mine) {
+      const n = craft.nodes[i]!;
+      if (!n.surface) continue;
+      const ap = sub(at(i), pa);
+      let s = len2 > 0 ? dot(ap, ab) / len2 : 0;
+      s = s < 0 ? 0 : s > 1 ? 1 : s;
+      const need = length(sub(ap, scale(ab, s))) + n.radius;
+      if (need > radius) radius = need;
+    }
+    out.push({ a, b, radius, part: entry });
+  }
+  return out;
+}
+
+/** Sends the surface flags and the coarse capsules (see `CompileCraftOptions.collide`). */
+export function compileCollide(batch: CommandBatch, craft: Craft): void {
+  batch.allCollide('nodes', craft.nodes.map((n) => n.surface));
+  batch.allCollide('beams', craft.beams.map((b) => b.surface));
+  for (const s of coarseShapes(craft)) batch.addCoarseShape(s.a, s.b, s.radius, s.part);
 }
 
 /**
@@ -662,6 +735,7 @@ export function compileCraft(batch: CommandBatch, craft: Craft, options: Compile
     if (options.rigid) throw new Error('compileCraft: rigid needs the segment commands');
     if (options.aero) compileAero(batch, craft);
     if (options.hull) compileHull(batch, craft);
+    if (options.collide) compileCollide(batch, craft);
     return null;
   }
   const count = craft.segments.length;
@@ -720,5 +794,6 @@ export function compileCraft(batch: CommandBatch, craft: Craft, options: Compile
   }
   if (options.aero) compileAero(batch, craft);
   if (options.hull) compileHull(batch, craft);
+  if (options.collide) compileCollide(batch, craft);
   return coreOf;
 }

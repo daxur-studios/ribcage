@@ -17,6 +17,7 @@ import type { CommandBatch } from '../commands.ts';
 import type { SkinCell } from '../skin.ts';
 import { AERO_DESIGN_SPEED, AERO_RATE_BUDGET, aeroRate, waterDragRate } from './aero.ts';
 import { dampingFor, member, type MaterialId } from './material.ts';
+import { PROBE_DIAMETER, largestOpening } from './gap.ts';
 import { BUOYANCY_RATE_BUDGET, buoyancyRate, type Compartment, type HullTri } from './hull.ts';
 
 /** Damping ratio for ordinary structure (ER 004: the spec's minimum damping on every beam). */
@@ -46,6 +47,8 @@ export interface PartNode {
   radius: number;
   /** Index into `Part.segments`. */
   segment: number;
+  /** True for a node of the part's outer skin: it collides with other craft (plan 008, phase 8.3). Interior nodes never do. */
+  surface: boolean;
 }
 
 /** A member's numbers, replaced where a beam is not simply "this material at this area" (leg bays). */
@@ -66,6 +69,8 @@ export interface PartBeam {
   zeta: number;
   /** True for a ring's own perimeter and chords: the assembler drops the child's, keeps the parent's. */
   ring: boolean;
+  /** True for a member on the part's outer skin: it collides with other craft as a capsule (phase 8.3). */
+  surface: boolean;
   override?: BeamOverride;
 }
 
@@ -105,7 +110,7 @@ export interface Segment {
   neverSleep?: boolean;
 }
 
-/** One coarse collision capsule (emitted, unused until milestone 8). */
+/** One coarse collision capsule, in the part's own frame; the assembler places it and sends it as a shape on two craft nodes (phase 8.3). */
 export interface Capsule {
   a: V3;
   b: V3;
@@ -157,11 +162,16 @@ export interface Part {
   hull: HullTri[];
   /** The compartments the hull triangles bound, each with its stated volume. */
   compartments: Compartment[];
+  /** Faces of the skin of a part with no hull (planar, nodes in order round the quad): the gap rule checks them too (phase 8.3). */
+  quads: SurfaceQuad[];
 }
+
+/** Four node indices round one face of a part's skin. */
+export type SurfaceQuad = readonly [number, number, number, number];
 
 /** A part with nothing in it, for a generator to fill. */
 export function emptyPart(type: string): Part {
-  return { type, nodes: [], beams: [], panels: [], rings: [], patches: [], seams: [], segments: [], capsule: null, thrusters: [], aero: [], hull: [], compartments: [] };
+  return { type, nodes: [], beams: [], panels: [], rings: [], patches: [], seams: [], segments: [], capsule: null, thrusters: [], aero: [], hull: [], compartments: [], quads: [] };
 }
 
 /** Everything the core is told about one beam. */
@@ -252,6 +262,8 @@ export interface PartBudget {
   buoyancyRate: number;
   /** The worst water drag rate of any element at 15 m/s; reported, never refused (the core caps it); see `waterDragRate`. */
   waterDragRate: number;
+  /** The widest opening in the surface net, a diameter in metres (0 with no faces); see `largestOpening`. */
+  gapDiameter: number;
   withinBudget: boolean;
   /** One sentence for each budget the part misses; empty when `withinBudget`. */
   problems: string[];
@@ -295,6 +307,8 @@ export function partBudget(part: Part): PartBudget {
   if (rate > AERO_RATE_BUDGET) problems.push(`the aero rate is ${rate} at ${AERO_DESIGN_SPEED} m/s, over the budget of ${AERO_RATE_BUDGET}`);
   const buoyancy = buoyancyRate(part);
   if (buoyancy > BUOYANCY_RATE_BUDGET) problems.push(`the buoyancy rate is ${buoyancy}, over the budget of ${BUOYANCY_RATE_BUDGET}`);
+  const gap = largestOpening(part);
+  if (!(gap < PROBE_DIAMETER)) problems.push(`the surface net has an opening ${gap} m wide, not under the probe diameter ${PROBE_DIAMETER} m`);
   return {
     substeps,
     omegaMax: Math.sqrt(omega2Max),
@@ -304,6 +318,7 @@ export function partBudget(part: Part): PartBudget {
     aeroRate: rate,
     buoyancyRate: buoyancy,
     waterDragRate: waterDragRate(part),
+    gapDiameter: gap,
     withinBudget: problems.length === 0,
     problems,
   };

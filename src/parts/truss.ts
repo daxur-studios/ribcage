@@ -72,5 +72,6 @@ export function truss(p: TrussParams): Part {
     nodeRadius,
     mass: p.mass ?? null,
     solidity: TRUSS_SOLIDITY,
+    fit: p.nodeRadius === undefined,
   });
 }

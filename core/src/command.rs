@@ -163,6 +163,16 @@ pub const CMD_ADD_HULL_TRI: u32 = 30;
 /// Adds a compartment (phase 7.5): `f[0]` = its rest volume in m³ (finite, above zero). Result:
 /// the compartment's index. Triangles refer to a compartment, so it is sent before them.
 pub const CMD_ADD_COMPARTMENT: u32 = 31;
+/// Sets collision surface flags (ABI 21, phase 8.3): `a` = 0 for nodes or 1 for beams, `b` = the
+/// first slot, `f[0..6]` = six whole numbers of 24 bits, bit `k` of number `n` being slot
+/// `b + 24n + k` (set = on the outside of its part). Overwrites the whole window, set and clear.
+/// Rejected, and nothing changed, for a bad target, a number that is not a whole number below
+/// 2^24, or a slot to set that is dead or past the end. Result: 1.
+pub const CMD_SET_COLLIDE: u32 = 32;
+/// Adds a coarse capsule (ABI 21): `a`, `b` = the two live, distinct nodes carrying its axis,
+/// `f[0]` = its radius (finite, above zero), `f[1]` = the part id (a whole number from zero),
+/// which the shape's `shape_vessel` keeps. Result: the shape's index.
+pub const CMD_ADD_COARSE_SHAPE: u32 = 33;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -531,6 +541,30 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 Some(t) => t,
                 None => REJECTED,
             }
+        }
+        CMD_SET_COLLIDE => {
+            if c.a > 1 {
+                return REJECTED;
+            }
+            let mut masks = [0u32; 6];
+            for (k, &v) in c.f.iter().enumerate() {
+                if !(v.is_finite() && v >= 0.0 && v < 16_777_216.0 && v == v.floor()) {
+                    return REJECTED;
+                }
+                masks[k] = v as u32;
+            }
+            if w.set_collide(c.a == 1, c.b, &masks) {
+                1
+            } else {
+                REJECTED
+            }
+        }
+        CMD_ADD_COARSE_SHAPE => {
+            let [radius, part, ..] = c.f;
+            if !(part.is_finite() && part >= 0.0 && part < 4.0e9 && part == part.floor()) {
+                return REJECTED;
+            }
+            w.add_coarse_shape(c.a, c.b, radius, part as u32).unwrap_or(REJECTED)
         }
         CMD_ADD_COMPARTMENT => match w.add_compartment(c.f[0]) {
             Some(i) => i,

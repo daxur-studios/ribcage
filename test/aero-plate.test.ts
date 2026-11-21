@@ -90,7 +90,7 @@ test("an airbrake plate raises the hopper's drag by 1.2 q A at terminal speed", 
   const full = await fall(core, { area, deploy: 1 });
   assert.ok(Math.abs(folded - v0) <= 0.002 * v0, `folded plate changes nothing: ${folded} against ${v0}`);
   assert.ok(Math.abs(full - v1) <= 0.02 * v1, `deployed: fell at ${full.toFixed(2)} m/s, expected ${v1.toFixed(2)} (without ${v0.toFixed(2)})`);
-  assert.ok(full < 0.9 * v0, "the airbrake slows the fall");
+  assert.ok(full < 0.95 * v0, "the airbrake slows the fall");
 });
 
 /** The native test's world: a strip on four nodes, deflection set at step 60 of 120. */

@@ -11,7 +11,7 @@ import { World } from "../src/world.ts";
 // Plan 008, phase 8.1. The 16-hopper scene of core/tests/threads.rs, built from the same bytes:
 // natively it gives this hash on 1, 2 and 8 threads and with the island tasks reversed and
 // permuted; here (WebAssembly, one thread) it must give the same.
-const HOPPERS_HASH = 0x24257a3291b14aean;
+const HOPPERS_HASH = 0x4e99db58a2cae94en;
 const HOPPER_STEPS = 600;
 
 const WASM_PATH = new URL("../target/wasm32-unknown-unknown/release/beam_core.wasm", import.meta.url);

@@ -284,7 +284,7 @@ export class AssemblyPanel {
 /** How far above the pad the lowest point starts, metres: the 4 mm the hopper's file has, so nothing begins inside the ground. */
 export const STAND_GAP = 0.004;
 
-/** Height of the root that stands the craft on the pad (lowest point `STAND_GAP` above it), to six decimal places: the hopper's is 2.339576. */
+/** Height of the root that stands the craft on the pad (lowest point `STAND_GAP` above it), to six decimal places: the hopper's is 2.499576. */
 export function standHeight(loaded: LoadedCraft, place: RootPlacement): number {
   const text = saveCraft(loaded.file);
   const dropped = prepareDrop(text, { ...PAD, x: place.x, z: place.z, yaw: place.yaw }, 0);

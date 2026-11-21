@@ -21,7 +21,8 @@
 
 import { MATERIALS, member, type MaterialId } from './material.ts';
 import { ZETA_SPRUNG, ZETA_STRUCTURE, emptyPart, type BeamOverride, type Part, type PartBeam } from './part.ts';
-import { DEFAULT_NODE_RADIUS, distributeMass, requirePositive, ringBracing } from './shared.ts';
+import { fitSurfaceRadius } from './gap.ts';
+import { DEFAULT_NODE_RADIUS, distributeMass, markSurface, requirePositive, ringBracing } from './shared.ts';
 
 export interface LegParams {
   /** Straight distance from the mount's centre to the foot's centre in metres. */
@@ -147,12 +148,12 @@ export function leg(p: LegParams): Part {
   for (let k = 0; k < 5; k++) {
     for (let j = 0; j < 4; j++) {
       const at = k === 0 ? mount(j) : k === 4 ? foot(j) : body(k, j);
-      part.nodes.push({ x: at[0], y: at[1], z: at[2], mass: 0, radius: nodeRadius, segment: 0 });
+      part.nodes.push({ x: at[0], y: at[1], z: at[2], mass: 0, radius: nodeRadius, segment: 0, surface: false });
     }
   }
 
   const push = (a: number, b: number, zeta: number, ring: boolean, override?: BeamOverride): void => {
-    const beam: PartBeam = { a, b, material: p.material, area: p.memberArea, zeta, ring };
+    const beam: PartBeam = { a, b, material: p.material, area: p.memberArea, zeta, ring, surface: false };
     if (override !== undefined) beam.override = override;
     part.beams.push(beam);
   };
@@ -236,6 +237,12 @@ export function leg(p: LegParams): Part {
   // Bay 3, the foot adapter: ordinary members, turning the square section into the foot's.
   for (const [a, b] of bayPairs(3)) push(a, b, ZETA_STRUCTURE, false);
 
+  // The skin: the four wall quads of each of the four bays (the stations are squares round the leg).
+  for (let bay = 0; bay < 4; bay++) {
+    for (let j = 0; j < 4; j++) part.quads.push([4 * bay + j, 4 * bay + ((j + 1) % 4), 4 * (bay + 1) + ((j + 1) % 4), 4 * (bay + 1) + j]);
+  }
+  markSurface(part);
+  if (p.nodeRadius === undefined) fitSurfaceRadius(part);
   part.patches.push({ id: 'mount', nodes: [0, 1, 3, 2] });
   part.capsule = { a: [0, 0, 0], b: [p.footOffset, -drop, 0], radius: bodyWidth / 2 };
   distributeMass(part, p.mass);

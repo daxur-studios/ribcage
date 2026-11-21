@@ -185,6 +185,9 @@ pub struct World {
     pub hull: crate::hull::Hull,
     /// The aero elements (phase 6.2). In the state hash once one exists.
     pub aero_el: crate::aero::Elements,
+    /// Collision surface flags and coarse shapes (plan 008, phase 8.3). In the state hash once a
+    /// command has set any.
+    pub collide: crate::collide::Collide,
     /// What each aero element pushed with in the last step, newtons, and the air velocity it saw,
     /// m/s (plan 006, phase 6.12): one entry per element, zero for an inert one. Read-only output
     /// for the host's lift and drag arrows; in no hash and read by nothing in the step.
@@ -280,6 +283,7 @@ impl Default for World {
             water: crate::water::Water::default(),
             hull: crate::hull::Hull::default(),
             aero_el: crate::aero::Elements::default(),
+            collide: crate::collide::Collide::default(),
             aero_force: Vec::new(),
             aero_flow: Vec::new(),
             water_wet: Vec::new(),
@@ -438,6 +442,7 @@ impl World {
                 self.delete_beam(b);
             }
         }
+        self.collide.clear_node(i);
         self.node_flags[i as usize] = 0;
         self.node_gen[i as usize] = self.node_gen[i as usize].wrapping_add(1);
         self.body_node_left(i);
@@ -451,6 +456,7 @@ impl World {
         if self.beam_flags[i as usize] & BEAM_ALIVE == 0 {
             return;
         }
+        self.collide.clear_beam(i);
         self.beam_flags[i as usize] = 0;
         self.beam_gen[i as usize] = self.beam_gen[i as usize].wrapping_add(1);
         self.vessel_structure_changed();

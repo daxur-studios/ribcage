@@ -42,7 +42,7 @@ test("every segment of the hopper, the rover and the tall rocket has at least on
 
 test("the fallback station is sized from the bounding cylinder", () => {
   const part: Part = emptyPart("test");
-  const node = (x: number, y: number, z: number, radius: number) => ({ x, y, z, mass: 1, radius, segment: 0 });
+  const node = (x: number, y: number, z: number, radius: number) => ({ x, y, z, mass: 1, radius, segment: 0, surface: true });
   part.nodes.push(node(0, 0, 0, 0.1), node(3, 0, 0, 0.1), node(1.5, 0.4, 0, 0.05));
   part.segments.push({ neverLive: false } as Part["segments"][number]);
   const e = fallbackStation(part, 0)!;

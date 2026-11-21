@@ -10,9 +10,10 @@
 
 import type { MaterialId } from './material.ts';
 import { PI, POD_C_AXIAL } from './aero.ts';
+import { fitSurfaceRadius } from './gap.ts';
 import type { Part } from './part.ts';
 import { polygonArea } from './hull.ts';
-import { DEFAULT_NODE_RADIUS, addCap, buildFrustum, isRingCount, requirePositive, ringPoint, RING_COUNTS } from './shared.ts';
+import { DEFAULT_NODE_RADIUS, addCap, buildFrustum, isRingCount, markSurface, requirePositive, ringPoint, RING_COUNTS } from './shared.ts';
 
 export interface PodParams {
   /** Nodes in each ring: one of 4, 6, 8, 12, 16, 24. */
@@ -105,5 +106,7 @@ export function pod(p: PodParams): Part {
     nodes: Array.from({ length: 2 * n + 1 }, (_, i) => ({ node: i, weight: 1 })),
     frame: [0, n, half, n + half],
   });
+  markSurface(part);
+  if (p.nodeRadius === undefined) fitSurfaceRadius(part);
   return part;
 }

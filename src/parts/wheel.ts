@@ -61,15 +61,16 @@ export function wheel(p: WheelParams): Part {
     const [px, py] = ringPoint(n, k, p.radius);
     const x = px * ch - py * sh;
     const y = px * sh + py * ch;
-    part.nodes.push({ x, y, z: 0, mass: rimMass, radius: nodeRadius, segment: 0 });
+    part.nodes.push({ x, y, z: 0, mass: rimMass, radius: nodeRadius, segment: 0, surface: true });
   }
   const half = p.axleLength / 2;
-  part.nodes.push({ x: 0, y: 0, z: -half, mass: hubMass, radius: nodeRadius, segment: 0 });
-  part.nodes.push({ x: 0, y: 0, z: half, mass: hubMass, radius: nodeRadius, segment: 0 });
-  const beam = (a: number, b: number): void => {
-    part.beams.push({ a, b, material: p.material, area: p.memberArea, zeta: ZETA_STRUCTURE, ring: false });
+  part.nodes.push({ x: 0, y: 0, z: -half, mass: hubMass, radius: nodeRadius, segment: 0, surface: false });
+  part.nodes.push({ x: 0, y: 0, z: half, mass: hubMass, radius: nodeRadius, segment: 0, surface: false });
+  // The rim is the skin (no faces: a wheel has no hull and no quads, so the gap rule has nothing to check); spokes and the axle are interior.
+  const beam = (a: number, b: number, surface = false): void => {
+    part.beams.push({ a, b, material: p.material, area: p.memberArea, zeta: ZETA_STRUCTURE, ring: false, surface });
   };
-  for (let k = 0; k < n; k++) beam(k, (k + 1) % n);
+  for (let k = 0; k < n; k++) beam(k, (k + 1) % n, true);
   for (let k = 0; k < n; k++) {
     beam(k, n);
     beam(k, n + 1);

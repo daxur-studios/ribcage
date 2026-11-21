@@ -61,7 +61,10 @@ use crate::world::{BeamSpec, World};
 /// (`src/recording.ts`).
 /// 20 added only the reader `rc_water_drag_capped` (how many elements had their water drag capped
 /// in the last step); no command, no state and no hash changed, so every older recording replays.
-pub const ABI_VERSION: u32 = 20;
+/// 21 added the collision surface flags and coarse shapes (kinds 32 and 33, `CMD_SET_COLLIDE`,
+/// `CMD_ADD_COARSE_SHAPE`) and puts them in both hashes (only once one has run); nothing searches
+/// for contacts from them yet, so every older recording replays.
+pub const ABI_VERSION: u32 = 21;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

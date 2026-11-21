@@ -125,7 +125,7 @@ test("every switch keeps momentum and spin and adds no energy: standing, the hop
   const h = runs[1]![1];
   assert.ok(h.sleeps.some((s) => s.step > 24 && s.step < 220), "something sleeps in powered flight");
   assert.ok(h.wakes.some((w) => w.step === 220), "the engine cut wakes the craft");
-  assert.ok(total > 20, `only ${total} switch passes`);
+  assert.ok(total > 10, `only ${total} switch passes`); // phase 8.3: fat feet settle sooner, so fewer switches (was > 20)
 });
 
 test("the hopper standing on the pad sleeps whole: one body, fewer substeps", async (t) => {

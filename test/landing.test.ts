@@ -30,9 +30,9 @@ const FIXTURE = new URL("./fixtures/hard-landing.rcrd", import.meta.url);
 const RIGID_FIXTURE = new URL("./fixtures/hard-landing-rigid.rcrd", import.meta.url);
 /** Re-recorded with sleeping on, the flight default from plan 005, phase 5.9 (was 0x5a1c383b76d89ea6 sleeping off), and again in phase 5.10: leg 0 cut off becomes vessel 1 and, torn, no longer sleeps (was 0xa08c8113b3a581c7). */
 /** The rigid hop with the air on (phase 6.3; the fixture was re-recorded). */
-const RIGID_HOP_HASH = 0xd2e7521031c390b9n;
+const RIGID_HOP_HASH = 0xa02f999facc4da08n;
 /** The rigid hop with `aero: false`: the phase 5.10 hash, kept as the regression for "no air changes nothing". */
-const RIGID_HOP_NO_AIR_HASH = 0x8e49fe2d420d03e2n;
+const RIGID_HOP_NO_AIR_HASH = 0xfec91861d77078b2n;
 
 async function loadCore(): Promise<Core> {
   return Core.load(new Uint8Array(readFileSync(WASM_PATH)));

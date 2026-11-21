@@ -516,6 +516,23 @@ fn physics_hash_state(world: &World) -> u64 {
             }
         }
     }
+    // Collision flags and coarse shapes (plan 008, phase 8.3), only once a command has set any.
+    if world.collide.ever {
+        let c = &world.collide;
+        for words in [crate::collide::Collide::words(&c.node), crate::collide::Collide::words(&c.beam)] {
+            mix(&mut h, words.len() as u64);
+            for &w in words {
+                mix(&mut h, w);
+            }
+        }
+        mix(&mut h, c.shape_a.len() as u64);
+        for s in 0..c.shape_a.len() {
+            mix(&mut h, c.shape_a[s] as u64);
+            mix(&mut h, c.shape_b[s] as u64);
+            mix_real(&mut h, c.shape_radius[s]);
+            mix(&mut h, c.shape_vessel[s] as u64);
+        }
+    }
     // Aero elements (phase 6.2), only once one exists.
     let el = &world.aero_el;
     if !el.kind.is_empty() {

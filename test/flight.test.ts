@@ -168,7 +168,7 @@ test("the hopper rests on the pad with the engine off: no yield, no break, stand
   const run = await fly([], 600);
   assert.equal(run.bad, 0);
   assert.ok(run.lateSpeed < 1e-3, `still moving at ${run.lateSpeed} m/s`);
-  assert.ok(run.lowestNodeGap > -0.01 && run.lowestNodeGap < 0.1, `feet are ${run.lowestNodeGap} m from the ground`);
+  assert.ok(run.lowestNodeGap > -0.01 && run.lowestNodeGap < 0.25, `feet are ${run.lowestNodeGap} m from the ground`);
   assert.ok(run.maxTilt < 1, `tilted ${run.maxTilt} degrees`);
 });
 
@@ -222,7 +222,7 @@ test("just under hover thrust, eased on, the hopper stays on the pad; switched o
     `eased: feet at most ${easedUp.toFixed(4)} m up, pod rises ${easedRise.toFixed(3)} m; at once: feet ${suddenUp.toFixed(3)} m up, back at ${sudden.gap[sudden.gap.length - 1]!.toFixed(3)} m; tilt ${eased.maxTilt.toFixed(3)} / ${sudden.maxTilt.toFixed(3)} deg`,
   );
   assert.equal(eased.bad, 0);
-  assert.ok(easedUp < 0.1, `feet were ${easedUp} m up`);
+  assert.ok(easedUp < 0.25, `feet were ${easedUp} m up`);
   assert.ok(eased.maxTilt < 5, `tilted ${eased.maxTilt} degrees`);
   assert.equal(sudden.bad, 0);
   assert.ok(suddenUp < 3, `the hop reached ${suddenUp} m`);

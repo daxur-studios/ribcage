@@ -133,7 +133,7 @@ Roadmap checks (a quarter of the milestone each): "two craft collide and damage 
   Done when: everything islands write is merged in one fixed order, and shared ground is proven order-free.
   Demo: skip.
 
-- [ ] **8.3 Surface flags, coarse shapes and the gap rule.** Build with: Sonnet (generator work on the 4.2 pattern; hand back to Opus only if a part cannot meet the gap rule by radii alone).
+- [x] **8.3 Surface flags, coarse shapes and the gap rule.** Build with: Sonnet (generator work on the 4.2 pattern; hand back to Opus only if a part cannot meet the gap rule by radii alone).
   `surface` on `PartNode` and `PartBeam` in every generator; `CMD_SET_COLLIDE` and `CMD_ADD_COARSE_SHAPE` sent by the assembler; storage and hash in the core; the gap rule added to the part budget with the probe diameter. ABI 21. The craft file format is unchanged (flags and shapes are derived from part parameters).
   **Test:** every part and every committed craft passes the gap rule, or the generator's surface radii are changed and each change is logged with the part's new mass and substeps (budgets of ER 004 still met); every coarse capsule contains all its part's surface spheres; interior nodes are unflagged (counted per part, stated); the hopper file still loads and saves byte for byte; the goldens replay; a world with no `CMD_SET_COLLIDE` hashes as before.
   Done when: every craft knows its skin and every part has a coarse shape.

@@ -75,5 +75,6 @@ export function tank(p: TankParams): Part {
     mass: p.mass,
     round: true,
     hull: true,
+    fit: p.nodeRadius === undefined,
   });
 }

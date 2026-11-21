@@ -12,6 +12,7 @@
  */
 
 import type { SkinCell } from '../skin.ts';
+import { fitSurfaceRadius } from './gap.ts';
 import { MATERIALS, type MaterialId } from './material.ts';
 import { ZETA_STRUCTURE, emptyPart, partMass, type Part, type V3 } from './part.ts';
 import { PI, SKIN_FRICTION } from './aero.ts';
@@ -206,6 +207,8 @@ export interface TubeSpec {
   hull?: true;
   /** Share of the bay's width times length that blocks a crossflow (default 1). */
   solidity?: number;
+  /** True to raise the surface radii until the gap rule is met (the caller gave no radius; phase 8.3). */
+  fit?: boolean;
 }
 
 /**
@@ -233,10 +236,10 @@ export function buildTube(s: TubeSpec): Part {
   for (let k = 0; k < s.rings; k++) {
     const y = k * s.spacing;
     const segment = k === 0 ? 0 : k - 1;
-    for (const [x, z] of s.section) part.nodes.push({ x, y, z, mass: 0, radius: s.nodeRadius, segment });
+    for (const [x, z] of s.section) part.nodes.push({ x, y, z, mass: 0, radius: s.nodeRadius, segment, surface: false });
   }
   const beam = (a: number, b: number, ring: boolean): void => {
-    part.beams.push({ a, b, material: s.material, area: s.area, zeta: ZETA_STRUCTURE, ring });
+    part.beams.push({ a, b, material: s.material, area: s.area, zeta: ZETA_STRUCTURE, ring, surface: false });
   };
   for (let k = 0; k < s.rings; k++) for (const [a, b] of s.ringBeams) beam(node(k, a), node(k, b), true);
   for (let k = 0; k < s.rings - 1; k++) addWall(part, n, k * n, (k + 1) * n, (a, b) => beam(a, b, false), 'side', k);
@@ -309,7 +312,12 @@ export function buildTube(s: TubeSpec): Part {
     }
     addCap(part, (j) => node(0, j), n, false, 0);
     addCap(part, (j) => node(s.rings - 1, j), n, true, 0);
+  } else {
+    // No hull: the wall quads are the faces the gap rule checks.
+    for (let k = 0; k < s.rings - 1; k++) for (let j = 0; j < n; j++) part.quads.push([node(k, j), node(k, j + 1), node(k + 1, j + 1), node(k + 1, j)]);
   }
+  markSurface(part);
+  if (s.fit) fitSurfaceRadius(part);
   const top = (s.rings - 1) * s.spacing;
   const ringNodes = (k: number): number[] => Array.from({ length: n }, (_, j) => node(k, j));
   const up: V3 = [0, 1, 0];
@@ -319,6 +327,34 @@ export function buildTube(s: TubeSpec): Part {
   part.capsule = { a: [0, 0, 0], b: [0, top, 0], radius: s.sectionRadius };
   distributeMass(part, s.mass);
   return part;
+}
+
+/**
+ * Sets the surface flags of a finished part (plan 008, phase 8.3) from its faces: a node is surface
+ * if a hull triangle or a surface quad uses it; a beam is surface if it lies along a hull triangle's
+ * edge, or joins two nodes of one quad (an edge or a diagonal of it). Everything else is interior:
+ * axis nodes, spokes, a tank's second wall diagonal, the diameters inside a ring. Call it last, after
+ * the hull and the quads are in; it clears every flag first (unless `keep`, which only adds), so it can be called again.
+ */
+export function markSurface(part: Part, keep = false): void {
+  const nodes = new Set<number>();
+  const pairs = new Set<number>();
+  const count = part.nodes.length;
+  const key = (a: number, b: number): number => (a < b ? a * count + b : b * count + a);
+  for (const t of part.hull) {
+    for (let k = 0; k < 3; k++) {
+      nodes.add(t.nodes[k]!);
+      pairs.add(key(t.nodes[k]!, t.nodes[(k + 1) % 3]!));
+    }
+  }
+  for (const q of part.quads) {
+    for (let k = 0; k < 4; k++) {
+      nodes.add(q[k]!);
+      for (let m = k + 1; m < 4; m++) pairs.add(key(q[k]!, q[m]!));
+    }
+  }
+  for (const [i, n] of part.nodes.entries()) n.surface = nodes.has(i) || (keep && n.surface);
+  for (const b of part.beams) b.surface = pairs.has(key(b.a, b.b)) || (keep && b.surface);
 }
 
 /**
@@ -378,13 +414,13 @@ export function buildFrustum(s: FrustumSpec): Part {
   for (const [k, r] of [s.lowerRadius, s.upperRadius].entries()) {
     for (let j = 0; j < n; j++) {
       const [x, z] = ringPoint(s.count, j, r, s.turn ?? 0);
-      part.nodes.push({ x, y: k === 0 ? 0 : s.height, z, mass: 0, radius: s.nodeRadius, segment: 0 });
+      part.nodes.push({ x, y: k === 0 ? 0 : s.height, z, mass: 0, radius: s.nodeRadius, segment: 0, surface: false });
     }
   }
   const axisFirst = part.nodes.length;
-  for (const a of s.axisNodes) part.nodes.push({ x: 0, y: a.y, z: 0, mass: 0, radius: s.nodeRadius, segment: 0 });
+  for (const a of s.axisNodes) part.nodes.push({ x: 0, y: a.y, z: 0, mass: 0, radius: s.nodeRadius, segment: 0, surface: false });
   const beam = (a: number, b: number, ring: boolean): void => {
-    part.beams.push({ a, b, material: s.material, area: s.area, zeta: ZETA_STRUCTURE, ring });
+    part.beams.push({ a, b, material: s.material, area: s.area, zeta: ZETA_STRUCTURE, ring, surface: false });
   };
   const bracing = ringBracing(n);
   for (const base of [0, n]) for (const [a, b] of bracing) beam(base + a, base + b, true);

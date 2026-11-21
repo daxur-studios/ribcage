@@ -24,7 +24,7 @@ const HEADER_BYTES: usize = 40;
 
 /// The 16-hopper scene's hash after 600 steps, on any thread count, in any task order, natively
 /// and in WebAssembly.
-const HOPPERS_HASH: u64 = 0x2425_7a32_91b1_4aea;
+const HOPPERS_HASH: u64 = 0x4e99_db58_a2ca_e94e;
 const HOPPER_STEPS: usize = 600;
 
 /// Thread counts and orders every golden and the hopper scene are run with.
@@ -292,7 +292,7 @@ const HOPPER2_AT: (Real, Real) = (4.48, 1.86);
 /// The two-rover scene's state hash and deform-grid hash, the same on every thread count and order.
 const ROVERS_HASH: (u64, u64) = (0xbe4b_c7a0_7b2a_e558, 0x257f_7e62_c502_cce4);
 /// The two-hopper scene's state hash and deform-grid hash.
-const HOPPERS2_HASH: (u64, u64) = (0xc789_f259_3cf7_9b6a, 0xfb0d_fc7a_2b35_6d5b);
+const HOPPERS2_HASH: (u64, u64) = (0xa08a_fcc8_829a_b7c6, 0x7452_26df_8f6e_c1a2);
 
 fn rover_records() -> Vec<Command> {
     assert_eq!(ROVER.len() % COMMAND_BYTES, 0);

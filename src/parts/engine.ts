@@ -10,8 +10,9 @@
 
 import type { MaterialId } from './material.ts';
 import { ENGINE_C_BASE, PI } from './aero.ts';
+import { fitSurfaceRadius } from './gap.ts';
 import type { Part } from './part.ts';
-import { DEFAULT_NODE_RADIUS, buildFrustum, isRingCount, requirePositive, RING_COUNTS } from './shared.ts';
+import { DEFAULT_NODE_RADIUS, buildFrustum, isRingCount, markSurface, requirePositive, RING_COUNTS } from './shared.ts';
 
 export interface EngineParams {
   /** Nodes in each ring: one of 4, 6, 8, 12, 16, 24. */
@@ -86,5 +87,7 @@ export function engine(p: EngineParams): Part {
     nodes: [...Array.from({ length: n }, (_, j) => ({ node: j, weight: 1 })), { node: 2 * n, weight: 1 }],
     frame: [2 * n, 2 * n + 1],
   });
+  markSurface(part);
+  if (p.nodeRadius === undefined) fitSurfaceRadius(part);
   return part;
 }

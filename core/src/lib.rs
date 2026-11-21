@@ -5,6 +5,7 @@
 pub mod aero;
 pub mod bench;
 pub mod body;
+pub mod collide;
 pub mod command;
 pub mod contact;
 pub mod estimate;

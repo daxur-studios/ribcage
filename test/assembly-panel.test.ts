@@ -31,7 +31,7 @@ test("the panel's actions give the hopper's craft file, byte for byte", () => {
   assert.equal(panel.text(), HOPPER_TEXT);
   assert.equal(panel.parts.length, 7);
   assert.equal(panel.joins.length, 6);
-  assert.deepEqual(panel.place, { x: 0, y: 2.339576, z: 0, yaw: 0 });
+  assert.deepEqual(panel.place, { x: 0, y: 2.499576, z: 0, yaw: 0 });
 });
 
 test("a craft file saved by the panel loads and is the same craft", () => {
@@ -177,5 +177,5 @@ test("the root's place: a typed height is kept, and the height that stands on th
   const standing = new AssemblyPanel();
   buildHopper(standing);
   standing.setPlace({ x: 0, y: 5, z: 0, yaw: 0 }, true);
-  assert.equal(standing.place.y, 2.339576);
+  assert.equal(standing.place.y, 2.499576);
 });

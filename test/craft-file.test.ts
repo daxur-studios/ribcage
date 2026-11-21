@@ -21,7 +21,7 @@ async function loadCore(): Promise<Core> {
 }
 
 const HOPPER_TEXT = readFileSync(FIXTURE, "utf8");
-const PLACE = { x: 0, y: 2.339576, z: 0, yaw: 0 };
+const PLACE = { x: 0, y: 2.499576, z: 0, yaw: 0 };
 
 /** The hopper built straight from the generators, the way the assembler tests build it. */
 function hopperInCode(): Assembly {
@@ -216,7 +216,7 @@ test("a bad number, material or name is refused, and so is a number that is not 
   refused(broken((o) => (o.joins[0].parent = 4)), "bad-value", /joins\[0\]\.parent/);
   // JSON has no NaN or Infinity, but a number too big for a double reads as Infinity.
   refused(HOPPER_TEXT.replace('"mass": 2000', '"mass": 1e999'), "bad-value", /parts\[0\]\.params\.mass must be a finite number, not Infinity/);
-  refused(HOPPER_TEXT.replace('"y": 2.339576', '"y": -1e999'), "bad-value", /place\.y.*-Infinity/);
+  refused(HOPPER_TEXT.replace('"y": 2.499576', '"y": -1e999'), "bad-value", /place\.y.*-Infinity/);
   refused(broken((o) => (o.parts = o.parts.map((p: any) => (p.type === "tank" ? { ...p, params: { ...p.params, section: "square" } } : p)))), "unknown-field", /section/);
 });
 

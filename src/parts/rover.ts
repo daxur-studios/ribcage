@@ -62,13 +62,13 @@ function chassis(p: RoverParams): Part {
   const radius = 0.05;
   // Bottom: (+x,+z) (-x,+z) (-x,-z) (+x,-z); the top above each.
   const corners: [number, number][] = [[hx, hz], [-hx, hz], [-hx, -hz], [hx, -hz]];
-  for (const [x, z] of corners) part.nodes.push({ x: p.x + x, y: y0, z: p.z + z, mass: 1, radius, segment: 0 });
-  for (const [x, z] of corners) part.nodes.push({ x: p.x + x, y: y0 + p.height, z: p.z + z, mass: 1, radius, segment: 0 });
+  for (const [x, z] of corners) part.nodes.push({ x: p.x + x, y: y0, z: p.z + z, mass: 1, radius, segment: 0, surface: true });
+  for (const [x, z] of corners) part.nodes.push({ x: p.x + x, y: y0 + p.height, z: p.z + z, mass: 1, radius, segment: 0, surface: true });
   // A stub outside each bottom corner, along the axle (z).
-  for (const [x, z] of corners) part.nodes.push({ x: p.x + x, y: y0, z: p.z + z + (z > 0 ? p.stub : -p.stub), mass: 1, radius, segment: 0 });
+  for (const [x, z] of corners) part.nodes.push({ x: p.x + x, y: y0, z: p.z + z + (z > 0 ? p.stub : -p.stub), mass: 1, radius, segment: 0, surface: false });
   const area = 5e-4;
   const beam = (a: number, b: number): void => {
-    part.beams.push({ a, b, material: 'aluminium', area, zeta: ZETA_STRUCTURE, ring: false });
+    part.beams.push({ a, b, material: 'aluminium', area, zeta: ZETA_STRUCTURE, ring: false, surface: a < 8 && b < 8 });
   };
   for (let i = 0; i < 4; i++) {
     const j = (i + 1) % 4;
@@ -121,7 +121,7 @@ export function rover(p: RoverParams): Rover {
     const base = craft.nodes.length;
     const nodes: number[] = [];
     for (const [k, q] of proto.nodes.entries()) {
-      craft.nodes.push({ x: p.x + cx + q.x, y: p.axleHeight + q.y, z: p.z + mid + outward * q.z, mass: q.mass, radius: q.radius, segment });
+      craft.nodes.push({ x: p.x + cx + q.x, y: p.axleHeight + q.y, z: p.z + mid + outward * q.z, mass: q.mass, radius: q.radius, segment, surface: q.surface });
       nodes.push(base + k);
     }
     for (const b of proto.beams) craft.beams.push({ ...b, a: b.a + base, b: b.b + base });

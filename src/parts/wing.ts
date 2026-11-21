@@ -33,7 +33,8 @@
 import { AERO_STRIP, AIR_RHO0, SKIN_FRICTION, aeroRate, AERO_DESIGN_SPEED, AERO_RATE_BUDGET } from './aero.ts';
 import type { MaterialId } from './material.ts';
 import { ZETA_STRUCTURE, emptyPart, type Part, type V3 } from './part.ts';
-import { DEFAULT_NODE_RADIUS, addWall, distributeMass, requirePositive, ringBracing, wholeAtLeast } from './shared.ts';
+import { fitSurfaceRadius } from './gap.ts';
+import { DEFAULT_NODE_RADIUS, addWall, distributeMass, markSurface, requirePositive, ringBracing, wholeAtLeast } from './shared.ts';
 
 /** Control kinds as numbers, for the craft file: 0 none, 1 aileron, 2 elevator, 3 rudder. */
 export const WING_CONTROLS = ['aileron', 'elevator', 'rudder'] as const;
@@ -111,7 +112,7 @@ export function wing(p: WingParams): Part {
     const c = chordAt(k);
     const segment = k === 0 ? 0 : k - 1;
     const at = (y: number, z: number): void => {
-      part.nodes.push({ x, y, z, mass: 0, radius: nodeRadius, segment });
+      part.nodes.push({ x, y, z, mass: 0, radius: nodeRadius, segment, surface: false });
     };
     at(half, 0);
     at(half, -c);
@@ -119,11 +120,16 @@ export function wing(p: WingParams): Part {
     at(-half, 0);
   }
   const beam = (a: number, b: number, ring: boolean, area: number): void => {
-    part.beams.push({ a, b, material: p.material, area, zeta: ZETA_STRUCTURE, ring });
+    part.beams.push({ a, b, material: p.material, area, zeta: ZETA_STRUCTURE, ring, surface: false });
   };
   for (let k = 0; k <= bays; k++) for (const [a, b] of ringBracing(4)) beam(4 * k + a, 4 * k + b, true, skinArea);
   // A spar joins a corner to the same corner of the next rib, so its two numbers differ by 4.
   for (let k = 0; k < bays; k++) addWall(part, 4, 4 * k, 4 * (k + 1), (a, b) => beam(a, b, false, (b - a) % 4 === 0 ? sparArea : skinArea), null, k);
+  // The skin: the wall quads of every bay, and the tip rib (the root rib is the joint, not skin).
+  for (let k = 0; k < bays; k++) for (let j = 0; j < 4; j++) part.quads.push([4 * k + j, 4 * k + ((j + 1) % 4), 4 * (k + 1) + ((j + 1) % 4), 4 * (k + 1) + j]);
+  part.quads.push([4 * bays, 4 * bays + 1, 4 * bays + 2, 4 * bays + 3]);
+  markSurface(part);
+  if (p.nodeRadius === undefined) fitSurfaceRadius(part);
   for (let k = 1; k < bays; k++) {
     part.seams.push({ segmentA: k - 1, segmentB: k, area: 4 * sparArea, bending: 4 * sparArea * (half * half) });
   }
