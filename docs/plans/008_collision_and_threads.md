@@ -127,7 +127,7 @@ Roadmap checks (a quarter of the milestone each): "two craft collide and damage 
   Done when: thread count and task order provably cannot change a result.
   Demo: skip.
 
-- [ ] **8.2 The fixed-order merge, stamps first.** Build with: **Opus** (ground writes are the one place two islands share state).
+- [x] **8.2 The fixed-order merge, stamps first.** Build with: **Opus** (ground writes are the one place two islands share state).
   Stamp requests made inside the task from the island's own buffer (positions after its last substep, not `world.pos` after copy-back); the merge applies outputs in island order: copy back, events, estimate impulses, stamps. A counter of stamp requests per step in `StepStats`. Two rovers driving through the same patch of mud side by side, and two hoppers landing on one patch of sand, as headless scenes.
   **Test:** the stamp requests made in the task are bit-identical to today's for every milestone 7 scene (the goldens and 7.3's ground scenes replay unchanged); the two-rover and two-hopper scenes give the same deform grid (its hash) and the same state hash on 1, 2 and 8 threads, reversed and permuted; a unit test applies one step's requests in every one of the 24 orders of four islands and gets one grid.
   Done when: everything islands write is merged in one fixed order, and shared ground is proven order-free.

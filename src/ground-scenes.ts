@@ -227,6 +227,20 @@ export function runRover(core: Core, ground: Ground, rotor = ROVER_ROTOR): Rover
 }
 
 /**
+ * The rover of these scenes built at x = 0, z = 0, as command bytes: the craft as `compileRover`
+ * sends it, then `driveRover` at `ROVER_ROTOR` with `ROVER_CAP` (the last four records). The native
+ * two-rover scene of plan 008, phase 8.2 (`core/tests/threads.rs`) reads it from
+ * `test/fixtures/rover.cmds`, written by `scripts/rover-fixture.mjs`.
+ */
+export function roverFixture(): Uint8Array {
+  const r = rover({ ...ROVER_PARAMS, x: 0, z: 0 });
+  const b = new CommandBatch();
+  compileRover(b, r);
+  driveRover(b, r, ROVER_ROTOR, ROVER_CAP);
+  return b.bytes;
+}
+
+/**
  * The rut of a wheel track: for every 0.25 m station of x from `xa` to `xb`, the deepest dent in the
  * band `±half` about the track's z, as an array. A continuous rut has no station near zero.
  */

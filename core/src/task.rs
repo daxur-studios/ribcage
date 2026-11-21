@@ -10,6 +10,10 @@
 //! by completion order). [`TaskOrder`] is a test setting that runs the tasks in a different fixed
 //! order: with 1, 2 and 8 threads it is the proof that order and thread count change no bit.
 //!
+//! Each task also makes its island's ground-stamp requests (phase 8.2) from its own buffer, the
+//! positions after its last substep, which are the bits the merge copies back; the merge applies
+//! every island's requests together in island order.
+//!
 //! This module names no world type, and nothing it calls does (`core/tests/threads.rs` checks
 //! the source).
 
@@ -18,7 +22,7 @@ use crate::event::Event;
 use crate::island::Island;
 use crate::real::{Real, Vec3};
 use crate::solver::{solve_island, substep_count_with, SubstepRule};
-use crate::terrain::Terrain;
+use crate::terrain::{Stamp, Terrain};
 
 /// How each island's substep count is chosen this step.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -41,9 +45,9 @@ pub struct Shared<'a> {
     pub substeps: Substeps,
 }
 
-/// What one island task returns. Events, counters and the freeze flag; the solved state itself
-/// (positions, velocities, rest lengths, flags, bodies, joints, contact impulses and the contact
-/// arrays the ground stamp reads) stays in the island's own buffer, which the merge copies back.
+/// What one island task returns. Events, ground-stamp requests, counters and the freeze flag; the
+/// solved state itself (positions, velocities, rest lengths, flags, bodies, joints and contact
+/// impulses) stays in the island's own buffer, which the merge copies back.
 #[derive(Debug, Default, PartialEq)]
 pub struct IslandOut {
     /// False for an island skipped because it holds a frozen node: nothing else is set.
@@ -59,6 +63,9 @@ pub struct IslandOut {
     /// Node and beam-midpoint ground contacts found for the step.
     pub contacts: u32,
     pub beam_contacts: u32,
+    /// Requests to lower the deform grid, node contacts in contact order then beam-midpoint
+    /// contacts (phase 8.2). Empty without a grid.
+    pub stamps: Vec<Stamp>,
 }
 
 /// Solves one island for one step: ground contacts, substep count, solve. A pure function of
@@ -79,6 +86,10 @@ pub fn solve_island_task(isl: &mut Island, shared: &Shared) -> IslandOut {
         Substeps::Fixed(n) => n,
     };
     let out = solve_island(isl, n, shared.max_speed);
+    let stamps = match shared.terrain {
+        Some(terrain) if terrain.grid.is_some() => stamp_requests(isl, terrain),
+        _ => Vec::new(),
+    };
     IslandOut {
         solved: true,
         events: out.events,
@@ -87,7 +98,34 @@ pub fn solve_island_task(isl: &mut Island, shared: &Shared) -> IslandOut {
         substeps: n,
         contacts: isl.contact_node.len() as u32,
         beam_contacts: isl.beam_contact.len() as u32,
+        stamps,
     }
+}
+
+/// The island's requests to the deform grid (plan 007, phase 7.2; made here since 8.2): one per
+/// soft contact that pressed above its ground's bearing, from its normal impulse over the step
+/// and its place after the solve. A node contact stamps at the node, a beam-midpoint contact at
+/// the midpoint with the smaller end radius. Positions are the island's own, after its last
+/// substep: the same bits the merge copies back to the world.
+pub fn stamp_requests(isl: &Island, terrain: &Terrain) -> Vec<Stamp> {
+    let mut stamps = Vec::new();
+    for c in 0..isl.contact_node.len() {
+        let k = isl.contact_node[c] as usize;
+        let p = isl.pos[k];
+        if let Some(s) = terrain.contact_stamp(isl.contact_material[c], p.x, p.y, p.z, isl.radius[k], isl.contact_jn[c]) {
+            stamps.push(s);
+        }
+    }
+    for c in 0..isl.beam_contact.len() {
+        let k = isl.beam_contact[c] as usize;
+        let (a, b) = (isl.beam_a[k] as usize, isl.beam_b[k] as usize);
+        let p = (isl.pos[a] + isl.pos[b]) * 0.5;
+        let r = if isl.radius[a] < isl.radius[b] { isl.radius[a] } else { isl.radius[b] };
+        if let Some(s) = terrain.contact_stamp(isl.beam_contact_material[c], p.x, p.y, p.z, r, isl.beam_contact_jn[c]) {
+            stamps.push(s);
+        }
+    }
+    stamps
 }
 
 /// The order tasks are started in. Results never depend on it; only the tests change it.

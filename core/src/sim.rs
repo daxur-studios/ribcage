@@ -34,6 +34,8 @@ pub struct StepStats {
     pub contacts: u32,
     /// Beam-midpoint ground contacts found this step (phase 3.3), counted the same way.
     pub beam_contacts: u32,
+    /// Requests to lower the deform grid made this step, over all solved islands (phase 8.2).
+    pub stamp_requests: u32,
 }
 
 /// Same as [`step`] with an explicit substep rule, and a report. `SubstepRule::DEFAULT` is
@@ -99,12 +101,15 @@ fn step_inner(world: &mut World, choice: Choice) -> StepStats {
         };
         run_tasks(&mut islands, &shared, world.threads, world.task_order)
     };
-    // The merge: one thread, island order, whatever order the tasks finished in.
+    // The merge (phase 8.2): one thread, island order, whatever order the tasks finished in. Per
+    // island: copy back, events, contact impulses into the estimate, its stamp requests queued.
     let mut stats = StepStats::default();
+    let mut stamps = Vec::new();
     for (isl, out) in islands.iter().zip(outs) {
         if !out.solved {
             continue;
         }
+        copy_back(world, isl);
         world.clamped_nodes += out.clamped;
         if out.frozen {
             for (p, &i) in isl.node_world.iter().enumerate() {
@@ -116,25 +121,30 @@ fn step_inner(world: &mut World, choice: Choice) -> StepStats {
         world
             .events
             .extend(out.events.into_iter().map(|e| Event { step: done, ..e }));
+        for (p, &j) in isl.contact_impulse.iter().enumerate() {
+            let i = isl.node_world[p] as usize;
+            world.est.contact[i] = world.est.contact[i] + j;
+        }
         stats.islands += 1;
         stats.max_substeps = stats.max_substeps.max(out.substeps);
         stats.beam_solves += out.substeps as u64 * isl.beam_a.len() as u64;
         stats.contacts += out.contacts;
         stats.beam_contacts += out.beam_contacts;
+        stats.stamp_requests += out.stamps.len() as u32;
+        stamps.extend(out.stamps);
     }
-    for isl in islands.iter().filter(|isl| !isl.skipped) {
-        copy_back(world, isl);
-        for (p, &j) in isl.contact_impulse.iter().enumerate() {
-            let i = isl.node_world[p] as usize;
-            world.est.contact[i] = world.est.contact[i] + j;
+    #[cfg(debug_assertions)]
+    check_stamps_match_world(world, &islands, &stamps);
+    // The deform stamp (phase 7.2): every island's requests at once, in island order; the grid
+    // takes one commutative min per vertex, so the order cannot matter. No-op without a grid.
+    if !stamps.is_empty() {
+        if let Some(t) = world.terrain.as_mut() {
+            t.apply_stamps(&stamps);
         }
     }
     // Breaches (plan 007, phase 7.8): after the break pass has copied its flags back, one event per
     // compartment that opened, in ascending order. No-op without edge beams.
     world.breach_pass(done);
-    // The deform stamp (phase 7.2): after every island has been solved and copied back, one
-    // commutative min over every soft contact's request. No-op without a grid.
-    stamp_ground(world, &islands);
     // Flooding (phase 7.8): after every island, positions as the step ended.
     world.flood_pass(done);
     // Splitting into vessels (phase 5.10): before the estimate and sleeping read the step, so both
@@ -152,23 +162,21 @@ fn step_inner(world: &mut World, choice: Choice) -> StepStats {
     stats
 }
 
-/// Lowers the deformable grid under the soft contacts that pressed above their ground's bearing
-/// this step (plan 007, phase 7.2). Each contact's request comes from its normal impulse over the
-/// step and its place after the solve; the grid takes the lowest request per vertex, so island
-/// order does not matter.
-fn stamp_ground(world: &mut World, islands: &[crate::island::Island]) {
+/// Debug builds only: the requests the tasks made (phase 8.2) are bit for bit the ones phase 7.2
+/// made after copy-back from `world.pos`, so moving them into the task changed nothing.
+#[cfg(debug_assertions)]
+fn check_stamps_match_world(world: &World, islands: &[crate::island::Island], stamps: &[crate::terrain::Stamp]) {
     let Some(terrain) = world.terrain.as_ref() else { return };
     if terrain.grid.is_none() {
         return;
     }
-    let mut stamps = Vec::new();
+    let mut old = Vec::new();
     for isl in islands.iter().filter(|isl| !isl.skipped) {
         for c in 0..isl.contact_node.len() {
             let p = world.pos[isl.node_world[isl.contact_node[c] as usize] as usize];
             let r = isl.radius[isl.contact_node[c] as usize];
-            let jn = isl.contact_jn[c];
-            if let Some(s) = terrain.contact_stamp(isl.contact_material[c], p.x, p.y, p.z, r, jn) {
-                stamps.push(s);
+            if let Some(s) = terrain.contact_stamp(isl.contact_material[c], p.x, p.y, p.z, r, isl.contact_jn[c]) {
+                old.push(s);
             }
         }
         for c in 0..isl.beam_contact.len() {
@@ -177,12 +185,14 @@ fn stamp_ground(world: &mut World, islands: &[crate::island::Island]) {
             let p = (world.pos[isl.node_world[a] as usize] + world.pos[isl.node_world[b] as usize]) * 0.5;
             let r = if isl.radius[a] < isl.radius[b] { isl.radius[a] } else { isl.radius[b] };
             if let Some(s) = terrain.contact_stamp(isl.beam_contact_material[c], p.x, p.y, p.z, r, isl.beam_contact_jn[c]) {
-                stamps.push(s);
+                old.push(s);
             }
         }
     }
-    if let Some(t) = world.terrain.as_mut() {
-        t.apply_stamps(&stamps);
+    let bits = |s: &crate::terrain::Stamp| [s.x, s.z, s.radius, s.target, s.max_depth].map(Real::to_bits);
+    assert_eq!(old.len(), stamps.len(), "the task made a different number of stamp requests");
+    for (o, n) in old.iter().zip(stamps) {
+        assert_eq!(bits(o), bits(n), "a stamp request made in the task differs from the one after copy-back");
     }
 }
 

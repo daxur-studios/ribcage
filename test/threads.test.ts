@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { CommandBatch, COMMAND_BYTES } from "../src/commands.ts";
 import { Core } from "../src/core.ts";
+import { roverFixture } from "../src/ground-scenes.ts";
 import { decodeRecording } from "../src/recording.ts";
 import { SAND } from "../src/surface.ts";
 import { World } from "../src/world.ts";
@@ -110,4 +111,11 @@ test("the 16-hopper scene gives the native hash for every thread count in WebAss
   assert.equal(world.apply(hopperScene()).rejected, 0, "a scene command was rejected");
   for (let s = 0; s < HOPPER_STEPS; s++) world.step();
   assert.equal(world.stateHash, HOPPERS_HASH);
+});
+
+// Phase 8.2. core/tests/threads.rs drives two copies of the milestone 7 rover through one patch of
+// mud from this file; it must stay the rover the ground scenes build.
+test("the rover fixture is the ground scenes' rover", () => {
+  const file = readFileSync(new URL("./fixtures/rover.cmds", import.meta.url));
+  assert.deepEqual(Buffer.from(roverFixture()), file, "run node scripts/rover-fixture.mjs");
 });

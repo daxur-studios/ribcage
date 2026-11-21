@@ -7,6 +7,9 @@
 //! - The 16-hopper scene (16 copies of the rigid hard-landing craft dropped on sand, 16 islands)
 //!   gives one hash over 600 steps for every thread count and order; `test/threads.test.ts`
 //!   checks the WebAssembly build gives the same [`HOPPERS_HASH`].
+//! - Two rovers through one mud patch and two hoppers landing on one sand patch (phase 8.2): two
+//!   islands lower the same grid vertices, and the state and grid hashes are the same everywhere;
+//!   one step's requests from four islands give one grid in all 24 orders.
 //! - The task code takes no world: a compile-time signature check plus a scan of the source of
 //!   the modules a task runs.
 
@@ -138,77 +141,97 @@ fn cmd(kind: u32, a: u32, b: u32, f: &[Real]) -> Command {
     Command { kind, a, b, reserved: 0, f: ff }
 }
 
-/// The scene's commands, built the same way as `hopperScene` in `test/threads.test.ts`: a flat
-/// 65 × 65 ground (0.5 m cells from −16 m), all sand with the deform grid over it, then 16 copies
-/// of the rigid hard-landing craft on a 4 × 4 grid of spots 8 m apart, copy `k` raised
-/// `1 + k/4` m, then air and sleeping once.
-fn hopper_scene() -> Vec<Command> {
-    let rec = read_recording(include_bytes!("../../test/fixtures/hard-landing-rigid.rcrd"));
-    let craft: Vec<&Command> = rec.lists[0].iter().filter(|c| !matches!(c.kind, 7 | 8 | 17 | 19)).collect();
-    let air = rec.lists[0].iter().find(|c| c.kind == 19).expect("the craft has air").clone();
-    let count = |kind| craft.iter().filter(|c| c.kind == kind).count() as u32;
-    let (nodes, segments, elements) = (count(1), count(11), count(20));
-
+/// A flat 65 × 65 ground (0.5 m cells from −16 m, friction 0.8) whose cells take the surface
+/// `material(i, j)` (cell `i` along x, `j` along z; 0 is rock), surface 1 set to `surface`
+/// (kp, cp, friction, bearing, max depth), and the deform grid over all of it.
+fn flat_ground(surface: [Real; 5], material: impl Fn(usize, usize) -> u32) -> Vec<Command> {
     let mut out = vec![cmd(7, 65, 65, &[-16.0, -16.0, 0.5, 0.8])];
-    out.push(cmd(24, 1, 0, &[5.0e6, 2.0e4, 0.55, 50e3, 0.5]));
-    // Every cell sand (id 1): base-8 digits, 16 to a number, 96 to a record.
+    out.push(cmd(24, 1, 0, &surface));
+    // Base-8 digits, 16 to a number, 96 to a record.
     let cells = 64 * 64;
     let mut start = 0;
     while start < cells {
         let n = (cells - start).min(96);
         let mut f = [0.0; 6];
         for k in 0..n {
-            f[k / 16] += (8.0 as Real).powi((k % 16) as i32);
+            let c = start + k;
+            f[k / 16] += material(c % 64, c / 64) as Real * (8.0 as Real).powi((k % 16) as i32);
         }
         out.push(Command { kind: 25, a: start as u32, b: n as u32, reserved: 0, f });
         start += n;
     }
     out.push(cmd(26, 0, 0, &[-16.0, -16.0]));
+    out
+}
 
+const SAND: [Real; 5] = [5.0e6, 2.0e4, 0.55, 50e3, 0.5];
+const MUD: [Real; 5] = [1.0e6, 1.0e5, 0.3, 14e3, 1.0];
+
+/// The rigid hard-landing craft (craft commands of list 0) and its air command.
+fn hopper_craft() -> (Vec<Command>, Command) {
+    let rec = read_recording(include_bytes!("../../test/fixtures/hard-landing-rigid.rcrd"));
+    let craft = rec.lists[0].iter().filter(|c| !matches!(c.kind, 7 | 8 | 17 | 19)).cloned().collect();
+    let air = rec.lists[0].iter().find(|c| c.kind == 19).expect("the craft has air").clone();
+    (craft, air)
+}
+
+/// Copy `k` of the hopper craft, moved by `(x, lift, z)`, its indices after `k` earlier copies.
+fn copy_hopper(out: &mut Vec<Command>, craft: &[Command], k: u32, x: Real, z: Real, lift: Real) {
+    let count = |kind| craft.iter().filter(|c| c.kind == kind).count() as u32;
+    let (nodes, segments, elements) = (count(1), count(11), count(20));
+    let node = |i: u32| if i == NONE { NONE } else { i + k * nodes };
+    let seg = |i: u32| if i == NONE { NONE } else { i + k * segments };
+    let el = |i: u32| i + k * elements;
+    let node_f = |v: Real| if v as u32 == NONE { v } else { (v as u32 + k * nodes) as Real };
+    for c in craft {
+        let mut c = c.clone();
+        match c.kind {
+            1 => {
+                c.f[0] += x;
+                c.f[1] += lift;
+                c.f[2] += z;
+            }
+            2 | 9 => {
+                c.a = node(c.a);
+                c.b = node(c.b);
+            }
+            11 => c.a = seg(c.a),
+            12 => {
+                c.a = node(c.a);
+                c.b = seg(c.b);
+            }
+            13 => {
+                c.a = seg(c.a);
+                c.b = seg(c.b);
+            }
+            20 => {}
+            21 => {
+                c.a = el(c.a);
+                c.b = node(c.b);
+            }
+            22 => {
+                c.a = el(c.a);
+                c.b = node(c.b);
+                for v in &mut c.f[0..3] {
+                    *v = node_f(*v);
+                }
+            }
+            other => panic!("the hopper craft has a command kind {other} this scene does not copy"),
+        }
+        out.push(c);
+    }
+}
+
+/// The scene's commands, built the same way as `hopperScene` in `test/threads.test.ts`: a flat
+/// 65 × 65 ground (0.5 m cells from −16 m), all sand with the deform grid over it, then 16 copies
+/// of the rigid hard-landing craft on a 4 × 4 grid of spots 8 m apart, copy `k` raised
+/// `1 + k/4` m, then air and sleeping once.
+fn hopper_scene() -> Vec<Command> {
+    let (craft, air) = hopper_craft();
+    let mut out = flat_ground(SAND, |_, _| 1);
     for k in 0..16u32 {
         let (x, z) = (HOPPER_SPOTS[(k % 4) as usize], HOPPER_SPOTS[(k / 4) as usize]);
-        let lift = 1.0 + 0.25 * k as Real;
-        let node = |i: u32| if i == NONE { NONE } else { i + k * nodes };
-        let seg = |i: u32| if i == NONE { NONE } else { i + k * segments };
-        let el = |i: u32| i + k * elements;
-        let node_f = |v: Real| if v as u32 == NONE { v } else { (v as u32 + k * nodes) as Real };
-        for c in &craft {
-            let mut c = (*c).clone();
-            match c.kind {
-                1 => {
-                    c.f[0] += x;
-                    c.f[1] += lift;
-                    c.f[2] += z;
-                }
-                2 | 9 => {
-                    c.a = node(c.a);
-                    c.b = node(c.b);
-                }
-                11 => c.a = seg(c.a),
-                12 => {
-                    c.a = node(c.a);
-                    c.b = seg(c.b);
-                }
-                13 => {
-                    c.a = seg(c.a);
-                    c.b = seg(c.b);
-                }
-                20 => {}
-                21 => {
-                    c.a = el(c.a);
-                    c.b = node(c.b);
-                }
-                22 => {
-                    c.a = el(c.a);
-                    c.b = node(c.b);
-                    for v in &mut c.f[0..3] {
-                        *v = node_f(*v);
-                    }
-                }
-                other => panic!("the hopper craft has a command kind {other} this scene does not copy"),
-            }
-            out.push(c);
-        }
+        copy_hopper(&mut out, &craft, k, x, z, 1.0 + 0.25 * k as Real);
     }
     out.push(air);
     out.push(cmd(17, 1, 0, &[]));
@@ -248,6 +271,274 @@ fn sixteen_hoppers_give_one_hash_on_every_thread_count_and_order() {
         assert_eq!(hash, one, "hash differs on {threads} threads, {order:?}");
     }
     assert_eq!(one, HOPPERS_HASH, "the 16-hopper hash moved (it is also checked in WebAssembly)");
+}
+
+// ---- Two islands on one patch (phase 8.2) ----------------------------------------------------
+
+/// The rover of the milestone 7 ground scenes at the origin, compiled with its drive commands
+/// last (`roverFixture` in `src/ground-scenes.ts`; `test/threads.test.ts` checks the file).
+const ROVER: &[u8] = include_bytes!("../../test/fixtures/rover.cmds");
+const ROVER_DRIVE: usize = 4;
+const ROVERS_SETTLE: usize = 120;
+const ROVERS_STEPS: usize = 1020;
+const ROVER_X: Real = -6.0;
+/// The rovers' centres: each one's inner wheels run 0.1 m from z = 0, both nearest the grid's
+/// z = 0 row of vertices, so both islands lower the same vertices.
+const ROVER_Z: [Real; 2] = [0.85, -0.85];
+const HOPPERS2_STEPS: usize = 600;
+/// The second hopper sits so that its foot 2 lands where the first one's foot 0 does.
+const HOPPER2_AT: (Real, Real) = (4.48, 1.86);
+
+/// The two-rover scene's state hash and deform-grid hash, the same on every thread count and order.
+const ROVERS_HASH: (u64, u64) = (0xbe4b_c7a0_7b2a_e558, 0x257f_7e62_c502_cce4);
+/// The two-hopper scene's state hash and deform-grid hash.
+const HOPPERS2_HASH: (u64, u64) = (0xc789_f259_3cf7_9b6a, 0xfb0d_fc7a_2b35_6d5b);
+
+fn rover_records() -> Vec<Command> {
+    assert_eq!(ROVER.len() % COMMAND_BYTES, 0);
+    (0..ROVER.len() / COMMAND_BYTES).map(|i| command_at(&ROVER[i * COMMAND_BYTES..])).collect()
+}
+
+/// Copy `k` of the rover, moved by `(x, z)`, its indices after `k` earlier copies; the setup and
+/// the drive commands apart.
+fn copy_rover(k: u32, x: Real, z: Real) -> (Vec<Command>, Vec<Command>) {
+    let all = rover_records();
+    let count = |kind| all.iter().filter(|c| c.kind == kind).count() as u32;
+    let (nodes, segments, joints) = (count(1), count(11), count(15));
+    let node = |i: u32| i + k * nodes;
+    let seg = |i: u32| if i == NONE { NONE } else { i + k * segments };
+    let mut out = Vec::new();
+    for c in &all {
+        let mut c = c.clone();
+        match c.kind {
+            1 => {
+                c.f[0] += x;
+                c.f[2] += z;
+            }
+            2 => {
+                c.a = node(c.a);
+                c.b = node(c.b);
+            }
+            11 => c.a = seg(c.a),
+            12 => {
+                c.a = node(c.a);
+                c.b = seg(c.b);
+            }
+            13 => {
+                c.a = seg(c.a);
+                c.b = seg(c.b);
+            }
+            15 => {
+                c.a = node(c.a);
+                c.b = node(c.b);
+                for v in &mut c.f[0..4] {
+                    *v = node(*v as u32) as Real;
+                }
+            }
+            16 => c.a += k * joints,
+            other => panic!("the rover has a command kind {other} this scene does not copy"),
+        }
+        out.push(c);
+    }
+    let drive = out.split_off(out.len() - ROVER_DRIVE);
+    assert!(drive.iter().all(|c| c.kind == 16), "the rover's last commands should be its drive");
+    (out, drive)
+}
+
+/// Rock with one 6 m × 8 m patch of mud around the origin (cells whose centre is within
+/// |x| ≤ 3 m, |z| ≤ 4 m).
+fn mud_patch() -> Vec<Command> {
+    let centre = |i: usize| -16.0 + 0.5 * (i as Real + 0.5);
+    flat_ground(MUD, |i, j| (centre(i).abs() <= 3.0 && centre(j).abs() <= 4.0) as u32)
+}
+
+/// Two rovers side by side from x = −6 m, settled, then driven through the mud.
+fn rovers_scene(which: &[u32]) -> (Vec<Command>, Vec<Command>) {
+    let mut setup = mud_patch();
+    let mut drive = Vec::new();
+    for (n, &k) in which.iter().enumerate() {
+        let (s, d) = copy_rover(n as u32, ROVER_X, ROVER_Z[k as usize]);
+        setup.extend(s);
+        drive.extend(d);
+    }
+    (setup, drive)
+}
+
+/// Two hoppers dropped on sand, one foot each on one spot: the first from 1 m, the second from 1.5 m.
+fn hoppers2_scene(which: &[u32]) -> Vec<Command> {
+    let (craft, air) = hopper_craft();
+    let mut out = flat_ground(SAND, |_, _| 1);
+    let spots = [(0.0, 0.0, 1.0), (HOPPER2_AT.0, HOPPER2_AT.1, 1.5)];
+    for (n, &k) in which.iter().enumerate() {
+        let (x, z, lift) = spots[k as usize];
+        copy_hopper(&mut out, &craft, n as u32, x, z, lift);
+    }
+    out.push(air);
+    out.push(cmd(17, 1, 0, &[]));
+    out
+}
+
+/// FNV-1a over the deform grid's height bits.
+fn grid_hash(world: &World) -> u64 {
+    let grid = world.terrain.as_ref().and_then(|t| t.grid.as_ref()).expect("the scene has a deform grid");
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for v in &grid.heights {
+        for b in v.to_bits().to_le_bytes() {
+            h = (h ^ b as u64).wrapping_mul(0x100_0000_01b3);
+        }
+    }
+    h
+}
+
+struct Run {
+    state: u64,
+    grid: u64,
+    /// The grid vertices lowered from where they began.
+    dented: Vec<usize>,
+    /// Requests to lower the grid over the run.
+    stamps: u32,
+    max_islands: u32,
+}
+
+/// Runs a scene: `setup` at the start, `drive` before step `settle`, `steps` steps in all.
+fn run_scene(setup: &[Command], drive: &[Command], settle: usize, steps: usize, threads: u32, order: TaskOrder) -> Run {
+    let mut world = World::new();
+    world.threads = threads;
+    world.task_order = order;
+    let mut results = Vec::new();
+    apply_commands(&mut world, setup, &mut results);
+    assert!(results.iter().all(|&r| r != beam_core::command::REJECTED), "a scene command was rejected");
+    let before = world.terrain.as_ref().unwrap().grid.as_ref().unwrap().heights.clone();
+    let (mut stamps, mut max_islands) = (0, 0);
+    for s in 0..steps {
+        if s == settle {
+            results.clear();
+            apply_commands(&mut world, drive, &mut results);
+            assert!(results.iter().all(|&r| r != beam_core::command::REJECTED), "a drive command was rejected");
+        }
+        let stats = beam_core::sim::step_with_rule(&mut world, beam_core::solver::SubstepRule::DEFAULT);
+        stamps += stats.stamp_requests;
+        max_islands = max_islands.max(stats.islands);
+    }
+    let after = &world.terrain.as_ref().unwrap().grid.as_ref().unwrap().heights;
+    let dented = (0..before.len()).filter(|&v| after[v] < before[v]).collect();
+    Run { state: state_hash(&world), grid: grid_hash(&world), dented, stamps, max_islands }
+}
+
+/// Runs a scene with both crafts on one thread forward and on every configuration, side by side,
+/// and with each craft alone; checks one state and grid hash everywhere and that the two crafts
+/// lower some of the same vertices.
+fn check_shared_patch<F>(name: &str, scene: F, settle: usize, steps: usize, pinned: (u64, u64))
+where
+    F: Fn(&[u32]) -> (Vec<Command>, Vec<Command>) + Sync,
+{
+    let mut runs = vec![(1, TaskOrder::Forward)];
+    runs.extend(CONFIGS);
+    let scene = &scene;
+    let (both, solo): (Vec<Run>, Vec<Run>) = std::thread::scope(|s| {
+        let both: Vec<_> = runs
+            .iter()
+            .map(|&(t, o)| {
+                s.spawn(move || {
+                    let (setup, drive) = scene(&[0, 1]);
+                    run_scene(&setup, &drive, settle, steps, t, o)
+                })
+            })
+            .collect();
+        let solo: Vec<_> = [0u32, 1]
+            .iter()
+            .map(|&k| {
+                s.spawn(move || {
+                    let (setup, drive) = scene(&[k]);
+                    run_scene(&setup, &drive, settle, steps, 1, TaskOrder::Forward)
+                })
+            })
+            .collect();
+        (
+            both.into_iter().map(|h| h.join().expect("a run panicked")).collect(),
+            solo.into_iter().map(|h| h.join().expect("a run panicked")).collect(),
+        )
+    });
+    let one = &both[0];
+    let shared = solo[0].dented.iter().filter(|v| solo[1].dented.contains(v)).count();
+    println!(
+        "{name}: state {:016x}, grid {:016x}, {} stamp requests, up to {} islands, {} vertices lowered ({}, {} alone, {} by both alone)",
+        one.state,
+        one.grid,
+        one.stamps,
+        one.max_islands,
+        one.dented.len(),
+        solo[0].dented.len(),
+        solo[1].dented.len(),
+        shared
+    );
+    assert!(one.max_islands >= 2, "{name}: the crafts should be separate islands");
+    assert!(one.stamps > 0, "{name}: the crafts should ask to lower the grid");
+    assert!(shared > 0, "{name}: the two crafts should lower some of the same vertices");
+    for (&(threads, order), run) in runs.iter().zip(&both) {
+        assert_eq!((run.state, run.grid), (one.state, one.grid), "{name}: differs on {threads} threads, {order:?}");
+    }
+    assert_eq!((one.state, one.grid), pinned, "{name}: the state or grid hash moved");
+}
+
+#[test]
+fn two_rovers_through_one_mud_patch_give_one_grid_on_every_thread_count_and_order() {
+    check_shared_patch("two rovers", rovers_scene, ROVERS_SETTLE, ROVERS_STEPS, ROVERS_HASH);
+}
+
+#[test]
+fn two_hoppers_on_one_sand_patch_give_one_grid_on_every_thread_count_and_order() {
+    check_shared_patch("two hoppers", |w| (hoppers2_scene(w), Vec::new()), usize::MAX, HOPPERS2_STEPS, HOPPERS2_HASH);
+}
+
+/// One step's requests from four islands, overlapping on shared vertices (wide and narrow
+/// footprints, a footprint between vertices, a target past the sink limit, a target past the
+/// depth floor, equal targets), applied as one list in all 24 orders of the islands: one grid.
+#[test]
+fn four_islands_requests_in_all_24_orders_give_one_grid() {
+    use beam_core::terrain::{Stamp, Terrain};
+    let st = |x, z, radius, target, max_depth| Stamp { x, z, radius, target, max_depth };
+    let islands: [Vec<Stamp>; 4] = [
+        vec![st(0.0, 0.0, 0.4, -0.03, 0.5), st(0.5, 0.0, 0.3, -0.2, 0.5)],
+        vec![st(0.1, 0.05, 0.3, -0.02, 0.5), st(0.13, 0.12, 0.05, -0.04, 0.5), st(0.5, 0.0, 0.05, -0.2, 0.5)],
+        vec![st(-0.25, 0.0, 0.6, -0.01, 1.0), st(0.0, 0.25, 0.25, -0.03, 0.5)],
+        vec![st(0.25, 0.25, 0.4, -0.9, 0.3), st(0.0, 0.0, 0.25, -0.03, 0.5), st(-0.5, -0.5, 0.2, -0.045, 0.5)],
+    ];
+    let mut ground = Terrain::flat(65, 65, -16.0, -16.0, 0.5, 0.8);
+    ground.set_grid(-16.0, -16.0);
+    let apply = |perm: &[usize; 4]| {
+        let mut t = ground.clone();
+        let list: Vec<Stamp> = perm.iter().flat_map(|&i| islands[i].iter().copied()).collect();
+        t.apply_stamps(&list);
+        t.grid.expect("the grid stays").heights
+    };
+    // Heap's algorithm: every one of the 24 orders once.
+    let mut perm = [0usize, 1, 2, 3];
+    let mut grids = vec![apply(&perm)];
+    let mut c = [0usize; 4];
+    let mut i = 0;
+    while i < 4 {
+        if c[i] < i {
+            if i % 2 == 0 {
+                perm.swap(0, i);
+            } else {
+                perm.swap(c[i], i);
+            }
+            grids.push(apply(&perm));
+            c[i] += 1;
+            i = 0;
+        } else {
+            c[i] = 0;
+            i += 1;
+        }
+    }
+    assert_eq!(grids.len(), 24);
+    let flat = &ground.grid.as_ref().unwrap().heights;
+    let lowered = (0..flat.len()).filter(|&v| grids[0][v] < flat[v]).count();
+    assert!(lowered >= 10, "the requests should lower many vertices, lowered {lowered}");
+    for g in &grids {
+        assert!(g.iter().zip(&grids[0]).all(|(a, b)| a.to_bits() == b.to_bits()), "an order gave a different grid");
+    }
 }
 
 // ---- The task takes no world ------------------------------------------------------------------
