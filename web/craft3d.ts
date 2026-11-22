@@ -1102,6 +1102,7 @@ async function main(): Promise<void> {
   if (params.get('sleep') === '0') sleepBox.checked = false;
   if (params.get('view') === 'state') stateBox.checked = true;
   if (params.get('arrows') === '1') arrowsBox.checked = true;
+  if (params.get('contacts') === '1') contactsBox.checked = true;
   syncLegend();
   const speedParam = Number(params.get('drop'));
   if (speedParam > 0) dropSpeed = speedParam;
