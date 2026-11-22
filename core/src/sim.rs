@@ -567,6 +567,14 @@ fn physics_hash_state(world: &World) -> u64 {
         mix_real(&mut h, mu);
         mix_real(&mut h, recovery);
     }
+    // Ghosted vessel pairs (phase 8.7), only while there are any.
+    if !world.collide.ghosts.is_empty() {
+        mix(&mut h, world.collide.ghosts.len() as u64);
+        for &(a, b) in &world.collide.ghosts {
+            mix(&mut h, a as u64);
+            mix(&mut h, b as u64);
+        }
+    }
     // Aero elements (phase 6.2), only once one exists.
     let el = &world.aero_el;
     if !el.kind.is_empty() {

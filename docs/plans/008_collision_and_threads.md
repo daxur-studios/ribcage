@@ -63,7 +63,7 @@ Once per 60 Hz step, after commands and before islands are built, on one thread 
 - **A push-only distance constraint through `solve_distance`'s maths** (rule 6), with `Endpoint::Node`, `Endpoint::Point` or `Endpoint::Riding` on each side. The pair's features, the parameter along each beam and the normal are fixed for the step; the depth is re-measured each substep from current positions along the fixed normal. A push only: a separating pair gets no pull.
 - **Friction:** after the push, sideways slip at the contact during the substep is cancelled up to `μ` times the push, the same function as ground friction (`ground_friction`) with a moving second end. One craft-on-craft coefficient, `μ = 0.5` **[assumption]**, a world setting.
 - **No bounce.** Craft are structures; restitution zero.
-- **Recovery speed cap 2 m/s** **[assumption, checked in 8.7]**: overlap present at the step's start is removed no faster than 2 m/s · h per substep, split from the velocity as the rock contact already does, so old overlap never becomes speed.
+- **Recovery speed cap 2 m/s** **[checked in 8.7: kept]**: overlap present at the step's start is removed no faster than 2 m/s · h per substep, split from the velocity as the rock contact already does, so old overlap never becomes speed.
 - **Rigid against rigid only.** Craft contacts are hard (compliance zero) whatever ground the craft stand on. **Who takes the load in a stack on soft ground:** the upper craft pushes on the lower through a hard contact, the lower one on the ground through its compliant one; only ground contacts stamp the grid, so the dent comes from the node that touches the ground, never through the upper craft. **[decision]**
 - **Solve order inside a substep:** beams, joints, ground contacts (as today), then craft contacts in sorted pair order. One pass per substep (the small-steps form); 8.8 adds a second contact pass only if the resting test fails.
 - **Waking:** a contact pair touching a sleeping segment wakes it and its neighbours before islands are built, through the existing wake path, with the momentum checks of 5.8.
@@ -76,7 +76,7 @@ Once per 60 Hz step, after commands and before islands are built, on one thread 
 
 ### Spawning and docking
 
-- **Spawn overlapping:** no special code. The recovery cap separates the overlap over several steps; 8.7 measures it.
+- **Spawn overlapping:** ~~no special code~~ **[changed in 8.7]** two vessels that first meet already overlapping deeper than one step's recovery (`recovery · Δt`, 3.3 cm at 2 m/s) are *ghosted*: their pairs are dropped (no contact, no island join) and each step the two are moved apart level, across gravity, by `recovery · Δt` in all, split inversely to mass, positions only, until no pair of theirs overlaps. Local contacts lock crossed hollow walls and yield beams (ER 008, phase 8.7). Shallower spawned overlap is left to the contacts.
 - **Docking is a command.** New `CMD_DOCK` (ring A nodes, ring B nodes): beams between matched ring nodes with each new beam's rest length set to its current length, so a weld starts with no stored force; the two vessels become one at the next vessel check. Undocking is `CMD_BREAK_BEAM` on those beams (exists).
 
 ### Water on colliding craft
@@ -157,7 +157,7 @@ Roadmap checks (a quarter of the milestone each): "two craft collide and damage 
   Done when: touching craft are solved together and apart craft are not, on any thread count.
   Demo: skip.
 
-- [ ] **8.7 Spawning and docking without explosions.** Build with: **Opus** (the recovery cap's number and the weld at rest).
+- [x] **8.7 Spawning and docking without explosions.** Build with: **Opus** (the recovery cap's number and the weld at rest).
   `CMD_DOCK` with rest lengths at current length; the vessel check after a dock; the recovery cap measured. Scenes: a tank spawned half inside another; a pod spawned inside a tank; two tanks docked ring to ring while drifting at 0.3 m/s relative; a docked pair undocked. ABI 24. Ticks the roadmap check "docked or spawned parts never explode apart".
   **Test:** a spawned overlap separates with relative speed never above the cap plus gravity's share (stated), no yield, no clamp, no freeze; the deepest overlap tried (a pod fully inside a tank) still separates without flinging (stated time); a fresh dock carries zero beam force on its first step (to rounding) and the docked pair keeps momentum; undocking adds no energy; the cap at 1, 2 and 4 m/s is measured for separation time and the 2 m/s choice confirmed or changed and logged; deterministic hash; the goldens replay.
   Done when: nothing spawned or docked is ever thrown apart.
@@ -207,6 +207,7 @@ Roadmap checks (a quarter of the milestone each): "two craft collide and damage 
 - A docking port part with alignment and soft capture; undocking impulse.
 - Sleeping provably barely loaded segments in flight (ER 007's open note), if B3 needs it.
 - Per-material craft friction and contact compliance (rubber tyres against metal).
+- A per-node recovery cap: the cap is per contact, so a node in many contacts (a 2 cm spawned overlap lists 137) drains it many times and the pair pops apart at the cap rather than at the overlap's own pace (ER 008, phase 8.7).
 
 ## Not in this milestone
 
@@ -217,7 +218,7 @@ Roadmap checks (a quarter of the milestone each): "two craft collide and damage 
 ## Open questions
 
 - [ ] Is the probe diameter (0.10 m) the right smallest thing that must never pass through a craft, or should wreck pieces be smaller (8.3 and 8.9 measure what it costs in surface radii)?
-- [ ] Is 2 m/s the right recovery cap (8.7 measures 1, 2 and 4 m/s)?
+- [x] Is 2 m/s the right recovery cap (8.7 measures 1, 2 and 4 m/s)? Kept: a half-inside tank clears in 0.97, 0.50 and 0.27 s at 1, 2 and 4 m/s with no yield at any; 2 m/s is half a second for the worst spawn and below a gentle walking pace (ER 008, phase 8.7).
 - [ ] Does one pass per substep hold a three-high stack without creep (8.8)?
 - [ ] Is copying islands to workers cheap enough, or is shared memory needed (8.11)?
 - [x] The performance budget is set above (half a 60 Hz frame for the core, B3 at 6 ms on 4 threads, development machine as the target) as a decision against the stated goals, not an owner question.

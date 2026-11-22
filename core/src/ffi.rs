@@ -72,7 +72,12 @@ use crate::world::{BeamSpec, World};
 /// touches (wake reason 10), adds the event `EVENT_CONTACT_BEGAN` (kind 9) and removes the
 /// test-only `rc_set_test_join`. A recording with collide flags can now end on another hash (its
 /// craft meet); one without them replays unchanged.
-pub const ABI_VERSION: u32 = 23;
+/// 24 adds `CMD_DOCK` (kind 34, phase 8.7): a beam whose rest length is the pair's current
+/// distance, and ghosting: two collide-flagged vessels that first meet already overlapping deeper
+/// than one step's recovery are moved apart, positions only, with a hash section that exists only
+/// while a pair is ghosted. A list with collide flags whose craft spawn deep inside each other can
+/// now end on another hash; every other older recording replays unchanged.
+pub const ABI_VERSION: u32 = 24;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

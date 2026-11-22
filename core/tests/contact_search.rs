@@ -365,6 +365,9 @@ fn the_step_lists_the_pairs_and_counts_them() {
         let order: Vec<usize> = (0..crafts.len()).collect();
         let (mut probe, _) = spawn(&crafts, &order);
         let (mut w, _) = spawn(&crafts, &order);
+        // Random craft spawn deep inside each other, which phase 8.7 ghosts (their pairs leave the
+        // list); a recovery cap no overlap here is deeper than one step of keeps every pair listed.
+        w.collide.contact = Some((0.5, 1.0e6));
         probe.find_craft_pairs();
         let stats = step_with_rule(&mut w, SubstepRule::DEFAULT);
         assert_eq!(stats.craft_pairs as usize, probe.craft_pairs().len());

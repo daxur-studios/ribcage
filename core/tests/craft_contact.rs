@@ -489,8 +489,9 @@ fn joined_island_takes_the_larger_substep_count() {
         w.add_beam(a, b, BeamSpec { rest, compliance, ..STIFF });
         (a, b)
     };
-    // (x, inverse mass, compliance): stiff and light, soft and heavy.
-    let crafts: [(Real, Real, Real); 2] = [(0.0, 10.0, 1e-8), (0.35, 0.1, 1e-4)];
+    // (x, inverse mass, compliance): stiff and light, soft and heavy, 2 cm into each other (under
+    // one step's recovery, so a contact and not a ghost, phase 8.7).
+    let crafts: [(Real, Real, Real); 2] = [(0.0, 10.0, 1e-8), (0.38, 0.1, 1e-4)];
     let first = |which: &[usize]| -> StepStatsLite {
         let mut w = joined();
         let mut ids = Vec::new();

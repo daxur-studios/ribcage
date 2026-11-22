@@ -36,6 +36,12 @@
 //! contact of that island ([`crate::island::build_islands`]), solved after the ground contacts in
 //! every substep ([`crate::solver::push_craft_contact`]). The friction coefficient and the
 //! recovery cap are [`Collide::contact`] (`CMD_SET_CONTACT`), hashed only once sent.
+//!
+//! **Spawned overlap (8.7).** Two vessels whose first listed pairs already overlap deeper than
+//! one step's recovery are *ghosted*: their pairs are dropped, and each step the two are moved
+//! apart as wholes by the recovery cap times the step, positions only, until no pair of theirs
+//! overlaps. Local contacts cannot do it: crossed hollow walls lock, and pushing them squeezes the
+//! wall between features on both sides until beams yield (ER 008 phase 8.7).
 
 use crate::contact::CONTACT_SKIN;
 use crate::event::{Event, EVENT_CONTACT_BEGAN};
@@ -110,6 +116,9 @@ pub struct Collide {
     /// one listed pair at the last search, ascending (phase 8.6): a pair missing from it is a
     /// new touch, for [`crate::event::EVENT_CONTACT_BEGAN`] and the craft contact wake.
     pub touching: Vec<(u32, u32)>,
+    /// Ghosted vessel pairs (phase 8.7), each as its two vessels' lowest live nodes when it began,
+    /// ascending; hashed while non-empty. See [`World::ghost_pass`].
+    pub ghosts: Vec<(u32, u32)>,
 }
 
 /// One pair of surface features from different vessels that may touch this step, solved as a craft
@@ -819,8 +828,10 @@ impl World {
         };
         let mut now: Vec<(u32, u32)> = self.collide.pairs.iter().map(|p| vessels(self, p)).collect();
         let fresh: Vec<bool> = now.iter().map(|v| self.collide.touching.binary_search(v).is_err()).collect();
+        let keyed = now.clone();
         now.sort_unstable();
         now.dedup();
+        self.ghost_pass(&keyed, &fresh);
         self.sleep_wake_crafts(&fresh, step);
         for &(lo, hi) in &now {
             if self.collide.touching.binary_search(&(lo, hi)).is_err() {
@@ -829,4 +840,141 @@ impl World {
         }
         self.collide.touching = now;
     }
+
+    /// The ghost pass (phase 8.7), inside [`World::craft_touch_pass`]: `keyed[p]` is listed pair
+    /// `p`'s vessel pair and `fresh[p]` whether that vessel pair was not touching at the last
+    /// search. A vessel pair new this search with a pair deeper than one step's recovery
+    /// (`recovery · Δt`) becomes a ghost: overlap like that is never reached by motion, which the
+    /// search's margin lists before it touches, but by a spawn (or a split inside an overlap). A
+    /// ghost ends at the first search where none of its pairs overlaps, or when its two nodes are
+    /// in one vessel or either is gone. Ghosted pairs leave the list (no contact, no island
+    /// join); then each ghost moves its two vessels apart level, across gravity (see
+    /// [`ghost_direction`]), by `recovery · Δt` in all, split
+    /// inversely to mass, a vessel with a pinned node not moving. Only positions move (nodes,
+    /// body centres and their predicted centres), so no speed is added and the step's friction
+    /// sees no slip.
+    fn ghost_pass(&mut self, keyed: &[(u32, u32)], fresh: &[bool]) {
+        if self.collide.ghosts.is_empty() && !fresh.iter().any(|&f| f) {
+            return;
+        }
+        let (_, recovery) = self.collide.contact_settings();
+        let deep = recovery * STEP_SECONDS;
+        let lowest = |w: &World, v: u32| (0..w.node_count()).find(|&i| w.node_alive(i) && w.node_vessel(i) == v);
+        // Ghosts kept: still two vessels, and some pair of theirs overlaps.
+        let mut ghosts: Vec<((u32, u32), (u32, u32))> = Vec::new();
+        for &(ra, rb) in &self.collide.ghosts {
+            if !self.node_alive(ra) || !self.node_alive(rb) {
+                continue;
+            }
+            let (va, vb) = (self.node_vessel(ra), self.node_vessel(rb));
+            if va == vb || va == NO_VESSEL || vb == NO_VESSEL {
+                continue;
+            }
+            let key = (va.min(vb), va.max(vb));
+            if self.collide.pairs.iter().zip(keyed).any(|(p, &k)| k == key && p.gap < 0.0) {
+                ghosts.push((key, (ra, rb)));
+            }
+        }
+        // New ghosts.
+        for (p, pair) in self.collide.pairs.iter().enumerate() {
+            let key = keyed[p];
+            if fresh[p] && pair.gap < -deep && !ghosts.iter().any(|g| g.0 == key) {
+                if let (Some(ra), Some(rb)) = (lowest(self, key.0), lowest(self, key.1)) {
+                    ghosts.push((key, (ra, rb)));
+                }
+            }
+        }
+        ghosts.sort_unstable_by_key(|g| g.1);
+        self.collide.ghosts = ghosts.iter().map(|g| g.1).collect();
+        if ghosts.is_empty() {
+            return;
+        }
+        let pairs = core::mem::take(&mut self.collide.pairs);
+        self.collide.pairs =
+            pairs.into_iter().zip(keyed).filter(|(_, k)| !ghosts.iter().any(|g| g.0 == **k)).map(|(p, _)| p).collect();
+        for &(_, (ra, rb)) in &ghosts {
+            let (va, vb) = (self.node_vessel(ra), self.node_vessel(rb));
+            let (ca, ma, pa) = self.vessel_centre(va);
+            let (cb, mb, pb) = self.vessel_centre(vb);
+            let dir = ghost_direction(ca, cb);
+            let (sa, sb) = match (pa, pb) {
+                (true, true) => continue,
+                (true, false) => (0.0, deep),
+                (false, true) => (deep, 0.0),
+                (false, false) => (deep * mb / (ma + mb), deep * ma / (ma + mb)),
+            };
+            self.shift_vessel(va, dir * -sa);
+            self.shift_vessel(vb, dir * sb);
+        }
+    }
+
+    /// A vessel's centre of mass and mass over its live massive nodes, and whether any live node
+    /// of it is pinned.
+    fn vessel_centre(&self, v: u32) -> (Vec3, Real, bool) {
+        let (mut c, mut m, mut pinned) = (Vec3::ZERO, 0.0 as Real, false);
+        for i in 0..self.node_count() {
+            let u = i as usize;
+            if !self.node_alive(i) || self.node_vessel(i) != v {
+                continue;
+            }
+            if self.node_flags[u] & NODE_PINNED != 0 {
+                pinned = true;
+            }
+            if self.inv_mass[u] != 0.0 {
+                let mi = 1.0 / self.inv_mass[u];
+                m += mi;
+                c = c + self.pos[u] * mi;
+            }
+        }
+        (if m > 0.0 { c * (1.0 / m) } else { c }, m, pinned)
+    }
+
+    /// Moves every live node of vessel `v`, and each body they ride (once), by `by`: position
+    /// only, velocities untouched.
+    fn shift_vessel(&mut self, v: u32, by: Vec3) {
+        let mut bodies: Vec<u32> = Vec::new();
+        for i in 0..self.node_count() {
+            let u = i as usize;
+            if !self.node_alive(i) || self.node_vessel(i) != v {
+                continue;
+            }
+            self.pos[u] = self.pos[u] + by;
+            let s = self.node_body[u];
+            if s != crate::body::NO_BODY {
+                bodies.push(s);
+            }
+        }
+        bodies.sort_unstable();
+        bodies.dedup();
+        for s in bodies {
+            let u = s as usize;
+            self.body_centre[u] = self.body_centre[u] + by;
+            self.body_prev_centre[u] = self.body_prev_centre[u] + by;
+        }
+    }
+}
+
+/// The ghost's direction (phase 8.7), from centre `ca` towards `cb`: the line between them less
+/// its part along gravity there, unit length; when that is under a millimetre (one centre above
+/// the other), the x axis less its part along gravity (z if x is along gravity). Never along
+/// gravity: a vessel lifted by position alone keeps falling at the speed gravity gives it each
+/// step and stalls, and one pressed down meets the ground's own recovery, so a vertical ghost
+/// would not separate. Without gravity, the plain line (x when the centres coincide).
+pub fn ghost_direction(ca: Vec3, cb: Vec3) -> Vec3 {
+    let g = crate::sim::gravity_at((ca + cb) * 0.5);
+    let gl = g.length();
+    let flat = |v: Vec3| if gl > 0.0 { let u = g * (1.0 / gl); v - u * u.dot(v) } else { v };
+    let d = flat(cb - ca);
+    let len = d.length();
+    if len > 1.0e-3 {
+        return d / len;
+    }
+    for axis in [Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 1.0)] {
+        let e = flat(axis);
+        let l = e.length();
+        if l > 0.5 {
+            return e / l;
+        }
+    }
+    Vec3::new(1.0, 0.0, 0.0)
 }

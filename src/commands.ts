@@ -61,6 +61,8 @@ export const CMD_ADD_COMPARTMENT = 31;
 export const CMD_SET_COLLIDE = 32;
 /** Adds a coarse capsule. See `CommandBatch.addCoarseShape`. */
 export const CMD_ADD_COARSE_SHAPE = 33;
+/** Docks one node pair with a beam at its current length. See `CommandBatch.dock`. */
+export const CMD_DOCK = 34;
 /** Sets the craft contact friction and recovery cap. See `CommandBatch.setContact`. */
 export const CMD_SET_CONTACT = 35;
 /** Slots one `CMD_SET_COLLIDE` record carries (six numbers of 24 bits). */
@@ -422,6 +424,16 @@ export class CommandBatch {
    */
   setContact(friction: number, recovery: number): number {
     return this.#push(CMD_SET_CONTACT, 0, 0, [friction, recovery]);
+  }
+
+  /**
+   * Docks node `a` to node `b` (ABI 24, phase 8.7): a beam whose rest length is the pair's current
+   * distance, so it carries no force when made. A dock is one record per matched ring pair; the
+   * coming step merges the two vessels. Undock with `breakBeam` on the returned beams. Result: the
+   * beam's index.
+   */
+  dock(a: number, b: number, compliance: number, damping: number, yieldStrain: number, breakStrain: number): number {
+    return this.#push(CMD_DOCK, a, b, [compliance, damping, yieldStrain, breakStrain]);
   }
 
   /** Adds a compartment of rest volume `volume` (m3, above zero). The result is its index. */

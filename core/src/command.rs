@@ -175,9 +175,16 @@ pub const CMD_SET_COLLIDE: u32 = 32;
 pub const CMD_ADD_COARSE_SHAPE: u32 = 33;
 /// Sets the craft contact settings (ABI 22, phase 8.5): `f[0]` = the friction coefficient between
 /// craft (finite, zero or more), `f[1]` = the recovery cap, the fastest a contact drains overlap,
-/// m/s (finite, above zero). Until sent, 0.5 and 2 m/s. Kind 34 is kept for docking (8.7).
-/// Result: 1.
+/// m/s (finite, above zero). Until sent, 0.5 and 2 m/s. Result: 1.
 pub const CMD_SET_CONTACT: u32 = 35;
+/// Docks one node pair (ABI 24, phase 8.7): `a` = a node of the first ring, `b` = its partner on
+/// the second, `f[0..4]` = compliance, damping, yield strain and break strain as for
+/// `CMD_ADD_BEAM` (`f[4]`, `f[5]` unused). The beam's rest length is the pair's current distance,
+/// so it carries no force when it is made; a dock is one record per pair, the records of one batch
+/// together. The coming step checks the vessels (two docked craft become one). Undock with
+/// `CMD_BREAK_BEAM` on the returned beams. Rejected, and nothing changed, when a node is dead, the
+/// two are one node or sit at one point, or a number is out of range. Result: the beam's index.
+pub const CMD_DOCK: u32 = 34;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -570,6 +577,39 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 return REJECTED;
             }
             w.add_coarse_shape(c.a, c.b, radius, part as u32).unwrap_or(REJECTED)
+        }
+        CMD_DOCK => {
+            let [compliance, damping, yield_strain, break_strain, ..] = c.f;
+            if !node_ok(w, c.a)
+                || !node_ok(w, c.b)
+                || c.a == c.b
+                || !finite(&c.f[0..4])
+                || compliance < 0.0
+                || damping < 0.0
+                || yield_strain < 0.0
+                || break_strain <= 0.0
+            {
+                return REJECTED;
+            }
+            let rest = (w.pos[c.b as usize] - w.pos[c.a as usize]).length();
+            if !(rest > 0.0) {
+                return REJECTED;
+            }
+            let k = w
+                .add_beam(
+                    c.a,
+                    c.b,
+                    BeamSpec {
+                        rest,
+                        compliance,
+                        damping,
+                        yield_strain,
+                        break_strain,
+                    },
+                )
+                .index;
+            w.vessel_structure_changed();
+            k
         }
         CMD_SET_CONTACT => {
             let [mu, recovery, ..] = c.f;
