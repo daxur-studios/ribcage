@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ribcage threads</title>
+<style>
+  :root { --bg:#0e1116; --fg:#e6e9ef; --dim:#8a93a3; --font:ui-monospace,Consolas,monospace; }
+  @media (prefers-color-scheme: light) { :root { --bg:#fafbfc; --fg:#1b1f24; --dim:#5b6472; } }
+  body { margin:0; padding:12px 16px; background:var(--bg); color:var(--fg); font:13px/1.45 var(--font); }
+  h1 { font-size:15px; margin:0 0 4px; }
+  p { color:var(--dim); margin:0 0 10px; }
+  pre { white-space:pre-wrap; overflow-wrap:anywhere; margin:0; }
+</style>
+</head>
+<body>
+<h1>Islands on worker threads (plan 008, phase 8.11)</h1>
+<p>Each scene runs with the simulation in a worker and 0, 1, 2 and 4 pool workers, and on this page's own thread; every run must end on the native hash.</p>
+<pre id="out">starting…</pre>
+<script type="module" src="./threads.js"></script>
+</body>
+</html>

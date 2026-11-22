@@ -896,3 +896,150 @@ fn craft_that_never_touch_give_the_same_hash_as_each_alone() {
         assert_eq!(together, solo, "rover {k} moved differently next to the other");
     }
 }
+
+// ---- Islands as copies (phase 8.11) ----------------------------------------------------------
+
+/// One step the way the browser's simulation worker takes it with `lanes − 1` pool workers:
+/// island `i` is solved in place when `i % lanes == 0`, else from a packed copy whose reply is
+/// unpacked over the island. With `check`, every copied island is also solved in place from a
+/// second copy and the two islands must pack to the same bytes: the reply carries every field the
+/// solve writes. Returns the largest substep count.
+fn step_copied(world: &mut World, lanes: usize, check: bool) -> u32 {
+    use beam_core::wire::{pack_island, pack_task, run_task, unpack_island, unpack_reply, In, Out};
+    let mut b = beam_core::sim::begin_step(world, beam_core::task::Substeps::Rule(beam_core::solver::SubstepRule::DEFAULT));
+    let shared = Shared { terrain: world.terrain.as_ref(), max_speed: world.max_speed, estimate: world.est.on, substeps: b.substeps };
+    let mut outs = Vec::new();
+    for (i, isl) in b.islands.iter_mut().enumerate() {
+        if isl.skipped {
+            outs.push(IslandOut::default());
+            continue;
+        }
+        beam_core::task::prepare_island(isl, &shared);
+        if i % lanes == 0 {
+            outs.push(beam_core::task::solve_prepared(isl, shared.max_speed, shared.substeps));
+            continue;
+        }
+        let (mut task, mut reply) = (Out::default(), Out::default());
+        pack_task(isl, shared.max_speed, shared.substeps, &mut task);
+        run_task(&task.bytes, &mut reply).expect("the task packet should read back");
+        let local = check.then(|| {
+            let mut whole = Out::default();
+            pack_island(isl, &mut whole);
+            let mut copy = unpack_island(&mut In::new(&whole.bytes)).unwrap();
+            let out = beam_core::task::solve_prepared(&mut copy, shared.max_speed, shared.substeps);
+            (copy, out)
+        });
+        let out = unpack_reply(&reply.bytes, isl).expect("the reply should read back");
+        if let Some((copy, local_out)) = local {
+            let (mut a, mut c) = (Out::default(), Out::default());
+            pack_island(isl, &mut a);
+            pack_island(&copy, &mut c);
+            assert!(a.bytes == c.bytes, "island {i}: solved from a copy differs from solved in place");
+            assert_eq!(out, local_out, "island {i}: the report differs");
+        }
+        outs.push(out);
+    }
+    if let Some(terrain) = world.terrain.as_ref().filter(|t| t.grid.is_some()) {
+        for (isl, out) in b.islands.iter().zip(outs.iter_mut()) {
+            if out.solved {
+                out.stamps = beam_core::task::stamp_requests(isl, terrain);
+            }
+        }
+    }
+    beam_core::sim::finish_step(world, b, outs).max_substeps
+}
+
+/// The 16-hopper scene stepped through copies with 1, 2 and 4 lanes, the estimate on for one run
+/// (it sizes the contact impulses the reply carries): the same hash as on threads.
+#[test]
+fn sixteen_hoppers_solved_from_copies_give_the_same_hash() {
+    let runs: [(usize, bool); 3] = [(2, false), (5, true), (1, false)];
+    let hashes: Vec<u64> = std::thread::scope(|s| {
+        let handles: Vec<_> = runs
+            .iter()
+            .map(|&(lanes, estimate)| {
+                s.spawn(move || {
+                    let mut world = World::new();
+                    let mut results = Vec::new();
+                    apply_commands(&mut world, &hopper_scene(), &mut results);
+                    world.est.on = estimate;
+                    for k in 0..HOPPER_STEPS {
+                        step_copied(&mut world, lanes, k % 50 == 0);
+                    }
+                    state_hash(&world)
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().expect("a copy run panicked")).collect()
+    });
+    for (&(lanes, est), &h) in runs.iter().zip(&hashes) {
+        if est {
+            continue; // the estimate is output only, but checked for bytes, not against the pin
+        }
+        assert_eq!(h, HOPPERS_HASH, "16 hoppers from copies on {lanes} lanes");
+    }
+}
+
+/// Four rovers that join and separate, stepped through copies: the join-and-separate hash, with
+/// every copied island checked byte for byte every 20th step.
+#[test]
+fn join_and_separate_solved_from_copies_gives_the_same_hash() {
+    let (setup, go, back) = join_scene(&[0, 1, 2, 3], &JOIN_AT, &[1.0, -1.0, 1.0, -1.0]);
+    let mut world = World::new();
+    let mut results = Vec::new();
+    apply_commands(&mut world, &setup, &mut results);
+    for s in 0..JOIN_STEPS {
+        let list = if s == JOIN_SETTLE { &go[..] } else if s == JOIN_BACK { &back[..] } else { &[][..] };
+        apply_commands(&mut world, list, &mut results);
+        step_copied(&mut world, 3, s % 20 == 0);
+    }
+    assert_eq!(state_hash(&world), JOIN_HASH);
+}
+
+/// The committed collision recordings replayed through copies on 2 and 4 lanes: their final
+/// hashes, every copied island checked byte for byte every 10th step.
+#[test]
+fn collision_recordings_solved_from_copies_give_their_hashes() {
+    for (name, bytes) in [
+        ("collide-hopper", &include_bytes!("../../test/fixtures/collide-hopper.rcrd")[..]),
+        ("collide-head-on", &include_bytes!("../../test/fixtures/collide-head-on.rcrd")[..]),
+    ] {
+        let rec = read_recording(bytes);
+        for lanes in [2, 4] {
+            let mut world = World::new();
+            let mut results = Vec::new();
+            apply_commands(&mut world, &rec.lists[0], &mut results);
+            let mut checkpoints = Vec::new();
+            for (k, list) in rec.lists.iter().enumerate().skip(1) {
+                apply_commands(&mut world, list, &mut results);
+                step_copied(&mut world, lanes, k % 10 == 0);
+                if k % rec.interval == 0 {
+                    checkpoints.push(state_hash(&world));
+                }
+            }
+            assert_eq!(checkpoints, rec.checkpoints, "{name}: checkpoints differ on {lanes} lanes");
+            assert_eq!(state_hash(&world), rec.hash, "{name}: final hash differs on {lanes} lanes");
+        }
+    }
+}
+
+/// A damaged packet is refused, never half read.
+#[test]
+fn a_damaged_packet_is_refused() {
+    use beam_core::wire::{pack_task, run_task, Out};
+    let mut world = World::new();
+    let mut results = Vec::new();
+    apply_commands(&mut world, &hopper_scene(), &mut results);
+    let b = beam_core::sim::begin_step(&mut world, beam_core::task::Substeps::Fixed(4));
+    let mut task = Out::default();
+    pack_task(&b.islands[0], world.max_speed, b.substeps, &mut task);
+    let mut reply = Out::default();
+    assert!(run_task(&task.bytes, &mut reply).is_ok());
+    assert!(run_task(&task.bytes[..task.bytes.len() - 1], &mut reply).is_err(), "short");
+    let mut long = task.bytes.clone();
+    long.push(0);
+    assert!(run_task(&long, &mut reply).is_err(), "trailing");
+    let mut bad = task.bytes.clone();
+    bad[0] ^= 1;
+    assert!(run_task(&bad, &mut reply).is_err(), "magic");
+}

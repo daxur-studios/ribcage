@@ -27,6 +27,15 @@ export class World {
     this.#h = core.hostNew();
   }
 
+  /** The core and host pointer this world owns, for the split step (`src/sim-host.ts`). */
+  get core(): Core {
+    return this.#core;
+  }
+
+  get host(): HostPtr {
+    return this.#h;
+  }
+
   /** Applies the commands in order, before the next step. */
   apply(batch: CommandBatch): ApplyResult {
     return this.#core.applyCommands(this.#h, batch);

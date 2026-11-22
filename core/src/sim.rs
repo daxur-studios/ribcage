@@ -58,6 +58,15 @@ enum Choice {
     Fixed(u32),
 }
 
+impl Choice {
+    fn substeps(self) -> Substeps {
+        match self {
+            Choice::Rule(rule) => Substeps::Rule(rule),
+            Choice::Fixed(n) => Substeps::Fixed(n),
+        }
+    }
+}
+
 /// Same as [`step`], but every island uses exactly `substeps`. For demos and tests that
 /// compare substep counts; not the deterministic default.
 pub fn step_with_substeps(world: &mut World, substeps: u32) -> u32 {
@@ -65,6 +74,34 @@ pub fn step_with_substeps(world: &mut World, substeps: u32) -> u32 {
 }
 
 fn step_inner(world: &mut World, choice: Choice) -> StepStats {
+    let mut begun = begin_step(world, choice.substeps());
+    let outs = {
+        let shared = Shared {
+            terrain: world.terrain.as_ref(),
+            max_speed: world.max_speed,
+            estimate: world.est.on,
+            substeps: begun.substeps,
+        };
+        run_tasks(&mut begun.islands, &shared, world.threads, world.task_order)
+    };
+    finish_step(world, begun, outs)
+}
+
+/// A step between its two halves (plan 008, phase 8.11): the islands built and marked, the
+/// tasks not yet run. [`step`] runs the tasks on native threads; the browser host
+/// ([`crate::ffi`]) sends them to workers as copies ([`crate::wire`]) and merges what comes back.
+pub struct Begun {
+    pub islands: Vec<crate::island::Island>,
+    /// How each island's substep count is chosen this step.
+    pub substeps: Substeps,
+    done: u64,
+    craft_pairs: u32,
+    search_nanos: u64,
+}
+
+/// Everything of a step before the solve phase: forces, the contact search, the islands built and
+/// frozen ones marked. Nothing here reads a task's output.
+pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
     world.events.clear();
     world.clamped_nodes = 0;
     world.aero_mach_clamped = 0;
@@ -115,20 +152,13 @@ fn step_inner(world: &mut World, choice: Choice) -> StepStats {
             .iter()
             .any(|&i| world.node_flags[i as usize] & NODE_FROZEN != 0);
     }
-    // The solve phase (plan 008, phase 8.1): one pure task per island, on `world.threads`
-    // threads, reading only `Shared`; outputs come back by island index.
-    let outs = {
-        let shared = Shared {
-            terrain: world.terrain.as_ref(),
-            max_speed: world.max_speed,
-            estimate: world.est.on,
-            substeps: match choice {
-                Choice::Rule(rule) => Substeps::Rule(rule),
-                Choice::Fixed(n) => Substeps::Fixed(n),
-            },
-        };
-        run_tasks(&mut islands, &shared, world.threads, world.task_order)
-    };
+    Begun { islands, substeps, done, craft_pairs, search_nanos }
+}
+
+/// Everything of a step after the solve phase: the merge in island order, stamps, breaches,
+/// flooding, vessels, the estimate and sleeping. `outs` are the tasks' outputs by island index.
+pub fn finish_step(world: &mut World, begun: Begun, outs: Vec<crate::task::IslandOut>) -> StepStats {
+    let Begun { islands, done, craft_pairs, search_nanos, .. } = begun;
     // The merge (phase 8.2): one thread, island order, whatever order the tasks finished in. Per
     // island: copy back, events, contact impulses into the estimate, its stamp requests queued.
     let mut stats = StepStats { craft_pairs, search_nanos, ..StepStats::default() };

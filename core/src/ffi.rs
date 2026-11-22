@@ -106,6 +106,13 @@ pub struct Host {
     vessel_props: Vec<Real>,
     /// The last water sample, seven `Real`, filled by [`rc_water_sample`].
     water_out: Vec<Real>,
+    /// A step between [`rc_step_begin`] and [`rc_step_finish`], and its tasks' outputs so far.
+    begun: Option<crate::sim::Begun>,
+    outs: Vec<Option<crate::task::IslandOut>>,
+    /// The last packet made here (a task or a reply), read by the host from [`rc_packet_ptr`].
+    packet: crate::wire::Out,
+    /// Bytes the host copied in (a task or a reply), sized by [`rc_inbox_reserve`].
+    inbox: Vec<u8>,
 }
 
 impl Host {
@@ -122,6 +129,10 @@ impl Host {
             vessel_ids: Vec::new(),
             vessel_props: Vec::new(),
             water_out: Vec::new(),
+            begun: None,
+            outs: Vec::new(),
+            packet: crate::wire::Out::default(),
+            inbox: Vec::new(),
         }
     }
 
@@ -972,4 +983,193 @@ pub unsafe extern "C" fn rc_compartment_flooded(h: *const Host, index: u32) -> R
 #[no_mangle]
 pub unsafe extern "C" fn rc_water_drag_capped(h: *const Host) -> u32 {
     (*h).world.water_drag_capped
+}
+
+// --- The split step (plan 008, phase 8.11) ---------------------------------------------------
+//
+// The browser's simulation worker steps in three parts so its pool workers can solve islands:
+// `rc_step_begin` builds and prepares the islands; each island is then solved either here
+// (`rc_island_solve_local`) or by a pool worker from a copy (`rc_island_pack`, then on the pool
+// worker's own host `rc_inbox_reserve` + `rc_task_run`, then back here `rc_inbox_reserve` +
+// `rc_island_unpack`); `rc_step_finish` merges in island order. The result is bit for bit
+// `rc_step`'s, wherever each island was solved.
+
+fn begun(h: &mut Host) -> &mut crate::sim::Begun {
+    h.begun.as_mut().expect("no step begun (rc_step_begin)")
+}
+
+/// Starts a step: everything before the solve, then each island's ground contacts. Returns the
+/// island count. A step already begun and not finished traps.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_step_begin(h: *mut Host) -> u32 {
+    let h = &mut *h;
+    assert!(h.begun.is_none(), "a step is already begun");
+    let mut b = crate::sim::begin_step(&mut h.world, crate::task::Substeps::Rule(crate::solver::SubstepRule::DEFAULT));
+    let shared = crate::task::Shared {
+        terrain: h.world.terrain.as_ref(),
+        max_speed: h.world.max_speed,
+        estimate: h.world.est.on,
+        substeps: b.substeps,
+    };
+    h.outs = b
+        .islands
+        .iter_mut()
+        .map(|isl| {
+            if isl.skipped {
+                Some(crate::task::IslandOut::default())
+            } else {
+                crate::task::prepare_island(isl, &shared);
+                None
+            }
+        })
+        .collect();
+    let n = b.islands.len() as u32;
+    h.begun = Some(b);
+    n
+}
+
+/// A begun island's rough cost for scheduling: zero for a skipped island, else its node, beam,
+/// contact and joint count. Never changes a result, only which worker solves the island.
+///
+/// # Safety
+/// `h` is a live host pointer with a step begun; `i` below the island count.
+#[no_mangle]
+pub unsafe extern "C" fn rc_island_weight(h: *mut Host, i: u32) -> u32 {
+    let isl = &begun(&mut *h).islands[i as usize];
+    if isl.skipped {
+        return 0;
+    }
+    (isl.node_world.len()
+        + isl.beam_a.len()
+        + isl.contact_node.len()
+        + isl.beam_contact.len()
+        + isl.craft_radius.len()
+        + isl.joint_world.len()
+        + 1) as u32
+}
+
+/// Solves begun island `i` here, in place.
+///
+/// # Safety
+/// `h` is a live host pointer with a step begun; `i` below the island count.
+#[no_mangle]
+pub unsafe extern "C" fn rc_island_solve_local(h: *mut Host, i: u32) {
+    let h = &mut *h;
+    let max_speed = h.world.max_speed;
+    let b = begun(h);
+    let substeps = b.substeps;
+    let isl = &mut b.islands[i as usize];
+    if isl.skipped {
+        return;
+    }
+    let out = crate::task::solve_prepared(isl, max_speed, substeps);
+    h.outs[i as usize] = Some(out);
+}
+
+/// Packs begun island `i` as a task into the packet buffer and returns its length.
+///
+/// # Safety
+/// `h` is a live host pointer with a step begun; `i` below the island count.
+#[no_mangle]
+pub unsafe extern "C" fn rc_island_pack(h: *mut Host, i: u32) -> u32 {
+    let h = &mut *h;
+    let max_speed = h.world.max_speed;
+    let b = h.begun.as_ref().expect("no step begun (rc_step_begin)");
+    crate::wire::pack_task(&b.islands[i as usize], max_speed, b.substeps, &mut h.packet);
+    h.packet.bytes.len() as u32
+}
+
+/// The packet buffer's start (valid until the next call that packs).
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_packet_ptr(h: *mut Host) -> *const u8 {
+    (*h).packet.bytes.as_ptr()
+}
+
+/// Sizes the inbox to `len` bytes and returns its start, for the host to copy a packet into.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_inbox_reserve(h: *mut Host, len: u32) -> *mut u8 {
+    let h = &mut *h;
+    h.inbox.clear();
+    h.inbox.resize(len as usize, 0);
+    h.inbox.as_mut_ptr()
+}
+
+/// Pool side: runs the task packet in the inbox and leaves the reply in the packet buffer.
+/// Returns the reply's length, or 0 for a packet that cannot be read.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_task_run(h: *mut Host) -> u32 {
+    let h = &mut *h;
+    match crate::wire::run_task(&h.inbox, &mut h.packet) {
+        Ok(()) => h.packet.bytes.len() as u32,
+        Err(_) => 0,
+    }
+}
+
+/// Simulation side: reads the reply in the inbox into begun island `i`. Returns 1, or 0 for a
+/// reply that cannot be read (the step must then be abandoned: the host fails loudly).
+///
+/// # Safety
+/// `h` is a live host pointer with a step begun; `i` below the island count.
+#[no_mangle]
+pub unsafe extern "C" fn rc_island_unpack(h: *mut Host, i: u32) -> u32 {
+    let h = &mut *h;
+    let inbox = std::mem::take(&mut h.inbox);
+    let b = h.begun.as_mut().expect("no step begun (rc_step_begin)");
+    let r = crate::wire::unpack_reply(&inbox, &mut b.islands[i as usize]);
+    h.inbox = inbox;
+    match r {
+        Ok(out) => {
+            h.outs[i as usize] = Some(out);
+            1
+        }
+        Err(_) => 0,
+    }
+}
+
+/// Finishes a begun step once every island is solved: stamp requests, then the merge in island
+/// order and the rest of the step. Returns the largest substep count, as `rc_step` does. An
+/// island without an output traps.
+///
+/// # Safety
+/// `h` is a live host pointer with a step begun.
+#[no_mangle]
+pub unsafe extern "C" fn rc_step_finish(h: *mut Host) -> u32 {
+    let h = &mut *h;
+    let b = h.begun.take().expect("no step begun (rc_step_begin)");
+    let mut outs: Vec<crate::task::IslandOut> = std::mem::take(&mut h.outs)
+        .into_iter()
+        .map(|o| o.expect("an island of the step was not solved"))
+        .collect();
+    if let Some(terrain) = h.world.terrain.as_ref().filter(|t| t.grid.is_some()) {
+        for (isl, out) in b.islands.iter().zip(outs.iter_mut()) {
+            if out.solved {
+                out.stamps = crate::task::stamp_requests(isl, terrain);
+            }
+        }
+    }
+    crate::sim::finish_step(&mut h.world, b, outs).max_substeps
+}
+
+/// Abandons a begun step (after a pool worker failed). The world is left as `rc_step_begin`
+/// left it, part way through a step, so the host must not step it again; it is for freeing.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_step_abandon(h: *mut Host) {
+    let h = &mut *h;
+    h.begun = None;
+    h.outs.clear();
 }

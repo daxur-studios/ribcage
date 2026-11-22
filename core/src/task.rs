@@ -69,11 +69,26 @@ pub struct IslandOut {
 }
 
 /// Solves one island for one step: ground contacts, substep count, solve. A pure function of
-/// `isl` and `shared`; an island marked `skipped` is left untouched.
+/// `isl` and `shared`; an island marked `skipped` is left untouched. The same as
+/// [`prepare_island`], then [`solve_prepared`], then [`stamp_requests`].
 pub fn solve_island_task(isl: &mut Island, shared: &Shared) -> IslandOut {
     if isl.skipped {
         return IslandOut::default();
     }
+    prepare_island(isl, shared);
+    let mut out = solve_prepared(isl, shared.max_speed, shared.substeps);
+    out.stamps = match shared.terrain {
+        Some(terrain) if terrain.grid.is_some() => stamp_requests(isl, terrain),
+        _ => Vec::new(),
+    };
+    out
+}
+
+/// The part of a task that reads the ground (phase 8.11 split it off): the island's ground
+/// contacts, and its contact-impulse buffer sized when the estimate asks for it. What is left,
+/// [`solve_prepared`], reads only the island, so a worker can run it on a copy without the
+/// terrain.
+pub fn prepare_island(isl: &mut Island, shared: &Shared) {
     if let Some(terrain) = shared.terrain {
         find_contacts(isl, terrain);
     }
@@ -81,15 +96,15 @@ pub fn solve_island_task(isl: &mut Island, shared: &Shared) -> IslandOut {
         // Asks the solver to read off each node's contact impulse (output only).
         isl.contact_impulse = vec![Vec3::ZERO; isl.node_world.len()];
     }
-    let n = match shared.substeps {
+}
+
+/// The substep count and the solve of a prepared island; `stamps` is left empty.
+pub fn solve_prepared(isl: &mut Island, max_speed: Real, substeps: Substeps) -> IslandOut {
+    let n = match substeps {
         Substeps::Rule(rule) => substep_count_with(isl, rule),
         Substeps::Fixed(n) => n,
     };
-    let out = solve_island(isl, n, shared.max_speed);
-    let stamps = match shared.terrain {
-        Some(terrain) if terrain.grid.is_some() => stamp_requests(isl, terrain),
-        _ => Vec::new(),
-    };
+    let out = solve_island(isl, n, max_speed);
     IslandOut {
         solved: true,
         events: out.events,
@@ -98,7 +113,7 @@ pub fn solve_island_task(isl: &mut Island, shared: &Shared) -> IslandOut {
         substeps: n,
         contacts: isl.contact_node.len() as u32,
         beam_contacts: isl.beam_contact.len() as u32,
-        stamps,
+        stamps: Vec::new(),
     }
 }
 

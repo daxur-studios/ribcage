@@ -9,7 +9,11 @@
 
 import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
 
-/** The ABI version this loader was written for (`ABI_VERSION` in core/src/ffi.rs). */
+/**
+ * The ABI version this loader was written for (`ABI_VERSION` in core/src/ffi.rs). The split step
+ * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
+ * hash, so it stays 24.
+ */
 export const ABI_VERSION = 24;
 
 /** A host pointer inside the core (an integer to JavaScript). */
@@ -105,6 +109,16 @@ interface Exports {
   rc_vessel_checks_ptr(h: number): number;
   rc_deform_grid_ptr(h: number): number;
   rc_deform_grid_corner(h: number, axis: number): number;
+  rc_step_begin(h: number): number;
+  rc_island_weight(h: number, i: number): number;
+  rc_island_solve_local(h: number, i: number): void;
+  rc_island_pack(h: number, i: number): number;
+  rc_packet_ptr(h: number): number;
+  rc_inbox_reserve(h: number, len: number): number;
+  rc_task_run(h: number): number;
+  rc_island_unpack(h: number, i: number): number;
+  rc_step_finish(h: number): number;
+  rc_step_abandon(h: number): void;
 }
 
 /** Segments, seams and each node's segment, as copies (plan 005, phase 5.1). */
@@ -319,6 +333,15 @@ export class Core {
   static async load(bytes: BufferSource): Promise<Core> {
     // The module imports nothing (checked by test/wasm.test.ts), so the import object is empty.
     const { instance } = await WebAssembly.instantiate(bytes, {});
+    return Core.#start(instance);
+  }
+
+  /** Starts the core from a compiled module (a worker is sent the module, not the bytes). */
+  static async instantiate(module: WebAssembly.Module): Promise<Core> {
+    return Core.#start(await WebAssembly.instantiate(module, {}));
+  }
+
+  static #start(instance: WebAssembly.Instance): Core {
     const x = instance.exports as unknown as Exports;
     const version = x.rc_abi_version();
     if (version !== ABI_VERSION) {
@@ -606,6 +629,61 @@ export class Core {
     const ptr = this.#x.rc_vessel_props(h, vessel);
     const v = new Float64Array(this.#x.memory.buffer, ptr, 7);
     return { mass: v[0]!, momentum: [v[1]!, v[2]!, v[3]!], spin: [v[4]!, v[5]!, v[6]!] };
+  }
+
+  // The split step (plan 008, phase 8.11): begin, solve each island here or from a copy on
+  // another core, finish. Bit for bit `step`, wherever each island was solved.
+
+  /** Starts a step up to the island solves; returns the island count. */
+  stepBegin(h: HostPtr): number {
+    return this.#x.rc_step_begin(h);
+  }
+
+  /** A begun island's rough cost for scheduling (0 for one that needs no solve). */
+  islandWeight(h: HostPtr, i: number): number {
+    return this.#x.rc_island_weight(h, i);
+  }
+
+  /** Solves begun island `i` here. */
+  islandSolveLocal(h: HostPtr, i: number): void {
+    this.#x.rc_island_solve_local(h, i);
+  }
+
+  /** Begun island `i` packed as a task: a copy, its own buffer, ready to transfer. */
+  islandPack(h: HostPtr, i: number): Uint8Array {
+    const n = this.#x.rc_island_pack(h, i);
+    return new Uint8Array(this.#x.memory.buffer, this.#x.rc_packet_ptr(h), n).slice();
+  }
+
+  /** Copies `bytes` into the host's inbox (reserve first: it can grow memory). */
+  #inbox(h: HostPtr, bytes: Uint8Array): void {
+    const ptr = this.#x.rc_inbox_reserve(h, bytes.byteLength);
+    new Uint8Array(this.#x.memory.buffer, ptr, bytes.byteLength).set(bytes);
+  }
+
+  /** Pool side: solves a task packet on this (otherwise empty) host; returns the reply as a copy,
+   * or null for a packet that cannot be read. */
+  taskRun(h: HostPtr, task: Uint8Array): Uint8Array | null {
+    this.#inbox(h, task);
+    const n = this.#x.rc_task_run(h);
+    if (n === 0) return null;
+    return new Uint8Array(this.#x.memory.buffer, this.#x.rc_packet_ptr(h), n).slice();
+  }
+
+  /** Reads a reply into begun island `i`; false for a reply that cannot be read. */
+  islandUnpack(h: HostPtr, i: number, reply: Uint8Array): boolean {
+    this.#inbox(h, reply);
+    return this.#x.rc_island_unpack(h, i) === 1;
+  }
+
+  /** Merges the begun step in island order; returns the largest substep count, as `step` does. */
+  stepFinish(h: HostPtr): number {
+    return this.#x.rc_step_finish(h);
+  }
+
+  /** Drops a begun step after a failure; the host may then only be freed. */
+  stepAbandon(h: HostPtr): void {
+    this.#x.rc_step_abandon(h);
   }
 
   /** One segment's mass, centre and inertia now; `null` when it does not exist or has no mass. */

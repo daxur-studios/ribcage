@@ -1,0 +1,456 @@
+//! Islands as bytes (plan 008, phase 8.11): the copy protocol between the browser's simulation
+//! worker and its pool workers. WebAssembly in this build has no shared memory (no atomics on
+//! stable `wasm32-unknown-unknown`, and `SharedArrayBuffer` needs cross-origin isolation headers
+//! the pages do not send), so an island task travels to a pool worker as a copy and its result
+//! comes back as one (ER 008, 8.1).
+//!
+//! A **task** is the settings the solve reads plus the whole prepared island
+//! ([`crate::task::prepare_island`] has already found its ground contacts, so the pool worker
+//! never needs the terrain). A **reply** is the solve's report plus only the island fields the
+//! solve writes; the simulation worker writes them over its own copy of the island and merges as
+//! [`crate::sim::finish_step`] always does. The native test `reply_carries_every_written_field`
+//! proves the reply list complete: a full pack of an island solved in place equals, byte for byte,
+//! a full pack of the same island solved from a copy and unpacked.
+//!
+//! Layout: little-endian throughout, a magic word and a version, then each field in a fixed order:
+//! a list is a `u32` count then its items, a fixed array its items. Floats travel as their bits,
+//! so a copy changes no bit.
+
+use crate::body::SpinForm;
+use crate::event::Event;
+use crate::island::Island;
+use crate::joint::JointSpec;
+use crate::maths::{Quat, Sym3};
+use crate::real::{Real, Vec3};
+use crate::solver::SubstepRule;
+use crate::task::{solve_prepared, IslandOut, Substeps};
+
+/// First word of a task packet ("RCT1").
+pub const TASK_MAGIC: u32 = 0x3154_4352;
+/// First word of a reply packet ("RCR1").
+pub const REPLY_MAGIC: u32 = 0x3152_4352;
+
+/// Why a packet could not be read. Every one is a bug in the host, never a property of a scene.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WireError {
+    BadMagic,
+    Short,
+    BadValue,
+    /// A reply's list length is not the island's.
+    Mismatch,
+    Trailing,
+}
+
+/// A byte writer.
+#[derive(Default)]
+pub struct Out {
+    pub bytes: Vec<u8>,
+}
+
+/// A byte reader.
+pub struct In<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl<'a> In<'a> {
+    pub fn new(bytes: &'a [u8]) -> In<'a> {
+        In { bytes, at: 0 }
+    }
+    fn take(&mut self, n: usize) -> Result<&'a [u8], WireError> {
+        let end = self.at.checked_add(n).ok_or(WireError::Short)?;
+        let s = self.bytes.get(self.at..end).ok_or(WireError::Short)?;
+        self.at = end;
+        Ok(s)
+    }
+    fn done(&self) -> Result<(), WireError> {
+        if self.at == self.bytes.len() {
+            Ok(())
+        } else {
+            Err(WireError::Trailing)
+        }
+    }
+}
+
+/// One item type that travels.
+trait Wire: Sized {
+    fn put(&self, o: &mut Out);
+    fn get(i: &mut In) -> Result<Self, WireError>;
+}
+
+impl Wire for u8 {
+    fn put(&self, o: &mut Out) {
+        o.bytes.push(*self);
+    }
+    fn get(i: &mut In) -> Result<u8, WireError> {
+        Ok(i.take(1)?[0])
+    }
+}
+
+impl Wire for u32 {
+    fn put(&self, o: &mut Out) {
+        o.bytes.extend_from_slice(&self.to_le_bytes());
+    }
+    fn get(i: &mut In) -> Result<u32, WireError> {
+        Ok(u32::from_le_bytes(i.take(4)?.try_into().unwrap()))
+    }
+}
+
+impl Wire for u64 {
+    fn put(&self, o: &mut Out) {
+        o.bytes.extend_from_slice(&self.to_le_bytes());
+    }
+    fn get(i: &mut In) -> Result<u64, WireError> {
+        Ok(u64::from_le_bytes(i.take(8)?.try_into().unwrap()))
+    }
+}
+
+impl Wire for Real {
+    fn put(&self, o: &mut Out) {
+        o.bytes.extend_from_slice(&self.to_bits().to_le_bytes());
+    }
+    fn get(i: &mut In) -> Result<Real, WireError> {
+        Ok(Real::from_bits(u64::get(i)?))
+    }
+}
+
+impl Wire for bool {
+    fn put(&self, o: &mut Out) {
+        o.bytes.push(*self as u8);
+    }
+    fn get(i: &mut In) -> Result<bool, WireError> {
+        match u8::get(i)? {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(WireError::BadValue),
+        }
+    }
+}
+
+impl Wire for Vec3 {
+    fn put(&self, o: &mut Out) {
+        self.x.put(o);
+        self.y.put(o);
+        self.z.put(o);
+    }
+    fn get(i: &mut In) -> Result<Vec3, WireError> {
+        Ok(Vec3 { x: Real::get(i)?, y: Real::get(i)?, z: Real::get(i)? })
+    }
+}
+
+impl Wire for Quat {
+    fn put(&self, o: &mut Out) {
+        self.w.put(o);
+        self.x.put(o);
+        self.y.put(o);
+        self.z.put(o);
+    }
+    fn get(i: &mut In) -> Result<Quat, WireError> {
+        Ok(Quat { w: Real::get(i)?, x: Real::get(i)?, y: Real::get(i)?, z: Real::get(i)? })
+    }
+}
+
+impl Wire for Sym3 {
+    fn put(&self, o: &mut Out) {
+        for v in [self.xx, self.yy, self.zz, self.xy, self.xz, self.yz] {
+            v.put(o);
+        }
+    }
+    fn get(i: &mut In) -> Result<Sym3, WireError> {
+        Ok(Sym3 {
+            xx: Real::get(i)?,
+            yy: Real::get(i)?,
+            zz: Real::get(i)?,
+            xy: Real::get(i)?,
+            xz: Real::get(i)?,
+            yz: Real::get(i)?,
+        })
+    }
+}
+
+impl Wire for JointSpec {
+    fn put(&self, o: &mut Out) {
+        self.mode.put(o);
+        for v in [self.min, self.max, self.target, self.rate, self.cap, self.zero] {
+            v.put(o);
+        }
+    }
+    fn get(i: &mut In) -> Result<JointSpec, WireError> {
+        Ok(JointSpec {
+            mode: u32::get(i)?,
+            min: Real::get(i)?,
+            max: Real::get(i)?,
+            target: Real::get(i)?,
+            rate: Real::get(i)?,
+            cap: Real::get(i)?,
+            zero: Real::get(i)?,
+        })
+    }
+}
+
+impl Wire for (u32, u32, Real) {
+    fn put(&self, o: &mut Out) {
+        self.0.put(o);
+        self.1.put(o);
+        self.2.put(o);
+    }
+    fn get(i: &mut In) -> Result<(u32, u32, Real), WireError> {
+        Ok((u32::get(i)?, u32::get(i)?, Real::get(i)?))
+    }
+}
+
+impl Wire for [u32; 6] {
+    fn put(&self, o: &mut Out) {
+        for v in self {
+            v.put(o);
+        }
+    }
+    fn get(i: &mut In) -> Result<[u32; 6], WireError> {
+        let mut a = [0u32; 6];
+        for v in a.iter_mut() {
+            *v = u32::get(i)?;
+        }
+        Ok(a)
+    }
+}
+
+impl<const N: usize> Wire for [Real; N] {
+    fn put(&self, o: &mut Out) {
+        for v in self {
+            v.put(o);
+        }
+    }
+    fn get(i: &mut In) -> Result<[Real; N], WireError> {
+        let mut a = [0.0; N];
+        for v in a.iter_mut() {
+            *v = Real::get(i)?;
+        }
+        Ok(a)
+    }
+}
+
+impl Wire for SpinForm {
+    fn put(&self, o: &mut Out) {
+        let k: u32 = match self {
+            SpinForm::Explicit => 0,
+            SpinForm::Implicit => 1,
+            SpinForm::Midpoint => 2,
+        };
+        k.put(o);
+    }
+    fn get(i: &mut In) -> Result<SpinForm, WireError> {
+        match u32::get(i)? {
+            0 => Ok(SpinForm::Explicit),
+            1 => Ok(SpinForm::Implicit),
+            2 => Ok(SpinForm::Midpoint),
+            _ => Err(WireError::BadValue),
+        }
+    }
+}
+
+impl<T: Wire> Wire for Vec<T> {
+    fn put(&self, o: &mut Out) {
+        (self.len() as u32).put(o);
+        for v in self {
+            v.put(o);
+        }
+    }
+    fn get(i: &mut In) -> Result<Vec<T>, WireError> {
+        let n = u32::get(i)? as usize;
+        // A count can never exceed the bytes left (every item is at least one byte).
+        if n > i.bytes.len() - i.at {
+            return Err(WireError::Short);
+        }
+        let mut v = Vec::with_capacity(n);
+        for _ in 0..n {
+            v.push(T::get(i)?);
+        }
+        Ok(v)
+    }
+}
+
+/// Every field of [`Island`], in wire order. Adding a field to `Island` without adding it here
+/// fails to compile (the destructuring in [`unpack_island`] names every field).
+macro_rules! island_fields {
+    ($m:ident) => {
+        $m!(
+            root, skipped, node_world, pos, vel, inv_mass, force, radius, node_body, offset,
+            beam_world, beam_a, beam_b, rest, rest0, compliance, damping, yield_strain,
+            break_strain, beam_flags, last_lambda, contact_node, contact_normal, contact_offset,
+            contact_material, contact_jn, beam_contact, beam_contact_normal, beam_contact_offset,
+            beam_contact_material, beam_contact_jn, mat_stiffness, mat_damping, mat_friction,
+            body_world, body_centre, body_rot, body_vel, body_omega, body_mass, body_inv_mass,
+            body_inertia, body_inv_inertia, body_force, body_torque, body_pred_centre,
+            body_pred_rot, spin_form, max_angular_speed, joint_world, joint_ends, joint_spec,
+            joint_angle, joint_torque, joint_peak, joint_moved, contact_impulse, craft_a, craft_b,
+            craft_radius, craft_normal, craft_mu, craft_recovery
+        )
+    };
+}
+
+/// The fields the solve writes, in reply order: what [`crate::island::copy_back`] and the merge
+/// read back, plus the contact impulses the estimate reads.
+macro_rules! reply_fields {
+    ($m:ident) => {
+        $m!(
+            pos, vel, rest, beam_flags, last_lambda, contact_jn, beam_contact_jn, body_centre,
+            body_rot, body_vel, body_omega, body_pred_centre, body_pred_rot, joint_angle,
+            joint_torque, joint_peak, joint_moved, contact_impulse
+        )
+    };
+}
+
+/// Writes every field of an island.
+pub fn pack_island(isl: &Island, o: &mut Out) {
+    macro_rules! put_all {
+        ($($f:ident),*) => { $( isl.$f.put(o); )* };
+    }
+    island_fields!(put_all);
+}
+
+/// Reads an island written by [`pack_island`].
+pub fn unpack_island(i: &mut In) -> Result<Island, WireError> {
+    macro_rules! get_all {
+        ($($f:ident),*) => {{
+            $( let $f = Wire::get(i)?; )*
+            Island { $( $f ),* }
+        }};
+    }
+    Ok(island_fields!(get_all))
+}
+
+fn put_substeps(s: Substeps, o: &mut Out) {
+    match s {
+        Substeps::Rule(rule) => {
+            0u32.put(o);
+            rule.c.put(o);
+            rule.max.put(o);
+        }
+        Substeps::Fixed(n) => {
+            1u32.put(o);
+            (0.0 as Real).put(o);
+            n.put(o);
+        }
+    }
+}
+
+fn get_substeps(i: &mut In) -> Result<Substeps, WireError> {
+    let kind = u32::get(i)?;
+    let c = Real::get(i)?;
+    let n = u32::get(i)?;
+    match kind {
+        0 => Ok(Substeps::Rule(SubstepRule { c, max: n })),
+        1 => Ok(Substeps::Fixed(n)),
+        _ => Err(WireError::BadValue),
+    }
+}
+
+/// A task packet: the solve's settings and the whole prepared island.
+pub fn pack_task(isl: &Island, max_speed: Real, substeps: Substeps, o: &mut Out) {
+    o.bytes.clear();
+    TASK_MAGIC.put(o);
+    max_speed.put(o);
+    put_substeps(substeps, o);
+    pack_island(isl, o);
+}
+
+/// Runs a task packet: unpacks the island, solves it ([`solve_prepared`]) and writes the reply.
+/// What a pool worker does; it needs no world and no terrain.
+pub fn run_task(task: &[u8], reply: &mut Out) -> Result<(), WireError> {
+    let mut i = In::new(task);
+    if u32::get(&mut i)? != TASK_MAGIC {
+        return Err(WireError::BadMagic);
+    }
+    let max_speed = Real::get(&mut i)?;
+    let substeps = get_substeps(&mut i)?;
+    let mut isl = unpack_island(&mut i)?;
+    i.done()?;
+    let out = solve_prepared(&mut isl, max_speed, substeps);
+    pack_reply(&isl, &out, reply);
+    Ok(())
+}
+
+/// A reply packet: the solve's report and the fields it wrote.
+pub fn pack_reply(isl: &Island, out: &IslandOut, o: &mut Out) {
+    o.bytes.clear();
+    REPLY_MAGIC.put(o);
+    (out.events.len() as u32).put(o);
+    for e in &out.events {
+        e.kind.put(o);
+        e.index.put(o);
+        e.step.put(o);
+        e.value.put(o);
+    }
+    out.clamped.put(o);
+    out.frozen.put(o);
+    out.substeps.put(o);
+    macro_rules! put_all {
+        ($($f:ident),*) => { $( isl.$f.put(o); )* };
+    }
+    reply_fields!(put_all);
+}
+
+/// Reads a reply into the island it was made from: the written fields replace the island's own
+/// (each list must keep its length), and the report comes back as an [`IslandOut`] without stamps
+/// (the simulation worker makes those, as it holds the terrain).
+pub fn unpack_reply(reply: &[u8], isl: &mut Island) -> Result<IslandOut, WireError> {
+    let mut i = In::new(reply);
+    if u32::get(&mut i)? != REPLY_MAGIC {
+        return Err(WireError::BadMagic);
+    }
+    let n = u32::get(&mut i)? as usize;
+    if n > reply.len() {
+        return Err(WireError::Short);
+    }
+    let mut events = Vec::with_capacity(n);
+    for _ in 0..n {
+        events.push(Event {
+            kind: u32::get(&mut i)?,
+            index: u32::get(&mut i)?,
+            step: u64::get(&mut i)?,
+            value: Real::get(&mut i)?,
+        });
+    }
+    let clamped = u32::get(&mut i)?;
+    let frozen = bool::get(&mut i)?;
+    let substeps = u32::get(&mut i)?;
+    macro_rules! get_all {
+        ($($f:ident),*) => {
+            $(
+                isl.$f = Wire::get(&mut i)?;
+            )*
+        };
+    }
+    reply_fields!(get_all);
+    i.done()?;
+    if !reply_fits(isl) {
+        return Err(WireError::Mismatch);
+    }
+    Ok(IslandOut {
+        solved: true,
+        events,
+        clamped,
+        frozen,
+        substeps,
+        contacts: isl.contact_node.len() as u32,
+        beam_contacts: isl.beam_contact.len() as u32,
+        stamps: Vec::new(),
+    })
+}
+
+/// Every list a reply wrote has the length the island's own lists give it.
+fn reply_fits(isl: &Island) -> bool {
+    let (n, b, bodies, joints) = (isl.node_world.len(), isl.beam_world.len(), isl.body_world.len(), isl.joint_world.len());
+    [isl.pos.len(), isl.vel.len()].iter().all(|&l| l == n)
+        && (isl.contact_impulse.is_empty() || isl.contact_impulse.len() == n)
+        && [isl.rest.len(), isl.beam_flags.len(), isl.last_lambda.len()].iter().all(|&l| l == b)
+        && isl.contact_jn.len() == isl.contact_node.len()
+        && isl.beam_contact_jn.len() == isl.beam_contact.len()
+        && [isl.body_centre.len(), isl.body_rot.len(), isl.body_vel.len(), isl.body_omega.len()]
+            .iter()
+            .chain(&[isl.body_pred_centre.len(), isl.body_pred_rot.len()])
+            .all(|&l| l == bodies)
+        && [isl.joint_angle.len(), isl.joint_torque.len(), isl.joint_peak.len(), isl.joint_moved.len()]
+            .iter()
+            .all(|&l| l == joints)
+}

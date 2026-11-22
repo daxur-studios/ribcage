@@ -51,4 +51,8 @@ copyFileSync(join(root, 'test', 'fixtures', 'raft.craft.json'), join(dist, 'web'
 copyFileSync(join(root, 'test', 'fixtures', 'hard-landing.rcrd'), join(dist, 'web', 'hard-landing.rcrd'));
 copyFileSync(join(root, 'test', 'fixtures', 'weak-bridge.rcrd'), join(dist, 'web', 'weak-bridge.rcrd'));
 copyFileSync(join(root, 'test', 'fixtures', 'tower-collapse.rcrd'), join(dist, 'web', 'tower-collapse.rcrd'));
+// The thread check page (plan 008, phase 8.11) and the fixtures its scenes are built from; the
+// workers it starts are compiled with src/ (dist/src/sim-worker.js, dist/src/pool-worker.js).
+copyFileSync(join(root, 'web', 'threads.html'), join(dist, 'web', 'threads.html'));
+for (const f of ['hard-landing-rigid.rcrd', 'collide-hopper.rcrd', 'collide-head-on.rcrd']) copyFileSync(join(root, 'test', 'fixtures', f), join(dist, 'web', f));
 console.log('built dist/web (open /web/index.html or /web/terrain.html from a server: pnpm serve)');

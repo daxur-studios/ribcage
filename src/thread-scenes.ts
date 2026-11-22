@@ -1,0 +1,276 @@
+/**
+ * Purpose: the scenes that prove islands solve the same on any number of workers (plan 008,
+ * phases 8.1 to 8.11): the 16-hopper scene and the join-and-separate scene of
+ * `core/tests/threads.rs`, built from the same bytes, a recording as a scene, and a B3-sized
+ * scene for timing the copy protocol.
+ * Value: the Node tests and the browser thread page (`web/threads.ts`) run the very same command
+ * bytes, so a hash compared across them means the same scene. No file access here: callers pass
+ * the fixture bytes in.
+ */
+
+import { CommandBatch, COMMAND_BYTES } from './commands.ts';
+import { roverFixture } from './ground-scenes.ts';
+import { decodeRecording } from './recording.ts';
+import { SAND } from './surface.ts';
+
+/** A scene as a script: command bytes before each step, and the hash it must end on. */
+export interface ThreadScene {
+  name: string;
+  steps: number;
+  /** The state hash after the last step, the same natively on any thread count; null: not pinned. */
+  hash: bigint | null;
+  /** Command bytes to apply before step `s` (0-based), in order; empty for none. */
+  before(s: number): Uint8Array[];
+}
+
+/** The 16-hopper scene's hash after 600 steps, natively on any thread count and in WebAssembly. */
+export const HOPPERS_HASH = 0x4e99db58a2cae94en;
+export const HOPPER_STEPS = 600;
+
+/** The join-and-separate scene's hash after 1,200 steps. */
+export const JOIN_HASH = 0x2e22d08c4d365da4n;
+export const JOIN_STEPS = 1200;
+export const JOIN_SETTLE = 120;
+export const JOIN_BACK = 360;
+const JOIN_AT: [number, number][] = [[-2.5, 3], [2.5, 3], [-2.7, -3], [2.7, -3]];
+const ROVER_DRIVE = 4;
+
+const NONE = 0xffffffff;
+const SPOTS = [-12, -4, 4, 12];
+
+const kindOf = (r: Uint8Array) => new DataView(r.buffer, r.byteOffset).getUint32(0, true);
+
+/** One 64-byte record per command. */
+function records(bytes: Uint8Array): Uint8Array[] {
+  const out: Uint8Array[] = [];
+  for (let o = 0; o < bytes.byteLength; o += COMMAND_BYTES) out.push(bytes.slice(o, o + COMMAND_BYTES));
+  return out;
+}
+
+function concat(parts: Uint8Array[]): Uint8Array {
+  const bytes = new Uint8Array(parts.reduce((n, p) => n + p.byteLength, 0));
+  let o = 0;
+  for (const p of parts) {
+    bytes.set(p, o);
+    o += p.byteLength;
+  }
+  return bytes;
+}
+
+/** Where copy `k` of a craft goes: its offset and the index bases of its nodes, segments, aero
+ * elements and joints. */
+interface Shift {
+  x: number;
+  y: number;
+  z: number;
+  nodes: number;
+  segments: number;
+  elements: number;
+  joints: number;
+}
+
+/** A craft record moved by `s`: positions offset, indices renumbered (the kinds the hopper and the
+ * rover use; any other kind throws). */
+function shifted(src: Uint8Array, s: Shift): Uint8Array {
+  const r = src.slice();
+  const v = new DataView(r.buffer);
+  const [a, b] = [v.getUint32(4, true), v.getUint32(8, true)];
+  const node = (i: number) => (i === NONE ? NONE : i + s.nodes);
+  const seg = (i: number) => (i === NONE ? NONE : i + s.segments);
+  const f = (i: number) => 16 + 8 * i;
+  switch (kindOf(r)) {
+    case 1:
+      v.setFloat64(f(0), v.getFloat64(f(0), true) + s.x, true);
+      // Only a real lift: adding 0 would turn a −0 into +0 and change the scene's bits.
+      if (s.y !== 0) v.setFloat64(f(1), v.getFloat64(f(1), true) + s.y, true);
+      v.setFloat64(f(2), v.getFloat64(f(2), true) + s.z, true);
+      break;
+    case 2:
+    case 9:
+      v.setUint32(4, node(a), true);
+      v.setUint32(8, node(b), true);
+      break;
+    case 15:
+      v.setUint32(4, node(a), true);
+      v.setUint32(8, node(b), true);
+      for (let i = 0; i < 4; i++) v.setFloat64(f(i), node(v.getFloat64(f(i), true)), true);
+      break;
+    case 11:
+      v.setUint32(4, seg(a), true);
+      break;
+    case 12:
+      v.setUint32(4, node(a), true);
+      v.setUint32(8, seg(b), true);
+      break;
+    case 13:
+      v.setUint32(4, seg(a), true);
+      v.setUint32(8, seg(b), true);
+      break;
+    case 16:
+      v.setUint32(4, a + s.joints, true);
+      break;
+    case 20:
+      break;
+    case 21:
+      v.setUint32(4, a + s.elements, true);
+      v.setUint32(8, node(b), true);
+      break;
+    case 22:
+      v.setUint32(4, a + s.elements, true);
+      v.setUint32(8, node(b), true);
+      for (let i = 0; i < 3; i++) v.setFloat64(f(i), node(v.getFloat64(f(i), true)), true);
+      break;
+    default:
+      throw new Error(`a craft has a command kind ${kindOf(r)} the thread scenes do not copy`);
+  }
+  return r;
+}
+
+/** The hopper craft from list 0 of the rigid hard landing: its records without ground, sleeping
+ * and air, and the air record. */
+function hopperCraft(rigidLanding: Uint8Array): { craft: Uint8Array[]; air: Uint8Array } {
+  const all = records(decodeRecording(rigidLanding).lists[0]!);
+  return {
+    craft: all.filter((r) => ![7, 8, 17, 19].includes(kindOf(r))),
+    air: all.find((r) => kindOf(r) === 19)!,
+  };
+}
+
+const count = (rs: Uint8Array[], k: number) => rs.filter((r) => kindOf(r) === k).length;
+
+/** Flat sand ground with a deform grid, 65 × 65 vertices, 0.5 m cells from −16 m. */
+function sandGround(): Uint8Array {
+  const ground = new CommandBatch();
+  ground.setTerrain(65, 65, -16, -16, 0.5, 0.8);
+  ground.setSurface(1, SAND.kp, SAND.cp, SAND.friction, SAND.bearing, SAND.maxDepth);
+  ground.allSurfaceCells(new Array<number>(64 * 64).fill(1));
+  ground.setDeformGrid(-16, -16);
+  return ground.bytes.slice();
+}
+
+/** The 16-hopper scene: flat sand with a deform grid, 16 copies of the rigid hopper dropped from
+ * 1 m to 4.75 m, air, sleeping. `rigidLanding` is `test/fixtures/hard-landing-rigid.rcrd`. */
+export function hopperScene(rigidLanding: Uint8Array): Uint8Array {
+  const { craft, air } = hopperCraft(rigidLanding);
+  const [nodes, segments, elements] = [count(craft, 1), count(craft, 11), count(craft, 20)];
+  const parts: Uint8Array[] = [sandGround()];
+  for (let k = 0; k < 16; k++) {
+    const s = { x: SPOTS[k % 4]!, y: 1 + 0.25 * k, z: SPOTS[Math.floor(k / 4)]!, nodes: k * nodes, segments: k * segments, elements: k * elements, joints: 0 };
+    for (const r of craft) parts.push(shifted(r, s));
+  }
+  const tail = new CommandBatch();
+  tail.setSleeping(true);
+  parts.push(air, tail.bytes.slice());
+  return concat(parts);
+}
+
+/** Copies of the milestone 7 rover at `at`, renumbered after `base`: setup records, and drive
+ * records toward `+toward` and back. */
+function rovers(at: [number, number][], toward: number[], base: Shift): { setup: Uint8Array[]; go: Uint8Array[]; back: Uint8Array[]; nodes: number; beams: number } {
+  const all = records(roverFixture());
+  const [nodes, segments, joints] = [count(all, 1), count(all, 11), count(all, 15)];
+  const setup: Uint8Array[] = [];
+  const go: Uint8Array[] = [];
+  const back: Uint8Array[] = [];
+  at.forEach(([x, z], k) => {
+    const s = { x, y: 0, z, nodes: base.nodes + k * nodes, segments: base.segments + k * segments, elements: 0, joints: base.joints + k * joints };
+    all.forEach((src, n) => {
+      const r = shifted(src, s);
+      if (n < all.length - ROVER_DRIVE) {
+        setup.push(r);
+      } else {
+        const [g, h] = [r.slice(), r.slice()];
+        const speed = new DataView(r.buffer).getFloat64(16, true);
+        new DataView(g.buffer).setFloat64(16, speed * toward[k]!, true);
+        new DataView(h.buffer).setFloat64(16, -speed * toward[k]!, true);
+        go.push(g);
+        back.push(h);
+      }
+    });
+  });
+  return { setup, go, back, nodes: at.length * nodes, beams: at.length * count(all, 2) };
+}
+
+/** The join-and-separate scene: four rovers on flat rock, every node and beam flagged for craft
+ * contact, driven into each other in pairs from step 120 and backed apart from step 360. */
+export function joinScene(): { setup: Uint8Array; go: Uint8Array; back: Uint8Array } {
+  const ground = new CommandBatch();
+  ground.setTerrain(65, 65, -16, -16, 0.5, 0.8);
+  const r = rovers(JOIN_AT, [1, -1, 1, -1], { x: 0, y: 0, z: 0, nodes: 0, segments: 0, elements: 0, joints: 0 });
+  const flags = new CommandBatch();
+  flags.allCollide('nodes', new Array<boolean>(r.nodes).fill(true));
+  flags.allCollide('beams', new Array<boolean>(r.beams).fill(true));
+  return { setup: concat([ground.bytes.slice(), ...r.setup, flags.bytes.slice()]), go: concat(r.go), back: concat(r.back) };
+}
+
+export function hopperThreadScene(rigidLanding: Uint8Array): ThreadScene {
+  const setup = hopperScene(rigidLanding);
+  return { name: '16 hoppers', steps: HOPPER_STEPS, hash: HOPPERS_HASH, before: (s) => (s === 0 ? [setup] : []) };
+}
+
+export function joinThreadScene(): ThreadScene {
+  const { setup, go, back } = joinScene();
+  return {
+    name: 'join and separate',
+    steps: JOIN_STEPS,
+    hash: JOIN_HASH,
+    before: (s) => (s === 0 ? [setup] : s === JOIN_SETTLE ? [go] : s === JOIN_BACK ? [back] : []),
+  };
+}
+
+/** A recording as a scene: list 0 and list 1 before step 0, list `s + 1` before step `s`. */
+export function recordingThreadScene(name: string, bytes: Uint8Array): ThreadScene {
+  const rec = decodeRecording(bytes);
+  return {
+    name,
+    steps: rec.steps,
+    hash: rec.finalHash,
+    before: (s) => (s === 0 ? [rec.lists[0]!, rec.lists[1]!] : [rec.lists[s + 1]!]),
+  };
+}
+
+/** The B3 benchmark's load (Plan 008, "The performance budget"): 8 hoppers dropped onto sand from
+ * 1 m, 8 rovers driving, 40 loose wreck cubes in 20 touching pairs between them, every node and
+ * beam flagged for craft contact. For timing the copy protocol; its hash is not pinned. */
+export function b3ThreadScene(rigidLanding: Uint8Array, steps = 240): ThreadScene {
+  const { craft, air } = hopperCraft(rigidLanding);
+  const [nodes, segments, elements, beams] = [count(craft, 1), count(craft, 11), count(craft, 20), count(craft, 2)];
+  const parts: Uint8Array[] = [sandGround()];
+  for (let k = 0; k < 8; k++) {
+    const s = { x: SPOTS[k % 4]!, y: 1, z: -12 + 8 * Math.floor(k / 4), nodes: k * nodes, segments: k * segments, elements: k * elements, joints: 0 };
+    for (const r of craft) parts.push(shifted(r, s));
+  }
+  const at: [number, number][] = [];
+  for (let k = 0; k < 8; k++) at.push([SPOTS[k % 4]!, 4 + 8 * Math.floor(k / 4)]);
+  const r = rovers(at, [1, -1, 1, -1, 1, -1, 1, -1], { x: 0, y: 0, z: 0, nodes: 8 * nodes, segments: 8 * segments, elements: 0, joints: 0 });
+  parts.push(...r.setup);
+  let node = 8 * nodes + r.nodes;
+  let beam = 8 * beams + r.beams;
+  const cubes = new CommandBatch();
+  const edges = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7], [0, 7], [1, 6], [2, 5], [3, 4]] as const;
+  for (let p = 0; p < 20; p++) {
+    for (let c = 0; c < 2; c++) {
+      const o = [-15 + 1.5 * p, 0.6, (p % 2 === 0 ? -0.5 : 0.5) + c * 0.496];
+      const corner = (i: number) => [o[0]! + 0.4 * (i & 1), o[1]! + 0.4 * ((i >> 1) & 1), o[2]! + 0.4 * ((i >> 2) & 1)];
+      for (let i = 0; i < 8; i++) {
+        const q = corner(i);
+        cubes.addNode(q[0]!, q[1]!, q[2]!, 1, 0.05);
+      }
+      for (const [a, b] of edges) {
+        const [qa, qb] = [corner(a), corner(b)];
+        const rest = Math.hypot(qa[0]! - qb[0]!, qa[1]! - qb[1]!, qa[2]! - qb[2]!);
+        cubes.addBeam(node + a, node + b, { rest, compliance: 1e-8, damping: 0, yieldStrain: 1, breakStrain: 2 });
+      }
+      node += 8;
+      beam += edges.length;
+    }
+  }
+  const tail = new CommandBatch();
+  tail.allCollide('nodes', new Array<boolean>(node).fill(true));
+  tail.allCollide('beams', new Array<boolean>(beam).fill(true));
+  tail.setSleeping(true);
+  parts.push(cubes.bytes.slice(), air, tail.bytes.slice());
+  const setup = concat(parts);
+  const go = concat(r.go);
+  return { name: 'B3', steps, hash: null, before: (s) => (s === 0 ? [setup] : s === 30 ? [go] : []) };
+}
