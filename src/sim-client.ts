@@ -10,7 +10,7 @@
 import type { ApplyResult, CoreEvent } from './core.ts';
 import type { CommandBatch } from './commands.ts';
 import { Core } from './core.ts';
-import { PoolFailure, SimHost, type LaneStats } from './sim-host.ts';
+import { PoolFailure, SimHost, type FrameArgs, type FrameResult, type LaneStats, type ReadSpec } from './sim-host.ts';
 import type { FromSim, ToSim } from './sim-worker.ts';
 
 export interface SimOptions {
@@ -146,6 +146,16 @@ export class SimClient {
 
   read<T>(name: string, ...args: unknown[]): Promise<T> {
     return this.call('read', name, ...args);
+  }
+
+  /** Several world reads in one call, answered in order. */
+  reads(specs: ReadSpec[]): Promise<unknown[]> {
+    return this.call('reads', specs);
+  }
+
+  /** One page frame: the steps and the reads around them in one call (see `FrameArgs`). */
+  frame(args: FrameArgs): Promise<FrameResult> {
+    return this.call('frame', args);
   }
 
   stateHash(): Promise<bigint> {

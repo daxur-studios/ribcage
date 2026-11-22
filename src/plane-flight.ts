@@ -28,6 +28,7 @@ import { loadCraft, type LoadedCraft } from './parts/craft-file.ts';
 import type { Part } from './parts/part.ts';
 import { Recorder, type Recording } from './recording.ts';
 import { World } from './world.ts';
+import type { WorldReads } from './world-view.ts';
 
 /** The step of the core, seconds. */
 export const DT = 1 / 60;
@@ -305,7 +306,7 @@ export interface PlaneState {
 }
 
 /** Reads the plane's state from the world. Uses only host maths (diagnostics, never commands). */
-export function planeState(world: World, flight: PlaneFlight): PlaneState {
+export function planeState(world: WorldReads, flight: PlaneFlight): PlaneState {
   const p = world.positions();
   const centre: Vec = [0, 0, 0];
   for (const [i, n] of flight.craft.nodes.entries()) {
@@ -389,12 +390,12 @@ export class CircuitPilot {
   }
 
   /** Appends the commands for step `step` (1-based, before the step), first looking at the plane if it is the pilot's turn to. */
-  commands(batch: CommandBatch, world: World, step: number): void {
+  commands(batch: CommandBatch, world: WorldReads, step: number): void {
     if (step % PILOT_PERIOD === 0 && !this.done) this.look(world, step);
     planeCommands(batch, this.flight, this.script, step);
   }
 
-  private look(world: World, step: number): void {
+  private look(world: WorldReads, step: number): void {
     const st = planeState(world, this.flight);
     let d = st.heading - this.lastHeading;
     if (d > 180) d -= 360;

@@ -11,7 +11,7 @@
  */
 
 import { CommandBatch } from '../src/commands.ts';
-import { BEAM_BROKEN, BEAM_YIELDED, Core, EVENT_BREAK, EVENT_YIELD } from '../src/core.ts';
+import { BEAM_BROKEN, BEAM_YIELDED, EVENT_BREAK, EVENT_YIELD } from '../src/core.ts';
 import {
   compileDesign,
   deckOf,
@@ -24,9 +24,11 @@ import {
   type Material,
 } from '../src/design.ts';
 import { bridgeDesign, STRONG_BRIDGE, WEAK_BRIDGE } from '../src/bridge.ts';
-import { decodeRecording, encodeRecording, Player, Recorder, type Recording } from '../src/recording.ts';
+import { decodeRecording, encodeRecording, ListPlayer, ListRecorder, type Recording } from '../src/recording.ts';
 import { stressCss as stressColour } from '../src/stress-colour.ts';
-import { World, type Snapshot } from '../src/world.ts';
+import type { SimClient } from '../src/sim-client.ts';
+import { startPageSim } from '../src/sim-page.ts';
+import type { Snapshot } from '../src/world.ts';
 
 type Tool = 'node' | 'beam' | 'pin' | 'delete';
 
@@ -61,11 +63,15 @@ const loadInput = $<HTMLInputElement>('load');
 const sampleBtn = $<HTMLButtonElement>('sample');
 
 interface Run {
-  world: World;
+  sim: SimClient;
+  /** The state hash after the last step. */
+  hash: bigint;
+  /** True while a frame is out: the next is sent when it has come back. */
+  busy: boolean;
   deck: Deck;
   /** A live run is recorded as it goes; a replay has a player instead. */
-  recorder: Recorder | null;
-  player: Player | null;
+  recorder: ListRecorder | null;
+  player: ListPlayer | null;
   /** What a replay is of (shown in the status line). */
   label: string;
   /** Steps in the recording being replayed (0 for a live run). */
@@ -81,7 +87,11 @@ interface Run {
   snap: Snapshot;
 }
 
-let core: Core;
+let sim: SimClient;
+/** Where the simulation runs and how big its pool is, for the status line. */
+let simWhere = '';
+/** Bumped by each start, so a start that was overtaken drops what it was waiting for. */
+let startGen = 0;
 let design: Design = bridgeDesign(STRONG_BRIDGE);
 let material: Material = STRONG_BRIDGE;
 let tool: Tool = 'node';
@@ -236,99 +246,110 @@ function setTool(t: Tool): void {
 
 // ---- running --------------------------------------------------------------------------------
 
-function startRun(): void {
+async function startRun(): Promise<void> {
   if (design.nodes.length === 0 || design.beams.length === 0) {
     message = 'Add nodes and beams first (or load the Bridge).';
     return;
   }
   stopRun();
-  const world = new World(core);
   const batch = new CommandBatch();
   compileDesign(batch, design, material);
-  const recorder = new Recorder(world);
-  const result = recorder.setup(batch);
-  if (result.rejected > 0) {
-    message = `The core refused ${result.rejected} of the commands; the design was not started.`;
-    world.free();
-    return;
+  const recorder = new ListRecorder();
+  recorder.setup(batch.bytes);
+  await openRun(batch.bytes, recorder, null, deckOf(design), '', 0);
+}
+
+/** Resets the simulation, applies the setup and takes the first picture; then the run exists. */
+async function openRun(setup: Uint8Array, recorder: ListRecorder | null, player: ListPlayer | null, deck: Deck, label: string, total: number): Promise<void> {
+  const g = ++startGen;
+  try {
+    await sim.reset();
+    const res = setup.byteLength > 0 ? await sim.apply(setup) : { rejected: 0 };
+    if (g !== startGen) return;
+    if (res.rejected > 0) {
+      message = player ? `The core refused ${res.rejected} of the recorded setup commands.` : `The core refused ${res.rejected} of the commands; the design was not started.`;
+      return;
+    }
+    const first = (await sim.reads([['stateHash'], ['snapshot']])) as unknown[];
+    if (g !== startGen) return;
+    run = {
+      sim,
+      hash: first[0] as bigint,
+      busy: false,
+      deck,
+      recorder,
+      player,
+      label,
+      total,
+      step: 0,
+      playing: true,
+      owed: 0,
+      yielded: 0,
+      broken: 0,
+      substeps: 0,
+      snap: first[1] as Snapshot,
+    };
+    pending = -1;
+    message = '';
+    syncButtons();
+  } catch (e) {
+    if (g === startGen) message = `The simulation could not start: ${e instanceof Error ? e.message : String(e)}`;
   }
-  run = {
-    world,
-    deck: deckOf(design),
-    recorder,
-    player: null,
-    label: '',
-    total: 0,
-    step: 0,
-    playing: true,
-    owed: 0,
-    yielded: 0,
-    broken: 0,
-    substeps: 0,
-    snap: world.snapshot(),
-  };
-  pending = -1;
-  message = '';
-  syncButtons();
 }
 
 /** Replays a recording on a fresh world, starting to play at once. */
-function startReplay(rec: Recording, label: string): void {
+async function startReplay(rec: Recording, label: string): Promise<void> {
   stopRun();
-  const world = new World(core);
-  const player = new Player(world, rec);
-  const result = player.start();
-  if (result.rejected > 0) {
-    message = `The core refused ${result.rejected} of the recorded setup commands.`;
-    world.free();
-    return;
-  }
-  run = {
-    world,
-    deck: { ids: [], xs: [] },
-    recorder: null,
-    player,
-    label,
-    total: rec.steps,
-    step: 0,
-    playing: true,
-    owed: 0,
-    yielded: 0,
-    broken: 0,
-    substeps: 0,
-    snap: world.snapshot(),
-  };
-  pending = -1;
-  message = '';
-  syncButtons();
+  const player = new ListPlayer(rec);
+  await openRun(player.setup, null, player, { ids: [], xs: [] }, label, rec.steps);
 }
 
 function stopRun(): void {
+  ++startGen;
   if (run?.recorder && run.recorder.steps > 0) lastRecording = run.recorder.finish();
-  run?.world.free();
   run = null;
   syncButtons();
 }
 
-/** One fixed step: the truck's weight as commands, then the core's step, then its events. A replay takes its commands from the recording instead. */
-function stepOnce(r: Run): void {
-  if (r.player) {
-    const s = r.player.advance();
-    if (s < 0) return;
-    r.substeps = s;
-  } else {
-    const batch = new CommandBatch();
-    if (truckBox.checked) rollLoad(batch, r.deck, STANDARD_TRUCK, r.step);
-    r.substeps = r.recorder!.step(batch);
+/** One call to the simulation: `n` steps (the truck's weight as commands, or a recording's lists), their events, the picture after. One call out at a time. */
+async function stepMany(r: Run, n: number): Promise<void> {
+  if (n <= 0 || r.busy) return;
+  const lists: Uint8Array[] = [];
+  if (r.player) lists.push(...r.player.next(n));
+  else {
+    for (let i = 0; i < n; i++) {
+      const batch = new CommandBatch();
+      if (truckBox.checked) rollLoad(batch, r.deck, STANDARD_TRUCK, r.step + i);
+      lists.push(batch.bytes.slice());
+    }
   }
-  for (const e of r.world.events()) {
-    if (e.kind === EVENT_YIELD) r.yielded++;
-    else if (e.kind === EVENT_BREAK) r.broken++;
-  }
-  r.step++;
-  if (r.player?.done) {
+  if (lists.length === 0) return;
+  r.busy = true;
+  try {
+    const res = await r.sim.frame({ lists, start: r.step, every: r.recorder?.interval ?? r.player!.interval, after: [['snapshot']], events: true });
+    if (run !== r) return;
+    if (r.player) {
+      r.player.refused(res.rejected);
+      r.player.accept(lists.length, res.hashes, res.hash);
+    } else r.recorder!.add(lists, res.hashes, res.hash);
+    r.substeps = res.substeps;
+    r.hash = res.hash;
+    for (const e of res.events) {
+      if (e.kind === EVENT_YIELD) r.yielded++;
+      else if (e.kind === EVENT_BREAK) r.broken++;
+    }
+    r.snap = res.after![0] as Snapshot;
+    r.step += lists.length;
+    if (r.player?.done) {
+      r.playing = false;
+      syncButtons();
+    }
+  } catch (e) {
     r.playing = false;
+    message = `The simulation stopped: ${e instanceof Error ? e.message : String(e)}`;
     syncButtons();
+  } finally {
+    r.busy = false;
   }
 }
 
@@ -349,9 +370,9 @@ function saveRecording(): void {
   message = `Saved ${rec.steps} steps (${blob.size} bytes).`;
 }
 
-function openRecording(bytes: Uint8Array, label: string): void {
+async function openRecording(bytes: Uint8Array, label: string): Promise<void> {
   try {
-    startReplay(decodeRecording(bytes), label);
+    await startReplay(decodeRecording(bytes), label);
   } catch (e) {
     message = `Could not open ${label}: ${e instanceof Error ? e.message : String(e)}`;
   }
@@ -363,7 +384,7 @@ async function replaySample(): Promise<void> {
     message = `could not load the sample recording (${res.status})`;
     return;
   }
-  openRecording(new Uint8Array(await res.arrayBuffer()), 'sample (weak bridge)');
+  await openRecording(new Uint8Array(await res.arrayBuffer()), 'sample (weak bridge)');
 }
 
 function syncSave(): void {
@@ -392,8 +413,7 @@ function togglePause(): void {
 
 function singleStep(): void {
   if (!run || run.playing) return;
-  stepOnce(run);
-  run.snap = run.world.snapshot();
+  void stepMany(run, 1);
 }
 
 // ---- drawing --------------------------------------------------------------------------------
@@ -556,7 +576,7 @@ function updateText(): void {
       : '';
     statusEl.innerHTML =
       `<b>${state}</b>${p ? ` ${run.label}` : ''} · step ${run.step}${of} (${secs} s) · ${run.substeps} substeps · ` +
-      `yielded ${run.yielded} · broken ${run.broken} · hash ${hex(run.world.stateHash)}` +
+      `yielded ${run.yielded} · broken ${run.broken} · hash ${hex(run.hash)} · ${simWhere}` +
       verdict +
       (message ? `\n${message}` : '');
     hintEl.textContent = '';
@@ -587,10 +607,12 @@ function frame(now: number): void {
   last = now;
   if (run?.playing) {
     run.owed += dt * Number(speedSel.value) * 60;
-    const n = Math.min(MAX_STEPS_PER_FRAME, Math.floor(run.owed));
-    run.owed = n === MAX_STEPS_PER_FRAME ? 0 : run.owed - n;
-    for (let i = 0; i < n; i++) stepOnce(run);
-    if (n > 0) run.snap = run.world.snapshot();
+    if (run.busy) run.owed = Math.min(run.owed, MAX_STEPS_PER_FRAME);
+    else {
+      const n = Math.min(MAX_STEPS_PER_FRAME, Math.floor(run.owed));
+      run.owed = n === MAX_STEPS_PER_FRAME ? 0 : run.owed - n;
+      void stepMany(run, n);
+    }
   }
   draw();
   updateText();
@@ -609,7 +631,10 @@ function loadBridge(): void {
 async function main(): Promise<void> {
   const res = await fetch('./beam_core.wasm');
   if (!res.ok) throw new Error(`could not load beam_core.wasm (${res.status})`);
-  core = await Core.load(await res.arrayBuffer());
+  const wasm = await res.arrayBuffer();
+  const started = await startPageSim(wasm, new URLSearchParams(location.search), { sim: new URL('../src/sim-worker.js', import.meta.url), pool: new URL('../src/pool-worker.js', import.meta.url) });
+  sim = started.sim;
+  simWhere = started.where;
 
   for (const b of toolButtons) b.addEventListener('click', () => setTool(b.dataset.tool as Tool));
   $('preset-bridge').addEventListener('click', loadBridge);
@@ -620,7 +645,7 @@ async function main(): Promise<void> {
   materialSel.addEventListener('change', () => {
     material = MATERIALS[materialSel.value] ?? STRONG_BRIDGE;
   });
-  runBtn.addEventListener('click', () => (run ? stopRun() : startRun()));
+  runBtn.addEventListener('click', () => (run ? stopRun() : void startRun()));
   pauseBtn.addEventListener('click', togglePause);
   stepBtn.addEventListener('click', singleStep);
   saveBtn.addEventListener('click', saveRecording);
@@ -641,7 +666,7 @@ async function main(): Promise<void> {
     else if (e.key === ' ') {
       e.preventDefault();
       if (run) togglePause();
-      else startRun();
+      else void startRun();
     } else if (e.key === '.') singleStep();
     else if (e.key === 'Escape') {
       if (run) stopRun();

@@ -263,3 +263,120 @@ export function decodeRecording(bytes: Uint8Array): Recording {
   if (o !== bytes.byteLength) throw new Error('recording has extra bytes at the end');
   return { steps, interval, lists, checkpoints, finalHash };
 }
+
+// ---- recording and replaying without a world in reach ---------------------------------------
+//
+// A page whose world runs in a worker (plan 008, phase 8.11a) cannot call `world.step()` and read
+// a hash in the same breath. These two keep the same files: the recorder is handed the lists the
+// page sent and the hashes the frame took at each checkpoint step; the player hands out the next
+// lists and compares the hashes that came back.
+
+/** `Recorder`'s twin for a world that is not at hand: fed the lists the page sent, never the world. */
+export class ListRecorder {
+  readonly #interval: number;
+  readonly #lists: Uint8Array[] = [];
+  readonly #checkpoints: bigint[] = [];
+  #steps = 0;
+  #hash = 0n;
+
+  constructor(interval = DEFAULT_CHECKPOINT_EVERY) {
+    if (!Number.isInteger(interval) || interval < 1) throw new Error('checkpoint interval must be a whole number of steps');
+    this.#interval = interval;
+  }
+
+  /** The build commands, as list 0 (the bytes the page applied). Once, before the first step. */
+  setup(bytes: Uint8Array): void {
+    if (this.#lists.length > 0) throw new Error('setup must come first, once');
+    this.#lists.push(bytes.slice());
+  }
+
+  get interval(): number {
+    return this.#interval;
+  }
+
+  get steps(): number {
+    return this.#steps;
+  }
+
+  /**
+   * Records the lists a frame sent (one per step) with what the frame returned: the hash after each
+   * checkpoint step it crossed (`SimHost`'s `frame` with `every` = `interval`, `start` = `steps`),
+   * and the hash after its last step.
+   */
+  add(lists: Uint8Array[], hashes: bigint[], hash: bigint): void {
+    if (this.#lists.length === 0) this.#lists.push(new Uint8Array(0));
+    for (const l of lists) this.#lists.push(l.slice());
+    this.#steps += lists.length;
+    this.#checkpoints.push(...hashes);
+    this.#hash = hash;
+    if (this.#checkpoints.length !== Math.floor(this.#steps / this.#interval)) throw new Error('a frame did not return its checkpoint hashes');
+  }
+
+  /** The recording so far (a copy; the run can go on). */
+  finish(): Recording {
+    const lists = this.#lists.length === 0 ? [new Uint8Array(0)] : this.#lists.map((l) => l.slice());
+    return { steps: this.#steps, interval: this.#interval, lists, checkpoints: [...this.#checkpoints], finalHash: this.#hash };
+  }
+}
+
+/** `Player`'s twin: hands out the next lists and checks the hashes the frame returned. */
+export class ListPlayer {
+  readonly #rec: Recording;
+  #at = 0;
+  #mismatch: Mismatch | null = null;
+  #rejected = 0;
+
+  constructor(rec: Recording) {
+    this.#rec = rec;
+  }
+
+  /** List 0, the setup, to apply before the first step. */
+  get setup(): Uint8Array {
+    return this.#rec.lists[0]!;
+  }
+
+  get interval(): number {
+    return this.#rec.interval;
+  }
+
+  get step(): number {
+    return this.#at;
+  }
+
+  get done(): boolean {
+    return this.#at >= this.#rec.steps;
+  }
+
+  get mismatch(): Mismatch | null {
+    return this.#mismatch;
+  }
+
+  get rejected(): number {
+    return this.#rejected;
+  }
+
+  /** The next `n` lists (fewer at the end), for one frame call whose `start` is `step`. */
+  next(n: number): Uint8Array[] {
+    return this.#rec.lists.slice(this.#at + 1, this.#at + 1 + Math.max(0, Math.min(n, this.#rec.steps - this.#at)));
+  }
+
+  /** Records the commands the core refused while applying a list (the setup or a frame's). */
+  refused(n: number): void {
+    this.#rejected += n;
+  }
+
+  /** Takes in a frame of `count` steps: `hashes` are those after its checkpoint steps, `hash` the one after its last. */
+  accept(count: number, hashes: bigint[], hash: bigint): void {
+    const first = this.#at;
+    this.#at += count;
+    let j = 0;
+    for (let k = first + 1; k <= this.#at; k++) {
+      if (k % this.#rec.interval === 0) this.#compare(k, this.#rec.checkpoints[k / this.#rec.interval - 1]!, hashes[j++]!);
+    }
+    if (this.#at === this.#rec.steps && count > 0) this.#compare(this.#at, this.#rec.finalHash, hash);
+  }
+
+  #compare(step: number, expected: bigint, actual: bigint): void {
+    if (actual !== expected && this.#mismatch === null) this.#mismatch = { step, expected, actual };
+  }
+}

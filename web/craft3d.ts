@@ -15,7 +15,7 @@
 import { CommandBatch } from '../src/commands.ts';
 import { atSurface, SEA } from '../src/water-scenes.ts';
 import { packSea } from '../src/water-f32.ts';
-import { Core, EVENT_BREAK, EVENT_YIELD, type BodyView, type SegmentView, type VesselView } from '../src/core.ts';
+import { Core, EVENT_BREAK, EVENT_YIELD, type AeroView, type BodyView, type SegmentView, type SleepView, type VesselProps, type VesselView } from '../src/core.ts';
 import {
   CIRCUIT_STEPS,
   craftCentre,
@@ -51,9 +51,13 @@ import {
   type SegmentMode,
 } from '../src/segment-view.ts';
 import { arrowLines, arrowScale, elementArrows, flightState, isPlaneKey, planeStatus, vesselBeamColours } from '../src/plane-page.ts';
-import { decodeRecording, encodeRecording, Player, Recorder, type Recording } from '../src/recording.ts';
+import { decodeRecording, encodeRecording, ListPlayer, ListRecorder, type Recording } from '../src/recording.ts';
 import type { Terrain } from '../src/terrain.ts';
-import { World, type Snapshot } from '../src/world.ts';
+import type { Snapshot } from '../src/world.ts';
+import type { ReadSpec } from '../src/sim-host.ts';
+import type { SimClient } from '../src/sim-client.ts';
+import { startPageSim } from '../src/sim-page.ts';
+import { WorldView, type ViewData } from '../src/world-view.ts';
 import { createBuilder } from './assemble3d.ts';
 import { Stage } from './stage3d.ts';
 
@@ -118,8 +122,22 @@ const resetViewBtn = $<HTMLButtonElement>('reset-view');
 
 type Craft = LoadedCraft['craft'];
 
+type Grid = { x0: number; z0: number; heights: Float64Array };
+
 interface Run {
-  world: World;
+  /** The simulation (in a worker, or on this thread as a fallback) and the copies of what its last frame read. */
+  sim: SimClient;
+  view: WorldView;
+  nodeCount: number;
+  beamCount: number;
+  hash: bigint;
+  /** A frame's call is out: no other step is sent until it comes back. */
+  pending: boolean;
+  aero: AeroView | null;
+  grid: Grid | null;
+  sleepView: SleepView | null;
+  flooded: number[];
+  dragCapped: number;
   kind: ScenarioKind;
   scenario: Scenario;
   craft: Craft;
@@ -136,8 +154,8 @@ interface Run {
   alpha: number;
   drawn: Float32Array;
   /** A live run is recorded as it goes; a replay has a player instead. */
-  recorder: Recorder | null;
-  player: Player | null;
+  recorder: ListRecorder | null;
+  player: ListPlayer | null;
   label: string;
   total: number;
   /** The throttle the keys ask for, and the one last sent to the core. */
@@ -183,6 +201,11 @@ const stage = new Stage(canvas, new URLSearchParams(location.search).get('webgl'
 const { camera, controls } = stage;
 
 let core: Core;
+/** The simulation every run uses, and where it runs (for the status line). */
+let sim: SimClient;
+let simWhere = '';
+/** Bumped by every start, so a start that was overtaken by a later one gives up. */
+let startGen = 0;
 let run: Run | null = null;
 let message = '';
 let rendererName = '';
@@ -214,6 +237,7 @@ const spots: readonly Spot[] = [PAD, ...ROUGH_SPOTS];
 /** Draws the craft being assembled, paused on the pad (or clears the view when nothing is built); `keepView` leaves the camera where it is. */
 function showBuild(text: string | null, keepView: boolean): string | null {
   if (text === null) {
+    startGen++;
     stopRun();
     stage.clearCraft();
     message = 'Nothing built yet: add a part.';
@@ -228,19 +252,15 @@ function showBuild(text: string | null, keepView: boolean): string | null {
   const cam = camera.position.clone();
   const target = controls.target.clone();
   stopRun();
-  const world = new World(core);
-  const recorder = new Recorder(world);
-  const result = recorder.setup(flight.setup);
-  if (result.rejected > 0) {
-    world.free();
-    return `The core refused ${result.rejected} of the commands for this craft.`;
-  }
-  if (!openRun(world, 'fly', { kind: 'fly', flight, script: null, steps: null }, recorder, null, '', 0, 0)) return message;
-  if (keepView) {
+  const recorder = new ListRecorder();
+  recorder.setup(flight.setup.bytes);
+  // The simulation answers a frame later: a craft it refuses is said on the status line, not returned here.
+  void openRun('fly', { kind: 'fly', flight, script: null, steps: null }, recorder, null, '', 0, 0, flight.setup.bytes.slice()).then((ok) => {
+    if (!ok || !keepView) return;
     camera.position.copy(cam);
     controls.target.copy(target);
     controls.update();
-  }
+  });
   return null;
 }
 
@@ -269,11 +289,11 @@ function drawRun(r: Run): void {
   stage.drawSnapshot(r.snap, positions, state || byVessel ? r.beamRgb : null);
   const plane = r.scenario.plane;
   if (plane && arrowsBox.checked && !r.player) {
-    stage.drawArrows(arrowLines(elementArrows(plane.flight, positions, r.world.aero()), arrowScale(plane.flight.mass)));
+    stage.drawArrows(r.aero ? arrowLines(elementArrows(plane.flight, positions, r.aero), arrowScale(plane.flight.mass)) : null);
   } else stage.drawArrows(null);
   stage.drawPanels(positions);
   if (r.scenario.ground) {
-    const g = r.world.deformGrid();
+    const g = r.grid;
     if (g && (r.gridSeen === null || !sameHeights(g.heights, r.gridSeen))) {
       stage.drawDeform(g.heights);
       r.gridSeen = g.heights;
@@ -290,20 +310,110 @@ function drawRun(r: Run): void {
 }
 
 /**
- * Reads what the core knows about segments, bodies and vessels once per frame (copies; the core's
- * step does not see this): the modes and beam colours for the segment-state view, the root vessel
- * for the follow camera, and the counts the status line prints. Costs a few array copies.
+ * What a frame reads after its steps (one call): the picture and positions always, and what this
+ * run's views need: segment modes, bodies and vessels for the state view and the follow camera,
+ * every vessel's props for the plane's status line, the aero arrows when they are on, the deform
+ * grid on soft ground, and the flooded fractions at sea. `keys` name each answer for `absorb`.
  */
+function wants(r: Run): { specs: ReadSpec[]; keys: string[] } {
+  const specs: ReadSpec[] = [['snapshot'], ['positions']];
+  const keys = ['snap', 'pos'];
+  const add = (k: string, spec: ReadSpec): void => {
+    keys.push(k);
+    specs.push(spec);
+  };
+  if (r.scenario.flight.segmentOf !== null) {
+    if (r.seg === null) add('seg', ['segments']);
+    add('sleep', ['sleep']);
+    add('bodies', ['bodies']);
+    add('vessels', ['vessels']);
+  }
+  const plane = r.scenario.plane;
+  if (plane) {
+    add('props', ['vesselPropsAll']);
+    if (arrowsBox.checked && !r.player) add('aero', ['aero']);
+  }
+  if (r.scenario.ground) add('grid', ['deformGrid']);
+  if (r.scenario.sea) {
+    for (let i = 0; i < (r.craft.compartments?.length ?? 0); i++) add('flood', ['compartmentFlooded', i]);
+    add('capped', ['waterDragCapped']);
+  }
+  return { specs, keys };
+}
+
+/** Takes in the answers to `wants`: the page's copies, and the view the scripts read. */
+function absorb(r: Run, keys: string[], vals: unknown[]): void {
+  const d: ViewData = {};
+  const flooded: number[] = [];
+  keys.forEach((k, i) => {
+    const v = vals[i];
+    switch (k) {
+      case 'snap':
+        r.snap = v as Snapshot;
+        d.snap = r.snap;
+        break;
+      case 'pos':
+        r.pos = (v as Float64Array).slice();
+        d.positions = r.pos;
+        break;
+      case 'seg':
+        r.seg = v as SegmentView;
+        break;
+      case 'sleep':
+        r.sleepView = v as SleepView;
+        d.sleep = r.sleepView;
+        break;
+      case 'bodies':
+        r.bodies = v as BodyView;
+        break;
+      case 'vessels':
+        r.vessels = v as VesselView;
+        d.vessels = r.vessels;
+        break;
+      case 'props':
+        d.props = v as VesselProps[];
+        break;
+      case 'aero':
+        r.aero = v as AeroView;
+        d.aero = r.aero;
+        break;
+      case 'grid':
+        r.grid = v as Grid | null;
+        break;
+      case 'flood':
+        flooded.push(v as number);
+        break;
+      case 'capped':
+        r.dragCapped = v as number;
+        break;
+    }
+  });
+  if (flooded.length > 0) r.flooded = flooded;
+  r.view.update(d);
+  refreshState(r);
+}
+
+/** Works out the modes, beam colours, root vessel and counts from what was last read (the step does not see this). */
 function refreshState(r: Run): void {
-  if (r.scenario.flight.segmentOf === null) return;
-  r.seg ??= r.world.segments();
-  r.modes = segmentModes(r.seg, r.world.sleep());
-  r.bodies = r.world.bodies();
-  r.vessels = r.world.vessels();
+  if (r.scenario.flight.segmentOf === null || r.seg === null || r.sleepView === null || r.bodies === null || r.vessels === null) return;
+  r.modes = segmentModes(r.seg, r.sleepView);
   r.vesselCount = vesselCount(r.vessels);
   r.rootNodes = rootVesselNodes(r.vessels);
   if (stateBox.checked) beamModeColours(r.snap.beams.ends, r.seg.nodeSegment, r.modes, r.beamRgb);
   else if (r.scenario.plane && r.vesselCount > 1) vesselBeamColours(r.snap.beams.ends, r.vessels, r.scenario.plane.flight.marks.nose, r.beamRgb);
+}
+
+/** Reads what the views need again (a toggle changed what is drawn) and draws. */
+async function refresh(r: Run): Promise<void> {
+  const { specs, keys } = wants(r);
+  try {
+    const vals = await r.sim.reads(specs);
+    if (run !== r) return;
+    absorb(r, keys, vals);
+    drawRun(r);
+  } catch (e) {
+    message = `The simulation stopped: ${e instanceof Error ? e.message : String(e)}`;
+  }
 }
 
 /** Where the camera starts: back and up from the craft, looking at it. */
@@ -336,83 +446,119 @@ const GROUND_RGB: Record<string, [number, number, number]> = {
 
 // ---- running -------------------------------------------------------------------------------
 
-/** Opens a run on `world`, which has had its setup applied. Returns false (and frees the world) when it does not fit the craft. */
-function openRun(world: World, kind: ScenarioKind, scenario: Scenario, recorder: Recorder | null, player: Player | null, label: string, total: number, until: number): boolean {
+/**
+ * Opens a run on the simulation: resets it, applies the setup, reads the first picture. Resolves
+ * false (with `message` saying why) when the core refuses the setup, the world is not this craft's,
+ * the simulation fails, or a later start overtook this one.
+ */
+async function openRun(kind: ScenarioKind, scenario: Scenario, recorder: ListRecorder | null, player: ListPlayer | null, label: string, total: number, until: number, setup: Uint8Array): Promise<boolean> {
+  const g = ++startGen;
   const craft = scenario.flight.loaded.craft;
-  if (world.nodeCount !== craft.nodes.length) {
-    message = `Could not open ${label || kind}: its world has ${world.nodeCount} nodes and this craft has ${craft.nodes.length}, so it is not a recording of this craft.`;
-    world.free();
+  try {
+    await sim.reset();
+    if (setup.byteLength > 0) {
+      const res = await sim.apply(setup);
+      if (g !== startGen) return false;
+      if (res.rejected > 0) {
+        message = player ? `The core refused ${res.rejected} of the recorded setup commands.` : `The core refused ${res.rejected} of the commands; the scenario was not started.`;
+        return false;
+      }
+    }
+    const view = new WorldView();
+    scenario.bind?.(view);
+    const first = (await sim.reads([['nodeCount'], ['beamCount'], ['stateHash'], ['snapshot'], ['positions'], ...(scenario.ground ? [['deformGrid'] as ReadSpec] : [])])) as unknown[];
+    if (g !== startGen) return false;
+    const nodeCount = first[0] as number;
+    const beamCount = first[1] as number;
+    if (nodeCount !== craft.nodes.length) {
+      message = `Could not open ${label || kind}: its world has ${nodeCount} nodes and this craft has ${craft.nodes.length}, so it is not a recording of this craft.`;
+      return false;
+    }
+    const snap = first[3] as Snapshot;
+    const pos = (first[4] as Float64Array).slice();
+    const grid = (first[5] as Grid | null | undefined) ?? null;
+    stage.showTerrain(scenario.flight.field);
+    stage.clearGround();
+    if (scenario.ground && grid) stage.showDeform(grid.x0, grid.z0, 128, 0.25, GROUND_RGB[scenario.ground.name] ?? [0.4, 0.34, 0.26]);
+    if (scenario.sea) {
+      stage.showWater();
+      // The raft has no ground: the core's field there is a stub for the readouts, not a place to draw.
+      if (!scenario.ground && stage.terrainMesh) stage.terrainMesh.visible = false;
+    }
+    stage.makeInstances(nodeCount, beamCount, NODE_DRAW_RADIUS);
+    stage.makePanels(craftPanels(craft), nodeCount);
+    stage.applyLayers();
+    const r: Run = {
+      sim,
+      view,
+      nodeCount,
+      beamCount,
+      hash: first[2] as bigint,
+      pending: false,
+      aero: null,
+      grid,
+      sleepView: null,
+      flooded: [],
+      dragCapped: 0,
+      kind,
+      scenario,
+      craft,
+      field: scenario.flight.field,
+      step: 0,
+      playing: until !== 0,
+      owed: 0,
+      until,
+      substeps: 0,
+      snap,
+      prev: snap.positions,
+      alpha: 1,
+      drawn: new Float32Array(snap.positions.length),
+      recorder,
+      player,
+      label,
+      total,
+      wanted: 0,
+      sent: 0,
+      pos,
+      before: pos,
+      broken: new Set(),
+      yields: 0,
+      airborne: false,
+      touchStep: -1,
+      read: readout(craft, scenario.flight.field, pos, pos, STEP_SECONDS, new Set()),
+      slow: 1,
+      windowSteps: 0,
+      windowStart: performance.now(),
+      rate: 0,
+      coreMs: 0,
+      coreMsMax: 0,
+      coreSteps: 0,
+      sleeping: player ? null : sleepBox.checked,
+      sleepAsk: null,
+      seg: null,
+      modes: [],
+      bodies: null,
+      vessels: null,
+      rootNodes: null,
+      vesselCount: 1,
+      beamRgb: new Uint8Array(snap.beams.flags.length * 3),
+      breachAsk: false,
+      gridSeen: null,
+    };
+    const { specs, keys } = wants(r);
+    const vals = await sim.reads(specs);
+    if (g !== startGen) return false;
+    absorb(r, keys, vals);
+    run = r;
+    message = '';
+    drawRun(r);
+    resetView();
+    syncButtons();
+    return true;
+  } catch (e) {
+    if (g === startGen) message = `The simulation stopped: ${e instanceof Error ? e.message : String(e)}`;
     return false;
   }
-  stage.showTerrain(scenario.flight.field);
-  stage.clearGround();
-  if (scenario.ground) {
-    const g = world.deformGrid();
-    if (g) stage.showDeform(g.x0, g.z0, 128, 0.25, GROUND_RGB[scenario.ground.name] ?? [0.4, 0.34, 0.26]);
-  }
-  if (scenario.sea) {
-    stage.showWater();
-    // The raft has no ground: the core's field there is a stub for the readouts, not a place to draw.
-    if (!scenario.ground && stage.terrainMesh) stage.terrainMesh.visible = false;
-  }
-  stage.makeInstances(world.nodeCount, world.beamCount, NODE_DRAW_RADIUS);
-  stage.makePanels(craftPanels(craft), world.nodeCount);
-  stage.applyLayers();
-  const snap = world.snapshot();
-  const pos = world.positions().slice();
-  run = {
-    world,
-    kind,
-    scenario,
-    craft,
-    field: scenario.flight.field,
-    step: 0,
-    playing: until !== 0,
-    owed: 0,
-    until,
-    substeps: 0,
-    snap,
-    prev: snap.positions,
-    alpha: 1,
-    drawn: new Float32Array(snap.positions.length),
-    recorder,
-    player,
-    label,
-    total,
-    wanted: 0,
-    sent: 0,
-    pos,
-    before: pos.slice(),
-    broken: new Set(),
-    yields: 0,
-    airborne: false,
-    touchStep: -1,
-    read: readout(craft, scenario.flight.field, pos, pos, STEP_SECONDS, new Set()),
-    slow: 1,
-    windowSteps: 0,
-    windowStart: performance.now(),
-    rate: 0,
-    coreMs: 0,
-    coreMsMax: 0,
-    coreSteps: 0,
-    sleeping: player ? null : sleepBox.checked,
-    sleepAsk: null,
-    seg: null,
-    modes: [],
-    bodies: null,
-    vessels: null,
-    rootNodes: null,
-    vesselCount: 1,
-    beamRgb: new Uint8Array(snap.beams.flags.length * 3),
-    breachAsk: false,
-    gridSeen: null,
-  };
-  message = '';
-  refreshState(run);
-  drawRun(run);
-  resetView();
-  syncButtons();
-  return true;
 }
 
 function currentSpot(): Spot {
@@ -420,7 +566,7 @@ function currentSpot(): Spot {
 }
 
 /** Starts a scenario on a fresh world. `until` stops it after that many steps (0 holds at the start), or -1 for no stop. */
-function startScenario(kind: ScenarioKind, until = -1): void {
+async function startScenario(kind: ScenarioKind, until = -1): Promise<void> {
   let scenario: Scenario;
   try {
     scenario = scenarioFor(kind, craftText, { spot: currentSpot(), speed: dropSpeed, part: partSel.value, sleeping: sleepBox.checked, rocketText, planeText, raftText: kind === 'raft' && raftRaw !== '' ? atSurface(core, raftRaw, SEA) : undefined, breachAt: breachAtParam >= 0 ? breachAtParam : undefined, ground: GROUNDS.find((g) => g.name === groundParam) });
@@ -429,22 +575,15 @@ function startScenario(kind: ScenarioKind, until = -1): void {
     return;
   }
   stopRun();
-  const world = new World(core);
-  const recorder = new Recorder(world);
-  const result = recorder.setup(scenario.flight.setup);
-  if (result.rejected > 0) {
-    message = `The core refused ${result.rejected} of the commands; the scenario was not started.`;
-    world.free();
-    return;
-  }
-  scenario.bind?.(world);
+  const recorder = new ListRecorder();
+  recorder.setup(scenario.flight.setup.bytes);
   lastStart = { kind, until };
   builder.leave();
-  openRun(world, kind, scenario, recorder, null, '', 0, until);
+  await openRun(kind, scenario, recorder, null, '', 0, until, scenario.flight.setup.bytes.slice());
 }
 
 /** Replays a recording on a fresh world drawn as the loaded craft on the landing field; the hashes say whether it is that craft's. */
-function startReplay(rec: Recording, label: string, until = -1): void {
+async function startReplay(rec: Recording, label: string, until = -1): Promise<void> {
   let flight;
   try {
     flight = prepareFlight(craftText);
@@ -453,76 +592,111 @@ function startReplay(rec: Recording, label: string, until = -1): void {
     return;
   }
   stopRun();
-  const world = new World(core);
-  const player = new Player(world, rec);
-  const result = player.start();
-  if (result.rejected > 0) {
-    message = `The core refused ${result.rejected} of the recorded setup commands.`;
-    world.free();
-    return;
-  }
-  openRun(world, 'fly', { kind: 'fly', flight, script: null, steps: null }, null, player, label, rec.steps, until);
+  const player = new ListPlayer(rec);
+  await openRun('fly', { kind: 'fly', flight, script: null, steps: null }, null, player, label, rec.steps, until, player.setup);
 }
 
 function stopRun(): void {
   if (run?.recorder && run.recorder.steps > 0) lastRecording = run.recorder.finish();
-  run?.world.free();
   run = null;
   syncButtons();
 }
 
-/** One fixed step: the scripted or keyed commands, then the core's step; then what the page reads off it. */
-function stepOnce(r: Run): void {
-  const t0 = performance.now();
-  if (r.player) {
-    const s = r.player.advance();
-    if (s < 0) return;
-    r.substeps = s;
-  } else {
+/** The command list for each of the next `k` steps of a live run: sleeping, the script, the breach, the throttle keys. */
+function commandLists(r: Run, k: number): Uint8Array[] {
+  const lists: Uint8Array[] = [];
+  for (let i = 0; i < k; i++) {
     const batch = new CommandBatch();
     if (r.sleepAsk !== null) {
       batch.setSleeping(r.sleepAsk);
       r.sleeping = r.sleepAsk;
       r.sleepAsk = null;
     }
-    if (r.scenario.script) r.scenario.script(batch, r.step);
+    if (r.scenario.script) r.scenario.script(batch, r.step + i);
     if (r.breachAsk) {
       r.breachAsk = false;
       r.scenario.breach?.(batch);
-    }
-    else if (r.kind === 'fly') r.sent = throttleCommands(batch, r.scenario.flight.thrusterCount, r.wanted, r.sent);
-    r.substeps = r.recorder!.step(batch);
+    } else if (r.kind === 'fly') r.sent = throttleCommands(batch, r.scenario.flight.thrusterCount, r.wanted, r.sent);
+    lists.push(batch.bytes.slice());
   }
-  const ms = performance.now() - t0;
-  r.coreMs += ms;
-  r.coreMsMax = Math.max(r.coreMsMax, ms);
-  r.coreSteps++;
-  r.step++;
-  r.windowSteps++;
-  for (const e of r.world.events()) {
-    if (e.kind === EVENT_BREAK) r.broken.add(e.index);
-    else if (e.kind === EVENT_YIELD) r.yields++;
-  }
-  r.before.set(r.pos);
-  r.pos.set(r.world.positions());
-  r.read = readout(r.craft, r.field, r.pos, r.before, STEP_SECONDS, r.broken);
-  if (r.read.altitude > AIRBORNE_CLEARANCE) r.airborne = true;
-  if (r.airborne && r.touchStep < 0 && clearance(r.craft, r.pos, r.field) < TOUCH_CLEARANCE) r.touchStep = r.step;
+  return lists;
 }
 
 function replayDone(r: Run): boolean {
   return r.player?.done ?? false;
 }
 
-/** Takes `n` steps and refreshes the two buffers drawing blends; `prev` is the picture before the last step. */
-function advance(r: Run, n: number): void {
-  if (n <= 0) return;
-  for (let i = 0; i < n; i++) {
-    if (i === n - 1) r.prev = i === 0 ? r.snap.positions : r.world.snapshot().positions;
-    stepOnce(r);
+/**
+ * One call to the simulation: `k` steps with the reads around them, then what the page reads off
+ * the result. A live run's lists are recorded as sent; a replay's come from its recording and its
+ * hashes are compared.
+ */
+async function sendFrame(r: Run, k: number): Promise<void> {
+  const lists = r.player ? r.player.next(k) : commandLists(r, k);
+  if (lists.length === 0) return;
+  const { specs, keys } = wants(r);
+  const blend = lists.length > 1;
+  const res = await r.sim.frame({
+    lists,
+    start: r.step,
+    every: r.recorder?.interval ?? r.player!.interval,
+    before: blend ? [['snapshot'], ['positions']] : undefined,
+    after: specs,
+    events: true,
+  });
+  if (run !== r) return;
+  if (r.player) {
+    r.player.refused(res.rejected);
+    r.player.accept(lists.length, res.hashes, res.hash);
+  } else r.recorder!.add(lists, res.hashes, res.hash);
+  r.substeps = res.substeps;
+  r.step += lists.length;
+  r.windowSteps += lists.length;
+  r.hash = res.hash;
+  for (const e of res.events) {
+    if (e.kind === EVENT_BREAK) r.broken.add(e.index);
+    else if (e.kind === EVENT_YIELD) r.yields++;
   }
-  r.snap = r.world.snapshot();
-  refreshState(r);
+  // The picture and the positions one step before the last (a frame of one step blends from the last frame's).
+  r.prev = blend ? (res.before![0] as Snapshot).positions : r.snap.positions;
+  r.before = blend ? (res.before![1] as Float64Array).slice() : r.pos;
+  absorb(r, keys, res.after!);
+  r.read = readout(r.craft, r.field, r.pos, r.before, STEP_SECONDS, r.broken);
+  if (r.read.altitude > AIRBORNE_CLEARANCE) r.airborne = true;
+  if (r.airborne && r.touchStep < 0 && clearance(r.craft, r.pos, r.field) < TOUCH_CLEARANCE) r.touchStep = r.step;
+}
+
+/**
+ * Takes `n` steps. One call out at a time: a frame is sent only when the last one has come back.
+ * A scene whose script reads the world each step (the plane's pilots, the load meter) sends one
+ * step per call, so each reads what the step before it left; the others send all `n` in one call.
+ */
+async function advance(r: Run, n: number): Promise<void> {
+  if (n <= 0 || r.pending) return;
+  r.pending = true;
+  const t0 = performance.now();
+  try {
+    const closed = r.scenario.bind !== undefined && r.player === null;
+    const done0 = r.step;
+    while (r.step - done0 < n && run === r) {
+      const before = r.step;
+      await sendFrame(r, closed ? 1 : n - (r.step - done0));
+      if (r.step === before) break;
+    }
+    const taken = r.step - done0;
+    if (taken > 0) {
+      const ms = performance.now() - t0;
+      r.coreMs += ms;
+      r.coreMsMax = Math.max(r.coreMsMax, ms / taken);
+      r.coreSteps += taken;
+    }
+  } catch (e) {
+    r.playing = false;
+    message = `The simulation stopped: ${e instanceof Error ? e.message : String(e)}`;
+    syncButtons();
+  } finally {
+    r.pending = false;
+  }
 }
 
 function setPaused(paused: boolean): void {
@@ -537,11 +711,14 @@ function setPaused(paused: boolean): void {
 }
 
 function singleStep(): void {
-  if (!run || run.playing || replayDone(run)) return;
-  run.until = -1;
-  advance(run, 1);
-  run.alpha = 1;
-  drawRun(run);
+  const r = run;
+  if (!r || r.playing || r.pending || replayDone(r)) return;
+  r.until = -1;
+  void advance(r, 1).then(() => {
+    if (run !== r) return;
+    r.alpha = 1;
+    drawRun(r);
+  });
 }
 
 /** A key or button asks for a throttle; it reaches the core as a recorded command on the next step. */
@@ -586,9 +763,9 @@ function saveRecording(): void {
   message = `Saved ${rec.steps} steps (${size} bytes).`;
 }
 
-function openRecording(bytes: Uint8Array, label: string, until = -1): void {
+async function openRecording(bytes: Uint8Array, label: string, until = -1): Promise<void> {
   try {
-    startReplay(decodeRecording(bytes), label, until);
+    await startReplay(decodeRecording(bytes), label, until);
   } catch (e) {
     message = `Could not open ${label}: ${e instanceof Error ? e.message : String(e)}`;
   }
@@ -600,11 +777,11 @@ async function replaySample(until = -1): Promise<void> {
     message = `could not load the sample recording (${res.status})`;
     return;
   }
-  openRecording(new Uint8Array(await res.arrayBuffer()), 'sample: hard landing', until);
+  await openRecording(new Uint8Array(await res.arrayBuffer()), 'sample: hard landing', until);
 }
 
 /** Loads a craft file and flies it; a file that does not load leaves the page as it was. */
-function openCraft(text: string, name: string): void {
+async function openCraft(text: string, name: string): Promise<void> {
   try {
     scenarioFor('fly', text);
   } catch (e) {
@@ -615,7 +792,7 @@ function openCraft(text: string, name: string): void {
   craftName = name;
   builder.leave();
   builder.loadText(text);
-  startScenario('fly');
+  await startScenario('fly');
   if (run) message = `Loaded ${name}.`;
 }
 
@@ -703,7 +880,7 @@ function updateText(): void {
   const pl = run.scenario.plane;
   let planeLine = '';
   if (pl && !run.player) {
-    const st = planeStatus(run.world, pl.flight, pl.meter.n);
+    const st = planeStatus(run.view, pl.flight, pl.meter.n);
     const fs = flightState(st);
     planeLine =
       ` · airspeed ${st.airspeed.toFixed(1)} m/s · angle of attack ${st.alpha.toFixed(1)}° · dynamic pressure ${st.q.toFixed(0)} Pa · load ${st.load.toFixed(2)} g · ` +
@@ -714,15 +891,15 @@ function updateText(): void {
   if (run.scenario.sea) {
     const n = run.craft.compartments?.length ?? 0;
     const fl: string[] = [];
-    for (let i = 0; i < n; i++) fl.push(`${Math.round(run.world.compartmentFlooded(i) * 100)}%`);
-    waterLine = ` · flooded ${fl.join(' ')} · drag capped ${run.world.waterDragCapped()}`;
+    for (let i = 0; i < n; i++) fl.push(`${Math.round((run.flooded[i] ?? 0) * 100)}%`);
+    waterLine = ` · flooded ${fl.join(' ')} · drag capped ${run.dragCapped}`;
   }
   const what = builder.building ? 'assembling' : run.kind === 'part' ? `part ${partSel.value}` : run.kind === 'drop' ? `drop ${dropSpeed} m/s at ${currentSpot().name}` : run.kind;
   statusEl.innerHTML =
     `<b>${state}</b> · ${p ? 'replay' : what} · step ${run.step}${of} (${(run.step * STEP_SECONDS).toFixed(2)} s)${planeLine}${waterLine} · ${run.substeps} substeps · ` +
     (run.coreSteps > 0 ? `core ${(run.coreMs / run.coreSteps).toFixed(2)} ms/step (worst ${run.coreMsMax.toFixed(2)}) · ` : '') +
     stateText(run) +
-    `${run.world.nodeCount} nodes, ${run.world.beamCount} beams · hash ${hex(run.world.stateHash)} · ${rendererName}${check}` +
+    `${run.nodeCount} nodes, ${run.beamCount} beams · hash ${hex(run.hash)} · ${rendererName} · ${simWhere}${check}` +
     (message ? `\n${message}` : '');
 }
 
@@ -730,26 +907,35 @@ function updateText(): void {
 
 let last = performance.now();
 
+/** One frame's steps, then what follows them: the blend, and the stop the run was told to make. */
+async function playFrame(r: Run, n: number, alpha: number): Promise<void> {
+  await advance(r, n);
+  if (run !== r) return;
+  r.alpha = alpha;
+  const reachedStop = stopAt >= 0 && !r.player && r.step >= stopAt;
+  if (reachedStop) stopAt = -1;
+  if ((r.until >= 0 && r.step >= r.until) || replayDone(r) || reachedStop) {
+    r.playing = false;
+    r.alpha = 1;
+    syncButtons();
+  }
+}
+
 function frame(now: number): void {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   if (run?.playing) {
     run.slow = slowBox.checked ? slowFactor(run.read.altitude, -run.read.climb, run.touchStep < 0 ? -1 : run.step - run.touchStep) : 1;
     run.owed += dt * Number(rateSel.value) * run.slow * 60;
-    let n = Math.min(MAX_STEPS_PER_FRAME, Math.floor(run.owed));
-    run.owed = n === MAX_STEPS_PER_FRAME ? 0 : run.owed - n;
-    const capped = n === MAX_STEPS_PER_FRAME;
-    if (run.until >= 0) n = Math.min(n, run.until - run.step);
-    if (stopAt >= 0 && !run.player) n = Math.min(n, Math.max(0, stopAt - run.step));
-    if (run.player) n = Math.min(n, run.total - run.step);
-    advance(run, n);
-    run.alpha = capped ? 1 : run.owed;
-    const reachedStop = stopAt >= 0 && !run.player && run.step >= stopAt;
-    if (reachedStop) stopAt = -1;
-    if ((run.until >= 0 && run.step >= run.until) || replayDone(run) || reachedStop) {
-      run.playing = false;
-      run.alpha = 1;
-      syncButtons();
+    if (run.pending) run.owed = Math.min(run.owed, MAX_STEPS_PER_FRAME);
+    else {
+      let n = Math.min(MAX_STEPS_PER_FRAME, Math.floor(run.owed));
+      run.owed = n === MAX_STEPS_PER_FRAME ? 0 : run.owed - n;
+      const capped = n === MAX_STEPS_PER_FRAME;
+      if (run.until >= 0) n = Math.min(n, run.until - run.step);
+      if (stopAt >= 0 && !run.player) n = Math.min(n, Math.max(0, stopAt - run.step));
+      if (run.player) n = Math.min(n, run.total - run.step);
+      void playFrame(run, n, capped ? 1 : run.owed);
     }
     if (now - run.windowStart >= 1000) {
       run.rate = (run.windowSteps * 1000) / (now - run.windowStart);
@@ -793,7 +979,12 @@ async function main(): Promise<void> {
   countErrors();
   const res = await fetch('./beam_core.wasm');
   if (!res.ok) throw new Error(`could not load beam_core.wasm (${res.status})`);
-  core = await Core.load(await res.arrayBuffer());
+  const wasm = await res.arrayBuffer();
+  // The main-thread core only prepares scenes (the raft's surface); every run steps in the simulation.
+  core = await Core.load(wasm);
+  const started = await startPageSim(wasm, new URLSearchParams(location.search), { sim: new URL('../src/sim-worker.js', import.meta.url), pool: new URL('../src/pool-worker.js', import.meta.url) });
+  sim = started.sim;
+  simWhere = started.where;
   const craftRes = await fetch('./hopper.craft.json');
   if (!craftRes.ok) throw new Error(`could not load hopper.craft.json (${craftRes.status})`);
   craftText = await craftRes.text();
@@ -850,19 +1041,19 @@ async function main(): Promise<void> {
   stage.showPanels = panelsBox.checked;
   stage.stressColours = stressBox.checked;
 
-  flyBtn.addEventListener('click', () => startScenario('fly'));
-  hopBtn.addEventListener('click', () => startScenario('hop', HOP_STEPS));
-  rocketBtn.addEventListener('click', () => startScenario('rocket'));
-  roverBtn.addEventListener('click', () => startScenario('rover'));
-  mudBtn.addEventListener('click', () => startScenario('mud', MUD_STEPS));
-  raftBtn.addEventListener('click', () => startScenario('raft', RAFT_PAGE_STEPS));
+  flyBtn.addEventListener('click', () => void startScenario('fly'));
+  hopBtn.addEventListener('click', () => void startScenario('hop', HOP_STEPS));
+  rocketBtn.addEventListener('click', () => void startScenario('rocket'));
+  roverBtn.addEventListener('click', () => void startScenario('rover'));
+  mudBtn.addEventListener('click', () => void startScenario('mud', MUD_STEPS));
+  raftBtn.addEventListener('click', () => void startScenario('raft', RAFT_PAGE_STEPS));
   breachBtn.addEventListener('click', () => {
     if (run && run.scenario.breach) run.breachAsk = true;
   });
-  planeBtn.addEventListener('click', () => startScenario('plane'));
-  circuitBtn.addEventListener('click', () => startScenario('circuit', CIRCUIT_STEPS));
-  pullBtn.addEventListener('click', () => startScenario('pull', PULL_STEPS));
-  arrowsBox.addEventListener('change', () => run && drawRun(run));
+  planeBtn.addEventListener('click', () => void startScenario('plane'));
+  circuitBtn.addEventListener('click', () => void startScenario('circuit', CIRCUIT_STEPS));
+  pullBtn.addEventListener('click', () => void startScenario('pull', PULL_STEPS));
+  arrowsBox.addEventListener('change', () => run && void refresh(run));
   sleepBox.addEventListener('change', () => {
     if (run && run.player === null) run.sleepAsk = sleepBox.checked;
   });
@@ -876,11 +1067,11 @@ async function main(): Promise<void> {
   for (const b of dropBtns) {
     b.addEventListener('click', () => {
       dropSpeed = Number(b.dataset.speed);
-      startScenario('drop');
+      void startScenario('drop');
     });
   }
-  spotSel.addEventListener('change', () => run?.kind === 'drop' && startScenario('drop'));
-  partSel.addEventListener('change', () => partSel.value !== '' && startScenario('part', 0));
+  spotSel.addEventListener('change', () => run?.kind === 'drop' && void startScenario('drop'));
+  partSel.addEventListener('change', () => partSel.value !== '' && void startScenario('part', 0));
   tDownBtn.addEventListener('click', () => pressThrottle('ArrowDown'));
   tUpBtn.addEventListener('click', () => pressThrottle('ArrowUp'));
   tFullBtn.addEventListener('click', () => pressThrottle('z'));
@@ -936,7 +1127,7 @@ async function main(): Promise<void> {
       e.preventDefault();
       if (run) setPaused(run.playing);
     } else if (e.key === '.') singleStep();
-    else if (e.key === 'r') startScenario(lastStart.kind, lastStart.until);
+    else if (e.key === 'r') void startScenario(lastStart.kind, lastStart.until);
     else if (pressThrottle(e.key)) e.preventDefault();
   });
   window.addEventListener('keyup', (e) => run?.scenario.plane?.keyboard?.up(e.key));
@@ -953,10 +1144,10 @@ async function main(): Promise<void> {
   else {
     const until = steps !== null ? Math.max(0, Number(steps) | 0) : kind === 'hop' ? HOP_STEPS : kind === 'part' ? 0 : kind === 'circuit' ? CIRCUIT_STEPS : kind === 'pull' ? PULL_STEPS : kind === 'mud' ? MUD_STEPS : -1;
     if (kind === 'part' && partSel.value === '') partSel.value = GALLERY_PARTS[0]!.type;
-    startScenario(kind, until);
+    await startScenario(kind, until);
     // Test hook: run straight to the step in one go (no frames), so a headless run with slow software rendering gets there.
     if (params.get('jump') === '1' && run && until > 0) {
-      advance(run, until - run.step);
+      await advance(run, until - run.step);
       drawRun(run);
       updateText();
     }

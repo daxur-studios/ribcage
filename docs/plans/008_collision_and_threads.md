@@ -189,9 +189,10 @@ Roadmap checks (a quarter of the milestone each): "two craft collide and damage 
   Demo: skip.
   Done (see ER 008, phase 8.11): `web/threads.html` and `test/threads-browser.test.ts` prove the hashes, the fallbacks and the loud failures; B3's copy share is 5.6 to 7.9% in the browser and 8.2% in Node, so shared memory is not needed. The pages themselves still step on their own thread; moving them is 8.11a.
 
-- [ ] **8.11a The pages step through `SimClient`.** Build with: Sonnet (plain wiring; the protocol and its tests are done).
+- [x] **8.11a The pages step through `SimClient`.** Build with: Sonnet (plain wiring; the protocol and its tests are done).
   The craft page (`web/craft3d.ts`) and the other pages call `World` synchronously in their frame loop (`stepOnce`/`advance`, `scenario.bind(world)`, `planeStatus(world)`, the load meter's `look(world)` per step, `Recorder`/`Player`). Move them onto `SimClient` (`src/sim-client.ts`): one `steps(lists)` call per frame with the frame's command lists, reads gathered into one call after it (add a batched `read` to `SimHost` if a frame needs several), the recorder fed from the lists the page sends, and a `?pool=` query (default `min(4, hardwareConcurrency - 2)`, 0 allowed) with the main-thread fallback when workers fail. Keep a frame from sending a step while the last is still out.
   **Test:** the existing page tests (`test/browser.test.ts` and the plane and water page tests) pass unchanged with the simulation in a worker and with `?pool=0`; the status line names where the simulation runs and the pool size.
+  Done (see ER 008, phase 8.11a): the craft, terrain and editor pages step through `SimClient` (`frame`/`reads` calls, `?pool=`, `?main=1`); the page tests' `?jump=1` runs on the main thread because virtual time cannot cover worker latency, and worker mode was checked in real time.
 
 - [ ] **8.12 Collision on the page.** Build with: Sonnet.
   Craft page: the hopper-on-rover and head-on rover scenes, the docking scene, a "drop a tank" button that spawns a tank over whatever is under the cursor; contact points drawn for the step (a debug toggle); the thread count in use and the per-step time in the status line.

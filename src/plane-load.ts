@@ -22,7 +22,7 @@ import { BEAM_BROKEN, BEAM_YIELDED } from './core.ts';
 import type { Vec } from './aero-reference.ts';
 import { DT, GRAVITY, planeCommands, planeState, planeTrim, trimFromDegrees, LIVE_TRIM_DEGREES, CRUISE_SPEED, type ControlKey, type PlaneFlight, type PlaneTrim } from './plane-flight.ts';
 import type { LoadedCraft } from './parts/craft-file.ts';
-import { World } from './world.ts';
+import type { WorldReads } from './world-view.ts';
 
 const DEG = Math.PI / 180;
 
@@ -154,12 +154,12 @@ export class LoadPilot {
   }
 
   /** Appends the commands for step `step` (1-based, before the step), looking at the plane first when it is time to. */
-  commands(batch: CommandBatch, world: World, step: number): void {
+  commands(batch: CommandBatch, world: WorldReads, step: number): void {
     if (step % LOAD_PERIOD === 0) this.look(world, step);
     planeCommands(batch, this.flight, this.script, step);
   }
 
-  private look(world: World, step: number): void {
+  private look(world: WorldReads, step: number): void {
     const v = noseVelocity(world, this.flight);
     const p = world.positions();
     const { up } = airframe(p, this.flight, { right: this.marks.rootR, left: this.marks.rootL });
@@ -187,7 +187,7 @@ export class LoadPilot {
 }
 
 /** The velocity of the vessel the nose is in, m/s. */
-export function noseVelocity(world: World, flight: PlaneFlight): Vec {
+export function noseVelocity(world: WorldReads, flight: PlaneFlight): Vec {
   const vessel = world.vessels().nodeVessel[flight.marks.nose]!;
   const pr = world.vesselProps(vessel);
   return [pr.momentum[0] / pr.mass, pr.momentum[1] / pr.mass, pr.momentum[2] / pr.mass];
@@ -208,7 +208,7 @@ export interface WingReading {
 }
 
 /** Reads the wing; `zero` is the tip offset at the air start (from `tipOffset`). */
-export function readWing(world: World, flight: PlaneFlight, marks: WingMarks, zero: [number, number]): WingReading {
+export function readWing(world: WorldReads, flight: PlaneFlight, marks: WingMarks, zero: [number, number]): WingReading {
   const t = tipOffset(world.positions(), flight, marks);
   const beams = world.snapshot().beams;
   let rootRatio = 0;

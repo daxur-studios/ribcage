@@ -108,3 +108,38 @@ test("the copy share of a B3 step leaves the step's hash unchanged", async () =>
   assert.ok(share.islands > 30, `B3 has many islands (${share.islands} over 30 steps)`);
   console.log(`B3 copy share in Node: ${(100 * share.share).toFixed(1)}% · pack ${share.packMs.toFixed(1)} ms, run ${share.runMs.toFixed(1)}, solve ${share.solveMs.toFixed(1)}, unpack ${share.unpackMs.toFixed(1)} over 30 steps, ${share.islands} islands, ${(share.taskBytes / 30 / 1024).toFixed(0)} KiB out and ${(share.replyBytes / 30 / 1024).toFixed(0)} KiB back per step`);
 });
+
+test("a frame call steps like single steps, and hands back the checkpoint hashes and the reads around it", async () => {
+  const scene = hopperThreadScene(fixture("hard-landing-rigid.rcrd"));
+  const steps = 40;
+  const lists = (s: number) => concat(scene.before(s));
+  const one = new SimHost(await Core.load(WASM), []);
+  const frames = new SimHost(await Core.load(WASM), []);
+  await one.call("apply", [scene.before(0)[0]!]);
+  await frames.call("apply", [scene.before(0)[0]!]);
+  const every = 8;
+  const expected: bigint[] = [];
+  for (let s = 0; s < steps; s++) {
+    await one.call("steps", [[lists(s)]]);
+    if ((s + 1) % every === 0) expected.push((await one.call("read", ["stateHash"])) as bigint);
+  }
+  // The same steps in uneven frames of 1 to 7 lists.
+  const got: bigint[] = [];
+  let s = 0;
+  let size = 1;
+  let last = 0n;
+  while (s < steps) {
+    const k = Math.min(size, steps - s);
+    const res = (await frames.call("frame", [{ lists: Array.from({ length: k }, (_, i) => lists(s + i)), start: s, every, before: [["nodeCount"]], after: [["stateHash"], ["nodeCount"]], events: true }])) as { hashes: bigint[]; hash: bigint; before: unknown[]; after: unknown[] };
+    got.push(...res.hashes);
+    assert.equal(res.after[0], res.hash, "the read after the last step is the frame's hash");
+    assert.ok((res.before[0] as number) <= (res.after[1] as number), "the read before the last list is taken before it adds nodes");
+    last = res.hash;
+    s += k;
+    size = size === 7 ? 1 : size + 1;
+  }
+  assert.deepEqual(got, expected);
+  assert.equal(last, (await one.call("read", ["stateHash"])) as bigint);
+  const all = (await frames.call("reads", [[["vesselPropsAll"], ["nodeCount"]]])) as unknown[];
+  assert.ok(Array.isArray(all[0]) && typeof all[1] === "number");
+});

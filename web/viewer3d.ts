@@ -12,11 +12,10 @@
 
 import { BoxGeometry, Mesh, MeshStandardMaterial, SphereGeometry, Vector3 } from 'three/webgpu';
 import { CommandBatch } from '../src/commands.ts';
-import { Core } from '../src/core.ts';
 import { locateTruck, STANDARD_TRUCK, STEP_SECONDS, type Truck } from '../src/design.ts';
 import { bridgePanels, DECK_SLAB_TOP, towerPanels, type PanelSet } from '../src/panels3d.ts';
 import { lerpPositions, pickNode } from '../src/render3d.ts';
-import { decodeRecording, encodeRecording, Player, Recorder, type Recording } from '../src/recording.ts';
+import { decodeRecording, encodeRecording, ListPlayer, ListRecorder, type Recording } from '../src/recording.ts';
 import {
   ACTION_START_STEP,
   buildBridge3,
@@ -36,7 +35,9 @@ import {
   type TowerLayout,
 } from '../src/scenes3d.ts';
 import { heightAt } from '../src/terrain.ts';
-import { World, type Snapshot } from '../src/world.ts';
+import type { SimClient } from '../src/sim-client.ts';
+import { startPageSim } from '../src/sim-page.ts';
+import type { Snapshot } from '../src/world.ts';
 import { Stage } from './stage3d.ts';
 
 type SceneName = 'tower' | 'bridge';
@@ -72,7 +73,15 @@ const sampleBtn = $<HTMLButtonElement>('sample');
 const PICK_RADIUS = 0.5;
 
 interface Run {
-  world: World;
+  sim: SimClient;
+  nodeCount: number;
+  beamCount: number;
+  /** The state hash after the last step. */
+  hash: bigint;
+  /** True while a frame is out: the next is sent when it has come back. */
+  pending: boolean;
+  /** Node positions (f64) after the last step: what the bridge's truck reads. */
+  pos: Float64Array;
   scene: SceneName;
   layout: TowerLayout | BridgeLayout3;
   step: number;
@@ -94,8 +103,8 @@ interface Run {
   /** Whether each truck has lost its footing (the deck sank under it), and where. */
   rides: BridgeRides;
   /** A live run is recorded as it goes; a replay has a player instead. */
-  recorder: Recorder | null;
-  player: Player | null;
+  recorder: ListRecorder | null;
+  player: ListPlayer | null;
   /** What a replay is of (shown in the status line), and the steps it has. */
   label: string;
   total: number;
@@ -132,7 +141,11 @@ aimMesh.visible = false;
 scene.add(aimMesh);
 /** True while the next click on a node knocks it. */
 let aiming = false;
-let core: Core;
+let sim: SimClient;
+/** Where the simulation runs and how big its pool is, for the status line. */
+let simWhere = '';
+/** Bumped by each start, so a start that was overtaken drops what it was waiting for. */
+let startGen = 0;
 let run: Run | null = null;
 let message = '';
 /** The last live run's recording, kept after Stop so it can still be saved. */
@@ -209,58 +222,90 @@ function resetView(): void {
 
 // ---- running -------------------------------------------------------------------------------
 
-function startRun(name: SceneName, until = -1, action: ActionKind | null = null): void {
+async function startRun(name: SceneName, until = -1, action: ActionKind | null = null): Promise<void> {
   stopRun();
   setAiming(false);
-  const world = new World(core);
+  const g = ++startGen;
   const batch = new CommandBatch();
   const layout = name === 'tower' ? buildTower(batch, STANDARD_TOWER) : buildBridge3(batch, STANDARD_BRIDGE3);
-  const recorder = new Recorder(world);
-  const result = recorder.setup(batch);
-  if (result.rejected > 0) {
-    message = `The core refused ${result.rejected} of the commands; the scene was not started.`;
-    world.free();
-    return;
+  const recorder = new ListRecorder();
+  recorder.setup(batch.bytes);
+  const opened = await openRun(g, name, layout, batch.bytes, recorder, null, '', 0, until, action);
+  if (!opened && g === startGen) syncButtons();
+}
+
+/** Resets the simulation, applies the setup and gathers the first picture; then the run exists. */
+async function openRun(
+  g: number,
+  name: SceneName,
+  layout: TowerLayout | BridgeLayout3,
+  setup: Uint8Array,
+  recorder: ListRecorder | null,
+  player: ListPlayer | null,
+  label: string,
+  total: number,
+  until: number,
+  action: ActionKind | null,
+): Promise<boolean> {
+  try {
+    await sim.reset();
+    const res = setup.byteLength > 0 ? await sim.apply(setup) : { rejected: 0 };
+    if (g !== startGen) return false;
+    if (res.rejected > 0) {
+      message = player ? `The core refused ${res.rejected} of the recorded setup commands.` : `The core refused ${res.rejected} of the commands; the scene was not started.`;
+      return false;
+    }
+    const first = (await sim.reads([['nodeCount'], ['beamCount'], ['stateHash'], ['snapshot'], ['positions']])) as unknown[];
+    if (g !== startGen) return false;
+    const snap = first[3] as Snapshot;
+    stage.showTerrain(layout.terrain);
+    stage.makeInstances(layout.nodeCount, layout.beamCount, MEMBER.radius);
+    stage.makePanels(panelsFor(name), layout.nodeCount);
+    run = {
+      sim,
+      nodeCount: first[0] as number,
+      beamCount: first[1] as number,
+      hash: first[2] as bigint,
+      pending: false,
+      pos: (first[4] as Float64Array).slice(),
+      scene: name,
+      layout,
+      step: 0,
+      playing: until !== 0,
+      owed: 0,
+      until,
+      substeps: 0,
+      snap,
+      prev: snap.positions,
+      alpha: 1,
+      drawn: new Float32Array(snap.positions.length),
+      // `?action=` starts an action at the standard step, which is exactly the headless action.
+      armed: action === null ? null : { kind: action, start: ACTION_START_STEP },
+      rides: newRides(),
+      recorder,
+      player,
+      label,
+      total,
+      windowSteps: 0,
+      windowStart: performance.now(),
+      rate: 0,
+      coreMs: 0,
+      coreMsMax: 0,
+      coreSteps: 0,
+    };
+    message = '';
+    drawRun(run);
+    resetView();
+    syncButtons();
+    return true;
+  } catch (e) {
+    if (g === startGen) message = `The simulation could not start: ${e instanceof Error ? e.message : String(e)}`;
+    return false;
   }
-  stage.showTerrain(layout.terrain);
-  stage.makeInstances(layout.nodeCount, layout.beamCount, MEMBER.radius);
-  stage.makePanels(panelsFor(name), layout.nodeCount);
-  const snap = world.snapshot();
-  run = {
-    world,
-    scene: name,
-    layout,
-    step: 0,
-    playing: until !== 0,
-    owed: 0,
-    until,
-    substeps: 0,
-    snap,
-    prev: snap.positions,
-    alpha: 1,
-    drawn: new Float32Array(snap.positions.length),
-    // `?action=` starts an action at the standard step, which is exactly the headless action.
-    armed: action === null ? null : { kind: action, start: ACTION_START_STEP },
-    rides: newRides(),
-    recorder,
-    player: null,
-    label: '',
-    total: 0,
-    windowSteps: 0,
-    windowStart: performance.now(),
-    rate: 0,
-    coreMs: 0,
-    coreMsMax: 0,
-    coreSteps: 0,
-  };
-  message = '';
-  drawRun(run);
-  resetView();
-  syncButtons();
 }
 
 /** Replays a recording on a fresh world of the scene it was made on, starting to play at once (or paused after `until` steps). */
-function startReplay(rec: Recording, label: string, until = -1): void {
+async function startReplay(rec: Recording, label: string, until = -1): Promise<void> {
   const found = identifyScene(rec.lists[0]!);
   if (found === null) {
     message = `Could not open ${label}: its setup is not the standard tower or bridge, so there is nothing to draw it on.`;
@@ -268,78 +313,30 @@ function startReplay(rec: Recording, label: string, until = -1): void {
   }
   stopRun();
   setAiming(false);
-  const world = new World(core);
-  const player = new Player(world, rec);
-  const result = player.start();
-  if (result.rejected > 0) {
-    message = `The core refused ${result.rejected} of the recorded setup commands.`;
-    world.free();
-    return;
-  }
-  const { scene: name, layout } = found;
-  sceneSel.value = name;
-  stage.showTerrain(layout.terrain);
-  stage.makeInstances(layout.nodeCount, layout.beamCount, MEMBER.radius);
-  stage.makePanels(panelsFor(name), layout.nodeCount);
-  const snap = world.snapshot();
-  run = {
-    world,
-    scene: name,
-    layout,
-    step: 0,
-    playing: until !== 0,
-    owed: 0,
-    until,
-    substeps: 0,
-    snap,
-    prev: snap.positions,
-    alpha: 1,
-    drawn: new Float32Array(snap.positions.length),
-    armed: null,
-    rides: newRides(),
-    recorder: null,
-    player,
-    label,
-    total: rec.steps,
-    windowSteps: 0,
-    windowStart: performance.now(),
-    rate: 0,
-    coreMs: 0,
-    coreMsMax: 0,
-    coreSteps: 0,
-  };
-  message = '';
-  drawRun(run);
-  resetView();
-  syncButtons();
+  const g = ++startGen;
+  const player = new ListPlayer(rec);
+  sceneSel.value = found.scene;
+  const opened = await openRun(g, found.scene, found.layout, player.setup, null, player, label, rec.steps, until, null);
+  if (!opened && g === startGen) syncButtons();
 }
 
 function stopRun(): void {
+  ++startGen;
   if (run?.recorder && run.recorder.steps > 0) lastRecording = run.recorder.finish();
-  run?.world.free();
   run = null;
   syncButtons();
 }
 
-/** One fixed step: this scene's commands (the bridge's truck, an armed action), then the core's step. */
-function stepOnce(r: Run): void {
-  const t0 = performance.now();
-  if (r.player) {
-    const s = r.player.advance();
-    if (s < 0) return;
-    r.substeps = s;
-  } else {
+/** The command lists of the next `k` steps of a live run: the bridge's truck and an armed action. */
+function commandLists(r: Run, k: number): Uint8Array[] {
+  const lists: Uint8Array[] = [];
+  for (let i = 0; i < k; i++) {
     const batch = new CommandBatch();
-    if (r.scene === 'bridge') liveBridgeCommands(batch, r.layout as BridgeLayout3, r.armed, r.step, STANDARD_TRUCK, r.rides, r.world.positions());
-    else liveTowerCommands(batch, r.layout as TowerLayout, r.armed, r.step);
-    r.substeps = r.recorder!.step(batch);
+    if (r.scene === 'bridge') liveBridgeCommands(batch, r.layout as BridgeLayout3, r.armed, r.step + i, STANDARD_TRUCK, r.rides, r.pos);
+    else liveTowerCommands(batch, r.layout as TowerLayout, r.armed, r.step + i);
+    lists.push(batch.bytes.slice());
   }
-  const ms = performance.now() - t0;
-  r.coreMs += ms;
-  r.coreMsMax = Math.max(r.coreMsMax, ms);
-  r.coreSteps++;
-  r.step++;
-  r.windowSteps++;
+  return lists;
 }
 
 /** True once a replay has fed the last list; it then holds still. */
@@ -347,14 +344,67 @@ function replayDone(r: Run): boolean {
   return r.player?.done ?? false;
 }
 
-/** Takes `n` steps and refreshes the two buffers drawing blends; `prev` is the picture before the last step. */
-function advance(r: Run, n: number): void {
-  if (n <= 0) return;
-  for (let i = 0; i < n; i++) {
-    if (i === n - 1) r.prev = i === 0 ? r.snap.positions : r.world.snapshot().positions;
-    stepOnce(r);
+/** One call to the simulation: `k` steps and the pictures around them. */
+async function sendFrame(r: Run, k: number): Promise<void> {
+  const lists = r.player ? r.player.next(k) : commandLists(r, k);
+  if (lists.length === 0) return;
+  const blend = lists.length > 1;
+  const res = await r.sim.frame({
+    lists,
+    start: r.step,
+    every: r.recorder?.interval ?? r.player!.interval,
+    before: blend ? [['snapshot']] : undefined,
+    after: [['snapshot'], ['positions'], ['nodeCount'], ['beamCount']],
+  });
+  if (run !== r) return;
+  if (r.player) {
+    r.player.refused(res.rejected);
+    r.player.accept(lists.length, res.hashes, res.hash);
+  } else r.recorder!.add(lists, res.hashes, res.hash);
+  r.substeps = res.substeps;
+  r.step += lists.length;
+  r.windowSteps += lists.length;
+  r.hash = res.hash;
+  // `prev` is the picture before the last step; a frame of one step blends from the last frame's.
+  r.prev = blend ? (res.before![0] as Snapshot).positions : r.snap.positions;
+  const after = res.after!;
+  r.snap = after[0] as Snapshot;
+  r.pos = (after[1] as Float64Array).slice();
+  r.nodeCount = after[2] as number;
+  r.beamCount = after[3] as number;
+}
+
+/**
+ * Takes `n` steps and refreshes the two buffers drawing blends. One call out at a time. The bridge
+ * reads where its deck is each step (the truck rides on it), so it sends one step per call; the
+ * others send all `n` in one.
+ */
+async function advance(r: Run, n: number): Promise<void> {
+  if (n <= 0 || r.pending) return;
+  r.pending = true;
+  const t0 = performance.now();
+  try {
+    const closed = r.scene === 'bridge' && r.player === null;
+    const done0 = r.step;
+    while (r.step - done0 < n && run === r) {
+      const before = r.step;
+      await sendFrame(r, closed ? 1 : n - (r.step - done0));
+      if (r.step === before) break;
+    }
+    const taken = r.step - done0;
+    if (taken > 0) {
+      const ms = performance.now() - t0;
+      r.coreMs += ms;
+      r.coreMsMax = Math.max(r.coreMsMax, ms / taken);
+      r.coreSteps += taken;
+    }
+  } catch (e) {
+    r.playing = false;
+    message = `The simulation stopped: ${e instanceof Error ? e.message : String(e)}`;
+    syncButtons();
+  } finally {
+    r.pending = false;
   }
-  r.snap = r.world.snapshot();
 }
 
 function setPaused(paused: boolean): void {
@@ -369,11 +419,13 @@ function setPaused(paused: boolean): void {
 }
 
 function singleStep(): void {
-  if (!run || run.playing || replayDone(run)) return;
+  if (!run || run.playing || run.pending || replayDone(run)) return;
   run.until = -1;
-  advance(run, 1);
-  run.alpha = 1;
-  drawRun(run);
+  const r = run;
+  void advance(r, 1).then(() => {
+    r.alpha = 1;
+    if (run === r) drawRun(r);
+  });
 }
 
 /** Starts an action on the run, at the step it is on. */
@@ -410,9 +462,9 @@ function saveRecording(): void {
   message = `Saved ${rec.steps} steps (${blob.size} bytes).`;
 }
 
-function openRecording(bytes: Uint8Array, label: string, until = -1): void {
+async function openRecording(bytes: Uint8Array, label: string, until = -1): Promise<void> {
   try {
-    startReplay(decodeRecording(bytes), label, until);
+    await startReplay(decodeRecording(bytes), label, until);
   } catch (e) {
     message = `Could not open ${label}: ${e instanceof Error ? e.message : String(e)}`;
   }
@@ -424,7 +476,7 @@ async function replaySample(until = -1): Promise<void> {
     message = `could not load the sample recording (${res.status})`;
     return;
   }
-  openRecording(new Uint8Array(await res.arrayBuffer()), 'sample: tower collapse', until);
+  await openRecording(new Uint8Array(await res.arrayBuffer()), 'sample: tower collapse', until);
 }
 
 /** Save needs steps to save; checked without copying the recording. */
@@ -513,7 +565,7 @@ function updateText(): void {
     return;
   }
   const secs = (run.step * STEP_SECONDS).toFixed(2);
-  const hash = '0x' + run.world.stateHash.toString(16).padStart(16, '0');
+  const hash = '0x' + run.hash.toString(16).padStart(16, '0');
   const p = run.player;
   const speedText = speedSel.options[speedSel.selectedIndex]!.text;
   const state = p
@@ -539,32 +591,41 @@ function updateText(): void {
   statusEl.innerHTML =
     `<b>${state}</b> · ${run.scene}${action} · step ${run.step}${of} (${secs} s) · ${run.substeps} substeps · ` +
     (run.coreSteps > 0 ? `core ${(run.coreMs / run.coreSteps).toFixed(2)} ms/step (worst ${run.coreMsMax.toFixed(2)}) · ` : '') +
-    `${run.world.nodeCount} nodes, ${run.world.beamCount} beams · hash ${hash} · ${rendererName}${check}` +
+    `${run.nodeCount} nodes, ${run.beamCount} beams · hash ${hash} · ${rendererName} · ${simWhere}${check}` +
     (aiming ? '\nKnock: click a node to push it away from the camera. Esc cancels.' : message ? `\n${message}` : '');
 }
 
 /** The `?stopat=N` hook: pause once, exactly at step N, whatever Pause did before (for a repeatable demo). -1 for none. */
 let stopAt = -1;
 
+/** One page frame's steps, then what follows them: the blend, and stopping at the end or at a stop step. */
+async function playFrame(r: Run, n: number, alpha: number): Promise<void> {
+  await advance(r, n);
+  if (run !== r) return;
+  r.alpha = alpha;
+  const reachedStop = stopAt >= 0 && !r.player && r.step >= stopAt;
+  if (reachedStop) stopAt = -1;
+  if ((r.until >= 0 && r.step >= r.until) || replayDone(r) || reachedStop) {
+    r.playing = false;
+    r.alpha = 1;
+    syncButtons();
+  }
+}
+
 function frame(now: number): void {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   if (run?.playing) {
     run.owed += dt * Number(speedSel.value) * 60;
-    let n = Math.min(MAX_STEPS_PER_FRAME, Math.floor(run.owed));
-    run.owed = n === MAX_STEPS_PER_FRAME ? 0 : run.owed - n;
-    const capped = n === MAX_STEPS_PER_FRAME;
-    if (run.until >= 0) n = Math.min(n, run.until - run.step);
-    if (stopAt >= 0 && !run.player) n = Math.min(n, Math.max(0, stopAt - run.step));
-    if (run.player) n = Math.min(n, run.total - run.step);
-    advance(run, n);
-    run.alpha = capped ? 1 : run.owed;
-    const reachedStop = stopAt >= 0 && !run.player && run.step >= stopAt;
-    if (reachedStop) stopAt = -1;
-    if ((run.until >= 0 && run.step >= run.until) || replayDone(run) || reachedStop) {
-      run.playing = false;
-      run.alpha = 1;
-      syncButtons();
+    if (run.pending) run.owed = Math.min(run.owed, MAX_STEPS_PER_FRAME);
+    else {
+      let n = Math.min(MAX_STEPS_PER_FRAME, Math.floor(run.owed));
+      run.owed = n === MAX_STEPS_PER_FRAME ? 0 : run.owed - n;
+      const capped = n === MAX_STEPS_PER_FRAME;
+      if (run.until >= 0) n = Math.min(n, run.until - run.step);
+      if (stopAt >= 0 && !run.player) n = Math.min(n, Math.max(0, stopAt - run.step));
+      if (run.player) n = Math.min(n, run.total - run.step);
+      void playFrame(run, n, capped ? 1 : run.owed);
     }
     if (now - run.windowStart >= 1000) {
       run.rate = (run.windowSteps * 1000) / (now - run.windowStart);
@@ -584,7 +645,10 @@ function frame(now: number): void {
 async function main(): Promise<void> {
   const res = await fetch('./beam_core.wasm');
   if (!res.ok) throw new Error(`could not load beam_core.wasm (${res.status})`);
-  core = await Core.load(await res.arrayBuffer());
+  const wasm = await res.arrayBuffer();
+  const started = await startPageSim(wasm, new URLSearchParams(location.search), { sim: new URL('../src/sim-worker.js', import.meta.url), pool: new URL('../src/pool-worker.js', import.meta.url) });
+  sim = started.sim;
+  simWhere = started.where;
 
   rendererName = await stage.init();
 
@@ -607,8 +671,8 @@ async function main(): Promise<void> {
   const speed = params.get('speed');
   if (speed !== null && [...speedSel.options].some((o) => o.value === speed)) speedSel.value = speed;
 
-  sceneSel.addEventListener('change', () => startRun(sceneSel.value as SceneName));
-  runBtn.addEventListener('click', () => startRun(sceneSel.value as SceneName));
+  sceneSel.addEventListener('change', () => void startRun(sceneSel.value as SceneName));
+  runBtn.addEventListener('click', () => void startRun(sceneSel.value as SceneName));
   stopBtn.addEventListener('click', () => {
     stopRun();
     setAiming(false);
@@ -654,7 +718,7 @@ async function main(): Promise<void> {
 
   stage.resize();
   if (params.get('replay') === 'sample') await replaySample(until);
-  else startRun(sceneSel.value as SceneName, until, action);
+  else await startRun(sceneSel.value as SceneName, until, action);
   requestAnimationFrame(frame);
 }
 

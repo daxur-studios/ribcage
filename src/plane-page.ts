@@ -19,7 +19,7 @@ import type { Vec } from './aero-reference.ts';
 import { aeroElementsFor } from './parts/aero.ts';
 import { DT, GRAVITY, planeCommands, type ControlKey, type PlaneFlight } from './plane-flight.ts';
 import { LOAD_PERIOD, airframe, noseVelocity, wingMarks, type WingMarks } from './plane-load.ts';
-import type { World } from './world.ts';
+import type { WorldReads } from './world-view.ts';
 
 const DEG = Math.PI / 180;
 
@@ -302,7 +302,7 @@ export class LoadMeter {
     this.marks = wingMarks(flight);
   }
 
-  look(world: World, step: number): void {
+  look(world: WorldReads, step: number): void {
     if (step % LOAD_PERIOD !== 0) return;
     const v = noseVelocity(world, this.flight);
     if (this.last !== null) {
@@ -316,7 +316,7 @@ export class LoadMeter {
 }
 
 /** Reads the status numbers off the world (diagnostics only; nothing here reaches a command). */
-export function planeStatus(world: World, flight: PlaneFlight, load: number): PlaneStatus {
+export function planeStatus(world: WorldReads, flight: PlaneFlight, load: number): PlaneStatus {
   const marks = wingMarks(flight);
   const p = world.positions();
   const v = noseVelocity(world, flight);

@@ -9,7 +9,7 @@
  */
 
 import { CommandBatch } from './commands.ts';
-import type { Core } from './core.ts';
+import type { Core, CoreEvent } from './core.ts';
 import { World } from './world.ts';
 
 /** One pool worker as the step sees it: task packets in, reply packets out, in the same order. */
@@ -168,6 +168,37 @@ const READS = new Set([
   'snapshot', 'deformGrid',
 ]);
 
+/** One world read as the page asks for it: its name, then its arguments. `vesselPropsAll` is every
+ * vessel's `vesselProps`, in vessel order. */
+export type ReadSpec = [name: string, ...args: unknown[]];
+
+/** One frame's work (the page's `frame` call): the steps, and the reads it gathers around them. */
+export interface FrameArgs {
+  /** One command list per step, applied before it (empty lists are fine). */
+  lists: Uint8Array[];
+  /** The step number the first list is for, and a hash is taken after every `every`-th step. */
+  start?: number;
+  every?: number;
+  /** Reads taken just before the last list is applied (the picture a frame blends from). */
+  before?: ReadSpec[];
+  /** Reads taken after the last step. */
+  after?: ReadSpec[];
+  /** Collect the events of every step. */
+  events?: boolean;
+}
+
+export interface FrameResult {
+  /** The last step's substeps and the commands the core refused over all lists. */
+  substeps: number;
+  rejected: number;
+  /** The state hash after each step whose number (start + i + 1) is a multiple of `every`, then the one after the last step. */
+  hashes: bigint[];
+  hash: bigint;
+  events: CoreEvent[];
+  before: unknown[] | null;
+  after: unknown[] | null;
+}
+
 /** Test hooks of the place the host runs in (the simulation worker's pool). */
 export interface HostHooks {
   killPool?(k: number): void;
@@ -222,6 +253,37 @@ export class SimHost {
     }
   }
 
+  #read(name: string, args: unknown[]): unknown {
+    const w = this.#world;
+    if (name === 'vesselPropsAll') return Array.from({ length: w.vessels().ids }, (_, i) => w.vesselProps(i));
+    if (!READS.has(name)) throw new Error(`no world read named ${name}`);
+    const v = (w as unknown as Record<string, unknown>)[name];
+    return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).apply(w, args) : v;
+  }
+
+  #reads(specs: ReadSpec[]): unknown[] {
+    return specs.map(([name, ...args]) => this.#read(name, args));
+  }
+
+  /** The steps of one page frame with the reads it needs, in one call (see `FrameArgs`). */
+  async #frame(f: FrameArgs): Promise<FrameResult> {
+    const w = this.#world;
+    const out: FrameResult = { substeps: 0, rejected: 0, hashes: [], hash: 0n, events: [], before: null, after: null };
+    const start = f.start ?? 0;
+    const n = f.lists.length;
+    for (let i = 0; i < n; i++) {
+      const bytes = f.lists[i]!;
+      if (i === n - 1 && f.before) out.before = this.#reads(f.before);
+      if (bytes.byteLength > 0) out.rejected += w.apply(CommandBatch.fromBytes(bytes)).rejected;
+      out.substeps = await stepWithLanes(w, this.#lanes, this.#stats);
+      if (f.events) out.events.push(...w.events());
+      if (f.every !== undefined && (start + i + 1) % f.every === 0) out.hashes.push(w.stateHash);
+    }
+    out.hash = w.stateHash;
+    if (f.after) out.after = this.#reads(f.after);
+    return out;
+  }
+
   async #dispatch(method: string, args: unknown[]): Promise<unknown> {
     const w = this.#world;
     switch (method) {
@@ -241,15 +303,15 @@ export class SimHost {
         }
         return substeps;
       }
+      case 'reads':
+        return this.#reads(args[0] as ReadSpec[]);
+      case 'frame':
+        return this.#frame(args[0] as FrameArgs);
       case 'setEstimate':
         w.setEstimate(args[0] as boolean);
         return null;
-      case 'read': {
-        const name = args[0] as string;
-        if (!READS.has(name)) throw new Error(`no world read named ${name}`);
-        const v = (w as unknown as Record<string, unknown>)[name];
-        return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).apply(w, args.slice(1)) : v;
-      }
+      case 'read':
+        return this.#read(args[0] as string, args.slice(1));
       case 'stats':
         return { ...this.#stats, lanes: this.#lanes.length, ...(this.#hooks.poolInfo?.() ?? { running: this.#lanes.length, note: '' }) };
       case 'copyShare':

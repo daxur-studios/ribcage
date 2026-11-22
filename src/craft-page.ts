@@ -20,7 +20,7 @@ import { CircuitPilot, preparePlaneFlight, type PlaneFlight } from './plane-flig
 import { LoadPilot, pullSchedule, trimAt } from './plane-load.ts';
 import { LoadMeter, PlaneKeyboard } from './plane-page.ts';
 import { loadCraft } from './parts/craft-file.ts';
-import type { World } from './world.ts';
+import type { WorldReads } from './world-view.ts';
 import { prepareTallRocket, tallRocketCommands } from './tall-rocket.ts';
 import { compileTerrain, flatTerrain, landingField, type Terrain } from './terrain.ts';
 import { compileCraft } from './parts/assemble.ts';
@@ -191,7 +191,7 @@ export interface Scenario {
   /** Steps the scenario runs for before holding, or `null` for no end. */
   steps: number | null;
   /** Hands the scenario the world it will run in (the plane's pilots look at it); the page calls it once the world is made. */
-  bind?: (world: World) => void;
+  bind?: (world: WorldReads) => void;
   /** The plane kinds: the flight, the keyboard (hand flying only) and the load meter the status line reads. */
   plane?: { flight: PlaneFlight; keyboard: PlaneKeyboard | null; meter: LoadMeter };
   /** The ground has a deformable grid and this surface material: the page draws the grid, shaded by the material. */
@@ -324,8 +324,8 @@ function planeScenario(kind: 'plane' | 'circuit' | 'pull', text: string, sleepin
   const pf = preparePlaneFlight(text, hard ? { speed: 180, trim: trimAt(loadCraft(text).craft, 180), sleeping } : { sleeping });
   const flight: Flight = { loaded: pf.loaded, field: landingField(), setup: pf.setup, thrusterCount: pf.thrusterCount, segmentOf: pf.segmentOf };
   const meter = new LoadMeter(pf);
-  let world: World | null = null;
-  const bind = (w: World): void => {
+  let world: WorldReads | null = null;
+  const bind = (w: WorldReads): void => {
     world = w;
   };
   if (kind === 'plane') {
