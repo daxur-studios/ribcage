@@ -56,7 +56,10 @@
 //!
 //! **Bodies.** On any pass that switched something, the bodies are recomputed by a union-find
 //! over segments: two rigid segments are joined when an unbroken beam has one end in each, and
-//! each group is one body (named by its lowest segment, as before). A body cut by a wake into
+//! each group is one body (named by its lowest segment, as before). From phase 8.8, two rigid
+//! segments of craft pairs listed at the last contact search are joined too, so a sleeping stack
+//! is one body: the solver skips craft contacts with both sides on one body, since one contact
+//! pass between two bodies plus the ground's speed-free recovery slid a stack apart. A body cut by a wake into
 //! pieces is released whole and each piece made rigid again; a group that is not exactly one body
 //! is made rigid with [`World::make_rigid`], which sums the bodies and loose nodes in it. Both are
 //! the brief's switch formulas, so momentum and spin are unchanged and kinetic energy can only
@@ -498,6 +501,23 @@ impl World {
             let (ra, rb) = (find(&mut root, sa), find(&mut root, sb));
             if ra != rb {
                 // The lower index is the root, so a group's root is its lowest segment.
+                let (lo, hi) = if ra < rb { (ra, rb) } else { (rb, ra) };
+                root[hi as usize] = lo;
+            }
+        }
+        // Phase 8.8: rigid segments of two craft touching at the last search are joined too, so a
+        // sleeping stack is one body. Two bodies held apart by one contact pass per substep leave a
+        // residual the ground's recovery took back without its speed, and that false speed slid a
+        // sleeping stack apart (ER 008, 8.8). One body has no contact inside it to leave one.
+        for p in 0..self.collide.pairs.len() {
+            let pair = self.collide.pairs[p];
+            let ns = crate::island::pair_nodes(self, pair.kind, pair.a, pair.b);
+            let (sa, sb) = (self.node_segment[ns[0] as usize], self.node_segment[ns[2] as usize]);
+            if sa == NO_SEGMENT || sb == NO_SEGMENT || sa == sb || !rigid[sa as usize] || !rigid[sb as usize] {
+                continue;
+            }
+            let (ra, rb) = (find(&mut root, sa), find(&mut root, sb));
+            if ra != rb {
                 let (lo, hi) = if ra < rb { (ra, rb) } else { (rb, ra) };
                 root[hi as usize] = lo;
             }

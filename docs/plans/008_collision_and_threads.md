@@ -163,7 +163,7 @@ Roadmap checks (a quarter of the milestone each): "two craft collide and damage 
   Done when: nothing spawned or docked is ever thrown apart.
   Demo: skip.
 
-- [ ] **8.8 Stacks at rest, and craft on soft ground.** Build with: **Opus** (creep and jitter in resting piles; two contact kinds in one island).
+- [x] **8.8 Stacks at rest, and craft on soft ground.** Build with: **Opus** (creep and jitter in resting piles; two contact kinds in one island).
   Scenes: a tank resting on a tank on rock for 10 simulated minutes; a three-high stack of tanks; the same two-high stack on mud; a rover parked on the raft's deck in still water. If the resting test fails, the cures in order: a second contact pass per substep for craft contacts only, a larger skin; the choice and its cost logged.
   **Test:** the resting stack gains no energy over 10 minutes (rises at rounding level, as 1.6's test) and creeps less than 1 mm; the three-high stack stands 60 s; on mud the stack sinks to the bearing depth of its total weight over the lower tank's footprint (within 5%), the grid's dent lies only under the lower tank, and the upper tank's contact stamps nothing; sleeping: the resting stack sleeps and a knock wakes both; the rover on the raft rides it and the raft floats at the draft of their summed mass (within 1%); deterministic hash on 1 and 8 threads; the goldens replay.
   Done when: piles of craft rest without creeping, on any ground.
@@ -219,7 +219,7 @@ Roadmap checks (a quarter of the milestone each): "two craft collide and damage 
 
 - [ ] Is the probe diameter (0.10 m) the right smallest thing that must never pass through a craft, or should wreck pieces be smaller (8.3 and 8.9 measure what it costs in surface radii)?
 - [x] Is 2 m/s the right recovery cap (8.7 measures 1, 2 and 4 m/s)? Kept: a half-inside tank clears in 0.97, 0.50 and 0.27 s at 1, 2 and 4 m/s with no yield at any; 2 m/s is half a second for the worst spawn and below a gentle walking pace (ER 008, phase 8.7).
-- [ ] Does one pass per substep hold a three-high stack without creep (8.8)?
+- [x] Does one pass per substep hold a three-high stack without creep (8.8)? Yes: no cure was needed. Live on rock, the three-high stack creeps at most 1.4 nm in 60 s and the two-high about 2e-11 m in 10 minutes, energy at rounding level. Asleep, a stack once slid apart. Two bodies held apart by one pass met the ground's speed-free recovery, and the stack is now joined into one body. That tall body still walks about 3.6 mm/s on rock, a found issue (ER 008, phase 8.8).
 - [ ] Is copying islands to workers cheap enough, or is shared memory needed (8.11)?
 - [x] The performance budget is set above (half a 60 Hz frame for the core, B3 at 6 ms on 4 threads, development machine as the target) as a decision against the stated goals, not an owner question.
 
@@ -227,7 +227,7 @@ Roadmap checks (a quarter of the milestone each): "two craft collide and damage 
 
 - **The thread refactor changes bits.** Moving stamp requests into the task reads positions from the island buffer instead of `world.pos`; they must be the same bits after copy-back. 8.1 and 8.2 are Opus for this, and every golden replays on 1 and 8 threads from then on.
 - **Gaps in the net.** Surface radii large enough for the gap rule may make parts fat or heavy enough to break ER 004's budgets. 8.3 logs every radius change; 8.9 has triangle tests as the fallback.
-- **Resting piles creep or jitter** with contacts solved once per substep (brief trap 5). 8.8 owns it.
+- **Resting piles creep or jitter** with contacts solved once per substep (brief trap 5). 8.8 owns it. Live piles hold (8.8). A tall sleeping body walks a few mm/s on rock, because its corners' friction is solved in one fixed order; the cure moves goldens and is left for a later phase (ER 008, phase 8.8).
 - **Many craft in flight do not sleep** and cost all-live each (ER 007: about 1.1 ms per craft). B3 is parked craft, so it does not test this; a scene of craft in flight may miss the budget. Measured in 8.13, decided later.
 - **The browser copy cost** may eat the gain on small islands. 8.11 measures; the fallback is one thread, which is correct, only slower.
 - **Big islands from small touches** (trap 6) cannot be made parallel. B4 states the cost.

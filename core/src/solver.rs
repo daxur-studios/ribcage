@@ -1079,6 +1079,14 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             }
             for c in 0..crafts {
                 let (a, b) = craft_ends[c];
+                // Two sides riding one body (a sleeping stack joined into one, phase 8.8) do not
+                // move against each other: nothing to push.
+                if let (Endpoint::Riding(ba, _), Endpoint::Riding(bb, _)) = (a, b) {
+                    if ba == bb {
+                        craft_push[c] = (0.0, isl.craft_normal[c], 0.0);
+                        continue;
+                    }
+                }
                 craft_push[c] = push_craft_contact(
                     &mut s,
                     &mut start,
