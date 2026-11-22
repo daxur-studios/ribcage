@@ -117,7 +117,7 @@ The roadmap check "the benchmark meets the performance budget" is B1 to B5 all m
 
 Each phase ends with passing tests (`cargo test`, `pnpm test`, `pnpm typecheck`), the goldens replaying to their hashes (from 8.1 on, on 1 and 8 threads), ticks the matching roadmap check if it proves one, and logs a dated section in the record. "Build with" is the model for the session; mechanical follow-ups go to Haiku. 8.1 to 8.10 are headless; the browser comes in 8.11.
 
-Order: 8.1 → 8.2 → 8.3 → 8.4 → 8.5 → 8.6 → 8.7 and 8.8 (side by side: neither adds what the other needs; 8.7 adds `CMD_DOCK`, so 8.8 takes the next ABI if it needs one) → 8.9 → 8.10 → 8.11 → 8.12 → 8.13.
+Order: 8.1 → 8.2 → 8.3 → 8.4 → 8.5 → 8.6 → 8.7 and 8.8 (side by side: neither adds what the other needs; 8.7 adds `CMD_DOCK`, so 8.8 takes the next ABI if it needs one) → 8.9 → 8.10 → 8.11 → 8.11a → 8.12a → 8.12 (8.13's benchmark half can run beside it) → 8.13.
 
 Roadmap checks (a quarter of the milestone each): "two craft collide and damage each other" in 8.10; "docked or spawned parts never explode apart" in 8.7; "islands solve on worker threads with the same result as single-threaded, with a single-thread fallback" in 8.11; "the benchmark meets the performance budget" in 8.13 (with "(budget still to be set)" replaced by the table above in this phase's first commit).
 
@@ -194,9 +194,14 @@ Roadmap checks (a quarter of the milestone each): "two craft collide and damage 
   **Test:** the existing page tests (`test/browser.test.ts` and the plane and water page tests) pass unchanged with the simulation in a worker and with `?pool=0`; the status line names where the simulation runs and the pool size.
   Done (see ER 008, phase 8.11a): the craft, terrain and editor pages step through `SimClient` (`frame`/`reads` calls, `?pool=`, `?main=1`); the page tests' `?jump=1` runs on the main thread because virtual time cannot cover worker latency, and worker mode was checked in real time.
 
-- [ ] **8.12 Collision on the page.** Build with: Sonnet.
-  Craft page: the hopper-on-rover and head-on rover scenes, the docking scene, a "drop a tank" button that spawns a tank over whatever is under the cursor; contact points drawn for the step (a debug toggle); the thread count in use and the per-step time in the status line.
-  **Test:** in Node, the contact points the page draws equal `World::craft_pairs()` for the step; in the headless browser both collision scenes end on Node's hashes; no page errors. By eye: the hopper crumples onto the rover, the rovers crush their fronts, the dropped tank lands and stacks.
+- [ ] **8.12a A read for the step's craft pairs.** Build with: **Opus** (a core change; small, same pattern as 8.11's exports).
+  `World::craft_pairs()` is Rust-only: nothing in `core/src/ffi.rs`, `src/core.ts` or `SimHost` returns the pairs, and the `contact_began` event only marks new touches. Add one read-only export that returns the last search's sorted pairs (kind, a, b, gap, and the two contact points), a `Core`/`World` wrapper, and a `craftPairs` read in `SimHost` that a `frame` call can gather. No command, no state change, no wire-format change: ABI stays 24.
+  **Test:** in Node, after each of several steps of a collision scene, the read equals `World::craft_pairs()` (same order, same bits); the same read in a worker equals the main-thread one; no golden or hash moves.
+  Done when: the page can ask for the step's contact pairs.
+
+- [ ] **8.12 Collision on the page.** Build with: Sonnet. Needs 8.12a. Ticks no roadmap check (milestone 8's last check is 8.13's), so it moves no percentage.
+  Craft page: the hopper-on-rover and head-on rover scenes, the docking scene, a "drop a tank" button that spawns a tank over whatever is under the cursor; contact points drawn for the step (a debug toggle); the thread count in use and the per-step time in the status line. The frame loop is async: never send a frame while the last is out, and gather the pair read into the frame call.
+  **Test:** in Node, the contact points the page draws equal `World::craft_pairs()` for the step (through the 8.12a read); in the headless browser both collision scenes end on Node's hashes (page tests use `?jump=1`, main thread; check worker mode in real time too and note it in the record); no page errors. By eye: the hopper crumples onto the rover, the rovers crush their fronts, the dropped tank lands and stacks. Hand back to Opus if a page test's hash changes in a worker.
   Demo: the hopper landing on the rover and a dropped tank stacking (the slice demo), narrated with local Kokoro as AGENTS.md says, kept local.
 
 - [ ] **8.13 The benchmark against the budget, and the wrap.** Build with: Sonnet (measurement; hand back to Opus only if B3 misses its budget for a reason other than flight sleeping).
