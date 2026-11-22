@@ -15,7 +15,8 @@
 import { CommandBatch } from '../src/commands.ts';
 import { atSurface, SEA } from '../src/water-scenes.ts';
 import { packSea } from '../src/water-f32.ts';
-import { Core, EVENT_BREAK, EVENT_YIELD, type AeroView, type BodyView, type SegmentView, type SleepView, type VesselProps, type VesselView } from '../src/core.ts';
+import { COLLIDE_KINDS, COLLIDE_RUN, concatBytes, contactLines, dropSpot, type CollideKind, type ContactLines } from '../src/collision-page.ts';
+import { Core, EVENT_BREAK, EVENT_YIELD, type AeroView, type BodyView, type CraftPairView, type SegmentView, type SleepView, type VesselProps, type VesselView } from '../src/core.ts';
 import {
   CIRCUIT_STEPS,
   craftCentre,
@@ -92,6 +93,9 @@ const breachBtn = $<HTMLButtonElement>('breach');
 const planeBtn = $<HTMLButtonElement>('plane');
 const circuitBtn = $<HTMLButtonElement>('circuit');
 const pullBtn = $<HTMLButtonElement>('pull');
+const collideBtns = new Map<CollideKind, HTMLButtonElement>(COLLIDE_KINDS.map((k) => [k, $<HTMLButtonElement>(`c-${k}`)]));
+const dropTankBtn = $<HTMLButtonElement>('drop-tank');
+const contactsBox = $<HTMLInputElement>('contacts');
 const arrowsBox = $<HTMLInputElement>('arrows');
 const sleepBox = $<HTMLInputElement>('sleep');
 const stateBox = $<HTMLInputElement>('state');
@@ -195,6 +199,13 @@ interface Run {
   breachAsk: boolean;
   /** The deform grid as last uploaded, so it is uploaded only when it changed. */
   gridSeen: Float64Array | null;
+  /** The collision scenes: the step's craft pairs and the lines drawn from them (read only while the contacts box is on). */
+  pairs: CraftPairView | null;
+  lines: ContactLines | null;
+  /** A tank the player asked for: spawned over this spot by the next step's list. */
+  dropAsk: { x: number; bottom: number; z: number } | null;
+  /** Tanks dropped by the player so far. */
+  dropped: number;
 }
 
 const stage = new Stage(canvas, new URLSearchParams(location.search).get('webgl') === '1');
@@ -222,6 +233,10 @@ let breachAtParam = -1;
 let groundParam = 'mud';
 /** The reference plane's craft file text (the plane, circuit and hard-pull scenarios). */
 let planeText = '';
+/** The hopper's craft file as shipped (the collision scenes use it whatever craft is loaded). */
+let hopperRaw = '';
+/** Where the cursor last was over the canvas, in CSS pixels from its top left; `null` until it moves (then the middle of the canvas). */
+let cursor: { x: number; y: number } | null = null;
 let dropSpeed = 7;
 /** What the last started scenario was, for Restart. */
 let lastStart: { kind: ScenarioKind; until: number } = { kind: 'fly', until: -1 };
@@ -290,7 +305,8 @@ function drawRun(r: Run): void {
   const plane = r.scenario.plane;
   if (plane && arrowsBox.checked && !r.player) {
     stage.drawArrows(r.aero ? arrowLines(elementArrows(plane.flight, positions, r.aero), arrowScale(plane.flight.mass)) : null);
-  } else stage.drawArrows(null);
+  } else if (r.scenario.collide && contactsBox.checked && r.lines) stage.drawArrows(r.lines);
+  else stage.drawArrows(null);
   stage.drawPanels(positions);
   if (r.scenario.ground) {
     const g = r.grid;
@@ -334,6 +350,7 @@ function wants(r: Run): { specs: ReadSpec[]; keys: string[] } {
     if (arrowsBox.checked && !r.player) add('aero', ['aero']);
   }
   if (r.scenario.ground) add('grid', ['deformGrid']);
+  if (r.scenario.collide && contactsBox.checked) add('pairs', ['craftPairs']);
   if (r.scenario.sea) {
     for (let i = 0; i < (r.craft.compartments?.length ?? 0); i++) add('flood', ['compartmentFlooded', i]);
     add('capped', ['waterDragCapped']);
@@ -380,6 +397,10 @@ function absorb(r: Run, keys: string[], vals: unknown[]): void {
       case 'grid':
         r.grid = v as Grid | null;
         break;
+      case 'pairs':
+        r.pairs = v as CraftPairView;
+        r.lines = contactLines(r.pairs);
+        break;
       case 'flood':
         flooded.push(v as number);
         break;
@@ -391,6 +412,21 @@ function absorb(r: Run, keys: string[], vals: unknown[]): void {
   if (flooded.length > 0) r.flooded = flooded;
   r.view.update(d);
   refreshState(r);
+  fitDraw(r);
+}
+
+/** A dropped tank or a dock grows the world: the instanced meshes are made again at the new size. */
+function fitDraw(r: Run): void {
+  const nodes = r.snap.nodeFlags.length;
+  const beams = r.snap.beams.flags.length;
+  if (nodes === r.nodeCount && beams === r.beamCount) return;
+  r.nodeCount = nodes;
+  r.beamCount = beams;
+  stage.makeInstances(nodes, beams, NODE_DRAW_RADIUS);
+  stage.applyLayers();
+  r.prev = r.snap.positions;
+  r.drawn = new Float32Array(r.snap.positions.length);
+  r.beamRgb = new Uint8Array(beams * 3);
 }
 
 /** Works out the modes, beam colours, root vessel and counts from what was last read (the step does not see this). */
@@ -420,7 +456,7 @@ async function refresh(r: Run): Promise<void> {
 function resetView(): void {
   if (!run) return;
   const c = craftCentre(run.craft, run.snap.positions);
-  const o: [number, number, number] = run.kind === 'part' ? [5, 3, 7] : run.kind === 'rocket' ? [20, 8, 26] : run.kind === 'rover' || run.kind === 'mud' ? [5, 2, 7] : run.kind === 'raft' ? [12, 6, 16] : run.scenario.plane ? [-16, 6, -24] : [10, 5, 13];
+  const o: [number, number, number] = run.kind === 'part' ? [5, 3, 7] : run.kind === 'headon' ? [0, 5, 20] : run.kind === 'dock' || run.kind === 'stack' ? [4, 2, 8] : run.kind === 'rocket' ? [20, 8, 26] : run.kind === 'rover' || run.kind === 'mud' ? [5, 2, 7] : run.kind === 'raft' ? [12, 6, 16] : run.scenario.plane ? [-16, 6, -24] : [10, 5, 13];
   stage.setView([c[0] + o[0], c[1] + o[1], c[2] + o[2]], c);
 }
 
@@ -544,6 +580,10 @@ async function openRun(kind: ScenarioKind, scenario: Scenario, recorder: ListRec
       beamRgb: new Uint8Array(snap.beams.flags.length * 3),
       breachAsk: false,
       gridSeen: null,
+      pairs: null,
+      lines: null,
+      dropAsk: null,
+      dropped: 0,
     };
     const { specs, keys } = wants(r);
     const vals = await sim.reads(specs);
@@ -569,7 +609,7 @@ function currentSpot(): Spot {
 async function startScenario(kind: ScenarioKind, until = -1): Promise<void> {
   let scenario: Scenario;
   try {
-    scenario = scenarioFor(kind, craftText, { spot: currentSpot(), speed: dropSpeed, part: partSel.value, sleeping: sleepBox.checked, rocketText, planeText, raftText: kind === 'raft' && raftRaw !== '' ? atSurface(core, raftRaw, SEA) : undefined, breachAt: breachAtParam >= 0 ? breachAtParam : undefined, ground: GROUNDS.find((g) => g.name === groundParam) });
+    scenario = scenarioFor(kind, craftText, { spot: currentSpot(), speed: dropSpeed, part: partSel.value, sleeping: sleepBox.checked, rocketText, planeText, hopperText: hopperRaw !== '' ? hopperRaw : undefined, raftText: kind === 'raft' && raftRaw !== '' ? atSurface(core, raftRaw, SEA) : undefined, breachAt: breachAtParam >= 0 ? breachAtParam : undefined, ground: GROUNDS.find((g) => g.name === groundParam) });
   } catch (e) {
     message = `Could not start ${kind}: ${e instanceof Error ? e.message : String(e)}`;
     return;
@@ -617,9 +657,48 @@ function commandLists(r: Run, k: number): Uint8Array[] {
       r.breachAsk = false;
       r.scenario.breach?.(batch);
     } else if (r.kind === 'fly') r.sent = throttleCommands(batch, r.scenario.flight.thrusterCount, r.wanted, r.sent);
-    lists.push(batch.bytes.slice());
+    let bytes = batch.bytes.slice();
+    const collide = r.scenario.collide;
+    if (collide) {
+      // The collision scenes' own list for this step, then a tank the player asked for (both renumber after what the world holds).
+      const own = collide.stepBytes(r.step + i);
+      if (own) bytes = concatBytes(bytes, own);
+      if (r.dropAsk) {
+        bytes = concatBytes(bytes, collide.dropTank(r.dropAsk.x, r.dropAsk.bottom, r.dropAsk.z));
+        r.dropAsk = null;
+        r.dropped++;
+      }
+    }
+    lists.push(bytes);
   }
   return lists;
+}
+
+/** The ground point under the cursor (the middle of the canvas before it moves), as a spot to drop a tank over, or `null` off the rock. */
+function tankSpot(r: Run): { x: number; bottom: number; z: number } | null {
+  const rect = canvas.getBoundingClientRect();
+  const nx = cursor ? (cursor.x / rect.width) * 2 - 1 : 0;
+  const ny = cursor ? 1 - (cursor.y / rect.height) * 2 : 0;
+  const far = camera.position.clone().set(nx, ny, 0.5).unproject(camera);
+  const o = camera.position;
+  const d: [number, number, number] = [far.x - o.x, far.y - o.y, far.z - o.z];
+  const len = Math.hypot(d[0], d[1], d[2]);
+  return dropSpot([o.x, o.y, o.z], [d[0] / len, d[1] / len, d[2] / len], r.snap.positions);
+}
+
+/** The drop-a-tank button: asks for a tank over what is under the cursor; it spawns with the next step's list. */
+function askDropTank(): void {
+  const r = run;
+  if (!r || !r.scenario.collide || r.player) return;
+  const spot = tankSpot(r);
+  if (!spot) {
+    message = 'Point at the ground first: that is not on the rock.';
+    return;
+  }
+  r.dropAsk = spot;
+  message = '';
+  // A paused run takes the one step that carries the tank, so it appears at once.
+  if (!r.playing) singleStep();
 }
 
 function replayDone(r: Run): boolean {
@@ -815,6 +894,8 @@ function syncButtons(): void {
   pullBtn.classList.toggle('on', run?.kind === 'pull');
   sleepBox.disabled = run === null || run.player !== null || run.scenario.flight.segmentOf === null;
   hopBtn.classList.toggle('on', run?.kind === 'hop');
+  for (const [k, b] of collideBtns) b.classList.toggle('on', run?.kind === k);
+  dropTankBtn.disabled = run === null || run.player !== null || !run.scenario.collide;
   for (const b of dropBtns) b.classList.toggle('on', run?.kind === 'drop' && Number(b.dataset.speed) === dropSpeed);
 }
 
@@ -893,6 +974,10 @@ function updateText(): void {
     const fl: string[] = [];
     for (let i = 0; i < n; i++) fl.push(`${Math.round((run.flooded[i] ?? 0) * 100)}%`);
     waterLine = ` · flooded ${fl.join(' ')} · drag capped ${run.dragCapped}`;
+  }
+  if (run.scenario.collide) {
+    const n = run.pairs ? run.pairs.kind.length : 0;
+    waterLine += ` · ${contactsBox.checked ? `${n} contact pairs` : 'contacts hidden'}` + (run.dropped > 0 ? ` · ${run.dropped} tanks dropped` : '');
   }
   const what = builder.building ? 'assembling' : run.kind === 'part' ? `part ${partSel.value}` : run.kind === 'drop' ? `drop ${dropSpeed} m/s at ${currentSpot().name}` : run.kind;
   statusEl.innerHTML =
@@ -1000,7 +1085,7 @@ async function main(): Promise<void> {
   const params = new URLSearchParams(location.search);
   const sceneParam = params.get('scene');
   const kind: ScenarioKind =
-    sceneParam === 'hop' || sceneParam === 'drop' || sceneParam === 'part' || sceneParam === 'rocket' || sceneParam === 'rover' || sceneParam === 'mud' || sceneParam === 'raft' || sceneParam === 'plane' || sceneParam === 'circuit' || sceneParam === 'pull' ? sceneParam : 'fly';
+    sceneParam === 'hop' || sceneParam === 'drop' || sceneParam === 'part' || sceneParam === 'rocket' || sceneParam === 'rover' || sceneParam === 'mud' || sceneParam === 'raft' || sceneParam === 'plane' || sceneParam === 'circuit' || sceneParam === 'pull' ? sceneParam : COLLIDE_KINDS.find((k) => k === sceneParam) ?? 'fly';
   const rocketRes = await fetch('./tall-rocket.craft.json');
   if (rocketRes.ok) rocketText = await rocketRes.text();
   rocketBtn.disabled = rocketText === '';
@@ -1010,6 +1095,7 @@ async function main(): Promise<void> {
   const raftRes = await fetch('./raft.craft.json');
   if (raftRes.ok) raftRaw = await raftRes.text();
   raftBtn.disabled = raftRaw === '';
+  hopperRaw = craftText;
   const breachParam = params.get('breachat');
   if (breachParam !== null) breachAtParam = Math.max(0, Number(breachParam) | 0);
   groundParam = params.get('ground') ?? 'mud';
@@ -1053,6 +1139,13 @@ async function main(): Promise<void> {
   planeBtn.addEventListener('click', () => void startScenario('plane'));
   circuitBtn.addEventListener('click', () => void startScenario('circuit', CIRCUIT_STEPS));
   pullBtn.addEventListener('click', () => void startScenario('pull', PULL_STEPS));
+  for (const [k, b] of collideBtns) b.addEventListener('click', () => void startScenario(k, COLLIDE_RUN[k]));
+  contactsBox.addEventListener('change', () => run && void refresh(run));
+  dropTankBtn.addEventListener('click', askDropTank);
+  canvas.addEventListener('pointermove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    cursor = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  });
   arrowsBox.addEventListener('change', () => run && void refresh(run));
   sleepBox.addEventListener('change', () => {
     if (run && run.player === null) run.sleepAsk = sleepBox.checked;
@@ -1127,6 +1220,7 @@ async function main(): Promise<void> {
       e.preventDefault();
       if (run) setPaused(run.playing);
     } else if (e.key === '.') singleStep();
+    else if (e.key === 'd') askDropTank();
     else if (e.key === 'r') void startScenario(lastStart.kind, lastStart.until);
     else if (pressThrottle(e.key)) e.preventDefault();
   });
@@ -1142,7 +1236,7 @@ async function main(): Promise<void> {
     if (buildParam === 'hopper') void builder.demo();
   } else if (params.get('replay') === 'sample') await replaySample(steps === null ? -1 : Math.max(0, Number(steps) | 0));
   else {
-    const until = steps !== null ? Math.max(0, Number(steps) | 0) : kind === 'hop' ? HOP_STEPS : kind === 'part' ? 0 : kind === 'circuit' ? CIRCUIT_STEPS : kind === 'pull' ? PULL_STEPS : kind === 'mud' ? MUD_STEPS : -1;
+    const until = steps !== null ? Math.max(0, Number(steps) | 0) : kind === 'hop' ? HOP_STEPS : kind === 'part' ? 0 : kind === 'circuit' ? CIRCUIT_STEPS : kind === 'pull' ? PULL_STEPS : kind === 'mud' ? MUD_STEPS : kind in COLLIDE_RUN ? COLLIDE_RUN[kind as CollideKind] : -1;
     if (kind === 'part' && partSel.value === '') partSel.value = GALLERY_PARTS[0]!.type;
     await startScenario(kind, until);
     // Test hook: run straight to the step in one go (no frames), so a headless run with slow software rendering gets there.

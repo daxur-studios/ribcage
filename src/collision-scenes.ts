@@ -192,14 +192,14 @@ export function rockBytes(friction = 0.8): Uint8Array {
 }
 
 /** Contact friction and recovery, as 8.5 (`setContact`). */
-function contactBytes(friction: number, recovery: number): Uint8Array {
+export function contactBytes(friction: number, recovery: number): Uint8Array {
   const b = new CommandBatch();
   b.setContact(friction, recovery);
   return b.bytes.slice();
 }
 
 /** Compiles a craft file as the game sends it (segments, never-live rigid, hull, collide flags, coarse shapes). */
-function compiled(text: string): Uint8Array {
+export function compiled(text: string): Uint8Array {
   const { craft } = loadCraft(text);
   const b = new CommandBatch();
   compileCraft(b, craft, { rigid: true, hull: true, collide: true });
@@ -219,7 +219,7 @@ function yRange(text: string): [number, number] {
 }
 
 /** The craft file `text` moved to `place`, its lowest point at `y`. */
-function at(text: string, x: number, lowest: number, z: number, yaw = 0): string {
+export function at(text: string, x: number, lowest: number, z: number, yaw = 0): string {
   const base = loadCraft(placeCraft(text, { x, y: 0, z, yaw }));
   const [lo] = yRange(placeCraft(text, { x, y: 0, z, yaw }));
   void base;
@@ -235,7 +235,7 @@ function roverBytes(x: number, z: number, speed: number): { bytes: Uint8Array; r
   return { bytes: b.bytes, r };
 }
 
-function flagsAll(n: Counts, span: Span): Uint8Array {
+export function flagsAll(n: Counts, span: Span): Uint8Array {
   const b = new CommandBatch();
   collideFrom(b, 'nodes', span.node0, span.nodes);
   collideFrom(b, 'beams', span.beam0, span.beams);

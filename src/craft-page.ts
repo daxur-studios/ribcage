@@ -37,6 +37,7 @@ import {
 import { MUD } from './surface.ts';
 import { addSea, keelBeam, RECORDED_BREACH_TANK, SEA, seaWater } from './water-scenes.ts';
 import type { Water } from './water.ts';
+import { collisionScenario, type CollideExtras, type CollideKind } from './collision-page.ts';
 
 type V = [number, number, number];
 
@@ -176,7 +177,7 @@ export function craftCentre(craft: LoadedCraft['craft'], positions: ArrayLike<nu
 
 // ---- scenarios -----------------------------------------------------------------------------
 
-export type ScenarioKind = 'fly' | 'hop' | 'drop' | 'part' | 'rocket' | 'rover' | 'plane' | 'circuit' | 'pull' | 'mud' | 'raft';
+export type ScenarioKind = 'fly' | 'hop' | 'drop' | 'part' | 'rocket' | 'rover' | 'plane' | 'circuit' | 'pull' | 'mud' | 'raft' | CollideKind;
 
 /**
  * What the page starts: a flight, and the commands a script adds on each step (none for hand flying).
@@ -200,6 +201,8 @@ export interface Scenario {
   sea?: Water;
   /** Holes the raft's tank: appends the command that breaks a keel beam (the page's breach button, and `breachAt`). */
   breach?: (batch: CommandBatch) => void;
+  /** The collision scenes (plan 008, 8.12): raw scene bytes for each step, and the tank drop. */
+  collide?: CollideExtras;
 }
 
 export interface ScenarioOptions {
@@ -220,6 +223,8 @@ export interface ScenarioOptions {
   breachAt?: number;
   /** The ground of `mud` (default mud). */
   ground?: Ground;
+  /** The hopper's craft file text, for `collide`. */
+  hopperText?: string;
 }
 
 /** The test rover of phase 5.6: a truss on four rotor-driven wheels, set down on the landing field's pad. */
@@ -435,5 +440,10 @@ export function scenarioFor(kind: ScenarioKind, craftText: string, opts: Scenari
       return { kind, flight: prepareDrop(craftText, opts.spot ?? PAD, opts.speed ?? 7, undefined, { sleeping }), script: null, steps: null };
     case 'part':
       return { kind, flight: prepareDrop(galleryCraft(opts.part ?? 'tank'), PAD, 0, undefined, { sleeping }), script: null, steps: null };
+    case 'collide':
+    case 'headon':
+    case 'dock':
+    case 'stack':
+      return collisionScenario(kind, opts.hopperText ?? craftText);
   }
 }

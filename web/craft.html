@@ -73,6 +73,11 @@
     <button id="circuit" title="The plane flies the scripted circuit: four 90 degree turns (100 s)">Circuit</button>
     <button id="pull" title="The plane at 180 m/s in a hard pull: the wing comes off (10 s)">Hard pull</button>
     <label title="Rigid segments that rest go to sleep. Changing it mid-run is recorded (CMD_SET_SLEEPING)"><input type="checkbox" id="sleep" checked> sleeping</label>
+    <button id="c-collide" title="The hopper lands on the rover and crumples onto it (5 s)">Hopper on rover</button>
+    <button id="c-headon" title="Two rovers drive at each other and crush their fronts (5 s)">Head-on rovers</button>
+    <button id="c-dock" title="Two tanks dock end to end, then settle (4 s)">Docking</button>
+    <button id="c-stack" title="A tank on the rock: drop more on it and they stack (D, or point and press Drop a tank)">Tank stack</button>
+    <button id="drop-tank" title="Spawn a tank over whatever is under the cursor (key D)" disabled>Drop a tank</button>
     <button id="hop" title="The scripted hop: lift off, drift 7 m, cut the engine, hard landing (22 s)">Scripted hop</button>
   </div>
   <div class="group"><span>Drop</span>
@@ -121,6 +126,7 @@
     <label><input type="checkbox" id="stress" checked> stress colours</label>
     <label title="Colour each segment live, asleep or never-live rigid, with boxes round rigid bodies and vessels"><input type="checkbox" id="state"> segment state</label>
     <label title="The plane's lift (blue) and drag (red) on each aero element, from the core's own forces"><input type="checkbox" id="arrows"> lift and drag</label>
+    <label title="Draw the step's contact points between craft: red where they overlap, amber where they are near"><input type="checkbox" id="contacts" checked> contacts</label>
     <label><input type="checkbox" id="follow" checked> follow</label>
     <button id="reset-view" title="Back to the starting view">Reset view</button>
   </div>
