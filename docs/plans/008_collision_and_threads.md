@@ -175,11 +175,12 @@ Roadmap checks (a quarter of the milestone each): "two craft collide and damage 
   Done when: there is a stated speed below which nothing passes through a craft.
   Demo: skip.
 
-- [ ] **8.10 Two craft collide and damage each other.** Build with: Sonnet (scenes and measurements; hand the bands back to Opus if a scene breaks believability).
+- [x] **8.10 Two craft collide and damage each other.** Build with: Sonnet (scenes and measurements; hand the bands back to Opus if a scene breaks believability).
   `src/collision-scenes.ts`: the hopper dropped from 8 m onto the parked rover (B2); two rovers driven head-on at 6 m/s; the plane flown into the tall rocket on its clamp at 60 m/s; the raft rammed by a tank at 5 m/s in still water, holing a compartment. Recordings committed for the first two. Ticks the roadmap check "two craft collide and damage each other".
   **Test:** in every scene beams yield and break on both craft near the contact and nowhere far from it (stated per scene: the break locations lie within 1.5 m of the first contact point); the hopper on the rover loses legs, the rover's frame yields; the head-on rovers stop within a stated distance and keep momentum to 1e-12 before ground friction acts (run with friction zero); the plane's wing comes off as its own vessel; the rammed raft's compartment emits `compartment_breached` and floods; nothing freezes or clamps; the recordings replay to their hashes natively and in WebAssembly, on 1 and 8 threads natively.
   Done when: craft crash into craft and both show it.
   Demo: skip (shown in 8.12).
+  Outcome: done, with the speeds and bands changed by decision (ER 008, phase 8.10): the stated speeds break nothing at the core's stiffness scale, so the head-on rovers meet at 25 m/s each and the tank rams at 30 m/s, riding low; damage is measured on each craft from where it was touched, within 1.0 m and nothing beyond a band per craft; the rebound keeps linear momentum to 1e-12 per step and angular momentum only to the substep.
 
 - [ ] **8.11 Threads in the browser, and the fallback.** Build with: **Opus** for the worker design and the copy protocol; Sonnet for wiring once it passes.
   Read current Rust and browser documentation first and log what changed since the brief. `src/sim-worker.ts` and the pool workers; islands packed to bytes and back; the merge in island order in the simulation worker; `src/core.ts` keeping its API; the fallback to a pool of zero and to the main thread. The copy cost measured on B3. Ticks the roadmap check "islands solve on worker threads with the same result as single-threaded, with a single-thread fallback" (the native half proven since 8.1).
