@@ -54,5 +54,10 @@ copyFileSync(join(root, 'test', 'fixtures', 'tower-collapse.rcrd'), join(dist, '
 // The thread check page (plan 008, phase 8.11) and the fixtures its scenes are built from; the
 // workers it starts are compiled with src/ (dist/src/sim-worker.js, dist/src/pool-worker.js).
 copyFileSync(join(root, 'web', 'threads.html'), join(dist, 'web', 'threads.html'));
+
+// The explainer shorts (docs/research/demo-and-media-plan.md): self-contained pages, recorded by
+// scripts/explainers/*.demo.mjs. No build step of their own; they are plain HTML plus canvas.
+mkdirSync(join(dist, 'web', 'explainers'), { recursive: true });
+for (const f of ['threads.html', 'probe.html']) copyFileSync(join(root, 'web', 'explainers', f), join(dist, 'web', 'explainers', f));
 for (const f of ['hard-landing-rigid.rcrd', 'collide-hopper.rcrd', 'collide-head-on.rcrd']) copyFileSync(join(root, 'test', 'fixtures', f), join(dist, 'web', f));
 console.log('built dist/web (open /web/index.html or /web/terrain.html from a server: pnpm serve)');

@@ -13,7 +13,7 @@ tags: [demo, media, process]
 
 ## The habit
 
-- **Every plan phase that proves a visible or measurable thing gets a "Demo:" line** naming what the viewer will see and the one number or moment that carries it.
+- **Every plan phase that proves a visible or measurable thing gets a "Demo:" line** naming what the viewer will see and the one number or moment that carries it. A phase whose work is invisible but measurable gets `Demo: explainer <name>` (below) instead of `Demo: skip`.
 - **A clip is 20 to 90 seconds,** one idea, a caption with the real number. Honest by default: show the failure case beside the success, and say what is approximate.
 - **Highlights are tagged `[demo]`** in the engineering record, with the file name of the clip and one line on why it is interesting. That list is the raw material for a longer progress video.
 - **Evidence stays local.** Clips, frames and dumps live in a gitignored `artifacts/` folder (the repo is public and regenerable output is never committed). A scenario must be re-runnable from the repo with one command, so any clip can be remade.
@@ -67,6 +67,20 @@ This costs one small example binary and one HTML page, shared by every milestone
 | 7 ground and water | Rover leaving ruts, a crater, a boat on waves and a hull flooding | |
 | 8 collision and threads | Two craft collide; the same run on one thread and on many, hashes equal | Determinism as a headline |
 | 9 visual layer | Seam tearing, debris and splashes | Judged by eye, so it is mostly media |
+
+## Explainers for headless work
+
+Most of a physics milestone is invisible: a fixed merge order, a contact search, a probe that never gets in. `Demo: skip` was the old answer, and a whole milestone could pass with no footage. An **explainer** is the fix, and it is a first-class demo, not a substitute for one.
+
+- **When:** a phase whose result is invisible but measurable gets `Demo: explainer <name>` in its plan line instead of `Demo: skip`. The clip proves the explanation, not the code; the tests still prove the code.
+- **What:** 20 to 45 seconds, vertical 720x1280, one idea, one measured number on screen, captions carrying the hash or the count. Written to be understood with the sound off, and just as good with it on.
+- **Where:** a self-contained page in `web/explainers/` (canvas, no build step) and a recipe in `scripts/explainers/<name>.demo.mjs`. Both are committed, because they are source: the numbers live in the page, the words in the recipe and its runner. The clip stays local in `artifacts/videos/explainers/<name>/`.
+- **How:** `node scripts/explainers/run.mjs <name>` narrates with local Kokoro, copies the page into `dist/`, then records. Narration is per segment, as AGENTS.md asks; the page is driven by `window.showPhase(n)`, so words and picture stay in step.
+- **Honesty:** a diagram of measured runs, never dressed as live footage. The page says it is a diagram where that could be mistaken, and the numbers come from the engineering record. A still thumbnail and the contact sheet come from the recorder.
+- **Effort cap:** about 45 minutes per short, one short per invisible slice, so media never eats solver time. If a phase has nothing measurable and nothing visual, `Demo: skip` with its one-line reason is still correct.
+- **Role in the workflow:** the milestone wrap stitches explainers with app footage. The engineering record tags each one `[explainer]` with its file and the number it carries, the same way `[demo]` tags app footage.
+
+Two rules of thumb from the first pair (plan 008, 8.1 to 8.11 and 8.9): put the number in the title or the last panel so a viewer who watches four seconds still leaves with it, and keep one thing moving per phase. Static diagrams read as slides.
 
 ## Open questions
 

@@ -1,0 +1,89 @@
+// Purpose: one command per explainer short: narrate (local Kokoro, as AGENTS.md asks), make sure the
+// page is built into dist/, then record and render with stop-motion-ui.
+// Value: an explainer of headless work is re-runnable from the repo like any other scenario, while
+// the clip itself stays local in artifacts/.
+// Usage: node scripts/explainers/run.mjs <threads|probe> [--no-voice] [--skip-build]
+// Env: STOP_MOTION_CLI (the stop-motion-ui bin) and STOP_MOTION_LIB (its lib/index.mjs) when the
+// package is not installed in this repo; local paths stay in the environment, never in the repo.
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const [name, ...flags] = process.argv.slice(2);
+const noVoice = flags.includes('--no-voice');
+const skipBuild = flags.includes('--skip-build');
+
+/** The words spoken in each phase; the recipe holds the same beat order and the pages hold the art. */
+const SHORTS = {
+  threads: {
+    audio: 'threads',
+    segments: [
+      ['intro', 'Sixteen hoppers land on sand. Each one is its own island, so each one can be solved on its own.'],
+      ['step', 'One step packs each island into bytes, solves it anywhere, and merges the answers back in one fixed order.'],
+      ['lanes', 'Run it on one lane, two, four or eight. The islands move between lanes. The numbers do not.'],
+      ['hash', 'Six hundred steps later, every run ends on the same hash. Reversed, shuffled, natively or in the browser.'],
+      ['close', 'Same bits, every thread count. That is what lets the game use every core without ever changing the outcome.'],
+    ],
+  },
+  probe: {
+    audio: 'probe',
+    segments: [
+      ['intro', 'Can anything get through? A probe the width of the gap rule limit, fired at real parts.'],
+      ['shot', 'At twenty metres a second it meets the tank face, and the contact stops it. It never passes inside.'],
+      ['aims', 'Face centre, edge, node. Three parts, nine aims. Nothing gets in.'],
+      ['speeds', 'Then faster. Three hundred. Eight hundred. Fifteen hundred. The movement clamp catches it, and it still stays outside.'],
+      ['close', 'Ninety-nine shots. None got in. No triangle tests were needed.'],
+    ],
+  },
+};
+
+const short = SHORTS[name];
+if (!short) {
+  console.error(`usage: node scripts/explainers/run.mjs <${Object.keys(SHORTS).join('|')}> [--no-voice] [--skip-build]`);
+  process.exit(2);
+}
+
+const outDir = join(root, 'artifacts', 'videos', 'explainers', short.audio);
+const audioDir = join(outDir, 'audio');
+mkdirSync(audioDir, { recursive: true });
+
+if (!noVoice) {
+  // Windows resolves `daxur` through a .cmd shim, which Node only runs with a shell; quote each
+  // argument ourselves so narration text with spaces survives.
+  const win = process.platform === 'win32';
+  const daxur = win ? 'daxur.cmd' : 'daxur';
+  const q = s => `"${String(s).replace(/"/g, '""')}"`;
+  for (const [id, text] of short.segments) {
+    const wav = join(audioDir, `${id}.wav`);
+    if (existsSync(wav) && statSync(wav).size > 20_000) { console.log(`voice: ${id}.wav (kept)`); continue; }
+    const args = ['tts', '--engine', 'kokoro', '--voice', 'af_heart', '--out', wav, text];
+    const r = spawnSync(daxur, win ? args.map(q) : args, { stdio: 'inherit', shell: win });
+    if (r.error) throw r.error;
+    if (r.status !== 0) throw new Error(`daxur tts failed for ${id} (status ${r.status})`);
+    if (!existsSync(wav) || statSync(wav).size <= 20_000) throw new Error(`narration ${id} is empty or too short: ${wav}`);
+    console.log(`voice: ${id}.wav`);
+  }
+}
+
+const page = join(root, 'dist', 'web', 'explainers', `${short.audio}.html`);
+if (!existsSync(page) && !skipBuild) {
+  if (!existsSync(join(root, 'target', 'wasm32-unknown-unknown', 'release', 'beam_core.wasm'))) {
+    throw new Error('beam_core.wasm is missing: run `pnpm build:wasm` (or `pnpm build:web`) first');
+  }
+  const r = spawnSync(process.execPath, [join(root, 'scripts', 'build-web.mjs')], { cwd: root, stdio: 'inherit' });
+  if (r.status !== 0) throw new Error('build-web failed');
+}
+if (!existsSync(page)) throw new Error(`${page} is missing: run \`node scripts/build-web.mjs\` first`);
+
+const recipe = join(root, 'scripts', 'explainers', `${short.audio}.demo.mjs`);
+const cli = process.env.STOP_MOTION_CLI;
+const cmd = cli ? [process.execPath, resolve(cli)] : ['npx', '--no-install', 'stop-motion-ui'];
+if (!cli) console.log('STOP_MOTION_CLI is not set; trying `npx --no-install stop-motion-ui`');
+
+const args = [...cmd.slice(1), 'run', recipe, '--out', outDir, '--fps', '30', '--timeout-ms', '900000', '--json'];
+const r = spawnSync(cmd[0], args, { cwd: root, stdio: 'inherit', env: process.env });
+if (r.error) throw r.error;
+if (r.status !== 0) throw new Error(`stop-motion-ui failed (status ${r.status})`);
+console.log(`clip: ${join(outDir, 'run-*', 'demo.mp4')}`);
