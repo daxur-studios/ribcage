@@ -15,11 +15,13 @@ import { CommandBatch } from './commands.ts';
 import { compileCraft } from './parts/assemble.ts';
 import { loadCraft } from './parts/craft-file.ts';
 
-const TANK = { radius: 0.6, length: 1.8, ringNodes: 8, rings: 2, material: 'aluminium', wallArea: 0.0005, mass: 700, turn: 3 };
-const POD = { ringNodes: 8, bottomRadius: 0.6, topRadius: 0.4, height: 0.8, material: 'aluminium', memberArea: 0.0004, mass: 200, turn: 3 };
+/** The lone tank's parameters (8.9's probe fires at it too). */
+export const TANK = { radius: 0.6, length: 1.8, ringNodes: 8, rings: 2, material: 'aluminium', wallArea: 0.0005, mass: 700, turn: 3 };
+/** The lone pod's parameters. */
+export const POD = { ringNodes: 8, bottomRadius: 0.6, topRadius: 0.4, height: 0.8, material: 'aluminium', memberArea: 0.0004, mass: 200, turn: 3 };
 
 /** A one-part craft file of `type` with `params`, its root at the origin, upright. */
-export function onePartCraft(type: 'tank' | 'pod', params: object): string {
+export function onePartCraft(type: string, params: object): string {
   return JSON.stringify({
     format: 'ribcage-craft',
     version: 1,

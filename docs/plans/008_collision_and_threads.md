@@ -169,7 +169,7 @@ Roadmap checks (a quarter of the milestone each): "two craft collide and damage 
   Done when: piles of craft rest without creeping, on any ground.
   Demo: skip.
 
-- [ ] **8.9 Tunnelling and the probe.** Build with: **Opus** (whether radii alone meet the gap rule, or triangle tests are needed).
+- [x] **8.9 Tunnelling and the probe.** Build with: **Opus** (whether radii alone meet the gap rule, or triangle tests are needed).
   A probe (one surface node of the probe diameter, the lightest budget mass) fired at a tank's hull, the pod and a wing at 5, 20, 50, 100 and 200 m/s, at a face centre, an edge and a node; a stated speed limit up to which nothing passes through. If a face lets the probe through below 50 m/s, add sphere-against-hull-triangle pairs (a `Point`-style end with three weights, still through the one function) and log the change.
   **Test:** at every speed up to the stated limit, at every aim point, the probe ends outside the hull; above the limit, what happens is stated (passes, clamps, or stops) and nothing freezes; the gap rule's measured largest opening per part is logged; deterministic hash; the goldens replay.
   Done when: there is a stated speed below which nothing passes through a craft.
@@ -218,7 +218,7 @@ Roadmap checks (a quarter of the milestone each): "two craft collide and damage 
 
 ## Open questions
 
-- [ ] Is the probe diameter (0.10 m) the right smallest thing that must never pass through a craft, or should wreck pieces be smaller (8.3 and 8.9 measure what it costs in surface radii)?
+- [ ] Is the probe diameter (0.10 m) the right smallest thing that must never pass through a craft, or should wreck pieces be smaller (8.3 and 8.9 measure what it costs in surface radii)? 8.9: at 0.10 m nothing gets in at any speed tested, up to and past the 1000 m/s movement clamp, with 8.3's radii and no triangle tests, so the cost is 8.3's radii alone (ER 008, phase 8.9). Whether wreck pieces should be smaller stays open.
 - [x] Is 2 m/s the right recovery cap (8.7 measures 1, 2 and 4 m/s)? Kept: a half-inside tank clears in 0.97, 0.50 and 0.27 s at 1, 2 and 4 m/s with no yield at any; 2 m/s is half a second for the worst spawn and below a gentle walking pace (ER 008, phase 8.7).
 - [x] Does one pass per substep hold a three-high stack without creep (8.8)? Yes: no cure was needed. Live on rock, the three-high stack creeps at most 1.4 nm in 60 s and the two-high about 2e-11 m in 10 minutes, energy at rounding level. Asleep, a stack once slid apart. Two bodies held apart by one pass met the ground's speed-free recovery, and the stack is now joined into one body. That tall body walked about 3.6 mm/s on rock (ER 008, phase 8.8) until a shared push per body on hard ground cured it.
 - [ ] Is copying islands to workers cheap enough, or is shared memory needed (8.11)?
@@ -227,7 +227,7 @@ Roadmap checks (a quarter of the milestone each): "two craft collide and damage 
 ## Open risks
 
 - **The thread refactor changes bits.** Moving stamp requests into the task reads positions from the island buffer instead of `world.pos`; they must be the same bits after copy-back. 8.1 and 8.2 are Opus for this, and every golden replays on 1 and 8 threads from then on.
-- **Gaps in the net.** Surface radii large enough for the gap rule may make parts fat or heavy enough to break ER 004's budgets. 8.3 logs every radius change; 8.9 has triangle tests as the fallback.
+- **Gaps in the net.** Surface radii large enough for the gap rule may make parts fat or heavy enough to break ER 004's budgets. 8.3 logs every radius change; 8.9 has triangle tests as the fallback. Not needed: the radii and the search's speed margin keep the probe out at every aim and speed tested (ER 008, phase 8.9).
 - **Resting piles creep or jitter** with contacts solved once per substep (brief trap 5). 8.8 owns it. Live piles hold (8.8). A tall sleeping body walked a few mm/s on rock; a shared push per body on hard ground cured it (ER 008, the 8.8 walk cured).
 - **Many craft in flight do not sleep** and cost all-live each (ER 007: about 1.1 ms per craft). B3 is parked craft, so it does not test this; a scene of craft in flight may miss the budget. Measured in 8.13, decided later.
 - **The browser copy cost** may eat the gain on small islands. 8.11 measures; the fallback is one thread, which is correct, only slower.
