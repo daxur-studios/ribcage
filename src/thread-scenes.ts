@@ -321,3 +321,39 @@ export function b3ThreadScene(rigidLanding: Uint8Array, steps = 240): ThreadScen
   const go = concat(r.go);
   return { name: 'B3', steps, hash: null, before: (s) => (s === 0 ? [setup] : s === 30 ? [go] : []) };
 }
+
+/** The B4 benchmark's load (Plan 008, "The performance budget"): the same 16 craft as B3 (8 hoppers
+ * and 8 rovers) parked touching in one row along x, hopper and rover alternating, so they start as one
+ * island (step 0 only: the craft push apart within about 30 steps, ER 008 phase 8.13). Flat rock (a wider field than the sand's deform grid
+ * covers), every node and beam flagged. Not pinned: it is for timing. */
+export function b4ThreadScene(rigidLanding: Uint8Array, steps = 240): ThreadScene {
+  const { craft, air } = hopperCraft(rigidLanding);
+  const [nodes, segments, elements, beams] = [count(craft, 1), count(craft, 11), count(craft, 20), count(craft, 2)];
+  const HOPPER_WIDTH = 5.35;
+  const ROVER_WIDTH = 2.95;
+  const ground = new CommandBatch();
+  ground.setTerrain(161, 65, -40, -16, 0.5, 0.8);
+  const parts: Uint8Array[] = [ground.bytes.slice()];
+  const hoppersAt: number[] = [];
+  const roversAt: [number, number][] = [];
+  let x = -(8 * HOPPER_WIDTH + 8 * ROVER_WIDTH) / 2;
+  for (let k = 0; k < 16; k++) {
+    const w = k % 2 === 0 ? HOPPER_WIDTH : ROVER_WIDTH;
+    if (k % 2 === 0) hoppersAt.push(x + w / 2);
+    else roversAt.push([x + w / 2, 0]);
+    x += w;
+  }
+  hoppersAt.forEach((hx, k) => {
+    const s = { x: hx, y: 0, z: 0, nodes: k * nodes, segments: k * segments, elements: k * elements, joints: 0 };
+    for (const r of craft) parts.push(shifted(r, s));
+  });
+  const r = rovers(roversAt, new Array<number>(8).fill(0), { x: 0, y: 0, z: 0, nodes: 8 * nodes, segments: 8 * segments, elements: 0, joints: 0 });
+  parts.push(...r.setup);
+  const tail = new CommandBatch();
+  tail.allCollide('nodes', new Array<boolean>(8 * nodes + r.nodes).fill(true));
+  tail.allCollide('beams', new Array<boolean>(8 * beams + r.beams).fill(true));
+  tail.setSleeping(true);
+  parts.push(air, tail.bytes.slice());
+  const setup = concat(parts);
+  return { name: 'B4', steps, hash: null, before: (s) => (s === 0 ? [setup] : []) };
+}

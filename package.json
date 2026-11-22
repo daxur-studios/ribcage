@@ -13,7 +13,7 @@
     "serve": "node scripts/serve.mjs",
     "explainer": "node scripts/explainers/run.mjs",
     "replay": "node scripts/replay.mjs",
-    "test": "pnpm build:wasm && node --test \"test/**/*.test.ts\""
+    "test": "pnpm build:web && node --test \"test/**/*.test.ts\""
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
