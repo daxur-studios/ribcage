@@ -319,12 +319,12 @@ fn resting_stack_sleeps_and_a_knock_wakes_both() {
         step(&mut w);
     }
     assert!(asleep(&w, &lo) && asleep(&w, &hi), "and stays asleep");
-    // Asleep the stack is one rigid body (phase 8.8). That body still walks a few mm/s on rock
-    // (ER 008, 8.8, a found issue: one Gauss-Seidel order of its corners' friction leans it one
-    // way every substep); a second asleep is held to 5 mm.
+    // Asleep the stack is one rigid body (phase 8.8). Its corners on rock take one shared push
+    // before the per-corner pass (ER 008, the 8.8 walk cured), so it comes to rest instead of
+    // rocking and walking a few mm/s; a second asleep is held to 1 mm.
     let moved = com(&w, &t[0]).0 - lower_at;
     println!("asleep 1 s: the lower tank moved {:.2e} m", moved.length());
-    assert!(moved.length() < 5e-3, "asleep, the stack stays within 5 mm: {moved:?}");
+    assert!(moved.length() < 1e-3, "asleep, the stack stays within 1 mm: {moved:?}");
     let (mut upper_woke, mut both) = (None, None);
     for s in 1..=600usize {
         if s <= 6 {

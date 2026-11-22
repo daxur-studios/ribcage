@@ -15,7 +15,8 @@ const HOPPER = readFileSync(new URL("./fixtures/hopper.craft.json", import.meta.
 const HOP_HASH = 0x43e030a8976e9b5en;
 /** The hop with the engine and pod rigid (plan 005, phase 5.4): `hard-landing-rigid.rcrd`. */
 /** Re-recorded with sleeping on, the flight default from plan 005, phase 5.9 (was 0x5a1c383b76d89ea6 sleeping off), and again in phase 5.10: leg 0 cut off becomes vessel 1 and, torn, no longer sleeps (was 0xa08c8113b3a581c7). */
-const RIGID_HOP_HASH = 0xa02f999facc4da08n;
+/** Re-recorded for the shared push on hard ground, the cure for ER 008's 8.8 walk (was 0xa02f999facc4da08). */
+const RIGID_HOP_HASH = 0x4ef3ec75635810a4n;
 
 async function loadCore(): Promise<Core> {
   return Core.load(new Uint8Array(readFileSync(WASM_PATH)));

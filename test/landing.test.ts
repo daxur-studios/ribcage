@@ -30,7 +30,8 @@ const FIXTURE = new URL("./fixtures/hard-landing.rcrd", import.meta.url);
 const RIGID_FIXTURE = new URL("./fixtures/hard-landing-rigid.rcrd", import.meta.url);
 /** Re-recorded with sleeping on, the flight default from plan 005, phase 5.9 (was 0x5a1c383b76d89ea6 sleeping off), and again in phase 5.10: leg 0 cut off becomes vessel 1 and, torn, no longer sleeps (was 0xa08c8113b3a581c7). */
 /** The rigid hop with the air on (phase 6.3; the fixture was re-recorded). */
-const RIGID_HOP_HASH = 0xa02f999facc4da08n;
+/** Re-recorded for the shared push on hard ground, the cure for ER 008's 8.8 walk (was 0xa02f999facc4da08). */
+const RIGID_HOP_HASH = 0x4ef3ec75635810a4n;
 /** The rigid hop with `aero: false`: the phase 5.10 hash, kept as the regression for "no air changes nothing". */
 const RIGID_HOP_NO_AIR_HASH = 0xfec91861d77078b2n;
 

@@ -207,6 +207,7 @@ Roadmap checks (a quarter of the milestone each): "two craft collide and damage 
 - A docking port part with alignment and soft capture; undocking impulse.
 - Sleeping provably barely loaded segments in flight (ER 007's open note), if B3 needs it.
 - Per-material craft friction and contact compliance (rubber tyres against metal).
+- [x] A tall sleeping body walks on rock (ER 008, 8.8). Cured: a rigid body with three or more corners on hard ground takes one shared push, at the mean of their fresh overlaps and sized so no corner overshoots, before the per-corner pushes. The sleeping stack now rests (0.7 µm in a sleeping second, was 3.6 mm); the rigid hop recording was re-pinned on purpose (ER 008, the 8.8 walk cured).
 - A per-node recovery cap: the cap is per contact, so a node in many contacts (a 2 cm spawned overlap lists 137) drains it many times and the pair pops apart at the cap rather than at the overlap's own pace (ER 008, phase 8.7).
 
 ## Not in this milestone
@@ -219,7 +220,7 @@ Roadmap checks (a quarter of the milestone each): "two craft collide and damage 
 
 - [ ] Is the probe diameter (0.10 m) the right smallest thing that must never pass through a craft, or should wreck pieces be smaller (8.3 and 8.9 measure what it costs in surface radii)?
 - [x] Is 2 m/s the right recovery cap (8.7 measures 1, 2 and 4 m/s)? Kept: a half-inside tank clears in 0.97, 0.50 and 0.27 s at 1, 2 and 4 m/s with no yield at any; 2 m/s is half a second for the worst spawn and below a gentle walking pace (ER 008, phase 8.7).
-- [x] Does one pass per substep hold a three-high stack without creep (8.8)? Yes: no cure was needed. Live on rock, the three-high stack creeps at most 1.4 nm in 60 s and the two-high about 2e-11 m in 10 minutes, energy at rounding level. Asleep, a stack once slid apart. Two bodies held apart by one pass met the ground's speed-free recovery, and the stack is now joined into one body. That tall body still walks about 3.6 mm/s on rock, a found issue (ER 008, phase 8.8).
+- [x] Does one pass per substep hold a three-high stack without creep (8.8)? Yes: no cure was needed. Live on rock, the three-high stack creeps at most 1.4 nm in 60 s and the two-high about 2e-11 m in 10 minutes, energy at rounding level. Asleep, a stack once slid apart. Two bodies held apart by one pass met the ground's speed-free recovery, and the stack is now joined into one body. That tall body walked about 3.6 mm/s on rock (ER 008, phase 8.8) until a shared push per body on hard ground cured it.
 - [ ] Is copying islands to workers cheap enough, or is shared memory needed (8.11)?
 - [x] The performance budget is set above (half a 60 Hz frame for the core, B3 at 6 ms on 4 threads, development machine as the target) as a decision against the stated goals, not an owner question.
 
@@ -227,7 +228,7 @@ Roadmap checks (a quarter of the milestone each): "two craft collide and damage 
 
 - **The thread refactor changes bits.** Moving stamp requests into the task reads positions from the island buffer instead of `world.pos`; they must be the same bits after copy-back. 8.1 and 8.2 are Opus for this, and every golden replays on 1 and 8 threads from then on.
 - **Gaps in the net.** Surface radii large enough for the gap rule may make parts fat or heavy enough to break ER 004's budgets. 8.3 logs every radius change; 8.9 has triangle tests as the fallback.
-- **Resting piles creep or jitter** with contacts solved once per substep (brief trap 5). 8.8 owns it. Live piles hold (8.8). A tall sleeping body walks a few mm/s on rock, because its corners' friction is solved in one fixed order; the cure moves goldens and is left for a later phase (ER 008, phase 8.8).
+- **Resting piles creep or jitter** with contacts solved once per substep (brief trap 5). 8.8 owns it. Live piles hold (8.8). A tall sleeping body walked a few mm/s on rock; a shared push per body on hard ground cured it (ER 008, the 8.8 walk cured).
 - **Many craft in flight do not sleep** and cost all-live each (ER 007: about 1.1 ms per craft). B3 is parked craft, so it does not test this; a scene of craft in flight may miss the budget. Measured in 8.13, decided later.
 - **The browser copy cost** may eat the gain on small islands. 8.11 measures; the fallback is one thread, which is correct, only slower.
 - **Big islands from small touches** (trap 6) cannot be made parallel. B4 states the cost.

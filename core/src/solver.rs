@@ -369,6 +369,18 @@ impl Soil {
 /// substep's own motion is removed in full.
 pub const RECOVERY_SPEED: Real = 2.0;
 
+/// A body's ground contacts on hard ground take one shared push first ([`patch_push`], the
+/// cure for ER 008's 8.8 walk) when their normals agree: the summed overlap-weighted normal is
+/// at least this long against the summed overlap, which holds while no normal strays more than
+/// about 25 degrees from the mean. Otherwise each corner is pushed alone.
+pub const PATCH_SPREAD: Real = 0.9;
+
+/// The fewest corners with fresh overlap that make a body take the shared push. One corner's
+/// shared push is its own push, and a wheel or a foot touching on one or two rim nodes keeps the
+/// per-corner pushes: with the shared push on every body, the rover's driven chassis peak and
+/// the hopper's late leg wakes moved past their bands (ER 008, the 8.8 walk cured).
+pub const PATCH_CORNERS: u32 = 3;
+
 /// One ground contact for one substep: the push, then friction (plan 003, phases 3.2 and 3.3).
 ///
 /// The contact holds the plane `normal · p = offset` for the whole step. The contact point is
@@ -510,6 +522,118 @@ pub fn push_ground_contact_rec(
         end.shift(pred, m, normal, rec, true, false);
     }
     (dl_n, p0, rec)
+}
+
+/// An island's node ground contacts, as [`patch_push`] reads them.
+struct Ground<'a> {
+    node: &'a [u32],
+    normal: &'a [Vec3],
+    offset: &'a [Real],
+    material: &'a [u8],
+    stiffness: &'a [Real; MAX_MATERIALS],
+    radius: &'a [Real],
+}
+
+/// One shared push per rigid body on hard ground (the cure for ER 008's 8.8 walk), before the
+/// per-corner pushes. A corner's fresh overlap is its overlap now less what it had at the substep's start (that part
+/// stays the per-corner recovery's, capped at [`RECOVERY_SPEED`]). The push acts at the
+/// fresh-overlap-weighted mean of the touching corners, along their weighted mean normal, and is
+/// the largest that takes no touching corner past its own fresh overlap, so it never overshoots
+/// and the corners' order plays no part in it. Writes each corner's share of it, by fresh
+/// overlap, into `pushes[c].0` (every other entry zero). Skips a body on soft ground (its pushes
+/// are springs, not overlaps), one with fewer than [`PATCH_CORNERS`] corners taking fresh
+/// overlap, and one whose normals spread wider than [`PATCH_SPREAD`] allows.
+/// Bodies and contacts in ascending order, so the result is the same on every thread count.
+#[allow(clippy::too_many_arguments, clippy::needless_range_loop)]
+fn patch_push(
+    s: &mut Pose,
+    start: &Pose,
+    m: &Mass,
+    g: &Ground,
+    patch: &mut [(Real, Vec3, Vec3, Real, u32)],
+    fresh: &mut [Real],
+    pushes: &mut [(Real, Vec3)],
+) {
+    // Per body: summed fresh overlap, overlap-weighted offset and normal, the push (or −1, no
+    // shared push), and how many corners take fresh overlap.
+    for q in patch.iter_mut() {
+        *q = (0.0, Vec3::ZERO, Vec3::ZERO, Real::INFINITY, 0);
+    }
+    for c in 0..g.node.len() {
+        fresh[c] = 0.0;
+        pushes[c] = (0.0, Vec3::ZERO);
+        let i = g.node[c];
+        let Endpoint::Riding(b, off) = m.end(i) else { continue };
+        let b = b as usize;
+        if g.stiffness[g.material[c] as usize] != 0.0 {
+            patch[b].3 = -1.0;
+            continue;
+        }
+        let end = Endpoint::Riding(b as u32, off);
+        let n = g.normal[c];
+        let r = g.radius[i as usize];
+        let d = r - (n.dot(end.place(m, s.pos, s.centre, s.rot)) - g.offset[c]);
+        let d0 = r - (n.dot(end.place(m, start.pos, start.centre, start.rot)) - g.offset[c]);
+        let f = d - if d0 > 0.0 { d0 } else { 0.0 };
+        #[allow(clippy::neg_cmp_op_on_partial_ord)] // also true for NaN
+        if d > 0.0 && !(f > 0.0) {
+            // Touching with no fresh overlap (rising out of old overlap): bounds the push below
+            // at zero along its normal, so the shared push never takes old overlap with speed.
+            fresh[c] = -1.0;
+        } else if d > 0.0 {
+            fresh[c] = f;
+            let q = &mut patch[b];
+            q.0 += f;
+            q.1 = q.1 + off * f;
+            q.2 = q.2 + n * f;
+            q.4 += 1;
+        }
+    }
+    for q in patch.iter_mut() {
+        #[allow(clippy::neg_cmp_op_on_partial_ord)] // also true for NaN
+        if q.4 < PATCH_CORNERS || !(q.0 > 0.0) || !(q.2.length() >= PATCH_SPREAD * q.0) {
+            q.3 = -1.0;
+        }
+    }
+    // The push: a unit push along `n` at the mean point moves touching corner `c` along its
+    // normal by `u`, so the push may be at most `fresh / u` (zero for a touching corner with no
+    // fresh overlap) for every touching corner it moves out.
+    for c in 0..g.node.len() {
+        if fresh[c] == 0.0 {
+            continue;
+        }
+        let Endpoint::Riding(b, off) = m.end(g.node[c]) else { continue };
+        let b = b as usize;
+        let (sum, poff, nrm, most, _) = patch[b];
+        if most <= 0.0 {
+            continue;
+        }
+        let n = nrm / nrm.length();
+        let rot = s.rot[b];
+        let rp = rot.rotate(poff / sum);
+        let u = g.normal[c].dot(n * m.body[b] + turn(m, rot, b, rp.cross(n)).cross(rot.rotate(off)));
+        let cap = if fresh[c] > 0.0 { fresh[c] / u } else { 0.0 };
+        if u > 0.0 && cap < most {
+            patch[b].3 = cap;
+        }
+    }
+    for (b, q) in patch.iter().enumerate() {
+        let (sum, poff, nrm, dl, _) = *q;
+        if dl > 0.0 && dl.is_finite() {
+            apply_correction(s, m, Endpoint::Fixed, Endpoint::Riding(b as u32, poff / sum), nrm / nrm.length(), dl);
+        }
+    }
+    for c in 0..g.node.len() {
+        if fresh[c] <= 0.0 {
+            continue;
+        }
+        if let Endpoint::Riding(b, _) = m.end(g.node[c]) {
+            let (sum, _, _, dl, _) = patch[b as usize];
+            if dl > 0.0 && dl.is_finite() {
+                pushes[c].0 = dl * (fresh[c] / sum);
+            }
+        }
+    }
 }
 
 /// The friction of [`solve_ground_contact`], after its push `dl_n` (none without a push). The
@@ -885,6 +1009,9 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     let start_lambda = isl.last_lambda.clone();
     let mut was_clamped = vec![false; nodes];
     let mut pushes = vec![(0.0 as Real, Vec3::ZERO); isl.contact_node.len()];
+    // Scratch for [`patch_push`]: per body, then each contact's fresh overlap.
+    let mut patch = vec![(0.0 as Real, Vec3::ZERO, Vec3::ZERO, 0.0 as Real, 0u32); bodies];
+    let mut fresh = vec![0.0 as Real; isl.contact_node.len()];
     // The stress estimate (phase 5.7) asks for each node's contact impulse over the step by
     // sizing `contact_impulse`; empty, nothing is recorded. Read off only, never fed back.
     let record = !isl.contact_impulse.is_empty();
@@ -1002,6 +1129,23 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             // loose node's contact touches only that node, so for loose nodes this is the same
             // arithmetic as one pass; for a body's corners it keeps one corner's push from
             // tilting the body under another corner's friction.
+            //
+            // A body's corners on hard ground first take one shared push (the walk of ER 008,
+            // 8.8): pushed one by one in a fixed order, the first corner's push tilts the
+            // body onto the others and the load lands by order, which kept a resting rigid body
+            // rocking at centimetres per second and walking millimetres per second. The
+            // per-corner pass below then takes whatever overlap the shared push left.
+            if bodies > 0 {
+                let ground = Ground {
+                    node: &isl.contact_node,
+                    normal: &isl.contact_normal,
+                    offset: &isl.contact_offset,
+                    material: &isl.contact_material,
+                    stiffness: &isl.mat_stiffness,
+                    radius: &isl.radius,
+                };
+                patch_push(&mut s, &start, &m, &ground, &mut patch, &mut fresh, &mut pushes);
+            }
             for c in 0..isl.contact_node.len() {
                 let i = isl.contact_node[c];
                 let (dl_n, p0, rec) = push_ground_contact_rec(
@@ -1016,6 +1160,9 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                     soil_of(&isl.mat_stiffness, &isl.mat_damping, isl.contact_material[c]),
                     h,
                 );
+                // The corner's share of its body's shared push counts as its own push: in its
+                // friction limit, its normal impulse and its stress.
+                let dl_n = if bodies > 0 { dl_n + pushes[c].0 } else { dl_n };
                 pushes[c] = (dl_n, p0);
                 isl.contact_jn[c] += (dl_n - rec) / h;
                 if record {
