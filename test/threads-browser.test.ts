@@ -2,7 +2,9 @@
  * Purpose: plan 008, phase 8.11 in a real (headless) browser: web/threads.html runs the thread
  * scenes with the simulation in a worker and 0, 1, 2 and 4 pool workers and on the page's thread,
  * falls back when the worker cannot load, and fails loudly when a pool worker is killed or crashes.
- * Every run must end on the native hash (the constants in src/thread-scenes.ts).
+ * Every run must end on the native hash (the constants in src/thread-scenes.ts). Phase 8.12a: the
+ * craft pair read gathered by frame calls in a worker with two pool workers and on the page's thread
+ * folds to the native digest (`HOPPER_PAIRS_DIGEST`).
  * Value: proves the copy protocol and the merge with real threads, not just with cores in one
  * thread. The page posts its results to this server; no virtual time, because the lane timeouts
  * need the real clock. It skips when there is no browser or no built page (`pnpm build:web`).
@@ -31,6 +33,7 @@ const MIME: Record<string, string> = { ".html": "text/html", ".js": "text/javasc
 interface Report {
   ok: boolean;
   error?: string;
+  pairs?: { where: string; pool: number; digest: string; ok: boolean }[];
   runs?: { scene: string; where: string; pool: number; running: number; ok: boolean; hash: string; expected: string; pooled: number }[];
   fallback?: { where: string; ok: boolean };
   kill?: { loud: boolean; step: string; after: string };
@@ -82,6 +85,9 @@ test("islands on worker threads give the native hashes in a browser, fall back, 
       if (r.where === "worker" && r.pool > 0) assert.ok(r.pooled > 0, `${r.scene}: no island went to the pool`);
     }
     assert.ok(runs.filter((r) => r.where === "main").length === 4, "every scene also ran on the page's thread");
+    const pairs = report.pairs!;
+    assert.deepEqual(pairs.map((p) => p.where), ["worker", "main"], "the craft pair read ran in a worker and on the page's thread");
+    for (const p of pairs) assert.ok(p.ok, `craft pairs on ${p.where} with ${p.pool} pool workers folded to ${p.digest}, not the native digest`);
     assert.ok(report.fallback?.ok, `the fallback: ${JSON.stringify(report.fallback)}`);
     assert.ok(report.kill?.loud, `a killed pool worker: ${JSON.stringify(report.kill)}`);
     assert.ok(report.crash?.loud, `a crashed pool worker: ${JSON.stringify(report.crash)}`);

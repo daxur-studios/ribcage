@@ -11,7 +11,8 @@
 
 import { PoolFailure, type CopyShare } from '../src/sim-host.ts';
 import { SimClient, type SimOptions } from '../src/sim-client.ts';
-import { b3ThreadScene, hopperThreadScene, joinThreadScene, recordingThreadScene, type ThreadScene } from '../src/thread-scenes.ts';
+import { b3ThreadScene, HOPPER_PAIRS_DIGEST, hopperThreadScene, joinThreadScene, PairDigest, recordingThreadScene, type ThreadScene } from '../src/thread-scenes.ts';
+import type { CraftPairView } from '../src/core.ts';
 
 const out = document.getElementById('out')!;
 const params = new URLSearchParams(location.search);
@@ -78,6 +79,28 @@ async function runScene(module: WebAssembly.Module, scene: ThreadScene, steps: U
   }
 }
 
+interface PairRun {
+  where: string;
+  pool: number;
+  digest: string;
+  ok: boolean;
+}
+
+/** Phase 8.12a: the craft pair read gathered by a frame call after every step, folded. */
+async function pairRun(module: WebAssembly.Module, steps: Uint8Array[], pool: number, mainThread: boolean): Promise<PairRun> {
+  const sim = await SimClient.start({ wasm: module, pool, simUrl: SIM_URL, poolUrl: POOL_URL, mainThread });
+  try {
+    const digest = new PairDigest();
+    for (const [s, list] of steps.entries()) {
+      const res = await sim.frame({ lists: [list], start: s, after: [['craftPairs']] });
+      digest.add(res.after![0] as CraftPairView);
+    }
+    return { where: sim.mode, pool, digest: hex(digest.value), ok: digest.value === HOPPER_PAIRS_DIGEST };
+  } finally {
+    sim.close();
+  }
+}
+
 const said = (e: unknown): string => (e instanceof PoolFailure ? `PoolFailure: ${e.message}` : `other error: ${String(e)}`);
 
 /** Runs `setup`, a few steps, `harm`, then one more step: it must fail with a PoolFailure, and so
@@ -108,8 +131,9 @@ async function main(): Promise<void> {
     recordingThreadScene('collide-hopper.rcrd', await bytes('collide-hopper.rcrd')),
     recordingThreadScene('collide-head-on.rcrd', await bytes('collide-head-on.rcrd')),
   ].filter((s) => only === null || s.name.includes(only));
-  const report: { runs: Run[]; kill?: Failing; crash?: Failing; fallback?: { where: string; note: string; hash: string; ok: boolean }; b3?: unknown; hardware: number } = {
+  const report: { runs: Run[]; pairs: PairRun[]; kill?: Failing; crash?: Failing; fallback?: { where: string; note: string; hash: string; ok: boolean }; b3?: unknown; hardware: number } = {
     runs: [],
+    pairs: [],
     hardware: navigator.hardwareConcurrency,
   };
   log(`cores reported: ${navigator.hardwareConcurrency}`);
@@ -120,6 +144,16 @@ async function main(): Promise<void> {
       const r = await runScene(module, scene, steps, pool, onMain);
       report.runs.push(r);
       log(`${r.ok ? 'same' : 'DIFFERS'} · ${r.scene} · ${r.where}${r.where === 'worker' ? ` + ${r.running} pool` : ''} · ${r.hash} (native ${r.expected}) · ${r.pooled} islands pooled · ${r.ms.toFixed(0)} ms`);
+    }
+  }
+
+  // The craft pair read through a frame call, in a worker with a pool and on the page's thread.
+  const hopper = scenes.find((s) => s.name === 'collide-hopper.rcrd');
+  if (hopper) {
+    for (const [pool, onMain] of [[2, false], [0, true]] as const) {
+      const r = await pairRun(module, lists(hopper), pool, onMain);
+      report.pairs.push(r);
+      log(`${r.ok ? 'same' : 'DIFFERS'} · craft pairs · ${r.where} + ${r.pool} pool · ${r.digest} (native ${hex(HOPPER_PAIRS_DIGEST)})`);
     }
   }
 
@@ -165,7 +199,7 @@ async function main(): Promise<void> {
     if (share) log(`B3 copy share · ${(100 * share.share).toFixed(1)}% · pack ${share.packMs.toFixed(1)} ms, run ${share.runMs.toFixed(1)}, solve ${share.solveMs.toFixed(1)}, unpack ${share.unpackMs.toFixed(1)} over ${share.steps} steps, ${share.islands} islands`);
   }
 
-  const ok = report.runs.every((r) => r.ok) && report.kill.loud && report.crash.loud && (report.fallback?.ok ?? true);
+  const ok = report.runs.every((r) => r.ok) && report.pairs.every((r) => r.ok) && report.kill.loud && report.crash.loud && (report.fallback?.ok ?? true);
   log(ok ? 'ALL SAME' : 'SOMETHING DIFFERS');
   document.documentElement.dataset['done'] = ok ? 'pass' : 'fail';
   if (params.get('report') === '1') await fetch('/result', { method: 'POST', body: JSON.stringify({ ok, ...report }) });

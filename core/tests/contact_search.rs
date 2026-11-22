@@ -215,9 +215,9 @@ fn brute_force(w: &World) -> Vec<CraftPair> {
             if !pair_allowed(w, kind, a, b) {
                 continue;
             }
-            let (gap, margin) = measure_pair(w, kind, a, b);
+            let (gap, margin, pa, pb) = measure_pair_points(w, kind, a, b);
             if gap < margin {
-                out.push(CraftPair { kind, a, b, gap, margin });
+                out.push(CraftPair { kind, a, b, gap, margin, pa, pb });
             }
         }
     }
@@ -230,6 +230,8 @@ fn same(found: &[CraftPair], want: &[CraftPair], what: &str) {
     for (p, q) in found.iter().zip(want) {
         assert_eq!((p.kind, p.a, p.b), (q.kind, q.a, q.b), "{what}: pair");
         assert_eq!((p.gap.to_bits(), p.margin.to_bits()), (q.gap.to_bits(), q.margin.to_bits()), "{what}: gap");
+        let bits = |v: beam_core::real::Vec3| [v.x.to_bits(), v.y.to_bits(), v.z.to_bits()];
+        assert_eq!((bits(p.pa), bits(p.pb)), (bits(q.pa), bits(q.pb)), "{what}: points");
     }
 }
 

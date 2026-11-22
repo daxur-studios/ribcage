@@ -119,6 +119,8 @@ interface Exports {
   rc_island_unpack(h: number, i: number): number;
   rc_step_finish(h: number): number;
   rc_step_abandon(h: number): void;
+  rc_craft_pair_count(h: number): number;
+  rc_craft_pairs(h: number): number;
 }
 
 /** Segments, seams and each node's segment, as copies (plan 005, phase 5.1). */
@@ -307,6 +309,28 @@ export interface VesselProps {
   mass: number;
   momentum: [number, number, number];
   spin: [number, number, number];
+}
+
+/** Numbers per pair in the core's craft pair read: kind, a, b, gap, then the two points. */
+export const CRAFT_PAIR_REALS = 10;
+/** Craft pair kinds (`core/src/collide.rs`): node against node, node against beam, beam against beam. */
+export const PAIR_SPHERE_SPHERE = 0;
+export const PAIR_SPHERE_CAPSULE = 1;
+export const PAIR_CAPSULE_CAPSULE = 2;
+
+/**
+ * The last contact search's craft pairs (the step's, after a step), as copies in the core's order
+ * (sorted by kind, a, b; phase 8.12a). Pair `i` is `kind[i]`, features `a[i]` and `b[i]` (node or
+ * beam indices as the kind says), `gap[i]` metres between the surfaces, and the nearest points of
+ * the two features' centre lines, `pa`/`pb` at `3 i`, all at the step's start.
+ */
+export interface CraftPairView {
+  kind: Uint32Array;
+  a: Uint32Array;
+  b: Uint32Array;
+  gap: Float64Array;
+  pa: Float64Array;
+  pb: Float64Array;
 }
 
 /** The sleep state after the last step, as copies (phase 5.8). Empty before sleeping ran. */
@@ -629,6 +653,35 @@ export class Core {
     const ptr = this.#x.rc_vessel_props(h, vessel);
     const v = new Float64Array(this.#x.memory.buffer, ptr, 7);
     return { mass: v[0]!, momentum: [v[1]!, v[2]!, v[3]!], spin: [v[4]!, v[5]!, v[6]!] };
+  }
+
+  /** The last search's craft pairs, as copies (phase 8.12a). Read only. */
+  craftPairs(h: HostPtr): CraftPairView {
+    const x = this.#x;
+    const n = x.rc_craft_pair_count(h);
+    // The fill may grow memory: take the buffer after it.
+    const ptr = x.rc_craft_pairs(h);
+    const v = new Float64Array(x.memory.buffer, ptr, n * CRAFT_PAIR_REALS);
+    const out: CraftPairView = {
+      kind: new Uint32Array(n),
+      a: new Uint32Array(n),
+      b: new Uint32Array(n),
+      gap: new Float64Array(n),
+      pa: new Float64Array(3 * n),
+      pb: new Float64Array(3 * n),
+    };
+    for (let i = 0; i < n; i++) {
+      const o = i * CRAFT_PAIR_REALS;
+      out.kind[i] = v[o]!;
+      out.a[i] = v[o + 1]!;
+      out.b[i] = v[o + 2]!;
+      out.gap[i] = v[o + 3]!;
+      for (let k = 0; k < 3; k++) {
+        out.pa[3 * i + k] = v[o + 4 + k]!;
+        out.pb[3 * i + k] = v[o + 7 + k]!;
+      }
+    }
+    return out;
   }
 
   // The split step (plan 008, phase 8.11): begin, solve each island here or from a copy on

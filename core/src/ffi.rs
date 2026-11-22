@@ -106,6 +106,8 @@ pub struct Host {
     vessel_props: Vec<Real>,
     /// The last water sample, seven `Real`, filled by [`rc_water_sample`].
     water_out: Vec<Real>,
+    /// The last search's craft pairs, [`CRAFT_PAIR_REALS`] each, filled by [`rc_craft_pairs`].
+    craft_pairs: Vec<Real>,
     /// A step between [`rc_step_begin`] and [`rc_step_finish`], and its tasks' outputs so far.
     begun: Option<crate::sim::Begun>,
     outs: Vec<Option<crate::task::IslandOut>>,
@@ -129,6 +131,7 @@ impl Host {
             vessel_ids: Vec::new(),
             vessel_props: Vec::new(),
             water_out: Vec::new(),
+            craft_pairs: Vec::new(),
             begun: None,
             outs: Vec::new(),
             packet: crate::wire::Out::default(),
@@ -911,6 +914,47 @@ pub unsafe extern "C" fn rc_vessel_check_count(h: *const Host) -> u32 {
 #[no_mangle]
 pub unsafe extern "C" fn rc_vessel_checks_ptr(h: *const Host) -> *const Real {
     (*h).world.vessel.checks.as_ptr() as *const Real
+}
+
+/// Numbers per pair in [`rc_craft_pairs`]: kind, a, b, gap, then the two nearest points.
+pub const CRAFT_PAIR_REALS: usize = 10;
+
+/// Pairs the last contact search listed ([`World::craft_pairs`]): the step's, after a step. 0 in a
+/// world that never sent collide data.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_craft_pair_count(h: *const Host) -> u32 {
+    (*h).world.craft_pairs().len() as u32
+}
+
+/// The last search's pairs in their order (sorted by kind, a, b), [`CRAFT_PAIR_REALS`] `Real` each:
+/// kind, a, b (exact as `Real`), gap, then the nearest point on `a`'s centre line and on `b`'s
+/// (x, y, z each), all at the step's start (phase 8.12a). A copy in the host's buffer; read only,
+/// nothing in the world changes.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_craft_pairs(h: *mut Host) -> *const Real {
+    let host = &mut *h;
+    host.craft_pairs.clear();
+    for p in host.world.craft_pairs() {
+        host.craft_pairs.extend_from_slice(&[
+            p.kind as Real,
+            p.a as Real,
+            p.b as Real,
+            p.gap,
+            p.pa.x,
+            p.pa.y,
+            p.pa.z,
+            p.pb.x,
+            p.pb.y,
+            p.pb.z,
+        ]);
+    }
+    host.craft_pairs.as_ptr()
 }
 
 /// The deformable grid's heights (`GRID_N * GRID_N` of them, row after row along `x`), or null

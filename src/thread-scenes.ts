@@ -9,6 +9,7 @@
  */
 
 import { CommandBatch, COMMAND_BYTES } from './commands.ts';
+import type { CraftPairView } from './core.ts';
 import { roverFixture } from './ground-scenes.ts';
 import { decodeRecording } from './recording.ts';
 import { SAND } from './surface.ts';
@@ -34,6 +35,52 @@ export const JOIN_SETTLE = 120;
 export const JOIN_BACK = 360;
 const JOIN_AT: [number, number][] = [[-2.5, 3], [2.5, 3], [-2.7, -3], [2.7, -3]];
 const ROVER_DRIVE = 4;
+
+/** The craft pair read folded over every step of `collide-hopper.rcrd` (phase 8.12a), natively
+ * (`HOPPER_PAIRS_DIGEST` in `core/tests/collide_scenes.rs`) and in WebAssembly. */
+export const HOPPER_PAIRS_DIGEST = 0xda0ef939ad1026a8n;
+
+/**
+ * FNV-1a (64 bits) over craft pair reads, one `add` per step: the pair count as a little-endian u64,
+ * then each pair's ten numbers (kind, a, b, gap, `pa`, `pb`) as little-endian f64 bytes, the row
+ * the core writes. Kept in two 32-bit halves so a few hundred thousand pairs fold in milliseconds.
+ */
+export class PairDigest {
+  #hi = 0xcbf29ce4;
+  #lo = 0x84222325;
+  readonly #row = new Float64Array(10);
+  readonly #bytes = new Uint8Array(this.#row.buffer);
+
+  #byte(b: number): void {
+    // x ^= b; x *= 2^40 + 0x1b3 (mod 2^64).
+    const lo = (this.#lo ^ b) >>> 0;
+    const t = lo * 0x1b3;
+    const carry = Math.floor(t / 0x1_0000_0000);
+    this.#hi = (this.#hi * 0x1b3 + carry + ((lo << 8) >>> 0)) % 0x1_0000_0000;
+    this.#lo = t % 0x1_0000_0000;
+  }
+
+  add(v: CraftPairView): void {
+    const n = v.kind.length;
+    for (let k = 0; k < 8; k++) this.#byte(k < 4 ? (n >>> (8 * k)) & 0xff : 0);
+    const r = this.#row;
+    for (let i = 0; i < n; i++) {
+      r[0] = v.kind[i]!;
+      r[1] = v.a[i]!;
+      r[2] = v.b[i]!;
+      r[3] = v.gap[i]!;
+      for (let k = 0; k < 3; k++) {
+        r[4 + k] = v.pa[3 * i + k]!;
+        r[7 + k] = v.pb[3 * i + k]!;
+      }
+      for (const b of this.#bytes) this.#byte(b);
+    }
+  }
+
+  get value(): bigint {
+    return (BigInt(this.#hi) << 32n) | BigInt(this.#lo);
+  }
+}
 
 const NONE = 0xffffffff;
 const SPOTS = [-12, -4, 4, 12];

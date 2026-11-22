@@ -203,3 +203,53 @@ fn on_frictionless_rock_the_head_on_pair_keeps_momentum() {
     println!("  L about the vertical over the hit: {:e} at the default substep, {:e} at a quarter", coarse.l_total, fine.l_total);
     assert!(fine.l_total < coarse.l_total / 3.0, "the angular momentum loss falls with the substep");
 }
+
+/// FNV-1a over the craft pair read of every step of the hopper-on-rover recording (phase 8.12a).
+/// `test/collision-scenes.test.ts` holds the same number for the WebAssembly read.
+pub const HOPPER_PAIRS_DIGEST: u64 = 0xda0e_f939_ad10_26a8;
+
+/// Phase 8.12a: `rc_craft_pairs`, after every step of the hopper landing on the rover replayed
+/// through the boundary, is `World::craft_pairs()` in the same order and to the bit, and reading it
+/// changes nothing (the recording's hashes still come out).
+#[test]
+fn the_craft_pair_read_is_the_search_to_the_bit() {
+    use beam_core::ffi::*;
+    let rec = read_recording(HOPPER);
+    let mut digest: u64 = 0xcbf2_9ce4_8422_2325;
+    let (mut most, mut checkpoints) = (0usize, Vec::new());
+    unsafe {
+        let h = rc_host_new();
+        for (k, list) in rec.lists.iter().enumerate() {
+            let at = rc_commands_reserve(h, list.len() as u32);
+            std::ptr::copy_nonoverlapping(list.as_ptr(), at, list.len());
+            rc_apply_commands(h);
+            if k == 0 {
+                continue;
+            }
+            rc_step(h);
+            let n = rc_craft_pair_count(h) as usize;
+            let read = std::slice::from_raw_parts(rc_craft_pairs(h), n * CRAFT_PAIR_REALS);
+            let pairs = (*h).world().craft_pairs();
+            assert_eq!(pairs.len(), n, "step {k}: pair count");
+            for (p, r) in pairs.iter().zip(read.chunks(CRAFT_PAIR_REALS)) {
+                let want = [p.kind as Real, p.a as Real, p.b as Real, p.gap, p.pa.x, p.pa.y, p.pa.z, p.pb.x, p.pb.y, p.pb.z];
+                assert_eq!(want.map(Real::to_bits), <[Real; CRAFT_PAIR_REALS]>::try_from(r).unwrap().map(Real::to_bits), "step {k}: pair");
+            }
+            for x in std::iter::once(n as u64).chain(read.iter().map(|x| x.to_bits())) {
+                for byte in x.to_le_bytes() {
+                    digest = (digest ^ byte as u64).wrapping_mul(0x0000_0100_0000_01b3);
+                }
+            }
+            most = most.max(n);
+            if k % rec.interval == 0 {
+                checkpoints.push(rc_state_hash(h));
+            }
+        }
+        assert_eq!(checkpoints, rec.checkpoints, "reading the pairs moved a checkpoint");
+        assert_eq!(rc_state_hash(h), rec.hash, "reading the pairs moved the final hash");
+        rc_host_free(h);
+    }
+    assert!(most > 0, "the hopper never touched the rover");
+    println!("hopper pairs: at most {most} in a step, digest {digest:#018x}");
+    assert_eq!(digest, HOPPER_PAIRS_DIGEST, "the pair read's digest changed");
+}

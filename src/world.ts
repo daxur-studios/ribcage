@@ -6,7 +6,7 @@
  * in the page.
  */
 
-import type { AeroView, ApplyResult, BeamView, BodyView, CoreEvent, EstimateView, HostPtr, JointView, SegmentProps, SegmentView, SleepView, VesselProps, VesselView, WaterSample } from './core.ts';
+import type { AeroView, ApplyResult, BeamView, BodyView, CoreEvent, CraftPairView, EstimateView, HostPtr, JointView, SegmentProps, SegmentView, SleepView, VesselProps, VesselView, WaterSample } from './core.ts';
 import { Core } from './core.ts';
 import type { CommandBatch } from './commands.ts';
 
@@ -149,6 +149,11 @@ export class World {
       beams: this.#core.beams(this.#h),
       nodeFlags: this.#core.nodeFlags(this.#h),
     };
+  }
+
+  /** The last contact search's craft pairs (the step's, after a step), as copies (phase 8.12a). */
+  craftPairs(): CraftPairView {
+    return this.#core.craftPairs(this.#h);
   }
 
   /** The deformable ground grid's corner and heights (a copy), or null when none is placed. */

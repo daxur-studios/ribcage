@@ -123,7 +123,9 @@ pub struct Collide {
 
 /// One pair of surface features from different vessels that may touch this step, solved as a craft
 /// contact in the island its two sides were joined into (8.5, 8.6); `gap` is the distance between the shapes' surfaces at the step's start and `margin` is
-/// `|Δv| · Δt + CONTACT_SKIN`, with `gap < margin`.
+/// `|Δv| · Δt + CONTACT_SKIN`, with `gap < margin`. `pa` and `pb` are the nearest points of the
+/// two features' centre lines at the step's start (a node's centre, or the point on a beam's axis),
+/// the points `gap` was measured between (phase 8.12a: the page draws them).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CraftPair {
     pub kind: u32,
@@ -131,6 +133,8 @@ pub struct CraftPair {
     pub b: u32,
     pub gap: Real,
     pub margin: Real,
+    pub pa: Vec3,
+    pub pb: Vec3,
 }
 
 /// What one search did.
@@ -557,9 +561,9 @@ impl World {
             if !pair_allowed(self, kind, a, b) {
                 continue;
             }
-            let (gap, margin) = measure_pair(self, kind, a, b);
+            let (gap, margin, pa, pb) = measure_pair_points(self, kind, a, b);
             if gap < margin {
-                pairs.push(CraftPair { kind, a, b, gap, margin });
+                pairs.push(CraftPair { kind, a, b, gap, margin, pa, pb });
             }
         }
         pairs.sort_unstable_by(|p, q| (p.kind, p.a, p.b).cmp(&(q.kind, q.a, q.b)));
@@ -733,10 +737,17 @@ fn segment_segment_distance(a0: Vec3, a1: Vec3, b0: Vec3, b1: Vec3) -> Real {
 /// only: the vessel, shared-node and ground rules are [`pair_allowed`]'s and the caller's. The
 /// relative velocity is taken at the nearest points, each end's velocity interpolated.
 pub fn measure_pair(w: &World, kind: u32, a: u32, b: u32) -> (Real, Real) {
-    let (dist, ra, rb, dv) = match kind {
+    let (gap, margin, _, _) = measure_pair_points(w, kind, a, b);
+    (gap, margin)
+}
+
+/// [`measure_pair`] and the two nearest points it measured between, on `a`'s and on `b`'s centre
+/// line: `(gap, margin, pa, pb)`.
+pub fn measure_pair_points(w: &World, kind: u32, a: u32, b: u32) -> (Real, Real, Vec3, Vec3) {
+    let (pa, pb, ra, rb, dv) = match kind {
         PAIR_SPHERE_SPHERE => {
             let (pa, pb) = (w.pos[a as usize], w.pos[b as usize]);
-            ((pa - pb).length(), w.radius[a as usize], w.radius[b as usize], node_velocity(w, a) - node_velocity(w, b))
+            (pa, pb, w.radius[a as usize], w.radius[b as usize], node_velocity(w, a) - node_velocity(w, b))
         }
         PAIR_SPHERE_CAPSULE => {
             let p = w.pos[a as usize];
@@ -744,7 +755,7 @@ pub fn measure_pair(w: &World, kind: u32, a: u32, b: u32) -> (Real, Real) {
             let (c0, c1) = (w.pos[n0 as usize], w.pos[n1 as usize]);
             let t = closest_on_segment(p, c0, c1);
             let vq = lerp(node_velocity(w, n0), node_velocity(w, n1), t);
-            ((p - lerp(c0, c1, t)).length(), w.radius[a as usize], capsule_radius(w, b), node_velocity(w, a) - vq)
+            (p, lerp(c0, c1, t), w.radius[a as usize], capsule_radius(w, b), node_velocity(w, a) - vq)
         }
         _ => {
             let (a0, a1) = (w.beam_a[a as usize], w.beam_b[a as usize]);
@@ -753,10 +764,10 @@ pub fn measure_pair(w: &World, kind: u32, a: u32, b: u32) -> (Real, Real) {
             let (s, t) = closest_segments(pa0, pa1, pb0, pb1);
             let va = lerp(node_velocity(w, a0), node_velocity(w, a1), s);
             let vb = lerp(node_velocity(w, b0), node_velocity(w, b1), t);
-            ((lerp(pa0, pa1, s) - lerp(pb0, pb1, t)).length(), capsule_radius(w, a), capsule_radius(w, b), va - vb)
+            (lerp(pa0, pa1, s), lerp(pb0, pb1, t), capsule_radius(w, a), capsule_radius(w, b), va - vb)
         }
     };
-    (dist - ra - rb, dv.length() * STEP_SECONDS + CONTACT_SKIN)
+    ((pa - pb).length() - ra - rb, dv.length() * STEP_SECONDS + CONTACT_SKIN, pa, pb)
 }
 
 /// The rules beyond geometry, for a pair already from two vessels: a sphere against a capsule
