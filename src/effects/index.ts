@@ -4,3 +4,5 @@ export { frameInput } from './frame-input.ts';
 export type { Effect } from './layer.ts';
 export { EffectLayer } from './layer.ts';
 export { StubEffect } from './stub.ts';
+export type { OpenSeam, Seam, SeamDebugRow, SeamSegments, SeamTable } from './seams.ts';
+export { buildSeamTable, SeamTracker, seamColour, seamDebugLines, seamDebugRows } from './seams.ts';

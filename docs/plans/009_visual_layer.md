@@ -74,7 +74,7 @@ Order: 9.0 → 9.1 → 9.2 → 9.3 → 9.4 → 9.5 → 9.6 → 9.7 → 9.8 → 9
   Done when: no effect can change the core, and a frame cost can be measured headless.
   Demo: skip.
 
-- [ ] **9.1 Seam tables and a tear debugger.** Build with: Sonnet.
+- [x] **9.1 Seam tables and a tear debugger.** Build with: Sonnet.
   Per seam, the beams it holds and its two vessels' vertex sets (`src/effects/seams.ts`), built from the craft's segment and seam data the page already has; a debug view that colours each seam by broken fraction and marks fully open seams, and a headless dump of `{seam, open_step}` for a scene.
   **Test:** on the hopper's hard landing, the dump lists the same seams as the core's own broken beams say (a seam is open exactly when all its beams are broken); an interior break leaves its seam closed; the dump is equal run twice and on 1 and 8 threads.
   Done when: the page knows, from events alone, which seams are open and when.
