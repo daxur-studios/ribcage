@@ -68,7 +68,7 @@ Each phase ends with passing tests (`cargo test --release`, `pnpm test`, `pnpm t
 
 Order: 9.0 → 9.1 → 9.2 → 9.3 → 9.4 → 9.5 → 9.6 → 9.7 → 9.8 → 9.9 → 9.10.
 
-- [ ] **9.0 The visual-only wall and the headless harness.** Build with: Sonnet.
+- [x] **9.0 The visual-only wall and the headless harness.** Build with: Sonnet.
   `src/effects/` with a frame input type (positions, events, vessels, pairs, step number) and nothing else; the layer-off versus layer-on hash test over every committed recording; the static import scan; the headless frame-cost harness (the thread test's pattern) with a stub effect to prove the cost is measured outside the in-app pane.
   **Test:** every recording ends on its recorded hash with the layer off and with a stub effect on; the scan fails on a planted command import and passes on the tree; the harness prints per-frame effect milliseconds for a stub.
   Done when: no effect can change the core, and a frame cost can be measured headless.
@@ -151,7 +151,7 @@ Order: 9.0 → 9.1 → 9.2 → 9.3 → 9.4 → 9.5 → 9.6 → 9.7 → 9.8 → 9
 
 ## Open questions
 
-- [ ] Is 2 ms per frame the right budget for the whole layer, or do the effects need a per-effect line? Set in 9.0, re-judged in 9.9.
+- [ ] Is 2 ms per frame the right budget for the whole layer, or do the effects need a per-effect line? Kept at 2 ms for the whole layer in 9.0 (the stub costs about 0.01 ms); re-judged in 9.9.
 - [ ] Does debris keep a vessel in the core forever (a cost for crowded wrecks, the B4 problem), or should a later pass let the core retire a hand-off piece? That would be a core change and break the wall; not for this milestone, but 9.5 measures how many pieces it leaves.
 - [ ] Which of WebGPU and WebGL 2 the debris and ball passes need as a minimum; checked in 9.5 and 9.7 under both, as 3.8 did for the skin.
 
