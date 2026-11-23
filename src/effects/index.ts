@@ -6,3 +6,5 @@ export { EffectLayer } from './layer.ts';
 export { StubEffect } from './stub.ts';
 export type { OpenSeam, Seam, SeamDebugRow, SeamSegments, SeamTable } from './seams.ts';
 export { buildSeamTable, SeamTracker, seamColour, seamDebugLines, seamDebugRows } from './seams.ts';
+export { SIDE_CHILD, SIDE_NONE, SIDE_PARENT, TearEffect, TearMesh } from './tear.ts';
+export type { TearSource } from './tear.ts';

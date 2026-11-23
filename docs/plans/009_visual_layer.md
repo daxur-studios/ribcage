@@ -80,7 +80,7 @@ Order: 9.0 → 9.1 → 9.2 → 9.3 → 9.4 → 9.5 → 9.6 → 9.7 → 9.8 → 9
   Done when: the page knows, from events alone, which seams are open and when.
   Demo: skip.
 
-- [ ] **9.2 Meshes tear along open seams.** Build with: Sonnet; Opus only if the skin maths needs a split binding. Ticks nothing yet.
+- [x] **9.2 Meshes tear along open seams.** Build with: Sonnet; Opus only if the skin maths needs a split binding. Ticks nothing yet.
   Panels and the craft's skinned meshes are pre-cut at seams (each vertex belongs to one side); an open seam stops sharing the seam row's vertices, so the sides move apart on their own nodes. Plain-number reference first (`shadeVertex` per side), then the shader.
   **Test:** a closed seam's two sides give the same positions as the uncut mesh to 1e-12 (reference) and the shader's 32-bit copy agrees within the skin test's bound; after the seam opens, each side equals its own nodes' skinning; no vertex is on both sides after the cut; layer off and on gives one hash.
   Done when: a mesh opens exactly where its seam opened, by the numbers.
