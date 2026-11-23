@@ -6,7 +6,7 @@ description: Forward-looking plans for this repository.
 
 # Plans
 
-<!-- ae-managed:start id="plans-index" sha256="a42db8e89b6ee6a5ad766a2d3664c50a790f8671177d137cee898de4ea13e399" -->
+<!-- ae-managed:start id="plans-index" sha256="5ad151d4b6f7317c96d82880c733deb784f7eca134965099788134810f6803c5" -->
 | Plan | Status | Description |
 | --- | --- | --- |
 | [Bootstrap ribcage](/docs/plans/001_bootstrap.md) | active | [ER](/docs/engineering-records/001_bootstrap.md) — Repository setup and the milestone order from the design spec. |
@@ -17,4 +17,5 @@ description: Forward-looking plans for this repository.
 | [Aerodynamics](/docs/plans/006_aerodynamics.md) | active | [ER](/docs/engineering-records/006_aerodynamics.md) — Milestone 6 - parts declare aero elements (wing strips, body stations, plates) tied to nodes with an automatic body station for anything undeclared, lift and drag per element in the core through an environment-force channel, a craft in flight that never sleeps, a simple plane that flies and is steered, and a wing that flexes and snaps in a hard turn. |
 | [Ground and water](/docs/plans/007_ground_and_water.md) | active | [ER](/docs/engineering-records/007_ground_and_water.md) — Milestone 7 - rock, sand, mud and snow as surface types with compliant contact and a bearing strength, a deformable height grid that keeps ruts and craters, Gerstner waves, buoyancy per hull triangle, water drag through the aero element functions with water's density and a bounded rate, an afloat rule for sleeping, and compartments that flood when their hull breaks. |
 | [Collision and threads](/docs/plans/008_collision_and_threads.md) | active | [ER](/docs/engineering-records/008_collision_and_threads.md) — Milestone 8 - islands solved on worker threads with the same bits as one thread, a fixed-order merge of everything islands write, surface flags and coarse shapes from the generators, a deterministic three-level contact search, push-only craft-against-craft contacts through the one distance function, islands joined by contact, spawning and docking that never fling parts apart, and a performance budget the benchmark must meet. |
+| [Visual layer](/docs/plans/009_visual_layer.md) | active | [ER](/docs/engineering-records/009_visual_layer.md) — Milestone 9 - a visual-only layer on top of the core's reads: meshes that tear along seams with particles over the gap, small wreckage handed to GPU debris, and ball-water splashes, wakes and dust that react to the craft, with a hard wall between it and the core's state. |
 <!-- ae-managed:end -->

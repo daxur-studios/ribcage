@@ -6,7 +6,7 @@ description: Append-only decisions, findings, and verification evidence.
 
 # Engineering Records
 
-<!-- ae-managed:start id="records-index" sha256="03180ebb187bb838d3c523dea2601efad38761da22d488031ef5b793d2aff7c6" -->
+<!-- ae-managed:start id="records-index" sha256="9fac6e581cd4efd206f2d9045406de187df4c42ffef74959c1df3b4607e060c3" -->
 | Record | Plans | Description |
 | --- | --- | --- |
 | [Bootstrap ribcage](/docs/engineering-records/001_bootstrap.md) | [/docs/plans/001_bootstrap.md] | Initial scaffold provenance and verification log for ribcage. |
@@ -17,4 +17,5 @@ description: Append-only decisions, findings, and verification evidence.
 | [Aerodynamics](/docs/engineering-records/006_aerodynamics.md) | [/docs/plans/006_aerodynamics.md] | Decisions, findings and verification evidence for milestone 6. |
 | [Ground and water](/docs/engineering-records/007_ground_and_water.md) | [/docs/plans/007_ground_and_water.md] | Decisions, findings and verification evidence for milestone 7. |
 | [Collision and threads](/docs/engineering-records/008_collision_and_threads.md) | [/docs/plans/008_collision_and_threads.md] | Decisions, findings and verification evidence for milestone 8. |
+| [Visual layer](/docs/engineering-records/009_visual_layer.md) | [/docs/plans/009_visual_layer.md] | Decisions, findings and verification evidence for milestone 9. |
 <!-- ae-managed:end -->

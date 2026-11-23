@@ -27,7 +27,7 @@ Each milestone has a weight (its share of the whole) and a short list of checks.
 | 6 | Aerodynamics | 10 | 100% | done |
 | 7 | Ground and water | 10 | 100% | done |
 | 8 | Craft-against-craft collision and threads | 12 | 100% | done |
-| 9 | Visual layer | 8 | 0% | |
+| 9 | Visual layer | 8 | 0% | planned |
 | | **Overall** | **100** | **92%** | |
 
 ## Who plans and builds what
@@ -129,7 +129,7 @@ Planning has two stages. The costly-to-redo milestones (5 and 8) have an early d
 
   After the B3 follow-ups and a retake on a quiet machine through the test queue (ER 008, 2026-11-23: persistent pool, longest island first, packing and the contact search on the pool, lane 0 last in the browser) every line is met: B3 4.56 ms natively against 6.0 and 5.6 to 5.8 ms in the browser against 8.3.
 
-### 9. Visual layer
+### 9. Visual layer ([Plan 009](docs/plans/009_visual_layer.md))
 
 - [ ] Meshes tear along seams when the seam beams break, with particles covering the gap.
 - [ ] Small wreckage becomes GPU debris.
