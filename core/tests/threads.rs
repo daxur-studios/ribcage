@@ -711,6 +711,33 @@ fn b3_layout_cell_sizes_give_one_pair_list() {
     assert!(!lists[0].is_empty(), "the touching wreck pairs should be listed");
 }
 
+/// The contact search runs its per-item parts on the pool (B3 serial-share follow-up): on B3's
+/// layout the pair list and the search counts are bit for bit the same on 1, 2, 3 and 8 threads,
+/// every field of every pair.
+#[test]
+fn b3_layout_search_gives_one_pair_list_on_every_thread_count() {
+    let mut w = b3_search_world();
+    let mut lists = Vec::new();
+    for threads in [1u32, 2, 3, 8, 1] {
+        w.threads = threads;
+        w.find_craft_pairs();
+        let s = w.craft_search_stats();
+        let pairs: Vec<_> = w
+            .craft_pairs()
+            .iter()
+            .map(|p| {
+                let bits = |v: beam_core::real::Vec3| (v.x.to_bits(), v.y.to_bits(), v.z.to_bits());
+                (p.kind, p.a, p.b, p.gap.to_bits(), p.margin.to_bits(), bits(p.pa), bits(p.pb))
+            })
+            .collect();
+        lists.push((s.features, s.vessel_pairs, s.coarse_pairs, s.kept, s.candidates, s.pairs, pairs));
+    }
+    assert!(!lists[0].6.is_empty(), "the touching wreck pairs should be listed");
+    for l in &lists[1..] {
+        assert!(*l == lists[0], "the pair list changed with the thread count");
+    }
+}
+
 // ---- Craft that join and separate (phase 8.6) ------------------------------------------------
 
 /// The join-and-separate scene's state hash after [`JOIN_STEPS`], on any thread count, in any task

@@ -260,6 +260,41 @@ fn timed_task(isl: &mut Island, shared: &Shared) -> (IslandOut, u64) {
     (out, sw.lap())
 }
 
+/// `f` over the items `0..n` cut into `chunks` ranges, the ranges run on `workers` threads of
+/// `pool`, and the results joined in range order (the B3 serial-share follow-up). `f(lo, hi)` must
+/// give, for each item in order, what it gives for that item alone: then the joined list is the
+/// one `f(0, n)` gives, item for item, on any number of threads and whichever thread took a range.
+pub fn par_chunks<T: Send>(
+    pool: &Pool,
+    workers: usize,
+    n: usize,
+    chunks: usize,
+    f: &(dyn Fn(usize, usize) -> Vec<T> + Sync),
+) -> Vec<T> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+    let chunks = chunks.clamp(1, n.max(1));
+    if workers <= 1 || chunks <= 1 {
+        return f(0, n);
+    }
+    let bound = |c: usize| c * n / chunks;
+    let slots: Vec<Mutex<Vec<T>>> = (0..chunks).map(|_| Mutex::new(Vec::new())).collect();
+    let next = AtomicUsize::new(0);
+    pool.run(workers, &|| loop {
+        let c = next.fetch_add(1, Ordering::Relaxed);
+        if c >= chunks {
+            break;
+        }
+        let out = f(bound(c), bound(c + 1));
+        *slots[c].lock().expect("a search chunk panicked") = out;
+    });
+    let mut all = Vec::new();
+    for s in slots {
+        all.extend(s.into_inner().expect("a search chunk panicked"));
+    }
+    all
+}
+
 /// Worker threads kept for the life of a world (the B3 follow-up of phase 8.13: spawning three
 /// scoped threads cost about 0.2 ms a step). [`Pool::run`] hands one job to the calling thread and
 /// `workers − 1` pool threads and returns only when every one of them has finished it, so the job

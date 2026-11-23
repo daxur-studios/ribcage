@@ -182,7 +182,7 @@ async function main(): Promise<void> {
     const b3 = b3ThreadScene(rigid, b3Steps);
     const steps = lists(b3);
     const warm = 60;
-    const timing: { pool: number; msPerStep: number }[] = [];
+    const timing: { pool: number; msPerStep: number; phases?: Record<string, number> }[] = [];
     let share: CopyShare | null = null;
     for (const pool of [0, 1, 2, 4]) {
       const sim = await SimClient.start({ wasm: module, pool, simUrl: SIM_URL, poolUrl: POOL_URL });
@@ -190,7 +190,11 @@ async function main(): Promise<void> {
       const t = performance.now();
       await sim.steps(steps.slice(warm));
       const msPerStep = (performance.now() - t) / (b3Steps - warm);
-      timing.push({ pool, msPerStep });
+      // Each part of a pooled step in ms per step, over the warm-up and timed steps alike.
+      const st = await sim.stats();
+      const phases = st.ms ? Object.fromEntries(Object.entries(st.ms).map(([k, v]) => [k, v / st.steps])) : undefined;
+      timing.push({ pool, msPerStep, ...(phases ? { phases } : {}) });
+      if (phases) log(`B3 · ${pool} pool workers · parts ${Object.entries(phases).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(', ')} ms/step`);
       if (pool === 0) share = await sim.call<CopyShare>('copyShare', 60);
       sim.close();
       log(`B3 · ${pool} pool workers · ${msPerStep.toFixed(2)} ms/step`);

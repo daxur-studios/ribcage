@@ -30,12 +30,25 @@ export interface LaneStats {
   /** Islands solved in place (lane 0) and on pool lanes, summed over the steps. */
   local: number;
   pooled: number;
+  /** Wall time of each part of the pooled steps, in ms summed over the steps (B3 follow-up). */
+  ms?: StepPhases;
+}
+
+/** The parts of a pooled step: begin, weigh and pack, solve here, wait for lanes, unpack, finish. */
+export interface StepPhases {
+  begin: number;
+  pack: number;
+  local: number;
+  wait: number;
+  unpack: number;
+  finish: number;
 }
 
 /**
  * Islands to lanes, longest first (LPT): each island in order of falling weight (ties by index)
- * goes to the lane with the least weight so far (ties to the lowest lane). Lane 0 is the
- * simulation's own thread; an island of weight 0 (needs no solve) always stays there. Which lane
+ * goes to the pool lane with the least weight so far (ties to the lowest), or to lane 0 when it is
+ * strictly lighter still. Lane 0 is the simulation's own thread; an island of weight 0 (needs no
+ * solve) always stays there. Which lane
  * solves an island never changes a result, only the time.
  */
 export function assignIslands(weights: number[], lanes: number): number[][] {
@@ -44,7 +57,13 @@ export function assignIslands(weights: number[], lanes: number): number[][] {
   const order = weights.map((w, i) => i).sort((a, b) => weights[b]! - weights[a]! || a - b);
   for (const i of order) {
     let best = 0;
-    if (weights[i]! > 0) for (let k = 1; k < lanes; k++) if (load[k]! < load[best]!) best = k;
+    if (weights[i]! > 0 && lanes > 1) {
+      // Pool lanes first: lane 0 packs every other lane's islands before it solves its own, so it
+      // starts last and takes an island only when it is strictly the lightest.
+      best = 1;
+      for (let k = 2; k < lanes; k++) if (load[k]! < load[best]!) best = k;
+      if (load[0]! < load[best]!) best = 0;
+    }
     out[best]!.push(i);
     load[best]! += weights[i]!;
   }
@@ -65,7 +84,16 @@ export async function stepWithLanes(world: World, lanes: Lane[], stats?: LaneSta
     if (stats) stats.steps++;
     return core.step(h);
   }
+  const ms = stats ? (stats.ms ??= { begin: 0, pack: 0, local: 0, wait: 0, unpack: 0, finish: 0 }) : null;
+  let t = performance.now();
+  const lap = (k: keyof StepPhases): void => {
+    if (!ms) return;
+    const now = performance.now();
+    ms[k] += now - t;
+    t = now;
+  };
   const n = core.stepBegin(h);
+  lap('begin');
   try {
     const weights: number[] = [];
     for (let i = 0; i < n; i++) weights.push(core.islandWeight(h, i));
@@ -79,14 +107,18 @@ export async function stepWithLanes(world: World, lanes: Lane[], stats?: LaneSta
     // Every rejection is handled by the Promise.all below; this stops an unhandled-rejection report
     // for a lane that fails after another already did.
     for (const p of sent) p.catch(() => {});
+    lap('pack');
     for (const i of plan[0]!) core.islandSolveLocal(h, i);
+    lap('local');
     const back = await Promise.all(sent);
+    lap('wait');
     for (const { islands, replies } of back) {
       if (replies.length !== islands.length) throw new PoolFailure(`a pool lane answered ${replies.length} islands of ${islands.length}`);
       islands.forEach((i, j) => {
         if (!core.islandUnpack(h, i, replies[j]!)) throw new PoolFailure(`the reply for island ${i} could not be read`);
       });
     }
+    lap('unpack');
     if (stats) {
       stats.steps++;
       stats.local += plan[0]!.length;
@@ -96,7 +128,9 @@ export async function stepWithLanes(world: World, lanes: Lane[], stats?: LaneSta
     core.stepAbandon(h);
     throw e instanceof PoolFailure ? e : new PoolFailure(e instanceof Error ? e.message : String(e));
   }
-  return core.stepFinish(h);
+  const substeps = core.stepFinish(h);
+  lap('finish');
+  return substeps;
 }
 
 /** How much of a step's island work the copies add, measured on one thread (see `measureCopyShare`). */

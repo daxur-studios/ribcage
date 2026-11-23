@@ -38,7 +38,7 @@ interface Report {
   fallback?: { where: string; ok: boolean };
   kill?: { loud: boolean; step: string; after: string };
   crash?: { loud: boolean; step: string; after: string };
-  b3?: { timing: { pool: number; msPerStep: number }[]; share: { share: number } | null };
+  b3?: { timing: { pool: number; msPerStep: number; phases?: Record<string, number> }[]; share: { share: number } | null };
 }
 
 const skip = browser === undefined || !existsSync(join(DIST, "web", "threads.html")) ? "no browser or no built page (pnpm build:web)" : false;
@@ -94,6 +94,7 @@ test("islands on worker threads give the native hashes in a browser, fall back, 
     console.log(`killed: ${report.kill!.step}; crashed: ${report.crash!.step}`);
     const share = report.b3?.share?.share;
     console.log(`B3 in the browser: ${report.b3?.timing.map((t) => `${t.pool} pool ${t.msPerStep.toFixed(2)} ms/step`).join(", ")}; copy share ${share === undefined ? "?" : (100 * share).toFixed(1)}%`);
+    for (const t of report.b3?.timing ?? []) if (t.phases) console.log(`B3 ${t.pool} pool parts: ${Object.entries(t.phases).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(", ")} ms/step`);
     assert.ok(report.ok);
   } finally {
     clearTimeout(timer);

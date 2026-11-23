@@ -57,8 +57,10 @@ function concat(parts: Uint8Array[]): Uint8Array {
 }
 
 test("islands go to lanes longest first, and weightless ones stay home", () => {
-  // 9 to lane 0, 5 to lane 1, 3 and 3 to lane 2, the weightless island 1 home to lane 0.
-  assert.deepEqual(assignIslands([5, 0, 9, 3, 3], 3), [[1, 2], [0], [3, 4]]);
+  // Pool lanes first: 9 to lane 1, 5 to lane 2; lane 0 (lightest only when strictly so) takes 3
+  // and 3, and the weightless island 1 stays home.
+  assert.deepEqual(assignIslands([5, 0, 9, 3, 3], 3), [[1, 3, 4], [2], [0]]);
+  assert.deepEqual(assignIslands([4, 4], 2), [[1], [0]]);
   assert.deepEqual(assignIslands([1, 1, 1, 1], 1), [[0, 1, 2, 3]]);
 });
 
