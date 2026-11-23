@@ -121,13 +121,13 @@ Planning has two stages. The costly-to-redo milestones (5 and 8) have an early d
   | --- | --- | --- | --- |
   | B1 one craft, collision on, 1 thread | within 10% of its 7.11 time | 0.1 to 5.6% over (hopper on sand 1.31 to 1.39 ms; the rest within 1%) | met |
   | B2 hopper on rover, 1 thread | at most 3.0 ms | 2.52 ms mean, 2.70 ms while touching | met |
-  | B3 16 craft awake, 4 threads native | at most 6.0 ms, speed-up at least 2.5 | 7.70 ms on a loaded machine (1 thread 24.5 ms, 2 threads 11.8 ms), speed-up 3.18; scaled to the 8.13 machine state about 5.5 ms | **likely met, retake on a quiet machine** |
+  | B3 16 craft awake, 4 threads native | at most 6.0 ms, speed-up at least 2.5 | retake with fewer programs running: 6.10 ms fastest (rounds 6.10 to 7.59), 1 thread 17.1 ms, speed-up 2.81 | **missed by 0.1 ms** (within run noise) |
   | B3 in the browser, 4 pool workers | at most 8.3 ms | 9.5 to 10.5 ms (headless, two runs; copies 11%) | **missed** |
   | B4 chain, one island | at most the 1-thread B3 time plus 15% | 23.9 to 25.0 ms, about 0.98 times the 1-thread B3 time (a clamped row, one island, 79 pairs) | met |
   | B5 contact search | at most 10% of the B3 step | 0.49 ms, 7.5% on 4 threads (2.6% on 1) | met |
   | Fallback, B3 on 1 thread | stated | 17.4 ms per step (a 30 Hz step has 33 ms) | stated |
 
-  After the B3 follow-up (ER 008, 2026-11-23: persistent pool, longest island first, packing on the pool) about 1.9 ms of the 4-thread step is serial. Left: retake B3 native on a quiet machine, and bring the browser step under 8.3 ms (its serial part and the copies run in the simulation worker).
+  After the B3 follow-up (ER 008, 2026-11-23: persistent pool, longest island first, packing on the pool) about 1.9 ms of the 4-thread step is serial. The native retake came to 6.10 ms, 0.1 ms over. Left: shave the serial share for native, and bring the browser step under 8.3 ms (its serial part and the copies run in the simulation worker).
 
 ### 9. Visual layer
 
