@@ -3,10 +3,10 @@
 
 use crate::body::NO_BODY;
 use crate::event::Event;
-use crate::island::{build_islands, copy_back};
+use crate::island::{build_islands_on, copy_back};
 use crate::real::{Real, Vec3};
 use crate::solver::SubstepRule;
-use crate::task::{run_tasks, Shared, Substeps};
+use crate::task::{run_tasks_timed, Shared, Substeps};
 use crate::thrust::apply_thrust;
 use crate::world::{World, NODE_FROZEN};
 
@@ -45,6 +45,31 @@ pub struct StepStats {
     /// Wall time of the vessel id guarantee and the search, nanoseconds (0 in WebAssembly, where
     /// there is no clock, and in a world with no collide data). Not state.
     pub search_nanos: u64,
+    /// Wall time of each part of the step, for the benchmark's profile (B3 follow-up). Not state.
+    pub profile: Profile,
+}
+
+/// Wall time of the parts of one step, nanoseconds; 0 in WebAssembly. Read-only bookkeeping: no
+/// number here reaches the state or any decision of the step.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Profile {
+    /// Sleep wakes, the estimate's start, thrust, aero, buoyancy, water drag, joints.
+    pub forces: u64,
+    /// Vessel ids and the contact search (the same span as `search_nanos`).
+    pub search: u64,
+    /// Touched sleepers woken and touching craft joined (phase 8.6).
+    pub touch: u64,
+    /// Islands built and frozen ones marked.
+    pub build: u64,
+    /// The island tasks, wall time from the first start to the last finish.
+    pub tasks: u64,
+    /// The sum of every task's own time, and the longest single task.
+    pub task_sum: u64,
+    pub task_max: u64,
+    /// The merge loop: copy back, events, impulses, stamp requests queued.
+    pub merge: u64,
+    /// Stamps, breaches, flooding, vessels, the estimate and sleeping, forces cleared.
+    pub after: u64,
 }
 
 /// Same as [`step`] with an explicit substep rule, and a report. `SubstepRule::DEFAULT` is
@@ -82,7 +107,12 @@ fn step_inner(world: &mut World, choice: Choice) -> StepStats {
             estimate: world.est.on,
             substeps: begun.substeps,
         };
-        run_tasks(&mut begun.islands, &shared, world.threads, world.task_order)
+        let mut sw = crate::clock::Stopwatch::start();
+        let (outs, nanos) = run_tasks_timed(&mut begun.islands, &shared, &mut world.pool, world.threads, world.task_order);
+        begun.profile.tasks = sw.lap();
+        begun.profile.task_sum = nanos.iter().sum();
+        begun.profile.task_max = nanos.iter().copied().max().unwrap_or(0);
+        outs
     };
     finish_step(world, begun, outs)
 }
@@ -97,11 +127,14 @@ pub struct Begun {
     done: u64,
     craft_pairs: u32,
     search_nanos: u64,
+    profile: Profile,
 }
 
 /// Everything of a step before the solve phase: forces, the contact search, the islands built and
 /// frozen ones marked. Nothing here reads a task's output.
 pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
+    let mut sw = crate::clock::Stopwatch::start();
+    let mut profile = Profile::default();
     world.events.clear();
     world.clamped_nodes = 0;
     world.aero_mach_clamped = 0;
@@ -122,6 +155,7 @@ pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
     if world.joint_count() > 0 {
         world.joints_begin_step();
     }
+    profile.forces = sw.lap();
     // The contact search (phase 8.4): vessel ids made current, then the pairs listed from the
     // step's start. Only in a world with collide data; solved as craft contacts (8.5).
     let (craft_pairs, search_nanos) = if world.collide.ever {
@@ -137,11 +171,17 @@ pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
     } else {
         (0, 0)
     };
+    profile.search = sw.lap();
     // Touched sleeping segments wake, then craft that touch join one island (phase 8.6).
     if world.collide.ever {
         world.craft_touch_pass(done);
     }
-    let mut islands = build_islands(world);
+    profile.touch = sw.lap();
+    // Packing is shared over the step's pool (B3 follow-up); taken out so the world stays readable.
+    let mut pool = std::mem::take(&mut world.pool);
+    let workers = pool.ready(world.threads, usize::MAX);
+    let mut islands = build_islands_on(world, &pool, workers);
+    world.pool = pool;
     // An island holding a frozen node is not solved and reports nothing; its nodes keep their
     // position and zero velocity. Its buffer is dropped without a copy back. Marked before any
     // task runs: a freeze this step flags only the frozen island's own nodes, so no later island
@@ -152,13 +192,15 @@ pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
             .iter()
             .any(|&i| world.node_flags[i as usize] & NODE_FROZEN != 0);
     }
-    Begun { islands, substeps, done, craft_pairs, search_nanos }
+    profile.build = sw.lap();
+    Begun { islands, substeps, done, craft_pairs, search_nanos, profile }
 }
 
 /// Everything of a step after the solve phase: the merge in island order, stamps, breaches,
 /// flooding, vessels, the estimate and sleeping. `outs` are the tasks' outputs by island index.
 pub fn finish_step(world: &mut World, begun: Begun, outs: Vec<crate::task::IslandOut>) -> StepStats {
-    let Begun { islands, done, craft_pairs, search_nanos, .. } = begun;
+    let Begun { islands, done, craft_pairs, search_nanos, mut profile, .. } = begun;
+    let mut sw = crate::clock::Stopwatch::start();
     // The merge (phase 8.2): one thread, island order, whatever order the tasks finished in. Per
     // island: copy back, events, contact impulses into the estimate, its stamp requests queued.
     let mut stats = StepStats { craft_pairs, search_nanos, ..StepStats::default() };
@@ -192,6 +234,7 @@ pub fn finish_step(world: &mut World, begun: Begun, outs: Vec<crate::task::Islan
         stats.stamp_requests += out.stamps.len() as u32;
         stamps.extend(out.stamps);
     }
+    profile.merge = sw.lap();
     #[cfg(debug_assertions)]
     check_stamps_match_world(world, &islands, &stamps);
     // The deform stamp (phase 7.2): every island's requests at once, in island order; the grid
@@ -218,6 +261,8 @@ pub fn finish_step(world: &mut World, begun: Begun, outs: Vec<crate::task::Islan
         *f = Vec3::ZERO;
     }
     world.step_count += 1;
+    profile.after = sw.lap();
+    stats.profile = profile;
     stats
 }
 

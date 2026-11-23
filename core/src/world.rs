@@ -87,6 +87,9 @@ pub struct World {
     /// The order island tasks are started in. A test setting: changes no bit, not hashed.
     #[doc(hidden)]
     pub task_order: crate::task::TaskOrder,
+    /// The threads island work runs on, kept between steps (B3 follow-up of phase 8.13). Not state.
+    #[doc(hidden)]
+    pub pool: crate::task::Pool,
     /// Nodes that were clamped to `max_speed` in the last step, each counted once however many
     /// substeps clamped it. Reset every step. A debugging number; there is no event for it.
     pub clamped_nodes: u32,
@@ -227,7 +230,8 @@ impl Default for World {
             step_count: 0,
             max_speed: DEFAULT_MAX_SPEED,
             threads: 1,
-            task_order: crate::task::TaskOrder::Forward,
+            task_order: crate::task::TaskOrder::Longest,
+            pool: crate::task::Pool::new(),
             clamped_nodes: 0,
             aero_mach_clamped: 0,
             water_drag_capped: 0,

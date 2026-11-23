@@ -5,10 +5,12 @@
 //! may run it. The step ([`crate::sim`]) builds the islands and `Shared`, hands the tasks to
 //! [`run_tasks`], and merges the outputs on one thread in island order.
 //!
-//! [`run_tasks`] runs the tasks on `threads` threads (`std::thread::scope`, no new dependency;
-//! islands handed out in a fixed order by an atomic counter, outputs stored by island index, never
-//! by completion order). [`TaskOrder`] is a test setting that runs the tasks in a different fixed
-//! order: with 1, 2 and 8 threads it is the proof that order and thread count change no bit.
+//! [`run_tasks`] runs the tasks on `threads` threads of a [`Pool`] the world keeps between steps
+//! (no new dependency; islands handed out in a fixed order by an atomic counter, outputs stored by
+//! island index, never by completion order). By default the largest islands start first
+//! ([`TaskOrder::Longest`]), so a big island's tail is not left running alone at the end. The other
+//! [`TaskOrder`]s are test settings: with 1, 2 and 8 threads they are the proof that order and
+//! thread count change no bit.
 //!
 //! Each task also makes its island's ground-stamp requests (phase 8.2) from its own buffer, the
 //! positions after its last substep, which are the bits the merge copies back; the merge applies
@@ -143,11 +145,14 @@ pub fn stamp_requests(isl: &Island, terrain: &Terrain) -> Vec<Stamp> {
     stamps
 }
 
-/// The order tasks are started in. Results never depend on it; only the tests change it.
+/// The order tasks are started in. Results never depend on it; the tests change it to prove that.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TaskOrder {
-    /// Ascending island order (the default).
+    /// Largest island first by [`island_weight`], ties in ascending island order (the default
+    /// since the B3 follow-up of phase 8.13).
     #[default]
+    Longest,
+    /// Ascending island order (the default before the B3 follow-up).
     Forward,
     /// Descending island order.
     Reversed,
@@ -155,10 +160,25 @@ pub enum TaskOrder {
     Permuted(u64),
 }
 
-/// The order of the `n` island indices tasks are started in.
-pub fn task_order(n: usize, order: TaskOrder) -> Vec<usize> {
+/// A guess at an island's solve time, read only to pick [`TaskOrder::Longest`]'s order: its beams,
+/// nodes, joints and craft contacts. Never reaches a result.
+pub fn island_weight(isl: &Island) -> usize {
+    if isl.skipped {
+        return 0;
+    }
+    isl.beam_a.len() + isl.node_world.len() + 4 * isl.joint_world.len() + 2 * isl.craft_radius.len()
+}
+
+/// The order of the `n` island indices tasks are started in. `weight` is read only for
+/// [`TaskOrder::Longest`].
+pub fn task_order_by(n: usize, order: TaskOrder, weight: impl Fn(usize) -> usize) -> Vec<usize> {
     let mut idx: Vec<usize> = (0..n).collect();
     match order {
+        TaskOrder::Longest => {
+            let w: Vec<usize> = (0..n).map(weight).collect();
+            // A stable sort: equal weights keep ascending island order.
+            idx.sort_by(|&a, &b| w[b].cmp(&w[a]));
+        }
         TaskOrder::Forward => {}
         TaskOrder::Reversed => idx.reverse(),
         TaskOrder::Permuted(seed) => {
@@ -172,6 +192,11 @@ pub fn task_order(n: usize, order: TaskOrder) -> Vec<usize> {
     idx
 }
 
+/// [`task_order_by`] with every weight equal: [`TaskOrder::Longest`] is then ascending order.
+pub fn task_order(n: usize, order: TaskOrder) -> Vec<usize> {
+    task_order_by(n, order, |_| 0)
+}
+
 fn splitmix(x: u64) -> u64 {
     let mut z = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
     z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -180,58 +205,267 @@ fn splitmix(x: u64) -> u64 {
 }
 
 /// Runs every island's task and returns the outputs by island index. With `threads` above one
-/// (natively), the calling thread and `threads − 1` scoped threads take islands from one atomic
-/// counter over [`task_order`]; each task locks only its own island, so the solve is the same
+/// (natively), the calling thread and `threads − 1` threads of `pool` take islands from one atomic
+/// counter over [`task_order_by`]; each task locks only its own island, so the solve is the same
 /// arithmetic on any thread. In WebAssembly (no threads in this build) and with one thread the
 /// tasks run on the calling thread, in the same order.
-pub fn run_tasks(islands: &mut [Island], shared: &Shared, threads: u32, order: TaskOrder) -> Vec<IslandOut> {
-    let n = islands.len();
-    let start = task_order(n, order);
-    let workers = (threads.max(1) as usize).min(n);
-    if workers <= 1 || cfg!(target_arch = "wasm32") {
-        return run_sequential(islands, shared, &start);
-    }
-    run_threaded(islands, shared, workers, &start)
+pub fn run_tasks(islands: &mut [Island], shared: &Shared, pool: &mut Pool, threads: u32, order: TaskOrder) -> Vec<IslandOut> {
+    run_tasks_timed(islands, shared, pool, threads, order).0
 }
 
-fn run_sequential(islands: &mut [Island], shared: &Shared, start: &[usize]) -> Vec<IslandOut> {
-    let mut outs: Vec<IslandOut> = (0..islands.len()).map(|_| IslandOut::default()).collect();
-    for &i in start {
-        outs[i] = solve_island_task(&mut islands[i], shared);
-    }
-    outs
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn run_threaded(islands: &mut [Island], shared: &Shared, workers: usize, start: &[usize]) -> Vec<IslandOut> {
+/// [`run_tasks`], and each task's own wall time by island index (nanoseconds, 0 in WebAssembly)
+/// for the benchmark's profile.
+pub fn run_tasks_timed(
+    islands: &mut [Island],
+    shared: &Shared,
+    pool: &mut Pool,
+    threads: u32,
+    order: TaskOrder,
+) -> (Vec<IslandOut>, Vec<u64>) {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
-    let slots: Vec<Mutex<(&mut Island, IslandOut)>> =
-        islands.iter_mut().map(|isl| Mutex::new((isl, IslandOut::default()))).collect();
+    let n = islands.len();
+    let start = task_order_by(n, order, |i| island_weight(&islands[i]));
+    let workers = pool.ready(threads, n);
+    if workers <= 1 {
+        let mut outs: Vec<IslandOut> = (0..n).map(|_| IslandOut::default()).collect();
+        let mut nanos = vec![0u64; n];
+        for &i in &start {
+            (outs[i], nanos[i]) = timed_task(&mut islands[i], shared);
+        }
+        return (outs, nanos);
+    }
+    let slots: Vec<Mutex<(&mut Island, IslandOut, u64)>> =
+        islands.iter_mut().map(|isl| Mutex::new((isl, IslandOut::default(), 0))).collect();
     let next = AtomicUsize::new(0);
-    let work = || loop {
+    pool.run(workers, &|| loop {
         let k = next.fetch_add(1, Ordering::Relaxed);
         let Some(&i) = start.get(k) else { break };
         let mut slot = slots[i].lock().expect("an island task panicked");
-        let (isl, out) = &mut *slot;
-        *out = solve_island_task(isl, shared);
-    };
-    std::thread::scope(|s| {
-        for _ in 1..workers {
-            s.spawn(work);
-        }
-        work();
+        let (isl, out, ns) = &mut *slot;
+        (*out, *ns) = timed_task(isl, shared);
     });
     slots
         .into_iter()
-        .map(|m| m.into_inner().expect("an island task panicked").1)
-        .collect()
+        .map(|m| {
+            let (_, out, ns) = m.into_inner().expect("an island task panicked");
+            (out, ns)
+        })
+        .unzip()
 }
 
-#[cfg(target_arch = "wasm32")]
-fn run_threaded(islands: &mut [Island], shared: &Shared, _workers: usize, start: &[usize]) -> Vec<IslandOut> {
-    // `std::thread::spawn` panics in this build; never reached (`run_tasks` checks first).
-    run_sequential(islands, shared, start)
+fn timed_task(isl: &mut Island, shared: &Shared) -> (IslandOut, u64) {
+    let mut sw = crate::clock::Stopwatch::start();
+    let out = solve_island_task(isl, shared);
+    (out, sw.lap())
+}
+
+/// Worker threads kept for the life of a world (the B3 follow-up of phase 8.13: spawning three
+/// scoped threads cost about 0.2 ms a step). [`Pool::run`] hands one job to the calling thread and
+/// `workers − 1` pool threads and returns only when every one of them has finished it, so the job
+/// may borrow from the caller's stack as a scoped thread's would. A pool decides nothing: which
+/// thread runs which item never reaches a result. In WebAssembly it holds no threads and every job
+/// runs on the calling thread.
+#[derive(Default)]
+pub struct Pool {
+    #[cfg(not(target_arch = "wasm32"))]
+    inner: Option<native::Threads>,
+}
+
+impl Pool {
+    pub fn new() -> Self {
+        Pool::default()
+    }
+
+    /// How many threads (the caller included) a job of `jobs` items runs on for a world set to
+    /// `threads`, with the pool grown to match. 1 means "on the calling thread alone".
+    pub fn ready(&mut self, threads: u32, jobs: usize) -> usize {
+        let want = (threads.max(1) as usize).min(jobs);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if want <= 1 {
+                return 1;
+            }
+            let have = self.inner.as_ref().map_or(0, |t| t.count());
+            if have < want - 1 {
+                // Grown only. The old threads are joined first; no job is in flight between steps.
+                self.inner = None;
+                self.inner = Some(native::Threads::spawn(want - 1));
+            }
+            want
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = want;
+            1
+        }
+    }
+
+    /// Runs `job` on the calling thread and on `workers − 1` pool threads (after [`Pool::ready`]
+    /// returned at least `workers`), and returns once all of them have returned from it. A panic
+    /// on any of them is raised here, after all have finished.
+    pub fn run(&self, workers: usize, job: &(dyn Fn() + Sync)) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if workers > 1 {
+            if let Some(t) = self.inner.as_ref() {
+                t.run(workers - 1, job);
+                return;
+            }
+        }
+        let _ = workers;
+        job();
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native {
+    use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+    use std::sync::{Arc, Condvar, Mutex};
+    use std::thread::JoinHandle;
+
+    /// A job's address with its lifetime removed. Only [`Threads::run`] makes one, and it does not
+    /// return while any thread can still call it.
+    #[derive(Clone, Copy)]
+    struct Job(*const (dyn Fn() + Sync + 'static));
+    // SAFETY: the pointee is `Sync`, and `Threads::run` keeps it alive while any thread holds it.
+    unsafe impl Send for Job {}
+
+    struct State {
+        job: Option<Job>,
+        /// Pool threads that take this job: the first `wanted` by thread number.
+        wanted: usize,
+        quit: bool,
+    }
+
+    struct Shared {
+        state: Mutex<State>,
+        wake: Condvar,
+        /// Bumped once per job; a thread looks at each generation once.
+        generation: AtomicU64,
+        /// Pool threads still inside the current job.
+        running: AtomicUsize,
+        idle: Mutex<()>,
+        done: Condvar,
+        panicked: AtomicBool,
+    }
+
+    pub(super) struct Threads {
+        shared: Arc<Shared>,
+        handles: Vec<JoinHandle<()>>,
+    }
+
+    /// How long a thread spins for the next job, or the caller for the last helper, before it
+    /// sleeps. A step runs its jobs well under a millisecond apart, and a sleeping thread takes
+    /// tens of microseconds to wake.
+    const SPIN: std::time::Duration = std::time::Duration::from_micros(300);
+
+    impl Threads {
+        pub(super) fn spawn(count: usize) -> Threads {
+            let shared = Arc::new(Shared {
+                state: Mutex::new(State { job: None, wanted: 0, quit: false }),
+                wake: Condvar::new(),
+                generation: AtomicU64::new(0),
+                running: AtomicUsize::new(0),
+                idle: Mutex::new(()),
+                done: Condvar::new(),
+                panicked: AtomicBool::new(false),
+            });
+            let handles = (0..count)
+                .map(|k| {
+                    let sh = Arc::clone(&shared);
+                    std::thread::Builder::new()
+                        .name(format!("island-{}", k + 1))
+                        .spawn(move || worker(&sh, k))
+                        .expect("cannot start an island thread")
+                })
+                .collect();
+            Threads { shared, handles }
+        }
+
+        pub(super) fn count(&self) -> usize {
+            self.handles.len()
+        }
+
+        pub(super) fn run(&self, helpers: usize, job: &(dyn Fn() + Sync)) {
+            let helpers = helpers.min(self.handles.len());
+            let sh = &*self.shared;
+            let ptr: *const (dyn Fn() + Sync + '_) = job;
+            // SAFETY: only the lifetime changes. This function returns after `running` is back to
+            // zero, and a pool thread lowers it only after its last call into the job.
+            let ptr: *const (dyn Fn() + Sync + 'static) = unsafe { std::mem::transmute(ptr) };
+            {
+                let mut st = sh.state.lock().unwrap();
+                st.job = Some(Job(ptr));
+                st.wanted = helpers;
+                sh.running.store(helpers, Ordering::SeqCst);
+                sh.generation.fetch_add(1, Ordering::SeqCst);
+            }
+            sh.wake.notify_all();
+            let mine = catch_unwind(AssertUnwindSafe(job));
+            let t0 = std::time::Instant::now();
+            while sh.running.load(Ordering::Acquire) != 0 && t0.elapsed() < SPIN {
+                std::hint::spin_loop();
+            }
+            if sh.running.load(Ordering::Acquire) != 0 {
+                let mut g = sh.idle.lock().unwrap();
+                while sh.running.load(Ordering::Acquire) != 0 {
+                    g = sh.done.wait(g).unwrap();
+                }
+            }
+            sh.state.lock().unwrap().job = None;
+            if let Err(e) = mine {
+                resume_unwind(e);
+            }
+            if sh.panicked.swap(false, Ordering::SeqCst) {
+                panic!("an island task panicked on a pool thread");
+            }
+        }
+    }
+
+    fn worker(sh: &Shared, k: usize) {
+        let mut seen = 0u64;
+        loop {
+            // Spin briefly for the next generation, then sleep on the condition variable.
+            let t0 = std::time::Instant::now();
+            while sh.generation.load(Ordering::Acquire) == seen && t0.elapsed() < SPIN {
+                std::hint::spin_loop();
+            }
+            let job = {
+                let mut st = sh.state.lock().unwrap();
+                while sh.generation.load(Ordering::Acquire) == seen && !st.quit {
+                    st = sh.wake.wait(st).unwrap();
+                }
+                if st.quit {
+                    return;
+                }
+                seen = sh.generation.load(Ordering::Acquire);
+                if k >= st.wanted {
+                    continue;
+                }
+                st.job.expect("a job is set while its generation runs")
+            };
+            // SAFETY: `Threads::run` keeps the job alive until `running` reaches zero below.
+            let r = catch_unwind(AssertUnwindSafe(|| unsafe { (*job.0)() }));
+            if r.is_err() {
+                sh.panicked.store(true, Ordering::SeqCst);
+            }
+            if sh.running.fetch_sub(1, Ordering::AcqRel) == 1 {
+                let _g = sh.idle.lock().unwrap();
+                sh.done.notify_all();
+            }
+        }
+    }
+
+    impl Drop for Threads {
+        fn drop(&mut self) {
+            self.shared.state.lock().unwrap().quit = true;
+            self.shared.wake.notify_all();
+            for h in self.handles.drain(..) {
+                let _ = h.join();
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -241,7 +475,7 @@ mod tests {
     #[test]
     fn every_order_is_a_permutation() {
         for n in [0usize, 1, 2, 7, 16, 100] {
-            for order in [TaskOrder::Forward, TaskOrder::Reversed, TaskOrder::Permuted(1), TaskOrder::Permuted(0xdead_beef)] {
+            for order in [TaskOrder::Longest, TaskOrder::Forward, TaskOrder::Reversed, TaskOrder::Permuted(1), TaskOrder::Permuted(0xdead_beef)] {
                 let mut o = task_order(n, order);
                 o.sort_unstable();
                 assert_eq!(o, (0..n).collect::<Vec<_>>());
@@ -250,5 +484,26 @@ mod tests {
         assert_eq!(task_order(4, TaskOrder::Reversed), vec![3, 2, 1, 0]);
         assert_ne!(task_order(16, TaskOrder::Permuted(7)), task_order(16, TaskOrder::Forward));
         assert_eq!(task_order(16, TaskOrder::Permuted(7)), task_order(16, TaskOrder::Permuted(7)));
+        let w = [3usize, 9, 3, 0, 9];
+        assert_eq!(task_order_by(5, TaskOrder::Longest, |i| w[i]), vec![1, 4, 0, 2, 3]);
+    }
+
+    #[test]
+    fn a_pool_runs_every_item_once_over_many_jobs() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let mut pool = Pool::new();
+        for job in 0..300usize {
+            let threads = [1u32, 2, 4, 8][job % 4];
+            let items = 1 + job % 37;
+            let w = pool.ready(threads, items);
+            let next = AtomicUsize::new(0);
+            let hits: Vec<AtomicUsize> = (0..items).map(|_| AtomicUsize::new(0)).collect();
+            pool.run(w, &|| loop {
+                let k = next.fetch_add(1, Ordering::Relaxed);
+                let Some(h) = hits.get(k) else { break };
+                h.fetch_add(1, Ordering::Relaxed);
+            });
+            assert!(hits.iter().all(|h| h.load(Ordering::Relaxed) == 1));
+        }
     }
 }

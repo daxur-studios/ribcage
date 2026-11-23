@@ -211,6 +211,7 @@ Roadmap checks (a quarter of the milestone each): "two craft collide and damage 
   **Test:** B1 to B5 each reported against the budget, fastest of three runs, with machine noise stated (7.11 saw about 10%); every golden and both collision recordings replay on 1 and 8 threads.
   Done when: a fresh session can start milestone 9 from the files.
   Done: B1, B2, B5 and the fallback met or stated; B3 missed (6.56 ms on 4 threads native against 6.0, 10.7 to 17.8 ms in a headless browser against 8.3); B4 not measurable (the row of craft does not stay one island). The roadmap check stays open; follow-up and measurements in ER 008, phase 8.13. Milestone demo kept local.
+  B3 follow-up (ER 008, 2026-11-23): persistent pool, longest island first and island packing on the pool; B3 native 7.70 ms on 4 threads on a loaded machine (speed-up 3.18, about 5.5 ms scaled to 8.13's machine state, to be retaken quietly), browser 9.5 to 10.5 ms against 8.3 (still missed); B4 met with a clamped row (0.98 times the 1-thread B3 time). The budget stays; the check stays open.
 
 ## Later passes (listed, not planned)
 

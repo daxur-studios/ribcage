@@ -4,6 +4,7 @@
 
 pub mod aero;
 pub mod bench;
+pub mod clock;
 pub mod body;
 pub mod collide;
 pub mod command;

@@ -12,7 +12,10 @@ use crate::joint::JointSpec;
 use crate::maths::{Quat, Sym3};
 use crate::real::{Real, Vec3};
 use crate::terrain::MAX_MATERIALS;
+use crate::task::Pool;
 use crate::world::{World, NODE_ALIVE};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 #[derive(Default, Debug, PartialEq)]
 pub struct Island {
@@ -151,6 +154,13 @@ impl Island {
 /// Union-find with the smaller index as root, so the root is the lowest joining index of the
 /// component and no hashing or iteration order enters. Rebuilt every step.
 pub fn build_islands(world: &World) -> Vec<Island> {
+    build_islands_on(world, &Pool::new(), 1)
+}
+
+/// [`build_islands`], with the packing of the islands shared out over `workers` threads of `pool`
+/// (the B3 follow-up of phase 8.13). Finding the islands stays on the calling thread; each island
+/// is then packed from the world alone, so which thread packs it changes no bit.
+pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Island> {
     let n = world.node_count() as usize;
     // A node riding a rigid body joins as a movable node does; the solve moves it through its
     // body. Two ends on one body: a beam inside the body, never packed.
@@ -311,9 +321,8 @@ pub fn build_islands(world: &World) -> Vec<Island> {
             }
         }
     }
-    let mut packed = vec![u32::MAX; n];
-    let mut islands = Vec::with_capacity(count as usize + 1);
-    for (id, (ns, bs)) in nodes.iter_mut().zip(beams.iter()).enumerate() {
+    let mut roots = Vec::with_capacity(count as usize);
+    for (id, ns) in nodes.iter_mut().enumerate() {
         ns.sort_unstable();
         ns.dedup();
         let root = *ns
@@ -321,28 +330,54 @@ pub fn build_islands(world: &World) -> Vec<Island> {
             .find(|&&i| movable(i as usize))
             .expect("island has a movable node");
         debug_assert_eq!(island_of_root[root as usize] as usize, id);
-        let mut isl = pack(world, ns, bs, &mut packed, root);
-        pack_joints(world, &mut isl, &joints[id], &packed);
-        pack_crafts(world, &mut isl, &crafts[id], &packed);
-        islands.push(isl);
+        roots.push(root);
     }
-    if !fixed_beams.is_empty() {
-        fixed_nodes.sort_unstable();
-        fixed_nodes.dedup();
-        islands.push(pack(
-            world,
-            &fixed_nodes,
-            &fixed_beams,
-            &mut packed,
-            u32::MAX,
-        ));
+    fixed_nodes.sort_unstable();
+    fixed_nodes.dedup();
+    let total = count as usize + usize::from(!fixed_beams.is_empty());
+    // Each island is packed from the world and its own lists alone.
+    let pack_one = |id: usize| -> Island {
+        if id < count as usize {
+            let ns = &nodes[id];
+            let mut isl = pack(world, ns, &beams[id], roots[id]);
+            pack_joints(world, &mut isl, &joints[id], ns);
+            pack_crafts(world, &mut isl, &crafts[id], ns);
+            isl
+        } else {
+            pack(world, &fixed_nodes, &fixed_beams, u32::MAX)
+        }
+    };
+    let workers = workers.min(total);
+    if workers <= 1 {
+        return (0..total).map(pack_one).collect();
     }
-    islands
+    // Largest first (nodes plus beams), so the last island packed is a small one. Stored by id.
+    let size = |id: usize| if id < count as usize { nodes[id].len() + beams[id].len() } else { fixed_beams.len() };
+    let mut order: Vec<usize> = (0..total).collect();
+    order.sort_by_key(|&id| std::cmp::Reverse(size(id)));
+    let slots: Vec<Mutex<Option<Island>>> = (0..total).map(|_| Mutex::new(None)).collect();
+    let next = AtomicUsize::new(0);
+    pool.run(workers, &|| loop {
+        let k = next.fetch_add(1, Ordering::Relaxed);
+        let Some(&id) = order.get(k) else { break };
+        let isl = pack_one(id);
+        *slots[id].lock().expect("packing an island panicked") = Some(isl);
+    });
+    slots
+        .into_iter()
+        .map(|m| m.into_inner().expect("packing an island panicked").expect("every island is packed"))
+        .collect()
+}
+
+/// A world node's place in an island whose nodes are `nodes` (ascending), or `u32::MAX` if it is
+/// not there.
+fn local(nodes: &[u32], i: u32) -> u32 {
+    nodes.binary_search(&i).map_or(u32::MAX, |p| p as u32)
 }
 
 /// Copies the listed nodes and beams (both ascending), and the bodies the nodes ride
 /// (ascending slot), into one packed island.
-fn pack(world: &World, nodes: &[u32], beams: &[u32], packed: &mut [u32], root: u32) -> Island {
+fn pack(world: &World, nodes: &[u32], beams: &[u32], root: u32) -> Island {
     let mut island = Island {
         root,
         spin_form: world.spin_form,
@@ -374,7 +409,6 @@ fn pack(world: &World, nodes: &[u32], beams: &[u32], packed: &mut [u32], root: u
     }
     for &i in nodes {
         let u = i as usize;
-        packed[u] = island.node_world.len() as u32;
         island.node_world.push(i);
         island.pos.push(world.pos[u]);
         island.vel.push(world.vel[u]);
@@ -401,8 +435,8 @@ fn pack(world: &World, nodes: &[u32], beams: &[u32], packed: &mut [u32], root: u
     for &b in beams {
         let u = b as usize;
         island.beam_world.push(b);
-        island.beam_a.push(packed[world.beam_a[u] as usize]);
-        island.beam_b.push(packed[world.beam_b[u] as usize]);
+        island.beam_a.push(local(nodes, world.beam_a[u]));
+        island.beam_b.push(local(nodes, world.beam_b[u]));
         island.rest.push(world.rest[u]);
         island.rest0.push(world.rest0[u]);
         island.compliance.push(world.compliance[u]);
@@ -422,13 +456,13 @@ fn pack(world: &World, nodes: &[u32], beams: &[u32], packed: &mut [u32], root: u
 }
 
 /// Adds the listed joints (ascending) to a packed island, after its nodes.
-fn pack_joints(world: &World, island: &mut Island, joints: &[u32], packed: &[u32]) {
+fn pack_joints(world: &World, island: &mut Island, joints: &[u32], nodes: &[u32]) {
     for &j in joints {
         let u = j as usize;
         island.joint_world.push(j);
         island
             .joint_ends
-            .push(world.joint_nodes[u].map(|i| packed[i as usize]));
+            .push(world.joint_nodes[u].map(|i| local(nodes, i)));
         island.joint_spec.push(world.joint_spec(u));
         island.joint_angle.push(world.joint_angle[u]);
         island.joint_torque.push(0.0);
@@ -458,17 +492,12 @@ pub(crate) fn pair_nodes(world: &World, kind: u32, a: u32, b: u32) -> [u32; 4] {
 /// after its nodes, with its sides' parameters and the direction between its nearest points
 /// measured at the step's start, as the search measured them. Islands are joined on contact
 /// (8.6), so every listed pair's nodes are here; the check stays as a guard.
-fn pack_crafts(world: &World, island: &mut Island, pairs: &[usize], packed: &[u32]) {
+fn pack_crafts(world: &World, island: &mut Island, pairs: &[usize], nodes: &[u32]) {
     let (mu, recovery) = world.collide.contact_settings();
     island.craft_mu = mu;
     island.craft_recovery = recovery;
-    let here = |i: u32| {
-        i == NO_NODE || {
-            let p = packed[i as usize] as usize;
-            p < island.node_world.len() && island.node_world[p] == i
-        }
-    };
-    let pk = |i: u32| if i == NO_NODE { NO_NODE } else { packed[i as usize] };
+    let here = |i: u32| i == NO_NODE || nodes.binary_search(&i).is_ok();
+    let pk = |i: u32| if i == NO_NODE { NO_NODE } else { local(nodes, i) };
     for &p in pairs {
         let pair = world.collide.pairs[p];
         let ns = pair_nodes(world, pair.kind, pair.a, pair.b);

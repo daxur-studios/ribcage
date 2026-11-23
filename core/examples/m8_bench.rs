@@ -12,7 +12,9 @@
 //! Flags: `--threads N` (the world's thread count, default 1); `--collide` sends collide flags for
 //! every node and beam after the setup (B1: a craft with collision on; the recording's own hash then
 //! no longer applies); `--from S` averages only steps S and later (skips settling; default 0);
-//! `--steps N` stops after N steps; `--runs R`.
+//! `--steps N` stops after N steps; `--runs R`; `--profile` adds the mean time of each part of a
+//! step (`StepStats::profile`: forces, search, touch, island build, tasks with their sum and
+//! longest one, merge, the passes after it) for the fastest run.
 //!
 //! "contact ms" is the mean over the steps that listed at least one craft pair (B2's window).
 //!
@@ -88,7 +90,11 @@ struct Run {
     hash: u64,
     nodes: usize,
     beams: usize,
+    /// Mean milliseconds per step of each profile part, in `PARTS` order.
+    parts: [f64; 9],
 }
+
+const PARTS: [&str; 9] = ["forces", "search", "touch", "build", "tasks", "task sum", "task max", "merge", "after"];
 
 fn replay(lists: &[Vec<Command>], threads: u32, collide: bool, from: usize, limit: usize) -> Run {
     let mut world = World::new();
@@ -103,6 +109,7 @@ fn replay(lists: &[Vec<Command>], threads: u32, collide: bool, from: usize, limi
     let (mut ms, mut cms, mut max_ms, mut search) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
     let (mut islands, mut pairs, mut sub) = (0u64, 0u64, 0u64);
     let (mut n, mut nc) = (0usize, 0usize);
+    let mut parts = [0.0f64; 9];
     for (s, list) in lists[1..].iter().take(limit).enumerate() {
         apply_commands(&mut world, list, &mut results);
         let t = Instant::now();
@@ -116,6 +123,10 @@ fn replay(lists: &[Vec<Command>], threads: u32, collide: bool, from: usize, limi
             pairs += st.craft_pairs as u64;
             sub += st.max_substeps as u64;
             n += 1;
+            let p = st.profile;
+            for (acc, v) in parts.iter_mut().zip([p.forces, p.search, p.touch, p.build, p.tasks, p.task_sum, p.task_max, p.merge, p.after]) {
+                *acc += v as f64 / 1e6;
+            }
             if st.craft_pairs > 0 {
                 cms += e;
                 nc += 1;
@@ -135,6 +146,7 @@ fn replay(lists: &[Vec<Command>], threads: u32, collide: bool, from: usize, limi
         hash: state_hash(&world),
         nodes: world.node_count() as usize,
         beams: world.beam_count() as usize,
+        parts: parts.map(|v| v / d),
     }
 }
 
@@ -142,6 +154,7 @@ fn main() {
     let mut files: Vec<String> = Vec::new();
     let (mut threads, mut from, mut limit, mut runs) = (1u32, 0usize, usize::MAX, 3usize);
     let mut collide = false;
+    let mut profile = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut num = |what: &str| -> usize { args.next().and_then(|v| v.parse().ok()).unwrap_or_else(|| panic!("{what} needs a number")) };
@@ -151,6 +164,7 @@ fn main() {
             "--steps" => limit = num("--steps"),
             "--runs" => runs = num("--runs").max(1),
             "--collide" => collide = true,
+            "--profile" => profile = true,
             _ => files.push(a),
         }
     }
@@ -195,6 +209,10 @@ fn main() {
             format!("{runs}x ({:.0}%)", 100.0 * (worst / best.mean_ms - 1.0)),
             hash,
         );
+        if profile {
+            let line: Vec<String> = PARTS.iter().zip(best.parts).map(|(k, v)| format!("{k} {v:.3}")).collect();
+            println!("{:<22} profile ms: {}", "", line.join(", "));
+        }
         if best.contact_steps > 0 {
             println!("{:<22} contact window: {} of the steps timed list a craft pair", "", best.contact_steps);
         }
