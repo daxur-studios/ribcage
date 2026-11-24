@@ -104,7 +104,7 @@ Order: 9.0 → 9.1 → 9.2 → 9.3 → 9.4 → 9.5 → 9.6 → 9.7 → 9.8 → 9
   Done when: wreck pieces leave the simulation's draw and appear as debris with the same start.
   Demo: segment 2 of the milestone demo.
 
-- [ ] **9.6 Splash and dust triggers and their debug view.** Build with: Sonnet.
+- [x] **9.6 Splash and dust triggers and their debug view.** Build with: Sonnet.
   The trigger rules from "Ball water and dust" as pure functions of the frame input (a node crossing the water surface or ground fast enough; a wheel or skid on soft ground), a debug overlay of triggers and the raft's wake line.
   **Test:** the hopper's pod entering water at 68 m/s fires a splash at the entry point within a step of the crossing; the rover on mud and sand fires dust only on soft ground and rock fires none; a resting raft fires no splash; triggers are the same twice and on 1 and 8 threads.
   Done when: it is known, from reads alone, where and when water and ground are disturbed.
