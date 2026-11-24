@@ -27,7 +27,7 @@ Each milestone has a weight (its share of the whole) and a short list of checks.
 | 6 | Aerodynamics | 10 | 100% | done |
 | 7 | Ground and water | 10 | 100% | done |
 | 8 | Craft-against-craft collision and threads | 12 | 100% | done |
-| 9 | Visual layer | 8 | 100% | checks ticked; 9.9 and 9.10 (measure, demo) left |
+| 9 | Visual layer | 8 | 100% | checks ticked, layer measured (9.9); 9.10 (wrap, demo) left |
 | | **Overall** | **100** | **100%** | |
 
 ## Who plans and builds what

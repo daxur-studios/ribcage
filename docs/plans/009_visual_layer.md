@@ -122,7 +122,7 @@ Order: 9.0 → 9.1 → 9.2 → 9.3 → 9.4 → 9.5 → 9.6 → 9.7 → 9.8 → 9
   Done when: ground answers a craft, and rock stays clean.
   Demo: segment 4 of the milestone demo.
 
-- [ ] **9.9 Everything together, measured headless.** Build with: Sonnet.
+- [x] **9.9 Everything together, measured headless.** Build with: Sonnet.
   All effects on in the reference scenes (the hard landing, the plane and rocket, the raft entry, the rover on sand) in the headless harness with 4 pool workers, through the machine's test queue; the layer on versus off over every recording.
   **Test:** frame cost against the 2 ms budget, stated per scene with the CPU share at each start; zero change to the core's step time within noise; every recording's hash equal with the layer on and off; no page error.
   Done when: the layer meets its budget and the wall holds, on the same evidence.
@@ -151,7 +151,7 @@ Order: 9.0 → 9.1 → 9.2 → 9.3 → 9.4 → 9.5 → 9.6 → 9.7 → 9.8 → 9
 
 ## Open questions
 
-- [ ] Is 2 ms per frame the right budget for the whole layer, or do the effects need a per-effect line? Kept at 2 ms for the whole layer in 9.0 (the stub costs about 0.01 ms); re-judged in 9.9.
+- [x] Is 2 ms per frame the right budget for the whole layer, or do the effects need a per-effect line? Kept at 2 ms for the whole layer; re-judged in 9.9: measured 0.03 to 0.44 ms with every effect on, so 2 ms stands as one line for the whole layer, no per-effect lines (see the 9.9 record).
 - [ ] Does debris keep a vessel in the core forever (a cost for crowded wrecks, the B4 problem), or should a later pass let the core retire a hand-off piece? That would be a core change and break the wall; not for this milestone, but 9.5 measures how many pieces it leaves.
 - [ ] Which of WebGPU and WebGL 2 the debris and ball passes need as a minimum; checked in 9.5 and 9.7 under both, as 3.8 did for the skin.
 
