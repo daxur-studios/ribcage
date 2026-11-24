@@ -86,7 +86,7 @@ Order: 9.0 → 9.1 → 9.2 → 9.3 → 9.4 → 9.5 → 9.6 → 9.7 → 9.8 → 9
   Done when: a mesh opens exactly where its seam opened, by the numbers.
   Demo: skip.
 
-- [ ] **9.3 Particles over the gap.** Build with: Sonnet. Ticks "Meshes tear along seams when the seam beams break, with particles covering the gap."
+- [x] **9.3 Particles over the gap.** Build with: Sonnet. Ticks "Meshes tear along seams when the seam beams break, with particles covering the gap."
   A bounded particle pool (CPU twin and TSL) spawned along an opened seam's line for 90 steps, seeded by step and seam id; debug tool shows spawn lines and particle counts.
   **Test:** on the hard landing and the plane's snapped wing, a seam's open step starts its spawn within one step, the count is bounded by the pool, the particles' bounding box covers the seam's gap line at the open step (the gap is never seen bare), the CPU twin and the shader agree, the same recording gives the same particles twice, and the hash is unchanged with the layer on.
   Done when: tearing is seen with the gap covered, and the numbers say so.

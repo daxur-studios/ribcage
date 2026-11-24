@@ -8,6 +8,7 @@
 import {
   AmbientLight,
   BufferAttribute,
+  BoxGeometry,
   BufferGeometry,
   Color,
   CylinderGeometry,
@@ -16,11 +17,13 @@ import {
   DynamicDrawUsage,
   FloatType,
   HemisphereLight,
+  InstancedBufferAttribute,
   InstancedMesh,
   LineBasicMaterial,
   LineSegments,
   Matrix4,
   Mesh,
+  MeshBasicNodeMaterial,
   MeshStandardMaterial,
   MeshStandardNodeMaterial,
   NearestFilter,
@@ -35,10 +38,11 @@ import {
   WebGPURenderer,
 } from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { attribute, cos, cross, float, Fn, int, ivec2, positionLocal, sin, sqrt, textureLoad, transformNormalToView, uniform, varyingProperty, vec3 } from 'three/tsl';
+import { attribute, cos, cross, float, Fn, int, ivec2, positionLocal, select, sin, sqrt, textureLoad, transformNormalToView, uniform, varyingProperty, vec3 } from 'three/tsl';
 import { ITERATIONS, MAX_WAVES } from '../src/water.ts';
 import type { PackedSea } from '../src/water-f32.ts';
 import type { PanelSet } from '../src/panels3d.ts';
+import { HALF_G, PARTICLE_LIFE, type GapParticles } from '../src/effects/gap-particles.ts';
 import { BEAM_ALIVE, BEAM_BROKEN, BEAM_YIELDED } from '../src/core.ts';
 import { newPlacement, placeBeam, terrainTriangles } from '../src/render3d.ts';
 import { NODE_TEXTURE_WIDTH, nodeTextureRows, packNodeTexture, skinAttributes } from '../src/skin.ts';
@@ -142,6 +146,47 @@ export class Stage {
     this.camera.position.set(...from);
     this.controls.target.set(...to);
     this.controls.update();
+  }
+
+  /** The tear particles (plan 009, 9.3): one instance per pool slot, placed by the closed form of `particleAt`. */
+  gapMesh: InstancedMesh | null = null;
+  #gapStep = uniform(0);
+
+  /**
+   * The TSL version of `particleAt` (`particleAtF32` is its CPU copy, step for step): a particle is
+   * `p0 + a (v0 + a h)` with `a` its age in seconds, and is hidden before birth and after its life.
+   * The only per-frame input is the core's step number.
+   */
+  makeGapParticles(pool: number): void {
+    this.#dispose(this.gapMesh);
+    const g = new BoxGeometry(1, 1, 1);
+    g.setAttribute('gapP0', new InstancedBufferAttribute(new Float32Array(pool * 3), 3));
+    g.setAttribute('gapV0', new InstancedBufferAttribute(new Float32Array(pool * 3), 3));
+    g.setAttribute('gapBorn', new InstancedBufferAttribute(new Float32Array(pool).fill(-1e9), 1));
+    const m = new MeshBasicNodeMaterial({ color: 0xffd9a0 });
+    m.positionNode = Fn(() => {
+      const age = this.#gapStep.sub(attribute('gapBorn', 'float')).div(60);
+      const live = age.greaterThanEqual(0).and(age.lessThan(PARTICLE_LIFE / 60));
+      const at = attribute('gapP0', 'vec3').add(age.mul(attribute('gapV0', 'vec3').add(age.mul(vec3(0, HALF_G, 0)))));
+      return positionLocal.mul(select(live, float(0.12), float(0))).add(at);
+    })();
+    const mesh = new InstancedMesh(g, m, pool);
+    mesh.frustumCulled = false;
+    this.gapMesh = mesh;
+    this.scene.add(mesh);
+  }
+
+  /** Uploads the pool's spawn records and sets the step the shader ages them against. */
+  drawGapParticles(fx: GapParticles, step: number): void {
+    const mesh = this.gapMesh;
+    if (!mesh) return;
+    const a = mesh.geometry;
+    (a.getAttribute('gapP0') as BufferAttribute).array.set(fx.p0);
+    (a.getAttribute('gapV0') as BufferAttribute).array.set(fx.v0);
+    const born = (a.getAttribute('gapBorn') as BufferAttribute).array as Float32Array;
+    for (let i = 0; i < fx.pool; i++) born[i] = fx.seam[i]! < 0 ? -1e9 : fx.born[i]!;
+    for (const n of ['gapP0', 'gapV0', 'gapBorn']) (a.getAttribute(n) as BufferAttribute).needsUpdate = true;
+    this.#gapStep.value = step;
   }
 
   #dispose(m: Mesh | null): void {

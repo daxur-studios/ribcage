@@ -8,3 +8,5 @@ export type { OpenSeam, Seam, SeamDebugRow, SeamSegments, SeamTable } from './se
 export { buildSeamTable, SeamTracker, seamColour, seamDebugLines, seamDebugRows } from './seams.ts';
 export { SIDE_CHILD, SIDE_NONE, SIDE_PARENT, TearEffect, TearMesh } from './tear.ts';
 export type { TearSource } from './tear.ts';
+export type { GapDebug, GapDebugRow, GapOptions } from './gap-particles.ts';
+export { GapParticles, PARTICLE_LIFE, particleAt, particleAtF32, POOL, SPAWN_STEPS } from './gap-particles.ts';
