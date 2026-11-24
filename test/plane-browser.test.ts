@@ -102,5 +102,10 @@ test("the page's hard pull ends on the wing-snap hash with the wing a vessel of 
   assert.equal(m![1], "0x645739d6c2a83d17", "the page's hard pull is not the committed one");
   assert.equal(m![1], await nodeHash("pull", PULL_STEPS));
   assert.match(dom, /\d+ vessels/);
+  // The visual layer runs on this page by default (the hash above is with it on); its mean cost is on the status line.
+  const fx = /effects ([\d.]+) ms\/frame \((\d+) frames\)/.exec(dom);
+  assert.ok(fx, "the status line shows the effects' cost");
+  console.log(`  page effects: ${fx![1]} ms per frame over ${fx![2]} frames (headless, software GL)`);
+  assert.ok(Number(fx![1]) < 2, `the layer took ${fx![1]} ms per frame`);
   assert.match(dom, /data-errors="0"/);
 });

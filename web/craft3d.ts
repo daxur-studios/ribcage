@@ -16,7 +16,7 @@ import { CommandBatch } from '../src/commands.ts';
 import { atSurface, SEA } from '../src/water-scenes.ts';
 import { packSea } from '../src/water-f32.ts';
 import { COLLIDE_KINDS, COLLIDE_RUN, concatBytes, contactLines, dropSpot, type CollideKind, type ContactLines } from '../src/collision-page.ts';
-import { Core, EVENT_BREAK, EVENT_YIELD, type AeroView, type BodyView, type CraftPairView, type SegmentView, type SleepView, type VesselProps, type VesselView } from '../src/core.ts';
+import { Core, EVENT_BREAK, EVENT_YIELD, type AeroView, type BodyView, type CoreEvent, type CraftPairView, type SegmentView, type SleepView, type VesselProps, type VesselView } from '../src/core.ts';
 import {
   CIRCUIT_STEPS,
   craftCentre,
@@ -61,6 +61,7 @@ import { startPageSim } from '../src/sim-page.ts';
 import { WorldView, type ViewData } from '../src/world-view.ts';
 import { createBuilder } from './assemble3d.ts';
 import { Stage } from './stage3d.ts';
+import { FxRig } from '../src/fx-rig.ts';
 
 let MAX_STEPS_PER_FRAME = 8;
 /** The rover on mud runs its settle, drive and rest (`runRover`), then stops. */
@@ -97,6 +98,8 @@ const collideBtns = new Map<CollideKind, HTMLButtonElement>(COLLIDE_KINDS.map((k
 const dropTankBtn = $<HTMLButtonElement>('drop-tank');
 const contactsBox = $<HTMLInputElement>('contacts');
 const arrowsBox = $<HTMLInputElement>('arrows');
+const fxBox = $<HTMLInputElement>('fx');
+const fxDebugBox = $<HTMLInputElement>('fxdebug');
 const sleepBox = $<HTMLInputElement>('sleep');
 const stateBox = $<HTMLInputElement>('state');
 const stateLegend = $('state-legend');
@@ -206,6 +209,10 @@ interface Run {
   dropAsk: { x: number; bottom: number; z: number } | null;
   /** Tanks dropped by the player so far. */
   dropped: number;
+  /** The visual layer (plan 009) for this run, or null (fx box off at the start, or not the plane scene). */
+  fx: FxRig | null;
+  /** Mass, momentum and spin per vessel id as of the last frame (the plane scenes read it). */
+  props: VesselProps[] | undefined;
 }
 
 const stage = new Stage(canvas, new URLSearchParams(location.search).get('webgl') === '1');
@@ -255,6 +262,7 @@ function showBuild(text: string | null, keepView: boolean): string | null {
     startGen++;
     stopRun();
     stage.clearCraft();
+    stage.clearFx();
     message = 'Nothing built yet: add a part.';
     return null;
   }
@@ -293,6 +301,49 @@ function sameHeights(a: Float64Array, b: Float64Array): boolean {
   return true;
 }
 
+/**
+ * The visual layer for a plane run (plan 009 page wiring): effects built from the run's own reads, the panel mesh
+ * made again cut at every seam, and the effect meshes made on the stage. Null with the box off or off the plane scene.
+ */
+async function buildFx(r: Run): Promise<FxRig | null> {
+  if (!fxBox.checked || !r.scenario.plane || !r.vessels) return null;
+  const seg = r.seg ?? ((await r.sim.reads([['segments']]))[0] as SegmentView);
+  const th = r.craft.thrusters;
+  const rig = new FxRig(
+    { panels: craftPanels(r.craft), beamEnds: Uint32Array.from(r.snap.beams.ends), segments: seg, engines: th.map((t) => ({ nodes: [t.tail, t.head] })), groups: [] },
+    { water: r.scenario.sea, groundRow: r.scenario.ground ? GROUND_ROW[r.scenario.ground.name] ?? 0 : -1 },
+  );
+  stage.makePanels(rig.cutPanels, r.nodeCount);
+  stage.applyLayers();
+  stage.makeGapParticles(rig.gap.pool);
+  stage.makeDebris(rig.debris.pool);
+  stage.makeBalls(rig.balls.pool);
+  stage.makeDust(rig.dust.pool);
+  return rig;
+}
+
+/** Material rows the effects read: 0 rock, 1 sand, 2 mud, 3 snow. */
+const GROUND_ROW: Record<string, number> = { rock: 0, sand: 1, mud: 2, snow: 3 };
+
+/** Gives the layer this page frame's reads. The events are all those of the frame's steps. */
+function feedFx(r: Run, events: readonly CoreEvent[]): void {
+  if (!r.fx || !r.vessels) return;
+  r.fx.feed({ step: r.step, positions: r.pos, events, vessels: r.vessels, props: r.props, grid: r.grid });
+}
+
+function drawFx(r: Run): void {
+  const fx = r.fx;
+  if (!fx) return;
+  const step = fx.lastStep;
+  const a = fx.tearAttributes();
+  if (a) stage.rebindPanels(a);
+  stage.drawGapParticles(fx.gap, step);
+  stage.drawDebris(fx.debris, step);
+  stage.drawBalls(fx.balls, step);
+  stage.drawDust(fx.dust, step);
+  stage.drawFxDebug(fxDebugBox.checked ? fx.debugLines(r.pos) : null);
+}
+
 function drawRun(r: Run): void {
   let positions = r.snap.positions;
   if (r.playing && r.alpha < 1) {
@@ -308,6 +359,7 @@ function drawRun(r: Run): void {
   } else if (r.scenario.collide && contactsBox.checked && r.lines) stage.drawArrows(r.lines);
   else stage.drawArrows(null);
   stage.drawPanels(positions);
+  drawFx(r);
   if (r.scenario.ground) {
     const g = r.grid;
     if (g && (r.gridSeen === null || !sameHeights(g.heights, r.gridSeen))) {
@@ -389,6 +441,7 @@ function absorb(r: Run, keys: string[], vals: unknown[]): void {
         break;
       case 'props':
         d.props = v as VesselProps[];
+        r.props = d.props;
         break;
       case 'aero':
         r.aero = v as AeroView;
@@ -584,11 +637,16 @@ async function openRun(kind: ScenarioKind, scenario: Scenario, recorder: ListRec
       lines: null,
       dropAsk: null,
       dropped: 0,
+      fx: null,
+      props: undefined,
     };
     const { specs, keys } = wants(r);
     const vals = await sim.reads(specs);
     if (g !== startGen) return false;
     absorb(r, keys, vals);
+    stage.clearFx();
+    r.fx = await buildFx(r);
+    if (g !== startGen) return false;
     run = r;
     message = '';
     drawRun(r);
@@ -740,6 +798,7 @@ async function sendFrame(r: Run, k: number): Promise<void> {
   r.prev = blend ? (res.before![0] as Snapshot).positions : r.snap.positions;
   r.before = blend ? (res.before![1] as Float64Array).slice() : r.pos;
   absorb(r, keys, res.after!);
+  feedFx(r, res.events);
   r.read = readout(r.craft, r.field, r.pos, r.before, STEP_SECONDS, r.broken);
   if (r.read.altitude > AIRBORNE_CLEARANCE) r.airborne = true;
   if (r.airborne && r.touchStep < 0 && clearance(r.craft, r.pos, r.field) < TOUCH_CLEARANCE) r.touchStep = r.step;
@@ -984,6 +1043,7 @@ function updateText(): void {
     `<b>${state}</b> · ${p ? 'replay' : what} · step ${run.step}${of} (${(run.step * STEP_SECONDS).toFixed(2)} s)${planeLine}${waterLine} · ${run.substeps} substeps · ` +
     (run.coreSteps > 0 ? `core ${(run.coreMs / run.coreSteps).toFixed(2)} ms/step (worst ${run.coreMsMax.toFixed(2)}) · ` : '') +
     stateText(run) +
+    (run.fx && run.fx.frames > 0 ? `effects ${(run.fx.ms / run.fx.frames).toFixed(3)} ms/frame (${run.fx.frames} frames) · ` : '') +
     `${run.nodeCount} nodes, ${run.beamCount} beams · hash ${hex(run.hash)} · ${rendererName} · ${simWhere}${check}` +
     (message ? `\n${message}` : '');
 }
@@ -1102,6 +1162,8 @@ async function main(): Promise<void> {
   if (params.get('sleep') === '0') sleepBox.checked = false;
   if (params.get('view') === 'state') stateBox.checked = true;
   if (params.get('arrows') === '1') arrowsBox.checked = true;
+  if (params.get('fx') === '0') fxBox.checked = false;
+  if (params.get('fxdebug') === '1') fxDebugBox.checked = true;
   if (params.get('contacts') === '1') contactsBox.checked = true;
   syncLegend();
   const speedParam = Number(params.get('drop'));
@@ -1148,6 +1210,7 @@ async function main(): Promise<void> {
     cursor = { x: e.clientX - rect.left, y: e.clientY - rect.top };
   });
   arrowsBox.addEventListener('change', () => run && void refresh(run));
+  fxDebugBox.addEventListener('change', () => run && drawRun(run));
   sleepBox.addEventListener('change', () => {
     if (run && run.player === null) run.sleepAsk = sleepBox.checked;
   });
