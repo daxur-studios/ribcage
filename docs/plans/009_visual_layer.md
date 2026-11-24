@@ -98,7 +98,7 @@ Order: 9.0 → 9.1 → 9.2 → 9.3 → 9.4 → 9.5 → 9.6 → 9.7 → 9.8 → 9
   Done when: which pieces become debris is decided and visible.
   Demo: skip.
 
-- [ ] **9.5 Small wreckage becomes GPU debris.** Build with: Sonnet. Ticks "Small wreckage becomes GPU debris."
+- [x] **9.5 Small wreckage becomes GPU debris.** Build with: Sonnet. Ticks "Small wreckage becomes GPU debris."
   Instanced debris from the pool, starting from the piece's mass, centre and velocity at hand-off, moving by ballistic rules and resting on the ground, with the mesh of the piece no longer read after the hand-off.
   **Test:** on the plane into the tall rocket and the hopper on the rover, the number of simulated nodes the page reads falls by the pieces' node count at the hand-off; debris starts within a node radius of the piece's centre and at its velocity; the pool stays bounded under 10,000 spawn attempts and recycles oldest first; the CPU twin and the shader agree; layer on gives the recorded hashes; headless cost per frame is stated against the budget.
   Done when: wreck pieces leave the simulation's draw and appear as debris with the same start.

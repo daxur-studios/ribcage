@@ -42,6 +42,7 @@ import { attribute, cos, cross, float, Fn, int, ivec2, positionLocal, select, si
 import { ITERATIONS, MAX_WAVES } from '../src/water.ts';
 import type { PackedSea } from '../src/water-f32.ts';
 import type { PanelSet } from '../src/panels3d.ts';
+import { GRAVITY_HALF, type DebrisEffect } from '../src/effects/debris.ts';
 import { HALF_G, PARTICLE_LIFE, type GapParticles } from '../src/effects/gap-particles.ts';
 import { BEAM_ALIVE, BEAM_BROKEN, BEAM_YIELDED } from '../src/core.ts';
 import { newPlacement, placeBeam, terrainTriangles } from '../src/render3d.ts';
@@ -187,6 +188,49 @@ export class Stage {
     for (let i = 0; i < fx.pool; i++) born[i] = fx.seam[i]! < 0 ? -1e9 : fx.born[i]!;
     for (const n of ['gapP0', 'gapV0', 'gapBorn']) (a.getAttribute(n) as BufferAttribute).needsUpdate = true;
     this.#gapStep.value = step;
+  }
+
+  /** The debris (plan 009, 9.5): one instance per pool slot, placed by the closed form of debrisAt. */
+  debrisMesh: InstancedMesh | null = null;
+  #debrisStep = uniform(0);
+
+  /** The TSL version of debrisAt (debrisAtF32 is its CPU copy): p0 + a (v0 + a h) with the age held at the landing age; hidden before birth. */
+  makeDebris(pool: number): void {
+    this.#dispose(this.debrisMesh);
+    const g = new BoxGeometry(1, 1, 1);
+    g.setAttribute('debP0', new InstancedBufferAttribute(new Float32Array(pool * 3), 3));
+    g.setAttribute('debV0', new InstancedBufferAttribute(new Float32Array(pool * 3), 3));
+    g.setAttribute('debBorn', new InstancedBufferAttribute(new Float32Array(pool).fill(-1e9), 1));
+    g.setAttribute('debLand', new InstancedBufferAttribute(new Float32Array(pool).fill(1e9), 1));
+    const m = new MeshBasicNodeMaterial({ color: 0xb8b0a4 });
+    m.positionNode = Fn(() => {
+      const age = this.#debrisStep.sub(attribute('debBorn', 'float')).div(60);
+      const live = age.greaterThanEqual(0);
+      const a = age.min(attribute('debLand', 'float')).max(0);
+      const at = attribute('debP0', 'vec3').add(a.mul(attribute('debV0', 'vec3').add(a.mul(vec3(0, GRAVITY_HALF, 0)))));
+      return positionLocal.mul(select(live, float(0.2), float(0))).add(at);
+    })();
+    const mesh = new InstancedMesh(g, m, pool);
+    mesh.frustumCulled = false;
+    this.debrisMesh = mesh;
+    this.scene.add(mesh);
+  }
+
+  /** Uploads the pool's hand-off records and sets the step the shader ages them against. */
+  drawDebris(fx: DebrisEffect, step: number): void {
+    const mesh = this.debrisMesh;
+    if (!mesh) return;
+    const a = mesh.geometry;
+    (a.getAttribute('debP0') as BufferAttribute).array.set(fx.p0);
+    (a.getAttribute('debV0') as BufferAttribute).array.set(fx.v0);
+    const born = (a.getAttribute('debBorn') as BufferAttribute).array as Float32Array;
+    const land = (a.getAttribute('debLand') as BufferAttribute).array as Float32Array;
+    for (let i = 0; i < fx.pool; i++) {
+      born[i] = fx.vessel[i]! < 0 ? -1e9 : fx.born[i]!;
+      land[i] = fx.landAge[i]!;
+    }
+    for (const n of ['debP0', 'debV0', 'debBorn', 'debLand']) (a.getAttribute(n) as BufferAttribute).needsUpdate = true;
+    this.#debrisStep.value = step;
   }
 
   #dispose(m: Mesh | null): void {
