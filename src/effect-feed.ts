@@ -5,10 +5,39 @@
  * Value: tests and pages feed the layer the same way, so what is tested headlessly is what the page does.
  */
 
-import { frameInput, type FrameInput } from './effects/frame-input.ts';
+import { frameInput, type FrameInput, type GroundReads } from './effects/frame-input.ts';
+import type { VesselProps } from './core.ts';
+import { DEFORM_GRID_CELL } from './commands.ts';
+import { packSea } from './water-f32.ts';
+import type { Water } from './water.ts';
 import type { World } from './world.ts';
 
+/** Mass, momentum and spin per vessel id (read calls only; 9.4). */
+function readVesselProps(world: World): VesselProps[] {
+  const out: VesselProps[] = [];
+  for (let v = 0, n = world.vessels().ids; v < n; v++) out.push(world.vesselProps(v));
+  return out;
+}
+
+/** What the page knows beyond the world: the sea's TypeScript mirror and which ground is soft (9.6). */
+export interface FeedExtras {
+  water?: Water;
+  soft?: (x: number, z: number) => boolean;
+}
+
 /** The frame input after the world's last step. Read calls only. */
-export function readFrameInput(world: World): FrameInput {
-  return frameInput(Number(world.stepCount), world.positions(), world.events(), world.vessels(), world.craftPairs());
+export function readFrameInput(world: World, extras?: FeedExtras): FrameInput {
+  return frameInput(Number(world.stepCount), world.positions(), world.events(), world.vessels(), world.craftPairs(), readVesselProps(world), readGround(world, extras));
+}
+
+/** The sea and the deform grid (copies) and the soft-ground read, for the 9.6 triggers. Read calls only. */
+function readGround(world: World, extras?: FeedExtras): GroundReads | undefined {
+  if (!extras) return undefined;
+  const out: GroundReads = {};
+  const step = Number(world.stepCount);
+  if (extras.water?.ever) out.sea = packSea(extras.water, step);
+  const grid = world.deformGrid();
+  if (grid) out.deform = { x0: grid.x0, z0: grid.z0, cell: DEFORM_GRID_CELL, heights: grid.heights };
+  if (extras.soft) out.soft = extras.soft;
+  return out;
 }

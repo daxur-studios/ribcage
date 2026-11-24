@@ -92,7 +92,7 @@ Order: 9.0 → 9.1 → 9.2 → 9.3 → 9.4 → 9.5 → 9.6 → 9.7 → 9.8 → 9
   Done when: tearing is seen with the gap covered, and the numbers say so.
   Demo: segment 1 of the milestone demo (the hard landing and the wing, slowed).
 
-- [ ] **9.4 Debris selection and its debug view.** Build with: Sonnet.
+- [x] **9.4 Debris selection and its debug view.** Build with: Sonnet.
   The rule from "Debris" as a pure function of vessel props and island contact; a debug overlay marking pieces chosen, and a count per step.
   **Test:** on the collision scenes the chosen set is what the rule says by hand; a large vessel never qualifies; a piece touching a large craft does not qualify until it separates; a hand-off is one-way (a piece does not return); the rule is equal run twice.
   Done when: which pieces become debris is decided and visible.

@@ -10,3 +10,8 @@ export { SIDE_CHILD, SIDE_NONE, SIDE_PARENT, TearEffect, TearMesh } from './tear
 export type { TearSource } from './tear.ts';
 export type { GapDebug, GapDebugRow, GapOptions } from './gap-particles.ts';
 export { GapParticles, PARTICLE_LIFE, particleAt, particleAtF32, POOL, SPAWN_STEPS } from './gap-particles.ts';
+export { DebrisSelect, isSmall, leftScene, qualifying, MAX_NODES, MAX_MASS, SETTLE_SPEED, SETTLE_STEPS, TOUCH_GAP } from './debris-select.ts';
+export type { DebrisDebug, DebrisDebugRow } from './debris-select.ts';
+export type { DeformRead, GroundReads } from './frame-input.ts';
+export type { ContactGroup, Trigger, TriggerDebug, TriggerKind, TriggerOptions, WakePoint } from './triggers.ts';
+export { CONTACT_REACH, DUST_SPEED, groundHeight, IMPACT_BAND, IMPACT_SPEED, SPLASH_SPEED, surfaceHeight, TriggerTracker, triggersBetween, wakeLine, WAKE_BAND, WAKE_SECONDS, WAKE_SPEED } from './triggers.ts';

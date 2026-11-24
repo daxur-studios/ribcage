@@ -7,7 +7,8 @@
  * Later phases add reads here (the deform grid, the water function) only as read-only copies.
  */
 
-import type { CoreEvent, CraftPairView, VesselView } from '../core.ts';
+import type { PackedSea } from '../water-f32.ts';
+import type { CoreEvent, CraftPairView, VesselProps, VesselView } from '../core.ts';
 
 /** What one frame shows: the core's step number and the page's reads after that step. */
 export interface FrameInput {
@@ -21,9 +22,32 @@ export interface FrameInput {
   readonly vessels: Readonly<VesselView>;
   /** The craft pairs of the step: where two craft are pressed (kind, a, b, gap, nearest points). */
   readonly pairs: Readonly<CraftPairView>;
+  /** Mass, momentum and spin per vessel id, index = id (plan 009, 9.4). Absent when a feed does not read it. */
+  readonly props?: readonly Readonly<VesselProps>[];
+  /** The water surface for this step, the page's 32-bit copy (9.6). Absent with no water. */
+  readonly sea?: Readonly<PackedSea>;
+  /** The deform grid's corner, cell and heights, a copy (9.6). Absent with none. */
+  readonly deform?: Readonly<DeformRead>;
+  /** Which ground is soft at (x, z): a read the page supplies, never rock (9.6). */
+  readonly soft?: (x: number, z: number) => boolean;
+}
+
+/** The deform grid as the page reads it (9.6). */
+export interface DeformRead {
+  readonly x0: number;
+  readonly z0: number;
+  readonly cell: number;
+  readonly heights: Readonly<Float64Array>;
+}
+
+/** The ground and water reads of a frame (9.6). */
+export interface GroundReads {
+  sea?: PackedSea;
+  deform?: DeformRead;
+  soft?: (x: number, z: number) => boolean;
 }
 
 /** Builds a frame input from the page's reads. The caller hands over copies; the result is frozen. */
-export function frameInput(step: number, positions: Float64Array, events: readonly CoreEvent[], vessels: VesselView, pairs: CraftPairView): FrameInput {
-  return Object.freeze({ step, positions, events: Object.freeze(events.map((e) => Object.freeze({ ...e }))), vessels: Object.freeze(vessels), pairs: Object.freeze(pairs) });
+export function frameInput(step: number, positions: Float64Array, events: readonly CoreEvent[], vessels: VesselView, pairs: CraftPairView, props?: readonly VesselProps[], ground?: GroundReads): FrameInput {
+  return Object.freeze({ step, positions, events: Object.freeze(events.map((e) => Object.freeze({ ...e }))), vessels: Object.freeze(vessels), pairs: Object.freeze(pairs), ...(props ? { props: Object.freeze(props.map((p) => Object.freeze({ ...p }))) } : {}), ...(ground ?? {}) });
 }
