@@ -110,7 +110,7 @@ Order: 9.0 → 9.1 → 9.2 → 9.3 → 9.4 → 9.5 → 9.6 → 9.7 → 9.8 → 9
   Done when: it is known, from reads alone, where and when water and ground are disturbed.
   Demo: skip.
 
-- [ ] **9.7 Ball-water splashes and wakes.** Build with: Sonnet; Opus if the ball update cannot stay one-way and bounded.
+- [x] **9.7 Ball-water splashes and wakes.** Build with: Sonnet; Opus if the ball update cannot stay one-way and bounded.
   Balls on the CPU twin first, then the GPU: pushed by node motion near the surface, returned to the water function by their own spring, never read by the core.
   **Test:** a splash's ball count and the height it reaches grow with entry speed (monotonic over 10, 30 and 68 m/s); a wake behind the raft lies along its track; the balls never exceed the pool; the twin and the shader agree; hashes unchanged with the layer on; headless cost per frame.
   Done when: water answers a craft, visibly and measurably, and the craft cannot feel it.

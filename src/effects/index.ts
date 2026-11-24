@@ -17,3 +17,5 @@ export type { ContactGroup, Trigger, TriggerDebug, TriggerKind, TriggerOptions, 
 export { CONTACT_REACH, DUST_SPEED, groundHeight, IMPACT_BAND, IMPACT_SPEED, SPLASH_SPEED, surfaceHeight, TriggerTracker, triggersBetween, wakeLine, WAKE_BAND, WAKE_SECONDS, WAKE_SPEED } from './triggers.ts';
 export type { DebrisPieceRow, DebrisViewDebug } from './debris.ts';
 export { CHUNKS_PER_PIECE, DebrisEffect, debrisAt, debrisAtF32, drawnNodeCount, GRAVITY_HALF, landingAge, NODE_RADIUS, POOL as DEBRIS_POOL, REST_HEIGHT } from './debris.ts';
+export type { Ball, WaterBallsDebug } from './water-balls.ts';
+export { ballAt, ballAtF32, WaterBalls, POOL as BALL_POOL } from './water-balls.ts';

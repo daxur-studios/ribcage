@@ -38,11 +38,12 @@ import {
   WebGPURenderer,
 } from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { attribute, cos, cross, float, Fn, int, ivec2, positionLocal, select, sin, sqrt, textureLoad, transformNormalToView, uniform, varyingProperty, vec3 } from 'three/tsl';
+import { attribute, cos, cross, exp, float, Fn, int, ivec2, positionLocal, select, sin, sqrt, textureLoad, transformNormalToView, uniform, varyingProperty, vec3 } from 'three/tsl';
 import { ITERATIONS, MAX_WAVES } from '../src/water.ts';
 import type { PackedSea } from '../src/water-f32.ts';
 import type { PanelSet } from '../src/panels3d.ts';
 import { GRAVITY_HALF, type DebrisEffect } from '../src/effects/debris.ts';
+import { BOB_DAMP, BOB_RATE, GRAVITY_HALF as BALL_GRAVITY_HALF, type WaterBalls } from '../src/effects/water-balls.ts';
 import { HALF_G, PARTICLE_LIFE, type GapParticles } from '../src/effects/gap-particles.ts';
 import { BEAM_ALIVE, BEAM_BROKEN, BEAM_YIELDED } from '../src/core.ts';
 import { newPlacement, placeBeam, terrainTriangles } from '../src/render3d.ts';
@@ -231,6 +232,57 @@ export class Stage {
     }
     for (const n of ['debP0', 'debV0', 'debBorn', 'debLand']) (a.getAttribute(n) as BufferAttribute).needsUpdate = true;
     this.#debrisStep.value = step;
+  }
+
+  /** The water balls (plan 009, 9.7): one instance per pool slot, placed by the closed form of ballAt. */
+  ballMesh: InstancedMesh | null = null;
+  #ballStep = uniform(0);
+
+  /** The TSL version of ballAt (ballAtF32 is its CPU copy): flight to the landing age, then a damped bob; hidden outside its life. */
+  makeBalls(pool: number): void {
+    this.#dispose(this.ballMesh);
+    const g = new SphereGeometry(1, 8, 6);
+    g.setAttribute('balP0', new InstancedBufferAttribute(new Float32Array(pool * 3), 3));
+    g.setAttribute('balV0', new InstancedBufferAttribute(new Float32Array(pool * 3), 3));
+    g.setAttribute('balBorn', new InstancedBufferAttribute(new Float32Array(pool).fill(-1e9), 1));
+    // x: seconds to landing, y: seconds to end, z: bob amplitude.
+    g.setAttribute('balLife', new InstancedBufferAttribute(new Float32Array(pool * 3), 3));
+    const m = new MeshBasicNodeMaterial({ color: 0xcfe8f4 });
+    m.positionNode = Fn(() => {
+      const age = this.#ballStep.sub(attribute('balBorn', 'float')).div(60);
+      const life = attribute('balLife', 'vec3');
+      const live = age.greaterThanEqual(0).and(age.lessThan(life.y));
+      const a = age.min(life.x);
+      const t = age.sub(life.x).max(0);
+      const v0 = attribute('balV0', 'vec3');
+      const flight = vec3(v0.x.mul(a), a.mul(v0.y.add(a.mul(BALL_GRAVITY_HALF))), v0.z.mul(a));
+      const bob = select(t.greaterThan(0), life.z.mul(exp(t.mul(-BOB_DAMP)).mul(cos(t.mul(BOB_RATE)))), float(0));
+      const at = attribute('balP0', 'vec3').add(flight).add(vec3(0, bob, 0));
+      return positionLocal.mul(select(live, float(0.12), float(0))).add(at);
+    })();
+    const mesh = new InstancedMesh(g, m, pool);
+    mesh.frustumCulled = false;
+    this.ballMesh = mesh;
+    this.scene.add(mesh);
+  }
+
+  /** Uploads the pool's spawn records and sets the step the shader ages them against. */
+  drawBalls(fx: WaterBalls, step: number): void {
+    const mesh = this.ballMesh;
+    if (!mesh) return;
+    const a = mesh.geometry;
+    (a.getAttribute('balP0') as BufferAttribute).array.set(fx.p0);
+    (a.getAttribute('balV0') as BufferAttribute).array.set(fx.v0);
+    const born = (a.getAttribute('balBorn') as BufferAttribute).array as Float32Array;
+    const life = (a.getAttribute('balLife') as BufferAttribute).array as Float32Array;
+    for (let i = 0; i < fx.pool; i++) {
+      born[i] = fx.kind[i] === 0 ? -1e9 : fx.born[i]!;
+      life[3 * i] = fx.land[i]!;
+      life[3 * i + 1] = fx.end[i]!;
+      life[3 * i + 2] = fx.amp[i]!;
+    }
+    for (const n of ['balP0', 'balV0', 'balBorn', 'balLife']) (a.getAttribute(n) as BufferAttribute).needsUpdate = true;
+    this.#ballStep.value = step;
   }
 
   #dispose(m: Mesh | null): void {
