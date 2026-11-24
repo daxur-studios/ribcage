@@ -66,7 +66,7 @@ Numbers marked **[assumption]** were chosen for performant, semi-realistic and d
 
 Each phase ends with passing tests (`cargo test --release`, `pnpm test`, `pnpm typecheck`), every golden replaying to its hash with the layer off and on, ticks the matching roadmap check if it proves one, and logs a dated section in the record. "Build with" is the model for the session; mechanical follow-ups go to Haiku. The headless tests and the debug tool come first in each effect.
 
-Order: 9.0 → 9.1 → 9.2 → 9.3 → 9.4 → 9.5 → 9.6 → 9.7 → 9.8 → 9.9 → 9.10.
+Order: 9.0 → 9.1 → 9.2 → 9.3 → 9.4 → 9.5 → 9.6 → 9.7 → 9.8 → 9.9 → 9.10, then 9.11 (a follow-up found at the wrap).
 
 - [x] **9.0 The visual-only wall and the headless harness.** Build with: Sonnet.
   `src/effects/` with a frame input type (positions, events, vessels, pairs, step number) and nothing else; the layer-off versus layer-on hash test over every committed recording; the static import scan; the headless frame-cost harness (the thread test's pattern) with a stub effect to prove the cost is measured outside the in-app pane.
@@ -128,11 +128,18 @@ Order: 9.0 → 9.1 → 9.2 → 9.3 → 9.4 → 9.5 → 9.6 → 9.7 → 9.8 → 9
   Done when: the layer meets its budget and the wall holds, on the same evidence.
   Demo: skip.
 
-- [ ] **9.10 Milestone wrap and demo.** Build with: Sonnet.
+- [x] **9.10 Milestone wrap and demo.** Build with: Sonnet.
   Tick the three roadmap checks the phases proved, update the two percentages, close the plan. The milestone demo: five narrated segments (the tear and its particles, the debris, the splash and wake, the dust, and the numbers: the hash equal with the layer on and off and the frame cost). One local Kokoro clip per segment (`af_heart`), each passed as the segment's `audio:`, never narration off; check the encoded file has an audio stream that is not silent. Videos stay local under `artifacts/videos/`.
   **Test:** the demo file has audio of the video's length and a mean volume above silence; the tree is committed with only the edited files.
   Done when: milestone 9 is 100% and the demo is recorded.
-  Demo: the milestone demo.
+  Demo: the milestone demo. (Recorded earlier and kept local; the wrap did not record another.)
+
+- [ ] **9.11 Pieces that separate take their faces with them.** Build with: Sonnet for the rule and the test; Opus only if the re-binding cannot stay one-way. Ticks nothing (the three milestone 9 checks stand).
+  Found at the wrap: 9.2 cuts a mesh only along a seam whose beams are **all** broken, but the core separates pieces by connectivity, and a plane's break-up (the hard pull page scene) cuts through the tail and both tailplanes along partly broken seams and inside segments. There 188 of 1184 triangles (432 of 3132 vertex copies) are still bound to nodes of two vessels, 100 m apart, and drawn as stretched grey faces across the gap (see ER 009, 2026-11-24, wrap). The spec says interior breaks never cut; this phase decides, with the owner, whether a vessel split counts as a cut.
+  Plan: the mesh is already cut per triangle, so add a second, event-driven cut key: a vertex copy whose bound nodes lie in more than one vessel (from the vessel read the page already holds) is re-bound to the nearest nodes of one vessel, the side taking the majority of its weight, as 9.2 does for a seam. Read-only, bounded, no core change.
+  **Test:** on the plane hard pull at its end, no triangle has a vertex bound across two vessels; before any split nothing changes (closed mesh equals the uncut mesh to 1e-12); the cut equals the vessel division after a second split; layer off and on gives one hash; the layer's cost stays under the 2 ms budget (9.9's scenes, measured again).
+  Done when: no rendered face connects two vessels.
+  Demo: skip.
 
 ## Roadmap checks and where they are proved
 
