@@ -20,8 +20,8 @@ export const STEP_SECONDS = 1 / 60;
 export const SPLASH_SPEED = 3;
 /** [assumption] A node crossing the soft ground's top (plus `IMPACT_BAND`) downward at this speed or more (m/s) fires a ground splash of dust. */
 export const IMPACT_SPEED = 6;
-/** [assumption] How far above the ground a node counts as arriving on it, m. */
-export const IMPACT_BAND = 0.2;
+/** [assumption] How far above the ground a node counts as arriving on it, m (0.3: a hopper foot node stops with its centre 0.2 m up, so 0.2 never crossed in 9.8). */
+export const IMPACT_BAND = 0.3;
 /** [assumption] A wheel or skid whose lowest node is within this height of the ground (m) is in contact. A rim node's centre rests 0.05 m up. */
 export const CONTACT_REACH = 0.15;
 /** [assumption] A wheel or skid raises dust moving over soft ground at this horizontal speed or more (m/s). */

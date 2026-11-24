@@ -19,3 +19,5 @@ export type { DebrisPieceRow, DebrisViewDebug } from './debris.ts';
 export { CHUNKS_PER_PIECE, DebrisEffect, debrisAt, debrisAtF32, drawnNodeCount, GRAVITY_HALF, landingAge, NODE_RADIUS, POOL as DEBRIS_POOL, REST_HEIGHT } from './debris.ts';
 export type { Ball, WaterBallsDebug } from './water-balls.ts';
 export { ballAt, ballAtF32, WaterBalls, POOL as BALL_POOL } from './water-balls.ts';
+export type { Dust, DustDebug, DustOptions } from './dust.ts';
+export { dustAt, dustAtF32, DustBalls, DUST_POOL, WEIGHTS as DUST_WEIGHTS } from './dust.ts';

@@ -116,7 +116,7 @@ Order: 9.0 → 9.1 → 9.2 → 9.3 → 9.4 → 9.5 → 9.6 → 9.7 → 9.8 → 9
   Done when: water answers a craft, visibly and measurably, and the craft cannot feel it.
   Demo: segment 3 of the milestone demo.
 
-- [ ] **9.8 Dust and ground effects.** Build with: Sonnet. Ticks "Ball-water splashes, wakes and dust react to the craft (visual only)" together with 9.7.
+- [x] **9.8 Dust and ground effects.** Build with: Sonnet. Ticks "Ball-water splashes, wakes and dust react to the craft (visual only)" together with 9.7.
   Dust balls from wheels, skids and the hopper's engine plume on sand and snow, tied to the deform grid's changes; rock throws none.
   **Test:** dust counts follow surface material (sand and snow more than mud, rock none); the hopper's landing throws a ring; the layer's hash test over every recording; the twin and the shader agree.
   Done when: ground answers a craft, and rock stays clean.

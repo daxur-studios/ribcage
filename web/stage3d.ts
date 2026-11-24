@@ -43,6 +43,7 @@ import { ITERATIONS, MAX_WAVES } from '../src/water.ts';
 import type { PackedSea } from '../src/water-f32.ts';
 import type { PanelSet } from '../src/panels3d.ts';
 import { GRAVITY_HALF, type DebrisEffect } from '../src/effects/debris.ts';
+import { DRAG as DUST_DRAG, GROW as DUST_GROW, SIZE0 as DUST_SIZE0, type DustBalls } from '../src/effects/dust.ts';
 import { BOB_DAMP, BOB_RATE, GRAVITY_HALF as BALL_GRAVITY_HALF, type WaterBalls } from '../src/effects/water-balls.ts';
 import { HALF_G, PARTICLE_LIFE, type GapParticles } from '../src/effects/gap-particles.ts';
 import { BEAM_ALIVE, BEAM_BROKEN, BEAM_YIELDED } from '../src/core.ts';
@@ -283,6 +284,50 @@ export class Stage {
     }
     for (const n of ['balP0', 'balV0', 'balBorn', 'balLife']) (a.getAttribute(n) as BufferAttribute).needsUpdate = true;
     this.#ballStep.value = step;
+  }
+
+  /** The dust (plan 009, 9.8): one instance per pool slot, placed and sized by the closed form of dustAt. */
+  dustMesh: InstancedMesh | null = null;
+  #dustStep = uniform(0);
+
+  /** The TSL version of dustAt (dustAtF32 is its CPU copy): drag-decayed travel, growing size, hidden outside its life. */
+  makeDust(pool: number): void {
+    this.#dispose(this.dustMesh);
+    const g = new SphereGeometry(1, 8, 6);
+    g.setAttribute('dusP0', new InstancedBufferAttribute(new Float32Array(pool * 3), 3));
+    g.setAttribute('dusV0', new InstancedBufferAttribute(new Float32Array(pool * 3), 3));
+    g.setAttribute('dusBorn', new InstancedBufferAttribute(new Float32Array(pool).fill(-1e9), 1));
+    g.setAttribute('dusEnd', new InstancedBufferAttribute(new Float32Array(pool), 1));
+    const m = new MeshBasicNodeMaterial({ color: 0xc9b48a, transparent: true, opacity: 0.55 });
+    m.positionNode = Fn(() => {
+      const age = this.#dustStep.sub(attribute('dusBorn', 'float')).div(60);
+      const live = age.greaterThanEqual(0).and(age.lessThan(attribute('dusEnd', 'float')));
+      const travel = float(1).sub(exp(age.mul(-DUST_DRAG))).div(DUST_DRAG);
+      const at = attribute('dusP0', 'vec3').add(attribute('dusV0', 'vec3').mul(travel));
+      const size = age.mul(DUST_GROW).add(DUST_SIZE0);
+      return positionLocal.mul(select(live, size, float(0))).add(at);
+    })();
+    const mesh = new InstancedMesh(g, m, pool);
+    mesh.frustumCulled = false;
+    this.dustMesh = mesh;
+    this.scene.add(mesh);
+  }
+
+  /** Uploads the pool's spawn records and sets the step the shader ages them against. */
+  drawDust(fx: DustBalls, step: number): void {
+    const mesh = this.dustMesh;
+    if (!mesh) return;
+    const a = mesh.geometry;
+    (a.getAttribute('dusP0') as BufferAttribute).array.set(fx.p0);
+    (a.getAttribute('dusV0') as BufferAttribute).array.set(fx.v0);
+    const born = (a.getAttribute('dusBorn') as BufferAttribute).array as Float32Array;
+    const end = (a.getAttribute('dusEnd') as BufferAttribute).array as Float32Array;
+    for (let i = 0; i < fx.pool; i++) {
+      born[i] = fx.kind[i] === 0 ? -1e9 : fx.born[i]!;
+      end[i] = fx.end[i]!;
+    }
+    for (const n of ['dusP0', 'dusV0', 'dusBorn', 'dusEnd']) (a.getAttribute(n) as BufferAttribute).needsUpdate = true;
+    this.#dustStep.value = step;
   }
 
   #dispose(m: Mesh | null): void {

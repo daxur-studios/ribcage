@@ -23,6 +23,8 @@ function readVesselProps(world: World): VesselProps[] {
 export interface FeedExtras {
   water?: Water;
   soft?: (x: number, z: number) => boolean;
+  /** Surface material row at (x, z): 0 rock, 1 sand, 2 mud, 3 snow (9.8). */
+  material?: (x: number, z: number) => number;
 }
 
 /** The frame input after the world's last step. Read calls only. */
@@ -39,5 +41,6 @@ function readGround(world: World, extras?: FeedExtras): GroundReads | undefined 
   const grid = world.deformGrid();
   if (grid) out.deform = { x0: grid.x0, z0: grid.z0, cell: DEFORM_GRID_CELL, heights: grid.heights };
   if (extras.soft) out.soft = extras.soft;
+  if (extras.material) out.material = extras.material;
   return out;
 }

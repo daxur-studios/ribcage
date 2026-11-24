@@ -30,6 +30,8 @@ export interface FrameInput {
   readonly deform?: Readonly<DeformRead>;
   /** Which ground is soft at (x, z): a read the page supplies, never rock (9.6). */
   readonly soft?: (x: number, z: number) => boolean;
+  /** The surface material row at (x, z): 0 rock, 1 sand, 2 mud, 3 snow (9.8). A read the page supplies. */
+  readonly material?: (x: number, z: number) => number;
 }
 
 /** The deform grid as the page reads it (9.6). */
@@ -45,6 +47,7 @@ export interface GroundReads {
   sea?: PackedSea;
   deform?: DeformRead;
   soft?: (x: number, z: number) => boolean;
+  material?: (x: number, z: number) => number;
 }
 
 /** Builds a frame input from the page's reads. The caller hands over copies; the result is frozen. */
