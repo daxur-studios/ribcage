@@ -6,7 +6,7 @@ description: Forward-looking plans for this repository.
 
 # Plans
 
-<!-- ae-managed:start id="plans-index" sha256="5ad151d4b6f7317c96d82880c733deb784f7eca134965099788134810f6803c5" -->
+<!-- ae-managed:start id="plans-index" sha256="88247ae6f509154fc990f66305c731b0652f1ef3f3ee8a91e017ccefaf02a0d7" -->
 | Plan | Status | Description |
 | --- | --- | --- |
 | [Bootstrap ribcage](/docs/plans/001_bootstrap.md) | active | [ER](/docs/engineering-records/001_bootstrap.md) — Repository setup and the milestone order from the design spec. |
@@ -18,4 +18,5 @@ description: Forward-looking plans for this repository.
 | [Ground and water](/docs/plans/007_ground_and_water.md) | active | [ER](/docs/engineering-records/007_ground_and_water.md) — Milestone 7 - rock, sand, mud and snow as surface types with compliant contact and a bearing strength, a deformable height grid that keeps ruts and craters, Gerstner waves, buoyancy per hull triangle, water drag through the aero element functions with water's density and a bounded rate, an afloat rule for sleeping, and compartments that flood when their hull breaks. |
 | [Collision and threads](/docs/plans/008_collision_and_threads.md) | active | [ER](/docs/engineering-records/008_collision_and_threads.md) — Milestone 8 - islands solved on worker threads with the same bits as one thread, a fixed-order merge of everything islands write, surface flags and coarse shapes from the generators, a deterministic three-level contact search, push-only craft-against-craft contacts through the one distance function, islands joined by contact, spawning and docking that never fling parts apart, and a performance budget the benchmark must meet. |
 | [Visual layer](/docs/plans/009_visual_layer.md) | active | [ER](/docs/engineering-records/009_visual_layer.md) — Milestone 9 - a visual-only layer on top of the core's reads: meshes that tear along seams with particles over the gap, small wreckage handed to GPU debris, and ball-water splashes, wakes and dust that react to the craft, with a hard wall between it and the core's state. |
+| [Mesh separation verification](/docs/plans/010_mesh_separation_verification.md) | active | [ER](/docs/engineering-records/010_mesh_separation_verification.md) — A controlled, closed-form test family (bars and slabs cut and pulled apart) with invariants measured on what the shader draws, so a face stretched across the gap between separated pieces is reproduced, measured and caught by a test before any renderer fix. |
 <!-- ae-managed:end -->
