@@ -41,7 +41,7 @@ export interface SkinBinding {
 }
 
 /** A tetrahedron is refused when its volume is below this share of its three edge lengths' product. */
-const FLAT_TET = 1e-6;
+export const FLAT_TET = 1e-6;
 
 /** The tetrahedron of `cell` whose anchor is nearest to `(x, y, z)` at rest; ties go to the first. */
 export function chooseTet(rest: ArrayLike<number>, cell: SkinCell, x: number, y: number, z: number): Tet {

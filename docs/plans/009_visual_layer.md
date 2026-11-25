@@ -134,11 +134,12 @@ Order: 9.0 → 9.1 → 9.2 → 9.3 → 9.4 → 9.5 → 9.6 → 9.7 → 9.8 → 9
   Done when: milestone 9 is 100% and the demo is recorded.
   Demo: the milestone demo. (Recorded earlier and kept local; the wrap did not record another.)
 
-- [ ] **9.11 Pieces that separate take their faces with them.** Build with: Sonnet for the rule and the test; Opus only if the re-binding cannot stay one-way. Ticks nothing (the three milestone 9 checks stand).
+- [x] **9.11 Pieces that separate take their faces with them.** Build with: Sonnet for the rule and the test; Opus only if the re-binding cannot stay one-way. Ticks nothing (the three milestone 9 checks stand).
   Found at the wrap: 9.2 cuts a mesh only along a seam whose beams are **all** broken, but the core separates pieces by connectivity, and a plane's break-up (the hard pull page scene) cuts through the tail and both tailplanes along partly broken seams and inside segments. There 188 of 1184 triangles (432 of 3132 vertex copies) are still bound to nodes of two vessels, 100 m apart, and drawn as stretched grey faces across the gap (see ER 009, 2026-11-24, wrap). The spec says interior breaks never cut; this phase decides, with the owner, whether a vessel split counts as a cut.
   Plan: the mesh is already cut per triangle, so add a second, event-driven cut key: a vertex copy whose bound nodes lie in more than one vessel (from the vessel read the page already holds) is re-bound to the nearest nodes of one vessel, the side taking the majority of its weight, as 9.2 does for a seam. Read-only, bounded, no core change.
   **Test:** on the plane hard pull at its end, no triangle has a vertex bound across two vessels; before any split nothing changes (closed mesh equals the uncut mesh to 1e-12); the cut equals the vessel division after a second split; layer off and on gives one hash; the layer's cost stays under the 2 ms budget (9.9's scenes, measured again).
   Done when: no rendered face connects two vessels.
+  Done: a vessel split counts as a cut for faces only (`TearMesh.sync` takes the vessel read; one copy per triangle corner in the rig); see ER 009, 2026-11-25.
   Demo: skip.
 
 ## Roadmap checks and where they are proved

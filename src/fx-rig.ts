@@ -70,7 +70,7 @@ export class FxRig {
     const table = buildSeamTable({ nodeSegment: craft.segments.nodeSegment, parent: craft.segments.parent, seamA: craft.segments.seamA, seamB: craft.segments.seamB }, craft.beamEnds);
     this.tracker = new SeamTracker(table);
     const p = craft.panels;
-    this.tear = new TearMesh({ rest: p.rest, positions: p.positions, normals: p.normals, indices: p.indices, binding: p.binding }, table);
+    this.tear = new TearMesh({ rest: p.rest, positions: p.positions, normals: p.normals, indices: p.indices, binding: p.binding }, table, { unshared: true });
     this.gap = new GapParticles(this.tracker, craft.beamEnds);
     this.debris = new DebrisEffect(new DebrisSelect(craft.beamEnds));
     this.triggers = new TriggerTracker({ groups: craft.groups });
