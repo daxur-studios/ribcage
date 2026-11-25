@@ -59,6 +59,9 @@ interface Run {
   rebinds: number;
   plainSpanning: number;
   binding: SkinBinding;
+  maxWeightSum: number;
+  maxEdge: number;
+  maxBeamRatio: number;
   maxFrameMs: number;
   meanMs: number;
 }
@@ -76,7 +79,7 @@ async function pull(withRig: boolean): Promise<Run> {
     // A twin mesh given only the seams (the 9.2 rule), to show what the vessel rule adds.
     const plain = rig ? new TearMesh({ rest: panels.rest, positions: panels.positions, normals: panels.normals, indices: panels.indices, binding: panels.binding }, rig.tracker.table, { unshared: true }) : null;
     const pilot = new LoadPilot(flight, pullSchedule(120, 6, 10));
-    const run: Run = { hash: "", maxSpanning: 0, firstSplit: -1, spanningAfter: [], versionAt: new Map(), closedDiff: 0, vesselCount: 1, unresolved: 0, rebinds: 0, plainSpanning: 0, binding: null as unknown as SkinBinding, maxFrameMs: 0, meanMs: 0 };
+    const run: Run = { hash: "", maxSpanning: 0, firstSplit: -1, spanningAfter: [], versionAt: new Map(), closedDiff: 0, vesselCount: 1, unresolved: 0, rebinds: 0, plainSpanning: 0, binding: null as unknown as SkinBinding, maxWeightSum: 0, maxEdge: 0, maxBeamRatio: 0, maxFrameMs: 0, meanMs: 0 };
     let worst = 0;
     for (let s = 1; s <= STEPS; s++) {
       const batch = new CommandBatch();
@@ -102,6 +105,31 @@ async function pull(withRig: boolean): Promise<Run> {
           const cut = skin(rig.tear.binding, reads.positions);
           const ref = skin(rig.tear.closedBinding, reads.positions);
           for (let i = 0; i < cut.length; i++) run.closedDiff = Math.max(run.closedDiff, Math.abs(cut[i]! - ref[i]!));
+        }
+      }
+      if (run.firstSplit >= 0 && s % 10 === 0) {
+        const b = rig.tear.binding;
+        for (let c = 0; c < b.vertexCount; c++) {
+          let w = 0;
+          for (let j = 0; j < 4; j++) w += Math.abs(b.weights[c * 4 + j]!);
+          run.maxWeightSum = Math.max(run.maxWeightSum, w);
+        }
+        const p = skin(b, reads.positions);
+        const idx = rig.tear.indices;
+        for (let i = 0; i < idx.length; i++) {
+          const a = idx[i]!;
+          const d = idx[i - (i % 3) + ((i + 1) % 3)]!;
+          run.maxEdge = Math.max(run.maxEdge, Math.hypot(p[3 * a]! - p[3 * d]!, p[3 * a + 1]! - p[3 * d + 1]!, p[3 * a + 2]! - p[3 * d + 2]!));
+        }
+        const snap = world.snapshot().beams;
+        const rest = panels.rest;
+        for (let i = 0; i < snap.flags.length; i++) {
+          if (snap.flags[i]! & 2) continue;
+          const a = snap.ends[2 * i]!;
+          const e = snap.ends[2 * i + 1]!;
+          const cur = Math.hypot(reads.positions[3 * a]! - reads.positions[3 * e]!, reads.positions[3 * a + 1]! - reads.positions[3 * e + 1]!, reads.positions[3 * a + 2]! - reads.positions[3 * e + 2]!);
+          const r0 = Math.hypot(rest[3 * a]! - rest[3 * e]!, rest[3 * a + 1]! - rest[3 * e + 1]!, rest[3 * a + 2]! - rest[3 * e + 2]!);
+          run.maxBeamRatio = Math.max(run.maxBeamRatio, cur / r0);
         }
       }
       plain!.sync((k) => rig.tracker.isOpen(k));
@@ -134,6 +162,10 @@ test("hard pull: once pieces separate, no triangle is bound across two vessels; 
   assert.equal(a.unresolved, 0, "every triangle found a vessel with usable nodes");
   assert.ok(a.rebinds > 0);
   assert.ok(a.spanningAfter.length > 100 && a.spanningAfter.every((n) => n === 0));
+  // Phase 9.12: no copy leans on its nodes with a lever arm, so no face stretches while no beam does.
+  assert.ok(a.maxBeamRatio < 1.5, `an unbroken beam is stretched ${a.maxBeamRatio.toFixed(2)}x (the stretch check would not bite)`);
+  assert.ok(a.maxWeightSum <= 2, `a copy's weights sum to ${a.maxWeightSum.toFixed(2)} in magnitude (lever arm)`);
+  assert.ok(a.maxEdge < 5, `a rendered triangle edge is ${a.maxEdge.toFixed(1)} m long after the split`);
   // Deterministic: the same run gives the same binding, bit for bit.
   assert.deepEqual(Array.from(b.binding.nodes), Array.from(a.binding.nodes));
   assert.deepEqual(Array.from(b.binding.weights), Array.from(a.binding.weights));

@@ -66,7 +66,7 @@ Numbers marked **[assumption]** were chosen for performant, semi-realistic and d
 
 Each phase ends with passing tests (`cargo test --release`, `pnpm test`, `pnpm typecheck`), every golden replaying to its hash with the layer off and on, ticks the matching roadmap check if it proves one, and logs a dated section in the record. "Build with" is the model for the session; mechanical follow-ups go to Haiku. The headless tests and the debug tool come first in each effect.
 
-Order: 9.0 → 9.1 → 9.2 → 9.3 → 9.4 → 9.5 → 9.6 → 9.7 → 9.8 → 9.9 → 9.10, then 9.11 (a follow-up found at the wrap).
+Order: 9.0 → 9.1 → 9.2 → 9.3 → 9.4 → 9.5 → 9.6 → 9.7 → 9.8 → 9.9 → 9.10, then 9.11 and 9.12 (follow-ups found at the wrap).
 
 - [x] **9.0 The visual-only wall and the headless harness.** Build with: Sonnet.
   `src/effects/` with a frame input type (positions, events, vessels, pairs, step number) and nothing else; the layer-off versus layer-on hash test over every committed recording; the static import scan; the headless frame-cost harness (the thread test's pattern) with a stub effect to prove the cost is measured outside the in-app pane.
@@ -140,6 +140,12 @@ Order: 9.0 → 9.1 → 9.2 → 9.3 → 9.4 → 9.5 → 9.6 → 9.7 → 9.8 → 9
   **Test:** on the plane hard pull at its end, no triangle has a vertex bound across two vessels; before any split nothing changes (closed mesh equals the uncut mesh to 1e-12); the cut equals the vessel division after a second split; layer off and on gives one hash; the layer's cost stays under the 2 ms budget (9.9's scenes, measured again).
   Done when: no rendered face connects two vessels.
   Done: a vessel split counts as a cut for faces only (`TearMesh.sync` takes the vessel read; one copy per triangle corner in the rig); see ER 009, 2026-11-25.
+  Demo: skip.
+
+- [x] **9.12 Rebinding stays near its nodes.** Build with: Sonnet.
+  Found after 9.11: `#rebind` accepted any non-flat tetrahedron, so rebound copies were extrapolated up to about 20x (weights summing to 20) and flew with a lever arm: 96 of 1184 triangles still stretched more than 10x at step 600 of the hard pull, with no unbroken beam stretched.
+  Done: a best tetrahedron whose weight magnitudes sum above `MAX_WEIGHT_SUM` (1.5) is clamped into its nodes' hull (negative weights to zero, renormalised), so the copy sticks to its nodes and at worst cracks. At step 600: triangles with ratio above 10 went 96 to 8, above 3 went 136 to 37, longest edge 14.8 m to 2.7 m, largest weight sum 1.5 on rebound copies.
+  **Test:** `test/tear-vessels.test.ts` after the first split: largest weight sum at most 2, no rendered edge over 5 m, no unbroken beam stretched over 1.5x; `test/tear.test.ts` allows an opening to move only clamped copies. Layer and hashes unchanged, 2 ms budget holds.
   Demo: skip.
 
 ## Roadmap checks and where they are proved

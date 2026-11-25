@@ -58,6 +58,9 @@ export interface TearOptions {
 /** Nearest-node counts tried, in turn, when a copy has to be bound to its own side's nodes. */
 const REBIND_CANDIDATES = [8, 16, 24];
 
+/** A rebound copy whose best tetrahedron needs weights summing (in magnitude) above this is clamped into the tetrahedron. */
+export const MAX_WEIGHT_SUM = 1.5;
+
 /** A mesh cut at every seam of a table, with a binding that follows the seams' open state. */
 export class TearMesh {
   readonly seamCount: number;
@@ -387,6 +390,18 @@ export class TearMesh {
             }
       if (bestTet) {
         bindVertex(src.rest, bestTet, x, y, z, src.normals[v * 3]!, src.normals[v * 3 + 1]!, src.normals[v * 3 + 2]!, scratch, 0);
+        // A vertex far outside its tetrahedron would fly with a lever arm as the nodes move: clamp it into the hull
+        // of the four nodes (non-negative weights summing to one), so it sticks to them and at worst cracks.
+        if (best > MAX_WEIGHT_SUM) {
+          let sum = 0;
+          for (let j = 0; j < 4; j++) {
+            const w = Math.max(0, scratch.weights[j]!);
+            scratch.weights[j] = w;
+            sum += w;
+          }
+          if (sum > 0) for (let j = 0; j < 4; j++) scratch.weights[j] = scratch.weights[j]! / sum;
+          else scratch.weights[0] = 1;
+        }
         copyBinding(scratch, 0, out, c);
         return;
       }

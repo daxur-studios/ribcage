@@ -154,14 +154,26 @@ test("panels: open, each side is skinned from its own nodes only, and the shader
     assert.ok(Math.abs(wsum - 1) < 1e-12);
   }
   // At rest nothing has moved; then the upper part is lifted by a rigid motion and the lower part stays.
-  assert.ok(maxDiff(skin(mesh.binding, set.rest).pos, uncutAsCopies(mesh, src, set.rest).pos) < 1e-9, "opening alone moves nothing");
+  {
+    // Opening moves a copy only where its own side's nodes could not hold it without a lever arm (phase 9.12):
+    // such a copy is clamped into its nodes' hull (all weights >= 0); every other copy stays exactly where it was.
+    const a = skin(mesh.binding, set.rest).pos;
+    const r = uncutAsCopies(mesh, src, set.rest).pos;
+    for (let c = 0; c < mesh.vertexCount; c++) {
+      const d = Math.hypot(a[c * 3]! - r[c * 3]!, a[c * 3 + 1]! - r[c * 3 + 1]!, a[c * 3 + 2]! - r[c * 3 + 2]!);
+      if (d < 1e-9) continue;
+      for (let j = 0; j < 4; j++) assert.ok(mesh.binding.weights[c * 4 + j]! >= 0, `copy ${c} moved by opening without being clamped`);
+    }
+  }
   const t = [0.4, 2.5, -1.1];
   const lifted = Float64Array.from(set.rest);
   for (const n of childNodes) for (let k = 0; k < 3; k++) lifted[n * 3 + k]! += t[k]!;
   const { pos, nrm } = skin(mesh.binding, lifted);
   let gap = 0;
+  const clamped = (c: number): boolean => [0, 1, 2, 3].some((j) => mesh.binding.weights[c * 4 + j]! === 0);
   for (let c = 0; c < mesh.vertexCount; c++) {
     const lift = mesh.side(c, 0) === SIDE_CHILD ? t : [0, 0, 0];
+    if (clamped(c)) continue; // a clamped copy sits in its nodes' hull, not at its old place (phase 9.12)
     for (let k = 0; k < 3; k++) {
       const want = src.positions[mesh.source[c]! * 3 + k]! + lift[k]!;
       gap = Math.max(gap, Math.abs(pos[c * 3 + k]! - want));
