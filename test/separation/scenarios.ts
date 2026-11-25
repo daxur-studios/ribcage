@@ -363,7 +363,7 @@ export async function runScenario(s: Scenario, opts: RunOptions = {}): Promise<S
       const nv = world.vessels();
       vessels = Math.max(vessels, new Set(Array.from(nv.nodeVessel).filter((v) => v !== 0xffffffff)).size);
       if (!rig) continue;
-      const reads: PageReads = { step, positions: world.positions(), events: world.events(), vessels: opts.seamOnly ? { ...nv, ids: 1, nodeVessel: new Uint32Array(nv.nodeVessel.length), segmentVessel: new Uint32Array(nv.segmentVessel.length) } : nv, pairs: world.craftPairs(), props: Array.from({ length: nv.ids }, (_, v) => world.vesselProps(v)), grid: null };
+      const reads: PageReads = { step, positions: world.positions(), events: world.events(), vessels: opts.seamOnly ? { ...nv, ids: 1, nodeVessel: new Uint32Array(nv.nodeVessel.length), segmentVessel: new Uint32Array(nv.segmentVessel.length) } : nv, pairs: world.craftPairs(), props: Array.from({ length: nv.ids }, (_, v) => world.vesselProps(v)), beamFlags: world.snapshot().beams.flags, grid: null };
       rig.feed(reads);
       pageAttr = rig.tearAttributes() ?? pageAttr;
       if (keep.has(step)) {

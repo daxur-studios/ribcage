@@ -10,7 +10,7 @@ tags: [visual, tear, skin, verification, headless, follow-up-9]
 
 # Plan 010: Mesh separation verification
 
-Planning only. This plan changes no renderer code. It makes the bug reproducible and measurable so the fix (a separate plan) has a test that fails first.
+This plan began as planning only (phases 10.0 to 10.3 change no renderer code): it made the bug reproducible and measurable so the fix had a test that failed first. Phase 10.3b is that fix, kept in this plan because its tests are this plan's.
 
 **The bug.** Rendered faces (panels skinned to the node lattice, torn by `src/effects/tear.ts`, bound by `src/skin.ts`, fed by `src/fx-rig.ts`, drawn by `web/stage3d.ts`) still look stretched across the gap between physically separated pieces on the craft page, after 9.11 and 9.12 passed their tests.
 
@@ -88,6 +88,7 @@ S3 gets its seed from `0x5EED0010 + scenario index` through a small integer gene
 | 10.1 | Invariant library I1 to I7 on `shadeVertexF32` over `tearAttributes()`, with the cause classifier | [x] |
 | 10.2 | Fixtures and the knob options; sensitivity gate; every control fails as named | [x] |
 | 10.3 | Run on the current tree; record the numbers; commit the failing invariants as `todo`; settle the thread hypothesis | [x] |
+| 10.3b | The renderer fix: no face drawn across the gap (stretch rule on every frame: a face on a broken beam whose ends have parted, from its pre-cut binding, and a rebound face, from its own; beam flags read from the page; score array sized at construction; the plane test's area floor lowered because the faces over a break are now hidden); the `todo` invariants become required and pass, the pinned failing set is deleted | [x] |
 | 10.4 | Software rasteriser, silhouette test, long-face detector, PNGs in `artifacts/separation/` | [ ] |
 | 10.5 | Page scene for S1, S3, S5; browser pixel cross-check; the owner's look | [ ] |
 | 10.6 | Hand-over: the fix plan names the failing invariants; 9.12's plane test is kept as a regression | [ ] |

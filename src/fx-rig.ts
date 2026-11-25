@@ -30,6 +30,8 @@ export interface PageReads {
   vessels: VesselView;
   pairs?: CraftPairView;
   props?: readonly VesselProps[];
+  /** The core's per-beam flags this frame (a copy): which beams have broken. */
+  beamFlags?: Uint32Array;
   grid?: { x0: number; z0: number; heights: Float64Array } | null;
 }
 
@@ -71,7 +73,7 @@ export class FxRig {
     const table = buildSeamTable({ nodeSegment: craft.segments.nodeSegment, parent: craft.segments.parent, seamA: craft.segments.seamA, seamB: craft.segments.seamB }, craft.beamEnds);
     this.tracker = new SeamTracker(table);
     const p = craft.panels;
-    this.tear = new TearMesh({ rest: p.rest, positions: p.positions, normals: p.normals, indices: p.indices, binding: p.binding }, table, { ...tear, unshared: true });
+    this.tear = new TearMesh({ rest: p.rest, positions: p.positions, normals: p.normals, indices: p.indices, binding: p.binding }, table, { ...tear, unshared: true, beamEnds: craft.beamEnds });
     this.gap = new GapParticles(this.tracker, craft.beamEnds);
     this.debris = new DebrisEffect(new DebrisSelect(craft.beamEnds));
     this.triggers = new TriggerTracker({ groups: craft.groups });
@@ -105,7 +107,7 @@ export class FxRig {
       ground.soft = (): boolean => row > 0;
       ground.material = (): number => row;
     }
-    return frameInput(r.step, r.positions, r.events as CoreEvent[], r.vessels, r.pairs ?? NO_PAIRS, r.props, ground);
+    return frameInput(r.step, r.positions, r.events as CoreEvent[], r.vessels, r.pairs ?? NO_PAIRS, r.props, ground, r.beamFlags);
   }
 
   /** Runs the layer once over a page frame. A repeated step does nothing (the effects ignore it). */

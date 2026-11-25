@@ -18,6 +18,8 @@ export interface FrameInput {
   readonly positions: Readonly<Float64Array>;
   /** The events of the step (breaks, yields, wakes, contacts), in the core's order. */
   readonly events: readonly Readonly<CoreEvent>[];
+  /** Per beam slot the core's `BEAM_*` flags (plan 010, 10.3b): which beams have broken. Absent when a feed does not read it. */
+  readonly beamFlags?: Readonly<Uint32Array>;
   /** The vessels now: which vessel each node and segment belongs to. */
   readonly vessels: Readonly<VesselView>;
   /** The craft pairs of the step: where two craft are pressed (kind, a, b, gap, nearest points). */
@@ -51,6 +53,6 @@ export interface GroundReads {
 }
 
 /** Builds a frame input from the page's reads. The caller hands over copies; the result is frozen. */
-export function frameInput(step: number, positions: Float64Array, events: readonly CoreEvent[], vessels: VesselView, pairs: CraftPairView, props?: readonly VesselProps[], ground?: GroundReads): FrameInput {
-  return Object.freeze({ step, positions, events: Object.freeze(events.map((e) => Object.freeze({ ...e }))), vessels: Object.freeze(vessels), pairs: Object.freeze(pairs), ...(props ? { props: Object.freeze(props.map((p) => Object.freeze({ ...p }))) } : {}), ...(ground ?? {}) });
+export function frameInput(step: number, positions: Float64Array, events: readonly CoreEvent[], vessels: VesselView, pairs: CraftPairView, props?: readonly VesselProps[], ground?: GroundReads, beamFlags?: Uint32Array): FrameInput {
+  return Object.freeze({ step, positions, ...(beamFlags ? { beamFlags } : {}), events: Object.freeze(events.map((e) => Object.freeze({ ...e }))), vessels: Object.freeze(vessels), pairs: Object.freeze(pairs), ...(props ? { props: Object.freeze(props.map((p) => Object.freeze({ ...p }))) } : {}), ...(ground ?? {}) });
 }

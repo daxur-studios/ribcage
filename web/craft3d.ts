@@ -328,7 +328,7 @@ const GROUND_ROW: Record<string, number> = { rock: 0, sand: 1, mud: 2, snow: 3 }
 /** Gives the layer this page frame's reads. The events are all those of the frame's steps. */
 function feedFx(r: Run, events: readonly CoreEvent[]): void {
   if (!r.fx || !r.vessels) return;
-  r.fx.feed({ step: r.step, positions: r.pos, events, vessels: r.vessels, props: r.props, grid: r.grid });
+  r.fx.feed({ step: r.step, positions: r.pos, events, vessels: r.vessels, props: r.props, beamFlags: r.snap.beams.flags, grid: r.grid });
 }
 
 function drawFx(r: Run): void {

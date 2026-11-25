@@ -16,6 +16,15 @@
  * share a vertex can go to different vessels. One-way: a face never goes back (the rig is for craft that
  * break up; a dock would not re-join faces). Read-only, no core change.
  *
+ * Faces across a gap (plan 010, phase 10.3b): vessel connectivity alone cannot say where a face is stretched (a thread
+ * of surviving beams keeps two far pieces in one vessel, and a face rebound whole to its own side sticks out into the
+ * gap). So every frame, a face on a broken beam (one the core's own flags list, with both ends among the nodes the
+ * face hangs on, the ends themselves more than `STRETCH_HIDE` times their rest distance apart, and no two alive beams
+ * joining them) is hidden when the binding it had before any cut would draw an edge longer than `STRETCH_HIDE` times
+ * its rest length plus `STRETCH_SLACK`; a rebound face is hidden when its own binding would. A face far from every
+ * broken beam is not touched by this rule, so a wing that flexes keeps its skin. Decided per frame from the drawn
+ * geometry, never sticky, so a face whose pieces come back is drawn again.
+ *
  * How a vertex gets a side: per seam, the weight a vertex puts on the seam's child-side nodes against
  * its parent-side nodes decides (ties go to the parent). A triangle takes the side most of its three
  * vertices have. Every triangle then owns copies of its vertices: copies are shared by the triangles
@@ -48,6 +57,9 @@ export interface TearSource {
 
 /** The vessel of a dead node slot or a node added since the last check (as the core's `NO_VESSEL`). */
 const NO_VESSEL = 0xffff_ffff;
+/** The core's `BEAM_*` flags (`core.ts` is a type-only import here). */
+const BEAM_ALIVE = 1;
+const BEAM_BROKEN = 2;
 
 /** Options of a cut mesh. */
 export interface TearOptions {
@@ -57,6 +69,8 @@ export interface TearOptions {
   readonly maxWeightSum?: number;
   /** Test only: replaces `STRETCH_HIDE` (`Infinity` turns the stretch hiding off). */
   readonly stretchHide?: number;
+  /** The two nodes of every beam slot, as the core lists them: with a frame's beam flags they say which faces hang on a broken beam. */
+  readonly beamEnds?: Uint32Array;
 }
 
 /** Nearest-node counts tried, in turn, when a copy has to be bound to its own side's nodes. */
@@ -73,12 +87,12 @@ const TORN_STRETCH = 1.25;
 /** Added to a torn tetrahedron's score, so it is a last resort (and its triangle is hidden). */
 const TORN_PENALTY = 1000;
 /**
- * A shown rebound triangle is hidden once an edge is drawn longer than this many times its rest length (plus
- * `STRETCH_SLACK`): its tetrahedron has since torn inside its piece, so the face would stretch across the tear.
+ * A triangle is hidden once an edge of the face its original (or current) binding draws is longer than this many times
+ * its rest length (plus `STRETCH_SLACK`): the nodes it hangs on have moved apart, so the face would stretch across the gap.
  */
-export const STRETCH_HIDE = 3;
+export const STRETCH_HIDE = 1.02;
 /** Metres an edge may grow beyond `STRETCH_HIDE` times its rest length before its triangle is hidden. */
-const STRETCH_SLACK = 0.05;
+const STRETCH_SLACK = 0.004;
 
 /** A mesh cut at every seam of a table, with a binding that follows the seams' open state. */
 export class TearMesh {
@@ -108,7 +122,23 @@ export class TearMesh {
   /** Node positions now (when the caller gives them): a tetrahedron already pulled apart is not rebound to. */
   #pos: ArrayLike<number> | null = null;
   /** `#score` for the seam binding. */
-  #seamScore: Float64Array = new Float64Array(0);
+  #seamScore: Float64Array;
+  /** The binding before the geometric hiding (seams, vessels, weight sum). */
+  #base: SkinBinding;
+  /** Per triangle: 1 while the geometric rule hides it in `binding`. */
+  #shown: Uint8Array;
+  /** Per triangle: 1 when a broken beam has both ends among the nodes its corners hang on (before any cut). */
+  #tornTris: Uint8Array;
+  /** Flat (triangle, dead beam) pairs behind `#tornTris`. */
+  #tornPairs: Int32Array = new Int32Array(0);
+  /** The broken beam slots last seen, so the torn set is made again only when they change. */
+  #broken: Uint32Array = new Uint32Array(0);
+  readonly #beamEnds: Uint32Array | null;
+  /** Per node: the triangles whose corners hang on it (before any cut); made on the first broken beam. */
+  #nodeTris: Int32Array[] | null = null;
+  /** Whether the last vessel pass rebound anything. */
+  #lastRebound = 0;
+  readonly #scratch = new Float64Array(9);
   /** The vessel read the binding was last made for. */
   #vessel: Uint32Array | null = null;
   /** Triangles still bound across vessels after the last pass (no usable nodes in any of their vessels). */
@@ -118,7 +148,7 @@ export class TearMesh {
   /** Triangles hidden in the current binding: a corner could not be bound to its own nodes without a lever arm. */
   hidden = 0;
   /** Per copy: the weight-magnitude sum of its rebinding in the binding being built (0 when not rebound). */
-  #score: Float64Array = new Float64Array(0);
+  #score: Float64Array;
   readonly #unshared: boolean;
   readonly #maxWeightSum: number;
   readonly #stretchHide: number;
@@ -204,6 +234,13 @@ export class TearMesh {
     this.closedBinding = closed;
     this.binding = cloneBinding(closed);
     this.#seamBinding = this.binding;
+    this.#base = this.binding;
+    // Sized for every copy from the start: scores are written whether or not a seam ever opens (10.3b).
+    this.#seamScore = new Float64Array(this.vertexCount);
+    this.#score = this.#seamScore;
+    this.#shown = new Uint8Array(tris);
+    this.#tornTris = new Uint8Array(tris);
+    this.#beamEnds = options.beamEnds ?? null;
   }
 
   /** The side of vertex copy `copy` for seam `seam`. */
@@ -221,8 +258,9 @@ export class TearMesh {
    * the nodes are in. Returns whether anything changed. Seams only open, so a closed seam never re-closes
    * through the tracker, but the call accepts any set.
    */
-  sync(isOpen: (seam: number) => boolean, nodeVessel?: ArrayLike<number>, positions?: ArrayLike<number>): boolean {
+  sync(isOpen: (seam: number) => boolean, nodeVessel?: ArrayLike<number>, positions?: ArrayLike<number>, beamFlags?: ArrayLike<number>): boolean {
     this.#pos = positions ?? null;
+    const tornChanged = beamFlags ? this.#tornPass(beamFlags) : false;
     const open: boolean[] = [];
     let same = true;
     for (let k = 0; k < this.seamCount; k++) {
@@ -241,23 +279,155 @@ export class TearMesh {
           }
       if (vesselsChanged) this.#vessel = Uint32Array.from(nodeVessel);
     }
-    if (same && !vesselsChanged) return this.#hideTorn(null);
-    if (!same) {
-      this.#open = open;
-      this.#seamScore = new Float64Array(this.vertexCount);
-      this.#score = this.#seamScore;
-      this.#seamBinding = this.#seamPass(open);
+    let baseChanged = false;
+    if (!same || vesselsChanged) {
+      if (!same) {
+        this.#open = open;
+        this.#seamScore = new Float64Array(this.vertexCount);
+        this.#score = this.#seamScore;
+        this.#seamBinding = this.#seamPass(open);
+      }
+      const next = cloneBinding(this.#seamBinding);
+      this.#score = Float64Array.from(this.#seamScore);
+      let rebound = 0;
+      if (this.#vessel) rebound = this.#vesselPass(next, this.#vessel);
+      if (!same || rebound > 0 || this.#lastRebound > 0) {
+        this.#hidePass(next);
+        this.#base = next;
+        baseChanged = true;
+      }
+      this.#lastRebound = rebound;
     }
-    const next = cloneBinding(this.#seamBinding);
-    this.#score = Float64Array.from(this.#seamScore);
-    let rebound = 0;
-    if (this.#vessel) rebound = this.#vesselPass(next, this.#vessel);
-    if (same && rebound === 0) return this.#hideTorn(null);
-    this.#hidePass(next);
-    this.#hideTorn(next);
-    this.binding = next;
+    const shown = this.#pos ? this.#stretchSet() : new Uint8Array(this.#shown.length);
+    let differs = baseChanged || tornChanged;
+    if (!differs) for (let t = 0; t < shown.length; t++) if (shown[t] !== this.#shown[t]) differs = true;
+    if (!differs) return false;
+    this.#shown = shown;
+    const b = cloneBinding(this.#base);
+    let hidden = 0;
+    for (let t = 0; t < shown.length; t++) {
+      if (shown[t]) collapse(b, this.indices, t);
+      if (isCollapsed(b, this.indices[t * 3]!)) hidden++;
+    }
+    this.hidden = hidden;
+    this.binding = b;
     this.version++;
     return true;
+  }
+
+  /**
+   * The triangles to hide for stretch now: those whose pre-cut binding (the one every face has before a break) or
+   * current binding draws an edge past `STRETCH_HIDE` times its rest length. A triangle the base already hides is
+   * left alone.
+   */
+  #stretchSet(): Uint8Array {
+    const out = new Uint8Array(this.indices.length / 3);
+    if (!(this.#stretchHide < Infinity)) return out;
+    const parted = this.#partedTris();
+    const base = this.#base;
+    const closed = this.closedBinding;
+    for (let t = 0; t < out.length; t++) {
+      const c0 = this.indices[t * 3]!;
+      if (isCollapsed(base, c0)) continue;
+      const rebound = this.#score[c0]! > 0;
+      if (parted[t] === 1 && this.#stretched(closed, t)) out[t] = 1;
+      else if (rebound && this.#stretched(base, t)) out[t] = 1;
+    }
+    return out;
+  }
+
+  /**
+   * Marks the triangles that hang on a broken beam: one whose slot is dead (broken, or removed) in `flags` and whose two
+   * nodes are both among the nodes the triangle's corners are bound to before any cut. Made again only when the set of
+   * dead slots changes. Returns whether it did.
+   */
+  #tornPass(flags: ArrayLike<number>): boolean {
+    const ends = this.#beamEnds;
+    if (!ends) return false;
+    const n = Math.min(flags.length, ends.length / 2);
+    const dead: number[] = [];
+    for (let k = 0; k < n; k++) if ((flags[k]! & BEAM_ALIVE) === 0 || (flags[k]! & BEAM_BROKEN) !== 0) dead.push(k);
+    const last = this.#broken;
+    let same = last.length === dead.length;
+    if (same) for (let i = 0; i < dead.length; i++) if (last[i] !== dead[i]) { same = false; break; }
+    if (same) return false;
+    this.#broken = Uint32Array.from(dead);
+    if (!this.#nodeTris) {
+      const lists: number[][] = Array.from({ length: this.#nodes }, () => []);
+      const closed = this.closedBinding;
+      for (let t = 0; t < this.indices.length / 3; t++)
+        for (let j = 0; j < 3; j++) for (let i = 0; i < 4; i++) {
+          const node = closed.nodes[this.indices[t * 3 + j]! * 4 + i]!;
+          const l = lists[node];
+          if (l && l[l.length - 1] !== t) l.push(t);
+        }
+      this.#nodeTris = lists.map((l) => Int32Array.from(l));
+    }
+    // Two alive beams joining the ends of a dead one (a triangle of the lattice still holds) keep the break shut: the
+    // beam is only a crack inside one piece, and its faces are drawn as before.
+    const adj: number[][] = Array.from({ length: this.#nodes }, () => []);
+    for (let k = 0; k < n; k++) {
+      if ((flags[k]! & BEAM_ALIVE) === 0 || (flags[k]! & BEAM_BROKEN) !== 0) continue;
+      adj[ends[k * 2]!]?.push(ends[k * 2 + 1]!);
+      adj[ends[k * 2 + 1]!]?.push(ends[k * 2]!);
+    }
+    const torn = new Uint8Array(this.#tornTris.length);
+    const pairs: number[] = [];
+    const closed = this.closedBinding;
+    for (const k of dead) {
+      const a = ends[k * 2]!;
+      const b = ends[k * 2 + 1]!;
+      const near = this.#nodeTris[a];
+      if (!near) continue;
+      const na = adj[a]!;
+      const nb = adj[b]!;
+      if (na.some((c) => nb.includes(c))) continue;
+      for (const t of near) {
+        hit: for (let j = 0; j < 3; j++)
+          for (let i = 0; i < 4; i++)
+            if (closed.nodes[this.indices[t * 3 + j]! * 4 + i] === b) {
+              torn[t] = 1;
+              pairs.push(t, k);
+              break hit;
+            }
+      }
+    }
+    this.#tornTris = torn;
+    this.#tornPairs = Int32Array.from(pairs);
+    return true;
+  }
+
+  /**
+   * The torn triangles with a dead beam whose two ends have moved apart now (past `STRETCH_HIDE` times its rest length plus
+   * `STRETCH_SLACK`): a break whose sides are still together, or that only crumples inside one piece, hides nothing.
+   */
+  #partedTris(): Uint8Array {
+    const out = new Uint8Array(this.#tornTris.length);
+    const ends = this.#beamEnds;
+    const pos = this.#pos;
+    if (!ends || !pos) return out;
+    const rest = this.#src.rest;
+    const state = new Map<number, boolean>();
+    const p = this.#tornPairs;
+    for (let i = 0; i < p.length; i += 2) {
+      const t = p[i]!;
+      if (out[t] === 1) continue;
+      const k = p[i + 1]!;
+      let apart = state.get(k);
+      if (apart === undefined) {
+        const a = ends[k * 2]! * 3;
+        const b = ends[k * 2 + 1]! * 3;
+        const r = Math.hypot(rest[a]! - rest[b]!, rest[a + 1]! - rest[b + 1]!, rest[a + 2]! - rest[b + 2]!);
+        const lim = this.#stretchHide * r + STRETCH_SLACK;
+        const dx = pos[a]! - pos[b]!;
+        const dy = pos[a + 1]! - pos[b + 1]!;
+        const dz = pos[a + 2]! - pos[b + 2]!;
+        apart = dx * dx + dy * dy + dz * dz > lim * lim;
+        state.set(k, apart);
+      }
+      if (apart) out[t] = 1;
+    }
+    return out;
   }
 
   /** The binding the open seams alone give: every copy on its own side of every open seam. */
@@ -499,57 +669,38 @@ export class TearMesh {
     return best;
   }
 
-  /**
-   * Hides every shown rebound triangle drawn with an edge past `STRETCH_HIDE` times its rest length: the piece has
-   * torn inside, so the face would stretch across the tear. Works on `into` when given (a binding being built,
-   * no version change), else on a copy of the current binding, which replaces it when anything was hidden.
-   * Updates `hidden`; returns whether the current binding was replaced.
-   */
-  #hideTorn(into: SkinBinding | null): boolean {
-    let b = into ?? this.binding;
-    let changed = false;
-    let hidden = 0;
-    for (let t = 0; t < this.indices.length / 3; t++) {
-      const c0 = this.indices[t * 3]!;
-      if (isCollapsed(b, c0)) {
-        hidden++;
-        continue;
-      }
-      if (!this.#pos) continue;
-      // Only rebound faces: a face still on its original nodes follows the cut mesh as before.
-      if (!(this.#score[c0]! > 0)) continue;
-      if (!this.#stretched(b, t)) continue;
-      if (!into && !changed) b = cloneBinding(b);
-      changed = true;
-      collapse(b, this.indices, t);
-      hidden++;
-    }
-    this.hidden = hidden;
-    if (!into && changed) {
-      this.binding = b;
-      this.version++;
-      return true;
-    }
-    return false;
-  }
-
-  /** Whether triangle `t`, drawn from `b` at the current positions, has an edge stretched past `STRETCH_HIDE`. */
+  /** Whether triangle `t`, drawn from `b` at the current positions, has an edge past `STRETCH_HIDE` times its rest length. */
   #stretched(b: SkinBinding, t: number): boolean {
     const pos = this.#pos!;
     const src = this.#src.positions;
-    const at = (c: number, k: number): number => {
-      let x = 0;
-      for (let i = 0; i < 4; i++) x += b.weights[c * 4 + i]! * pos[b.nodes[c * 4 + i]! * 3 + k]!;
-      return x;
-    };
+    const q = this.#scratch;
     for (let j = 0; j < 3; j++) {
-      const c = this.indices[t * 3 + j]!;
-      const d = this.indices[t * 3 + ((j + 1) % 3)]!;
-      const u = this.source[c]! * 3;
-      const v = this.source[d]! * 3;
+      const c = this.indices[t * 3 + j]! * 4;
+      let x = 0;
+      let y = 0;
+      let z = 0;
+      for (let i = 0; i < 4; i++) {
+        const w = b.weights[c + i]!;
+        const n = b.nodes[c + i]! * 3;
+        x += w * pos[n]!;
+        y += w * pos[n + 1]!;
+        z += w * pos[n + 2]!;
+      }
+      q[j * 3] = x;
+      q[j * 3 + 1] = y;
+      q[j * 3 + 2] = z;
+    }
+    const limit = this.#stretchHide;
+    for (let j = 0; j < 3; j++) {
+      const k = (j + 1) % 3;
+      const u = this.source[this.indices[t * 3 + j]!]! * 3;
+      const v = this.source[this.indices[t * 3 + k]!]! * 3;
       const rest = Math.hypot(src[u]! - src[v]!, src[u + 1]! - src[v + 1]!, src[u + 2]! - src[v + 2]!);
-      const now = Math.hypot(at(c, 0) - at(d, 0), at(c, 1) - at(d, 1), at(c, 2) - at(d, 2));
-      if (now > this.#stretchHide * rest + STRETCH_SLACK) return true;
+      const lim = limit * rest + STRETCH_SLACK;
+      const dx = q[j * 3]! - q[k * 3]!;
+      const dy = q[j * 3 + 1]! - q[k * 3 + 1]!;
+      const dz = q[j * 3 + 2]! - q[k * 3 + 2]!;
+      if (dx * dx + dy * dy + dz * dz > lim * lim) return true;
     }
     return false;
   }
@@ -650,7 +801,7 @@ export class TearEffect implements Effect {
 
   update(input: FrameInput): void {
     this.tracker.update(input);
-    for (const m of this.meshes) m.sync((k) => this.tracker.isOpen(k), input.vessels.nodeVessel, input.positions);
+    for (const m of this.meshes) m.sync((k) => this.tracker.isOpen(k), input.vessels.nodeVessel, input.positions, input.beamFlags);
   }
 }
 

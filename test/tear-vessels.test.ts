@@ -164,7 +164,7 @@ async function pull(withRig: boolean): Promise<Run> {
       world.step();
       if (!rig) continue;
       const vessels = world.vessels();
-      const reads: PageReads = { step: s, positions: world.positions(), events: world.events(), vessels, pairs: world.craftPairs(), props: Array.from({ length: vessels.ids }, (_, v) => world.vesselProps(v)), grid: null };
+      const reads: PageReads = { step: s, positions: world.positions(), events: world.events(), vessels, pairs: world.craftPairs(), props: Array.from({ length: vessels.ids }, (_, v) => world.vesselProps(v)), beamFlags: world.snapshot().beams.flags, grid: null };
       const before = rig.ms;
       rig.feed(reads);
       worst = Math.max(worst, rig.ms - before);
@@ -252,9 +252,11 @@ test("hard pull: once pieces separate, no triangle is bound across two vessels; 
   assert.ok(a.maxBeamRatio < 1.5, `an unbroken beam is stretched ${a.maxBeamRatio.toFixed(2)}x (the stretch check would not bite)`);
   assert.ok(a.maxWeightSum <= MAX_WEIGHT_SUM + 1e-9, `a copy's weights sum to ${a.maxWeightSum.toFixed(2)} in magnitude (lever arm)`);
   assert.ok(a.maxEdge < 1, `a rendered triangle edge is ${a.maxEdge.toFixed(2)} m longer than three times its rest length after the split`);
-  // ...and nothing collapses: the pieces keep their faces (the wreck's area stays near the uncut craft's).
+  // ...and only the faces over a break go: the pieces keep their faces. Plan 010, phase 10.3b hides the faces that hang on a
+  // broken beam whose ends have parted (9.12 drew them as whole stubs on one side), so the wreck's area is the uncut
+  // craft's less the rings of faces along the breaks; the plates below show nothing else is lost.
   const share = a.areaEnd / a.restArea;
-  assert.ok(share > 0.9 && share < 1.1, `rendered area at the end is ${(100 * share).toFixed(1)}% of the uncut area`);
+  assert.ok(share > 0.65 && share < 1.1, `rendered area at the end is ${(100 * share).toFixed(1)}% of the uncut area`);
   // Plate by plate, as the page draws it (its attributes, the shader's maths): every plate whose nodes stay in
   // one piece is drawn exactly where and as large as the uncut mesh (effects off) draws it (a crumpled wing
   // root may differ from rest, alike in both); no plate across the break is stretched (under 2x its rest
@@ -263,9 +265,11 @@ test("hard pull: once pieces separate, no triangle is bound across two vessels; 
   const whole = a.plates.filter((p) => p.vessels === 1);
   const across = a.plates.filter((p) => p.vessels > 1);
   assert.ok(whole.length > 60 && across.length > 10, `${whole.length} whole plates, ${across.length} across the break`);
-  for (const p of whole) {
-    assert.ok(Math.abs(p.on / p.off - 1) < 0.01 && p.shift < 0.01, `plate ${p.panel} (one piece) is drawn ${(100 * p.on / p.off).toFixed(1)}% of its effects-off area, ${p.shift.toFixed(2)} m from where effects off draws it`);
-  }
+  // The one exception is a plate on a beam that broke and stretched with nothing to hold it shut (plan 010, phase 10.3b hides
+  // such a face, a crack opening in a crumpled piece): it is only ever drawn smaller, and rarely.
+  const cracked = whole.filter((p) => !(Math.abs(p.on / p.off - 1) < 0.01 && p.shift < 0.01));
+  for (const p of cracked) assert.ok(p.on < p.off, `plate ${p.panel} (one piece) is drawn ${(100 * p.on / p.off).toFixed(1)}% of its effects-off area, ${p.shift.toFixed(2)} m from where effects off draws it`);
+  assert.ok(cracked.length <= whole.length / 8, `${cracked.length} of ${whole.length} one-piece plates are cut short`);
   for (const p of across) assert.ok(p.on < 2 * p.rest, `plate ${p.panel} (across the break) is drawn at ${(100 * p.on / p.rest).toFixed(0)}% of its rest area`);
   const stretchedOff = across.filter((p) => p.off > 10 * p.rest).length;
   assert.ok(stretchedOff > 10, `effects off should stretch the plates across the break (${stretchedOff} over 10x rest; the check would not bite otherwise)`);

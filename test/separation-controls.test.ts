@@ -90,7 +90,7 @@ test('sensitivity gate: the uncut layer-off binding of every cut scenario fails 
   for (const step of CHECKPOINTS) assert.equal(failed(measure(c, frameFromTrace(c, run.trace, step, uncutMesh(c)))), '', `S5 step ${step}: the control cannot fail`);
 });
 
-test('knobs: the test-only options leave the defaults and the hashes alone, and are inert on the lattices today', async () => {
+test('knobs: the test-only options leave the defaults and the hashes alone; with the rules off the old failures come back, with them on nothing fails', async () => {
   const off = { maxWeightSum: Infinity, stretchHide: Infinity };
   for (const make of [s1, s3, s4]) {
     const sc = make();
@@ -100,29 +100,49 @@ test('knobs: the test-only options leave the defaults and the hashes alone, and 
     for (const step of [75, 120, 300]) {
       const ca = a.checkpoints.get(step)!;
       const cb = b.checkpoints.get(step)!;
-      assert.equal(ca.hidden, 0, `${sc.id} ${step}: no 9.12 rule hides anything on this lattice`);
-      assert.equal(cb.hidden, ca.hidden);
-      assert.equal(failed(measure(sc, frameOf(cb))), failed(measure(sc, frameOf(ca))), `${sc.id} ${step}: turning the rules off changes nothing here`);
+      assert.ok(ca.hidden > 0, `${sc.id} ${step}: the rules hide the faces over the gap`);
+      assert.equal(cb.hidden, 0, `${sc.id} ${step}: rules off hide nothing`);
+      assert.equal(failed(measure(sc, frameOf(ca))), '', `${sc.id} ${step}`);
+      assert.ok(measure(sc, frameOf(cb)).failed.has('I5'), `${sc.id} ${step}: rules off draw faces into the gap`);
     }
   }
 });
 
-// Finding of 10.2: in the unshared mesh the 9.12 rules read `#score`, which is sized only when a seam opens. Vessels that
-// split without a seam opening (every lattice scenario) leave it empty, so the rebound faces' scores are dropped and the
-// weight-sum and stretch rules never fire. A knob tightened below any weight sum (a copy inside its tetrahedron sums
-// to 1) must hide every rebound face; today it hides none. Todo until the fix plan sizes the array.
-test('knobs: a weight-sum limit below 1 hides the 64 rebound faces of the cut layer in S1', { todo: true }, async () => {
-  const sc = s1();
-  const run = await runScenario(sc, { tear: { maxWeightSum: 0.99 } });
-  assert.equal(run.checkpoints.get(120)!.hidden, 64);
-});
-
-test('seam-only: with the vessel read withheld the cut mesh falls back to the seams and stretches in S1 and S3', async () => {
+test('knobs: the stretch rule alone does the work (the weight-sum rule off changes nothing, the stretch rule off brings the failures back)', async () => {
   for (const make of [s1, s3]) {
     const sc = make();
-    const run = await runScenario(sc, { seamOnly: true });
+    const ref = await runScenario(sc);
+    const noWeight = await runScenario(sc, { tear: { maxWeightSum: Infinity } });
+    const noStretch = await runScenario(sc, { tear: { stretchHide: Infinity } });
+    for (const step of [120, 300]) {
+      assert.equal(failed(measure(sc, frameOf(noWeight.checkpoints.get(step)!))), '', `${sc.id} ${step}`);
+      assert.equal(noWeight.checkpoints.get(step)!.hidden, ref.checkpoints.get(step)!.hidden);
+      assert.ok(measure(sc, frameOf(noStretch.checkpoints.get(step)!)).failed.has('I5'), `${sc.id} ${step}`);
+    }
+  }
+});
+
+// Finding of 10.2, fixed in 10.3b: the 9.12 rules read `#score`, which was sized only when a seam opened, so vessels that
+// split without a seam opening left it empty and the weight-sum rule never fired. A limit tightened below any weight sum
+// (a copy inside its tetrahedron sums to 1) must hide every rebound face of the cut layer, the 64 that straddle the cut
+// and the rebound faces beside them.
+test('knobs: a weight-sum limit below 1 hides every rebound face of the cut layer in S1', async () => {
+  const sc = s1();
+  const run = await runScenario(sc, { tear: { maxWeightSum: 0.99 } });
+  const rule = await runScenario(sc);
+  const h = run.checkpoints.get(120)!.hidden;
+  assert.ok(h >= 64, `the 64 straddlers are hidden: ${h}`);
+  assert.ok(h >= rule.checkpoints.get(120)!.hidden, 'the tightened rule hides at least what the stretch rule hides');
+});
+
+test('seam-only: with the vessel read withheld the stretch rule still keeps the faces out of the gap; with it off too they stretch in S1 and S3', async () => {
+  for (const make of [s1, s3]) {
+    const sc = make();
+    const held = await runScenario(sc, { seamOnly: true });
+    assert.equal(failed(measure(sc, frameOf(held.checkpoints.get(120)!))), '', `${sc.id} seam-only with the stretch rule`);
+    const run = await runScenario(sc, { seamOnly: true, tear: { stretchHide: Infinity, maxWeightSum: Infinity } });
     const m = measure(sc, frameOf(run.checkpoints.get(120)!));
-    for (const id of ['I1', 'I2', 'I5'] as const) assert.ok(m.failed.has(id), `${sc.id} seam-only fails ${id}`);
+    for (const id of ['I1', 'I2', 'I5'] as const) assert.ok(m.failed.has(id), `${sc.id} seam-only without the rules fails ${id}`);
     const cause: CauseClass[] = ['two-vessels', 'torn-tet', 'one-vessel'];
     assert.ok(cause.some((c) => m.causes[c] > 0));
   }
