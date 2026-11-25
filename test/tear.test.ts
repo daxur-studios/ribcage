@@ -154,26 +154,26 @@ test("panels: open, each side is skinned from its own nodes only, and the shader
     assert.ok(Math.abs(wsum - 1) < 1e-12);
   }
   // At rest nothing has moved; then the upper part is lifted by a rigid motion and the lower part stays.
+  // Opening moves nothing, except that a triangle its own side's nodes cannot hold without a lever arm is hidden
+  // (phase 9.12: all its copies on one node, so it has no area).
+  const hidden = (c: number): boolean => [1, 2, 3].every((j) => mesh.binding.nodes[c * 4 + j] === mesh.binding.nodes[c * 4]);
   {
-    // Opening moves a copy only where its own side's nodes could not hold it without a lever arm (phase 9.12):
-    // such a copy is clamped into its nodes' hull (all weights >= 0); every other copy stays exactly where it was.
     const a = skin(mesh.binding, set.rest).pos;
     const r = uncutAsCopies(mesh, src, set.rest).pos;
     for (let c = 0; c < mesh.vertexCount; c++) {
-      const d = Math.hypot(a[c * 3]! - r[c * 3]!, a[c * 3 + 1]! - r[c * 3 + 1]!, a[c * 3 + 2]! - r[c * 3 + 2]!);
-      if (d < 1e-9) continue;
-      for (let j = 0; j < 4; j++) assert.ok(mesh.binding.weights[c * 4 + j]! >= 0, `copy ${c} moved by opening without being clamped`);
+      if (hidden(c)) continue;
+      for (let k = 0; k < 3; k++) assert.ok(Math.abs(a[c * 3 + k]! - r[c * 3 + k]!) < 1e-9, `opening alone moved copy ${c}`);
     }
+    assert.ok(mesh.hidden < mesh.indices.length / 3 / 4, `${mesh.hidden} triangles hidden`);
   }
   const t = [0.4, 2.5, -1.1];
   const lifted = Float64Array.from(set.rest);
   for (const n of childNodes) for (let k = 0; k < 3; k++) lifted[n * 3 + k]! += t[k]!;
   const { pos, nrm } = skin(mesh.binding, lifted);
   let gap = 0;
-  const clamped = (c: number): boolean => [0, 1, 2, 3].some((j) => mesh.binding.weights[c * 4 + j]! === 0);
   for (let c = 0; c < mesh.vertexCount; c++) {
     const lift = mesh.side(c, 0) === SIDE_CHILD ? t : [0, 0, 0];
-    if (clamped(c)) continue; // a clamped copy sits in its nodes' hull, not at its old place (phase 9.12)
+    if (hidden(c)) continue;
     for (let k = 0; k < 3; k++) {
       const want = src.positions[mesh.source[c]! * 3 + k]! + lift[k]!;
       gap = Math.max(gap, Math.abs(pos[c * 3 + k]! - want));
@@ -181,7 +181,8 @@ test("panels: open, each side is skinned from its own nodes only, and the shader
   }
   assert.ok(gap < 1e-9, `a side did not follow its own nodes: off by ${gap}`);
   // Normals stay the rest normals under a pure translation of a side.
-  assert.ok(maxDiff(nrm, uncutAsCopies(mesh, src, set.rest).nrm) < 1e-9);
+  const restNrm = uncutAsCopies(mesh, src, set.rest).nrm;
+  for (let c = 0; c < mesh.vertexCount; c++) if (!hidden(c)) for (let k = 0; k < 3; k++) assert.ok(Math.abs(nrm[c * 3 + k]! - restNrm[c * 3 + k]!) < 1e-9);
   const tex = new Float32Array(NODE_TEXTURE_WIDTH * nodeTextureRows(nodes) * 4);
   packNodeTexture(lifted, tex);
   const attrs = mesh.attributes();

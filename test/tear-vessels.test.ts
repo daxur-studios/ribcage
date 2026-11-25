@@ -11,7 +11,7 @@ import test from "node:test";
 import { CommandBatch } from "../src/commands.ts";
 import { Core } from "../src/core.ts";
 import { craftPanels } from "../src/craft-panels.ts";
-import { TearMesh } from "../src/effects/tear.ts";
+import { MAX_WEIGHT_SUM, TearMesh } from "../src/effects/tear.ts";
 import { FxRig, type PageReads } from "../src/fx-rig.ts";
 import { loadCraft } from "../src/parts/craft-file.ts";
 import { preparePlaneFlight } from "../src/plane-flight.ts";
@@ -41,6 +41,20 @@ function spanning(mesh: TearMesh, nodeVessel: ArrayLike<number>): number {
   return n;
 }
 
+/** Total area of the triangles `idx` over positions `p`. */
+function area(p: ArrayLike<number>, idx: ArrayLike<number>): number {
+  let sum = 0;
+  for (let t = 0; t < idx.length / 3; t++) {
+    const a = idx[t * 3]! * 3;
+    const b = idx[t * 3 + 1]! * 3;
+    const c = idx[t * 3 + 2]! * 3;
+    const ux = p[b]! - p[a]!, uy = p[b + 1]! - p[a + 1]!, uz = p[b + 2]! - p[a + 2]!;
+    const vx = p[c]! - p[a]!, vy = p[c + 1]! - p[a + 1]!, vz = p[c + 2]! - p[a + 2]!;
+    sum += 0.5 * Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+  }
+  return sum;
+}
+
 function skin(b: SkinBinding, nodes: ArrayLike<number>): Float64Array {
   const pos = new Float64Array(b.vertexCount * 3);
   skinMesh(b, nodes, pos, new Float64Array(b.vertexCount * 3));
@@ -62,6 +76,9 @@ interface Run {
   maxWeightSum: number;
   maxEdge: number;
   maxBeamRatio: number;
+  areaEnd: number;
+  restArea: number;
+  hidden: number;
   maxFrameMs: number;
   meanMs: number;
 }
@@ -79,7 +96,7 @@ async function pull(withRig: boolean): Promise<Run> {
     // A twin mesh given only the seams (the 9.2 rule), to show what the vessel rule adds.
     const plain = rig ? new TearMesh({ rest: panels.rest, positions: panels.positions, normals: panels.normals, indices: panels.indices, binding: panels.binding }, rig.tracker.table, { unshared: true }) : null;
     const pilot = new LoadPilot(flight, pullSchedule(120, 6, 10));
-    const run: Run = { hash: "", maxSpanning: 0, firstSplit: -1, spanningAfter: [], versionAt: new Map(), closedDiff: 0, vesselCount: 1, unresolved: 0, rebinds: 0, plainSpanning: 0, binding: null as unknown as SkinBinding, maxWeightSum: 0, maxEdge: 0, maxBeamRatio: 0, maxFrameMs: 0, meanMs: 0 };
+    const run: Run = { hash: "", maxSpanning: 0, firstSplit: -1, spanningAfter: [], versionAt: new Map(), closedDiff: 0, vesselCount: 1, unresolved: 0, rebinds: 0, plainSpanning: 0, binding: null as unknown as SkinBinding, maxWeightSum: 0, maxEdge: 0, maxBeamRatio: 0, areaEnd: 0, restArea: 0, hidden: 0, maxFrameMs: 0, meanMs: 0 };
     let worst = 0;
     for (let s = 1; s <= STEPS; s++) {
       const batch = new CommandBatch();
@@ -119,7 +136,15 @@ async function pull(withRig: boolean): Promise<Run> {
         for (let i = 0; i < idx.length; i++) {
           const a = idx[i]!;
           const d = idx[i - (i % 3) + ((i + 1) % 3)]!;
-          run.maxEdge = Math.max(run.maxEdge, Math.hypot(p[3 * a]! - p[3 * d]!, p[3 * a + 1]! - p[3 * d + 1]!, p[3 * a + 2]! - p[3 * d + 2]!));
+          const r = rig.cutPanels.positions;
+          const rest0 = Math.hypot(r[3 * a]! - r[3 * d]!, r[3 * a + 1]! - r[3 * d + 1]!, r[3 * a + 2]! - r[3 * d + 2]!);
+          // How far an edge is stretched beyond three times its rest length (real crumpling inside a piece stays well under a metre).
+          run.maxEdge = Math.max(run.maxEdge, Math.hypot(p[3 * a]! - p[3 * d]!, p[3 * a + 1]! - p[3 * d + 1]!, p[3 * a + 2]! - p[3 * d + 2]!) - 3 * rest0);
+        }
+        if (s === STEPS) {
+          run.areaEnd = area(p, idx);
+          run.restArea = area(rig.cutPanels.positions, idx);
+          run.hidden = rig.tear.hidden;
         }
         const snap = world.snapshot().beams;
         const rest = panels.rest;
@@ -164,8 +189,12 @@ test("hard pull: once pieces separate, no triangle is bound across two vessels; 
   assert.ok(a.spanningAfter.length > 100 && a.spanningAfter.every((n) => n === 0));
   // Phase 9.12: no copy leans on its nodes with a lever arm, so no face stretches while no beam does.
   assert.ok(a.maxBeamRatio < 1.5, `an unbroken beam is stretched ${a.maxBeamRatio.toFixed(2)}x (the stretch check would not bite)`);
-  assert.ok(a.maxWeightSum <= 2, `a copy's weights sum to ${a.maxWeightSum.toFixed(2)} in magnitude (lever arm)`);
-  assert.ok(a.maxEdge < 5, `a rendered triangle edge is ${a.maxEdge.toFixed(1)} m long after the split`);
+  assert.ok(a.maxWeightSum <= MAX_WEIGHT_SUM + 1e-9, `a copy's weights sum to ${a.maxWeightSum.toFixed(2)} in magnitude (lever arm)`);
+  assert.ok(a.maxEdge < 1, `a rendered triangle edge is ${a.maxEdge.toFixed(2)} m longer than three times its rest length after the split`);
+  // ...and nothing collapses: the pieces keep their faces (the wreck's area stays near the uncut craft's).
+  const share = a.areaEnd / a.restArea;
+  assert.ok(share > 0.9 && share < 1.1, `rendered area at the end is ${(100 * share).toFixed(1)}% of the uncut area`);
+  console.log(`  stretch: largest weight sum ${a.maxWeightSum.toFixed(2)}, worst edge ${a.maxEdge.toFixed(2)} m over 3x rest, area ${a.areaEnd.toFixed(1)} of ${a.restArea.toFixed(1)} m2, ${a.hidden} triangles hidden`);
   // Deterministic: the same run gives the same binding, bit for bit.
   assert.deepEqual(Array.from(b.binding.nodes), Array.from(a.binding.nodes));
   assert.deepEqual(Array.from(b.binding.weights), Array.from(a.binding.weights));

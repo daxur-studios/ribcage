@@ -58,8 +58,23 @@ export interface TearOptions {
 /** Nearest-node counts tried, in turn, when a copy has to be bound to its own side's nodes. */
 const REBIND_CANDIDATES = [8, 16, 24];
 
-/** A rebound copy whose best tetrahedron needs weights summing (in magnitude) above this is clamped into the tetrahedron. */
-export const MAX_WEIGHT_SUM = 1.5;
+/**
+ * The largest sum of weight magnitudes a rebound copy may have (1 inside its tetrahedron). Above it the copy
+ * would follow its nodes with a lever arm, so its triangle is hidden (a crack) instead of drawn stretched.
+ */
+export const MAX_WEIGHT_SUM = 3;
+
+/** A rebinding tetrahedron whose node pair is this many times its rest distance apart (or nearer) is torn. */
+const TORN_STRETCH = 1.25;
+/** Added to a torn tetrahedron's score, so it is a last resort (and its triangle is hidden). */
+const TORN_PENALTY = 1000;
+/**
+ * A shown rebound triangle is hidden once an edge is drawn longer than this many times its rest length (plus
+ * `STRETCH_SLACK`): its tetrahedron has since torn inside its piece, so the face would stretch across the tear.
+ */
+export const STRETCH_HIDE = 3;
+/** Metres an edge may grow beyond `STRETCH_HIDE` times its rest length before its triangle is hidden. */
+const STRETCH_SLACK = 0.05;
 
 /** A mesh cut at every seam of a table, with a binding that follows the seams' open state. */
 export class TearMesh {
@@ -86,12 +101,20 @@ export class TearMesh {
   #open: boolean[];
   /** The binding the seams alone give (the vessel rule is applied on top of it). */
   #seamBinding: SkinBinding;
+  /** Node positions now (when the caller gives them): a tetrahedron already pulled apart is not rebound to. */
+  #pos: ArrayLike<number> | null = null;
+  /** `#score` for the seam binding. */
+  #seamScore: Float64Array = new Float64Array(0);
   /** The vessel read the binding was last made for. */
   #vessel: Uint32Array | null = null;
   /** Triangles still bound across vessels after the last pass (no usable nodes in any of their vessels). */
   unresolved = 0;
   /** Vertex copies the vessel rule rebound, over the mesh's life. */
   vesselRebinds = 0;
+  /** Triangles hidden in the current binding: a corner could not be bound to its own nodes without a lever arm. */
+  hidden = 0;
+  /** Per copy: the weight-magnitude sum of its rebinding in the binding being built (0 when not rebound). */
+  #score: Float64Array = new Float64Array(0);
   readonly #unshared: boolean;
 
   constructor(src: TearSource, table: SeamTable, options: TearOptions = {}) {
@@ -190,7 +213,8 @@ export class TearMesh {
    * the nodes are in. Returns whether anything changed. Seams only open, so a closed seam never re-closes
    * through the tracker, but the call accepts any set.
    */
-  sync(isOpen: (seam: number) => boolean, nodeVessel?: ArrayLike<number>): boolean {
+  sync(isOpen: (seam: number) => boolean, nodeVessel?: ArrayLike<number>, positions?: ArrayLike<number>): boolean {
+    this.#pos = positions ?? null;
     const open: boolean[] = [];
     let same = true;
     for (let k = 0; k < this.seamCount; k++) {
@@ -209,20 +233,20 @@ export class TearMesh {
           }
       if (vesselsChanged) this.#vessel = Uint32Array.from(nodeVessel);
     }
-    if (same && !vesselsChanged) return false;
-    let base = this.binding;
+    if (same && !vesselsChanged) return this.#hideTorn(null);
     if (!same) {
       this.#open = open;
+      this.#seamScore = new Float64Array(this.vertexCount);
+      this.#score = this.#seamScore;
       this.#seamBinding = this.#seamPass(open);
-      base = this.#seamBinding;
     }
-    let next = base;
+    const next = cloneBinding(this.#seamBinding);
+    this.#score = Float64Array.from(this.#seamScore);
     let rebound = 0;
-    if (this.#vessel) {
-      next = cloneBinding(base);
-      rebound = this.#vesselPass(next, this.#vessel);
-    }
-    if (same && rebound === 0) return false;
+    if (this.#vessel) rebound = this.#vesselPass(next, this.#vessel);
+    if (same && rebound === 0) return this.#hideTorn(null);
+    this.#hidePass(next);
+    this.#hideTorn(next);
     this.binding = next;
     this.version++;
     return true;
@@ -232,8 +256,31 @@ export class TearMesh {
   #seamPass(open: readonly boolean[]): SkinBinding {
     const next = cloneBinding(this.closedBinding);
     const allowedCache = new Map<string, Int32Array>();
-    const memo = new Map<string, SkinBinding | null>();
+    const memo = new Map<string, { b: SkinBinding; score: number } | null>();
     const scratch = newBinding(1);
+    if (this.#unshared) {
+      // One copy per corner: a triangle with a corner on the wrong side is rebound whole, all three corners to one
+      // tetrahedron of its own side, so it moves as one piece (corners on different node sets would pull it apart).
+      for (let t = 0; t < this.indices.length / 3; t++) {
+        const c0 = this.indices[t * 3]!;
+        const limits = this.#limits(c0, open);
+        if (limits.length === 0) continue;
+        let ok = true;
+        for (let j = 0; j < 3; j++) for (let i = 0; i < 4; i++) if (!this.#fits(limits, next.nodes[this.indices[t * 3 + j]! * 4 + i]!)) ok = false;
+        if (ok) continue;
+        const key = limits.join(',');
+        let allowed = allowedCache.get(key);
+        if (!allowed) {
+          const list: number[] = [];
+          for (let n = 0; n < this.#nodes; n++) if (this.#fits(limits, n)) list.push(n);
+          allowed = Int32Array.from(list);
+          allowedCache.set(key, allowed);
+        }
+        const score = this.#rebindTri(t, allowed, next, true);
+        for (let j = 0; j < 3; j++) this.#score[this.indices[t * 3 + j]!] = score;
+      }
+      return next;
+    }
     for (let c = 0; c < this.vertexCount; c++) {
       const limits = this.#limits(c, open);
       if (limits.length === 0) continue;
@@ -248,7 +295,7 @@ export class TearMesh {
         allowed = Int32Array.from(list);
         allowedCache.set(key, allowed);
       }
-      this.#rebindMemo(c, key, allowed, scratch, next, memo);
+      this.#score[c] = this.#rebindMemo(c, key, allowed, scratch, next, c, memo);
     }
     return next;
   }
@@ -275,9 +322,13 @@ export class TearMesh {
     const open = this.#open;
     const scratch = newBinding(1);
     const allowedCache = new Map<string, Int32Array>();
-    const memo = new Map<string, SkinBinding | null>();
+    const memo = new Map<string, { b: SkinBinding; score: number } | null>();
     let rebound = 0;
     let unresolved = 0;
+    const tri = newBinding(3);
+    const bestTri = newBinding(3);
+    const triScore = new Float64Array(3);
+    const bestScore = new Float64Array(3);
     const vesselOf = (n: number): number => (n < nv.length ? nv[n]! : NO_VESSEL);
     for (let t = 0; t < tris; t++) {
       const weight = new Map<number, number>();
@@ -292,37 +343,71 @@ export class TearMesh {
       const order = [...weight.entries()]
         .sort((p, q) => (p[0] === NO_VESSEL ? 1 : 0) - (q[0] === NO_VESSEL ? 1 : 0) || q[1] - p[1] || p[0] - q[0])
         .map((e) => e[0]);
-      let done = false;
+      // Each vessel in turn (most weight first) is tried; the first that holds every corner without a lever arm
+      // takes the triangle, else the one whose worst corner is held best (the triangle is then hidden).
+      let bestWorst = Infinity;
+      let bestRebound = 0;
       for (const target of order) {
         if (target === NO_VESSEL) continue;
         let ok = true;
-        for (let j = 0; j < 3 && ok; j++) {
+        let worst = 0;
+        let count = 0;
+        let inside = true;
+        for (let j = 0; j < 3; j++) {
           const c = this.indices[t * 3 + j]!;
-          let inside = true;
+          copyBinding(b, c, tri, j);
+          triScore[j] = this.#score[c]!;
+          worst = Math.max(worst, triScore[j]!);
           for (let i = 0; i < 4; i++) if (vesselOf(b.nodes[c * 4 + i]!) !== target) inside = false;
-          if (inside) continue;
-          const limits = this.#limits(c, open);
-          const key = `${limits.join(',')}|${target}`;
+        }
+        if (!inside) {
+          // All three corners onto one tetrahedron of the target's nodes (on every corner's side of the open seams).
+          const lim = [0, 1, 2].map((j) => this.#limits(this.indices[t * 3 + j]!, open));
+          const key = `${lim.map((l) => l.join(',')).join(';')}|${target}`;
           let allowed = allowedCache.get(key);
           if (!allowed) {
             const list: number[] = [];
-            for (let n = 0; n < this.#nodes; n++) if (vesselOf(n) === target && this.#fits(limits, n)) list.push(n);
+            for (let n = 0; n < this.#nodes; n++) if (vesselOf(n) === target && lim.every((l) => this.#fits(l, n))) list.push(n);
             allowed = Int32Array.from(list);
             allowedCache.set(key, allowed);
           }
-          try {
-            this.#rebindMemo(c, key, allowed, scratch, b, memo);
-            rebound++;
-          } catch {
-            ok = false;
+          const memoKey = `${t}|${key}`;
+          const hit = memo.get(memoKey);
+          if (hit === null) ok = false;
+          else if (hit) {
+            for (let j = 0; j < 3; j++) copyBinding(hit.b, j, tri, j);
+            worst = hit.score;
+          } else {
+            try {
+              worst = this.#rebindTri(t, allowed, tri, false);
+              const kept = newBinding(3);
+              for (let j = 0; j < 3; j++) copyBinding(tri, j, kept, j);
+              memo.set(memoKey, { b: kept, score: worst });
+            } catch {
+              memo.set(memoKey, null);
+              ok = false;
+            }
           }
+          triScore.fill(worst);
+          count = 3;
         }
-        if (ok) {
-          done = true;
-          break;
-        }
+        if (!ok || !(worst < bestWorst)) continue;
+        bestWorst = worst;
+        bestRebound = count;
+        for (let j = 0; j < 3; j++) copyBinding(tri, j, bestTri, j);
+        bestScore.set(triScore);
+        if (worst <= MAX_WEIGHT_SUM) break;
       }
-      if (!done) unresolved++;
+      if (bestWorst === Infinity) {
+        unresolved++;
+        continue;
+      }
+      for (let j = 0; j < 3; j++) {
+        const c = this.indices[t * 3 + j]!;
+        copyBinding(bestTri, j, b, c);
+        this.#score[c] = bestScore[j]!;
+      }
+      rebound += bestRebound;
     }
     this.unresolved = unresolved;
     this.vesselRebinds += rebound;
@@ -334,31 +419,175 @@ export class TearMesh {
     return skinAttributes(this.binding);
   }
 
-  /** `#rebind`, remembered per source vertex and allowed set (copies of one vertex bind the same way). */
-  #rebindMemo(c: number, allowedKey: string, allowed: Int32Array, scratch: SkinBinding, out: SkinBinding, memo: Map<string, SkinBinding | null>): void {
+  /**
+   * `#rebind` of copy `c` into slot `slot` of `out`, remembered per source vertex and allowed set (copies of one
+   * vertex bind the same way). Returns the binding's weight-magnitude sum.
+   */
+  #rebindMemo(c: number, allowedKey: string, allowed: Int32Array, scratch: SkinBinding, out: SkinBinding, slot: number, memo: Map<string, { b: SkinBinding; score: number } | null>): number {
     const key = `${this.source[c]}|${allowedKey}`;
     const hit = memo.get(key);
     if (hit === null) throw new Error('no tetrahedron (remembered)');
     if (hit) {
-      copyBinding(hit, 0, out, c);
-      return;
+      copyBinding(hit.b, 0, out, slot);
+      return hit.score;
     }
+    let score: number;
     try {
-      this.#rebind(c, allowed, scratch, out);
+      score = this.#rebind(c, allowed, scratch);
     } catch (e) {
       memo.set(key, null);
       throw e;
     }
     const kept = newBinding(1);
-    copyBinding(out, c, kept, 0);
-    memo.set(key, kept);
+    copyBinding(scratch, 0, kept, 0);
+    memo.set(key, { b: kept, score });
+    copyBinding(scratch, 0, out, slot);
+    return score;
+  }
+
+  /**
+   * Binds the three corners of triangle `t` to one tetrahedron of `allowed` nodes: the one among the nodes
+   * nearest the triangle's rest centre whose worst corner has the smallest weight-magnitude sum. Writes the
+   * corners to their copies' slots of `out` (`inPlace`) or to slots 0..2. Returns that worst sum.
+   */
+  #rebindTri(t: number, allowed: Int32Array, out: SkinBinding, inPlace: boolean): number {
+    const src = this.#src;
+    const vs = [0, 1, 2].map((j) => this.source[this.indices[t * 3 + j]!]!);
+    const p = vs.map((v) => [src.positions[v * 3]!, src.positions[v * 3 + 1]!, src.positions[v * 3 + 2]!] as const);
+    const cx = (p[0]![0] + p[1]![0] + p[2]![0]) / 3;
+    const cy = (p[0]![1] + p[1]![1] + p[2]![1]) / 3;
+    const cz = (p[0]![2] + p[1]![2] + p[2]![2]) / 3;
+    const d2 = (n: number): number => {
+      const dx = src.rest[n * 3]! - cx;
+      const dy = src.rest[n * 3 + 1]! - cy;
+      const dz = src.rest[n * 3 + 2]! - cz;
+      return dx * dx + dy * dy + dz * dz;
+    };
+    const order = Array.from(allowed).sort((a, b) => d2(a) - d2(b) || a - b);
+    let best = Infinity;
+    let bestTet: Tet | null = null;
+    for (const want of REBIND_CANDIDATES) {
+      const near = order.slice(0, want);
+      if (near.length < 4) break;
+      for (let a = 0; a < near.length; a++)
+        for (let b = a + 1; b < near.length; b++)
+          for (let cc = b + 1; cc < near.length; cc++)
+            for (let d = cc + 1; d < near.length; d++) {
+              let score = 0;
+              for (let j = 0; j < 3 && score < best; j++) score = Math.max(score, tetScore(src.rest, near[a]!, near[b]!, near[cc]!, near[d]!, p[j]![0], p[j]![1], p[j]![2]));
+              if (score < best) score += this.#torn(near[a]!, near[b]!, near[cc]!, near[d]!);
+              if (score < best - 1e-12) {
+                best = score;
+                bestTet = [near[a]!, near[b]!, near[cc]!, near[d]!];
+              }
+            }
+      if (best <= MAX_WEIGHT_SUM || near.length < want) break;
+    }
+    if (!bestTet) throw new Error(`triangle ${t} has no tetrahedron of its own side's nodes to bind to`);
+    for (let j = 0; j < 3; j++) {
+      const v = vs[j]!;
+      bindVertex(src.rest, bestTet, p[j]![0], p[j]![1], p[j]![2], src.normals[v * 3]!, src.normals[v * 3 + 1]!, src.normals[v * 3 + 2]!, out, inPlace ? this.indices[t * 3 + j]! : j);
+    }
+    return best;
+  }
+
+  /**
+   * Hides every shown rebound triangle drawn with an edge past `STRETCH_HIDE` times its rest length: the piece has
+   * torn inside, so the face would stretch across the tear. Works on `into` when given (a binding being built,
+   * no version change), else on a copy of the current binding, which replaces it when anything was hidden.
+   * Updates `hidden`; returns whether the current binding was replaced.
+   */
+  #hideTorn(into: SkinBinding | null): boolean {
+    let b = into ?? this.binding;
+    let changed = false;
+    let hidden = 0;
+    for (let t = 0; t < this.indices.length / 3; t++) {
+      const c0 = this.indices[t * 3]!;
+      if (isCollapsed(b, c0)) {
+        hidden++;
+        continue;
+      }
+      if (!this.#pos) continue;
+      // Only rebound faces: a face still on its original nodes follows the cut mesh as before.
+      if (!(this.#score[c0]! > 0)) continue;
+      if (!this.#stretched(b, t)) continue;
+      if (!into && !changed) b = cloneBinding(b);
+      changed = true;
+      collapse(b, this.indices, t);
+      hidden++;
+    }
+    this.hidden = hidden;
+    if (!into && changed) {
+      this.binding = b;
+      this.version++;
+      return true;
+    }
+    return false;
+  }
+
+  /** Whether triangle `t`, drawn from `b` at the current positions, has an edge stretched past `STRETCH_HIDE`. */
+  #stretched(b: SkinBinding, t: number): boolean {
+    const pos = this.#pos!;
+    const src = this.#src.positions;
+    const at = (c: number, k: number): number => {
+      let x = 0;
+      for (let i = 0; i < 4; i++) x += b.weights[c * 4 + i]! * pos[b.nodes[c * 4 + i]! * 3 + k]!;
+      return x;
+    };
+    for (let j = 0; j < 3; j++) {
+      const c = this.indices[t * 3 + j]!;
+      const d = this.indices[t * 3 + ((j + 1) % 3)]!;
+      const u = this.source[c]! * 3;
+      const v = this.source[d]! * 3;
+      const rest = Math.hypot(src[u]! - src[v]!, src[u + 1]! - src[v + 1]!, src[u + 2]! - src[v + 2]!);
+      const now = Math.hypot(at(c, 0) - at(d, 0), at(c, 1) - at(d, 1), at(c, 2) - at(d, 2));
+      if (now > STRETCH_HIDE * rest + STRETCH_SLACK) return true;
+    }
+    return false;
+  }
+
+  /**
+   * `TORN_PENALTY` when the four nodes are already pulled apart (a pair more than `TORN_STRETCH` times its rest
+   * distance apart, or nearer than its inverse: the piece is torn between them), else 0. Such a tetrahedron is
+   * only used when nothing else holds the copy, and then its triangle is hidden.
+   */
+  #torn(i0: number, i1: number, i2: number, i3: number): number {
+    const pos = this.#pos;
+    if (!pos) return 0;
+    const rest = this.#src.rest;
+    const ids = [i0, i1, i2, i3];
+    for (let a = 0; a < 4; a++)
+      for (let b = a + 1; b < 4; b++) {
+        const m = ids[a]! * 3;
+        const n = ids[b]! * 3;
+        const r = Math.hypot(rest[m]! - rest[n]!, rest[m + 1]! - rest[n + 1]!, rest[m + 2]! - rest[n + 2]!);
+        const d = Math.hypot(pos[m]! - pos[n]!, pos[m + 1]! - pos[n + 1]!, pos[m + 2]! - pos[n + 2]!);
+        if (d > TORN_STRETCH * r || d * TORN_STRETCH < r) return TORN_PENALTY;
+      }
+    return 0;
+  }
+
+  /**
+   * Hides every triangle with a corner rebound with a weight sum above `MAX_WEIGHT_SUM`: its three copies are
+   * bound wholly to one node (the first node of its first corner), so it has no area. A crack, not a spike.
+   */
+  #hidePass(b: SkinBinding): number {
+    let hidden = 0;
+    for (let t = 0; t < this.indices.length / 3; t++) {
+      let bad = false;
+      for (let j = 0; j < 3; j++) if (this.#score[this.indices[t * 3 + j]!]! > MAX_WEIGHT_SUM) bad = true;
+      if (!bad) continue;
+      hidden++;
+      collapse(b, this.indices, t);
+    }
+    return hidden;
   }
 
   /**
    * Binds copy `c` to four of `allowed` nodes: the best-conditioned non-flat tetrahedron among the
    * nodes nearest its rest position (smallest sum of weight magnitudes, which is 1 when the point is inside).
    */
-  #rebind(c: number, allowed: Int32Array, scratch: SkinBinding, out: SkinBinding): void {
+  #rebind(c: number, allowed: Int32Array, scratch: SkinBinding): number {
     const src = this.#src;
     const v = this.source[c]!;
     const x = src.positions[v * 3]!;
@@ -371,40 +600,30 @@ export class TearMesh {
       return dx * dx + dy * dy + dz * dz;
     };
     const order = Array.from(allowed).sort((a, b) => d2(a) - d2(b) || a - b);
+    let best = Infinity;
+    let bestTet: Tet | null = null;
     for (const want of REBIND_CANDIDATES) {
       const near = order.slice(0, want);
       if (near.length < 4) break;
-      let best = Infinity;
-      let bestTet: Tet | null = null;
       for (let a = 0; a < near.length; a++)
         for (let b = a + 1; b < near.length; b++)
           for (let cc = b + 1; cc < near.length; cc++)
             for (let d = cc + 1; d < near.length; d++) {
-              const score = tetScore(src.rest, near[a]!, near[b]!, near[cc]!, near[d]!, x, y, z);
+              let score = tetScore(src.rest, near[a]!, near[b]!, near[cc]!, near[d]!, x, y, z);
               if (score === Infinity) continue;
+              score += this.#torn(near[a]!, near[b]!, near[cc]!, near[d]!);
               const tet: Tet = [near[a]!, near[b]!, near[cc]!, near[d]!];
               if (score < best - 1e-12) {
                 best = score;
                 bestTet = tet;
               }
             }
-      if (bestTet) {
-        bindVertex(src.rest, bestTet, x, y, z, src.normals[v * 3]!, src.normals[v * 3 + 1]!, src.normals[v * 3 + 2]!, scratch, 0);
-        // A vertex far outside its tetrahedron would fly with a lever arm as the nodes move: clamp it into the hull
-        // of the four nodes (non-negative weights summing to one), so it sticks to them and at worst cracks.
-        if (best > MAX_WEIGHT_SUM) {
-          let sum = 0;
-          for (let j = 0; j < 4; j++) {
-            const w = Math.max(0, scratch.weights[j]!);
-            scratch.weights[j] = w;
-            sum += w;
-          }
-          if (sum > 0) for (let j = 0; j < 4; j++) scratch.weights[j] = scratch.weights[j]! / sum;
-          else scratch.weights[0] = 1;
-        }
-        copyBinding(scratch, 0, out, c);
-        return;
-      }
+      // A tetrahedron that holds the copy without a lever arm ends the search; otherwise more nodes are tried.
+      if (best <= MAX_WEIGHT_SUM || near.length < want) break;
+    }
+    if (bestTet) {
+      bindVertex(src.rest, bestTet, x, y, z, src.normals[v * 3]!, src.normals[v * 3 + 1]!, src.normals[v * 3 + 2]!, scratch, 0);
+      return best;
     }
     throw new Error(`vertex ${v} has no tetrahedron of its own side's nodes to bind to`);
   }
@@ -423,7 +642,7 @@ export class TearEffect implements Effect {
 
   update(input: FrameInput): void {
     this.tracker.update(input);
-    for (const m of this.meshes) m.sync((k) => this.tracker.isOpen(k), input.vessels.nodeVessel);
+    for (const m of this.meshes) m.sync((k) => this.tracker.isOpen(k), input.vessels.nodeVessel, input.positions);
   }
 }
 
@@ -463,6 +682,24 @@ function tetScore(rest: ArrayLike<number>, i0: number, i1: number, i2: number, i
   const w2 = (c2x * dx + c2y * dy + c2z * dz) / det;
   const w3 = (c3x * dx + c3y * dy + c3z * dz) / det;
   return Math.abs(1 - w1 - w2 - w3) + Math.abs(w1) + Math.abs(w2) + Math.abs(w3);
+}
+
+/** Binds the three copies of triangle `t` wholly to one node (its first corner's first), so it has no area. */
+function collapse(b: SkinBinding, indices: Uint32Array, t: number): void {
+  const n = b.nodes[indices[t * 3]! * 4]!;
+  for (let j = 0; j < 3; j++) {
+    const c = indices[t * 3 + j]!;
+    for (let i = 0; i < 4; i++) {
+      b.nodes[c * 4 + i] = n;
+      b.weights[c * 4 + i] = i === 0 ? 1 : 0;
+    }
+  }
+}
+
+/** Whether copy `c` is bound wholly to one node (a hidden triangle's corner). */
+function isCollapsed(b: SkinBinding, c: number): boolean {
+  const n = b.nodes[c * 4]!;
+  return b.weights[c * 4] === 1 && b.nodes[c * 4 + 1] === n && b.nodes[c * 4 + 2] === n && b.nodes[c * 4 + 3] === n;
 }
 
 function copyBinding(from: SkinBinding, v: number, to: SkinBinding, c: number): void {
