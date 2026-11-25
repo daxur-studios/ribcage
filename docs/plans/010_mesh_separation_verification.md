@@ -85,7 +85,7 @@ S3 gets its seed from `0x5EED0010 + scenario index` through a small integer gene
 | Phase | What | Done |
 | --- | --- | --- |
 | 10.0 | Scenario builder for S1 to S7 on the page's rig; confirm gravity handling, the rigid-fit oracle and the closed forms against the core's positions to 1e-9 | [x] |
-| 10.1 | Invariant library I1 to I7 on `shadeVertexF32` over `tearAttributes()`, with the cause classifier | [ ] |
+| 10.1 | Invariant library I1 to I7 on `shadeVertexF32` over `tearAttributes()`, with the cause classifier | [x] |
 | 10.2 | Fixtures and the knob options; sensitivity gate; every control fails as named | [ ] |
 | 10.3 | Run on the current tree; record the numbers; commit the failing invariants as `todo`; settle the thread hypothesis | [ ] |
 | 10.4 | Software rasteriser, silhouette test, long-face detector, PNGs in `artifacts/separation/` | [ ] |
