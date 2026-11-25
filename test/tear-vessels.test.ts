@@ -13,10 +13,11 @@ import { Core } from "../src/core.ts";
 import { craftPanels } from "../src/craft-panels.ts";
 import { MAX_WEIGHT_SUM, TearMesh } from "../src/effects/tear.ts";
 import { FxRig, type PageReads } from "../src/fx-rig.ts";
+import type { PanelSet } from "../src/panels3d.ts";
 import { loadCraft } from "../src/parts/craft-file.ts";
 import { preparePlaneFlight } from "../src/plane-flight.ts";
 import { LoadPilot, pullSchedule, trimAt } from "../src/plane-load.ts";
-import { skinMesh, type SkinBinding } from "../src/skin.ts";
+import { NODE_TEXTURE_WIDTH, nodeTextureRows, packNodeTexture, shadeVertexF32, skinAttributes, skinMesh, type SkinAttributes, type SkinBinding } from "../src/skin.ts";
 import { World } from "../src/world.ts";
 
 const WASM_PATH = new URL("../target/wasm32-unknown-unknown/release/beam_core.wasm", import.meta.url);
@@ -55,6 +56,61 @@ function area(p: ArrayLike<number>, idx: ArrayLike<number>): number {
   return sum;
 }
 
+/** One plate at the last step, as the page draws it: rest area, area with the layer on and off, centre shift. */
+interface Plate {
+  panel: number;
+  vessels: number;
+  rest: number;
+  on: number;
+  off: number;
+  shift: number;
+}
+
+/**
+ * Every plate as the page draws it: the attributes the page holds (`makePanels` with the cut copy's
+ * closed binding, then each `tearAttributes()` handed to `rebindPanels`) shaded with the shader's own
+ * maths over the node texture, against the uncut mesh's attributes (effects off) shaded the same way.
+ */
+function plates(rig: FxRig, panels: PanelSet, cells: readonly { tets: readonly (readonly number[])[] }[], pageAttr: SkinAttributes, nodes: Float64Array, nodeVessel: ArrayLike<number>): Plate[] {
+  const tex = new Float32Array(NODE_TEXTURE_WIDTH * nodeTextureRows(nodes.length / 3) * 4);
+  packNodeTexture(nodes, tex);
+  const shade = (attr: SkinAttributes, n: number) => {
+    const out = new Float64Array(n * 3);
+    const o = new Float64Array(6);
+    for (let v = 0; v < n; v++) {
+      shadeVertexF32(tex, attr, v, o);
+      out.set(o.subarray(0, 3), v * 3);
+    }
+    return out;
+  };
+  const on = shade(pageAttr, rig.tear.vertexCount);
+  const off = shade(skinAttributes(panels.binding), panels.positions.length / 3);
+  const panelOf = (v: number) => {
+    let k = 0;
+    while (v >= panels.panelStart[k + 1]!) k++;
+    return k;
+  };
+  const sum = (p: ArrayLike<number>, idx: ArrayLike<number>, src: (v: number) => number) => {
+    const r = cells.map(() => ({ a: 0, c: [0, 0, 0] }));
+    for (let t = 0; t < idx.length / 3; t++) {
+      const tri = [idx[t * 3]!, idx[t * 3 + 1]!, idx[t * 3 + 2]!];
+      const A = area(p, tri);
+      const e = r[panelOf(src(tri[0]!))]!;
+      e.a += A;
+      for (let j = 0; j < 3; j++) e.c[j]! += (A * (p[tri[0]! * 3 + j]! + p[tri[1]! * 3 + j]! + p[tri[2]! * 3 + j]!)) / 3;
+    }
+    return r;
+  };
+  const onSum = sum(on, rig.tear.indices, (v) => rig.tear.source[v]!);
+  const offSum = sum(off, panels.indices, (v) => v);
+  const restSum = sum(rig.cutPanels.positions, rig.tear.indices, (v) => rig.tear.source[v]!);
+  return cells.map((cell, k) => {
+    const n = onSum[k]!, f = offSum[k]!;
+    const shift = Math.hypot(...[0, 1, 2].map((j) => n.c[j]! / Math.max(n.a, 1e-12) - f.c[j]! / Math.max(f.a, 1e-12)));
+    return { panel: k, vessels: new Set(cell.tets.flat().map((x) => nodeVessel[x]!)).size, rest: restSum[k]!.a, on: n.a, off: f.a, shift };
+  });
+}
+
 function skin(b: SkinBinding, nodes: ArrayLike<number>): Float64Array {
   const pos = new Float64Array(b.vertexCount * 3);
   skinMesh(b, nodes, pos, new Float64Array(b.vertexCount * 3));
@@ -79,6 +135,7 @@ interface Run {
   areaEnd: number;
   restArea: number;
   hidden: number;
+  plates: Plate[];
   maxFrameMs: number;
   meanMs: number;
 }
@@ -96,8 +153,10 @@ async function pull(withRig: boolean): Promise<Run> {
     // A twin mesh given only the seams (the 9.2 rule), to show what the vessel rule adds.
     const plain = rig ? new TearMesh({ rest: panels.rest, positions: panels.positions, normals: panels.normals, indices: panels.indices, binding: panels.binding }, rig.tracker.table, { unshared: true }) : null;
     const pilot = new LoadPilot(flight, pullSchedule(120, 6, 10));
-    const run: Run = { hash: "", maxSpanning: 0, firstSplit: -1, spanningAfter: [], versionAt: new Map(), closedDiff: 0, vesselCount: 1, unresolved: 0, rebinds: 0, plainSpanning: 0, binding: null as unknown as SkinBinding, maxWeightSum: 0, maxEdge: 0, maxBeamRatio: 0, areaEnd: 0, restArea: 0, hidden: 0, maxFrameMs: 0, meanMs: 0 };
+    const run: Run = { hash: "", maxSpanning: 0, firstSplit: -1, spanningAfter: [], versionAt: new Map(), closedDiff: 0, vesselCount: 1, unresolved: 0, rebinds: 0, plainSpanning: 0, binding: null as unknown as SkinBinding, maxWeightSum: 0, maxEdge: 0, maxBeamRatio: 0, areaEnd: 0, restArea: 0, hidden: 0, plates: [], maxFrameMs: 0, meanMs: 0 };
     let worst = 0;
+    // What the page's panel mesh holds: makePanels uploads the cut copy's closed binding, rebindPanels overwrites it.
+    let pageAttr = rig ? skinAttributes(rig.cutPanels.binding) : null;
     for (let s = 1; s <= STEPS; s++) {
       const batch = new CommandBatch();
       pilot.commands(batch, world, s);
@@ -109,6 +168,8 @@ async function pull(withRig: boolean): Promise<Run> {
       const before = rig.ms;
       rig.feed(reads);
       worst = Math.max(worst, rig.ms - before);
+      pageAttr = rig.tearAttributes() ?? pageAttr;
+      if (s === STEPS) run.plates = plates(rig, panels, loaded.craft.panels, pageAttr!, Float64Array.from(reads.positions), vessels.nodeVessel);
       const live = new Set(Array.from(vessels.nodeVessel).filter((v) => v !== 0xffffffff));
       if (live.size > 1 && run.firstSplit < 0) run.firstSplit = s;
       run.vesselCount = Math.max(run.vesselCount, live.size);
@@ -194,6 +255,22 @@ test("hard pull: once pieces separate, no triangle is bound across two vessels; 
   // ...and nothing collapses: the pieces keep their faces (the wreck's area stays near the uncut craft's).
   const share = a.areaEnd / a.restArea;
   assert.ok(share > 0.9 && share < 1.1, `rendered area at the end is ${(100 * share).toFixed(1)}% of the uncut area`);
+  // Plate by plate, as the page draws it (its attributes, the shader's maths): every plate whose nodes stay in
+  // one piece is drawn exactly where and as large as the uncut mesh (effects off) draws it (a crumpled wing
+  // root may differ from rest, alike in both); no plate across the break is stretched (under 2x its rest
+  // area, as an unbroken beam stays under 1.5x). Effects off stretches those across the gap, 10x to 190x
+  // their rest area, so its area is no reference for them: those were the long plates on screen in 9.11.
+  const whole = a.plates.filter((p) => p.vessels === 1);
+  const across = a.plates.filter((p) => p.vessels > 1);
+  assert.ok(whole.length > 60 && across.length > 10, `${whole.length} whole plates, ${across.length} across the break`);
+  for (const p of whole) {
+    assert.ok(Math.abs(p.on / p.off - 1) < 0.01 && p.shift < 0.01, `plate ${p.panel} (one piece) is drawn ${(100 * p.on / p.off).toFixed(1)}% of its effects-off area, ${p.shift.toFixed(2)} m from where effects off draws it`);
+  }
+  for (const p of across) assert.ok(p.on < 2 * p.rest, `plate ${p.panel} (across the break) is drawn at ${(100 * p.on / p.rest).toFixed(0)}% of its rest area`);
+  const stretchedOff = across.filter((p) => p.off > 10 * p.rest).length;
+  assert.ok(stretchedOff > 10, `effects off should stretch the plates across the break (${stretchedOff} over 10x rest; the check would not bite otherwise)`);
+  const sumOf = (ps: Plate[], f: (p: Plate) => number) => ps.reduce((s, p) => s + f(p), 0);
+  console.log(`  plates: ${whole.length} in one piece drawn whole (${sumOf(whole, (p) => p.on).toFixed(1)} of ${sumOf(whole, (p) => p.rest).toFixed(1)} m2); ${across.length} across the break drawn ${sumOf(across, (p) => p.on).toFixed(1)} of ${sumOf(across, (p) => p.rest).toFixed(1)} m2 (effects off stretches them to ${sumOf(across, (p) => p.off).toFixed(0)} m2)`);
   console.log(`  stretch: largest weight sum ${a.maxWeightSum.toFixed(2)}, worst edge ${a.maxEdge.toFixed(2)} m over 3x rest, area ${a.areaEnd.toFixed(1)} of ${a.restArea.toFixed(1)} m2, ${a.hidden} triangles hidden`);
   // Deterministic: the same run gives the same binding, bit for bit.
   assert.deepEqual(Array.from(b.binding.nodes), Array.from(a.binding.nodes));
