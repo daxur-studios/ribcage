@@ -19,6 +19,7 @@
 import { readFileSync } from 'node:fs';
 import { CommandBatch, NO_SEGMENT } from '../../src/commands.ts';
 import { Core } from '../../src/core.ts';
+import type { TearOptions } from '../../src/effects/tear.ts';
 import { FxRig, type PageReads } from '../../src/fx-rig.ts';
 import { skinAttributes, type SkinAttributes } from '../../src/skin.ts';
 import { World } from '../../src/world.ts';
@@ -299,6 +300,10 @@ export interface RunOptions {
   readonly layer?: 'on' | 'off';
   readonly steps?: number;
   readonly checkpoints?: readonly number[];
+  /** Test-only tear knobs (`maxWeightSum`, `stretchHide`); the defaults are the page's. */
+  readonly tear?: Omit<TearOptions, 'unshared'>;
+  /** Control: the rig is fed one vessel for every node (the vessel read withheld), so only the seams cut the mesh. */
+  readonly seamOnly?: boolean;
 }
 
 /** Commands that build the scenario's world: nodes (pinned ones with inverse mass 0), beams, and for S4 the two segments. */
@@ -343,7 +348,7 @@ export async function runScenario(s: Scenario, opts: RunOptions = {}): Promise<S
     world.apply(setupCommands(s));
     const l = s.lattice;
     if (world.snapshot().beams.ends.length / 2 !== l.beams.length) throw new Error(`${s.id}: the core took ${world.snapshot().beams.ends.length / 2} of ${l.beams.length} beams`);
-    const rig = layer === 'on' ? new FxRig({ panels: l.panels, beamEnds: Uint32Array.from(world.snapshot().beams.ends), segments: world.segments(), engines: [], groups: [] }) : null;
+    const rig = layer === 'on' ? new FxRig({ panels: l.panels, beamEnds: Uint32Array.from(world.snapshot().beams.ends), segments: world.segments(), engines: [], groups: [] }, {}, opts.tear) : null;
     let pageAttr: SkinAttributes | null = rig ? skinAttributes(rig.cutPanels.binding) : null;
     const trace: Float64Array[] = [Float64Array.from(world.positions())];
     const checkpoints = new Map<number, Checkpoint>();
@@ -358,7 +363,7 @@ export async function runScenario(s: Scenario, opts: RunOptions = {}): Promise<S
       const nv = world.vessels();
       vessels = Math.max(vessels, new Set(Array.from(nv.nodeVessel).filter((v) => v !== 0xffffffff)).size);
       if (!rig) continue;
-      const reads: PageReads = { step, positions: world.positions(), events: world.events(), vessels: nv, pairs: world.craftPairs(), props: Array.from({ length: nv.ids }, (_, v) => world.vesselProps(v)), grid: null };
+      const reads: PageReads = { step, positions: world.positions(), events: world.events(), vessels: opts.seamOnly ? { ...nv, ids: 1, nodeVessel: new Uint32Array(nv.nodeVessel.length), segmentVessel: new Uint32Array(nv.segmentVessel.length) } : nv, pairs: world.craftPairs(), props: Array.from({ length: nv.ids }, (_, v) => world.vesselProps(v)), grid: null };
       rig.feed(reads);
       pageAttr = rig.tearAttributes() ?? pageAttr;
       if (keep.has(step)) {

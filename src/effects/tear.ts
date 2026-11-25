@@ -53,6 +53,10 @@ const NO_VESSEL = 0xffff_ffff;
 export interface TearOptions {
   /** One vertex copy per triangle corner (never shared), so each triangle can take its own vessel. */
   readonly unshared?: boolean;
+  /** Test only: replaces `MAX_WEIGHT_SUM` (`Infinity` turns the weight-sum limit and its hiding off). */
+  readonly maxWeightSum?: number;
+  /** Test only: replaces `STRETCH_HIDE` (`Infinity` turns the stretch hiding off). */
+  readonly stretchHide?: number;
 }
 
 /** Nearest-node counts tried, in turn, when a copy has to be bound to its own side's nodes. */
@@ -116,9 +120,13 @@ export class TearMesh {
   /** Per copy: the weight-magnitude sum of its rebinding in the binding being built (0 when not rebound). */
   #score: Float64Array = new Float64Array(0);
   readonly #unshared: boolean;
+  readonly #maxWeightSum: number;
+  readonly #stretchHide: number;
 
   constructor(src: TearSource, table: SeamTable, options: TearOptions = {}) {
     this.#unshared = options.unshared === true;
+    this.#maxWeightSum = options.maxWeightSum ?? MAX_WEIGHT_SUM;
+    this.#stretchHide = options.stretchHide ?? STRETCH_HIDE;
     this.#src = src;
     const seams = table.seams;
     const K = seams.length;
@@ -396,7 +404,7 @@ export class TearMesh {
         bestRebound = count;
         for (let j = 0; j < 3; j++) copyBinding(tri, j, bestTri, j);
         bestScore.set(triScore);
-        if (worst <= MAX_WEIGHT_SUM) break;
+        if (worst <= this.#maxWeightSum) break;
       }
       if (bestWorst === Infinity) {
         unresolved++;
@@ -481,7 +489,7 @@ export class TearMesh {
                 bestTet = [near[a]!, near[b]!, near[cc]!, near[d]!];
               }
             }
-      if (best <= MAX_WEIGHT_SUM || near.length < want) break;
+      if (best <= this.#maxWeightSum || near.length < want) break;
     }
     if (!bestTet) throw new Error(`triangle ${t} has no tetrahedron of its own side's nodes to bind to`);
     for (let j = 0; j < 3; j++) {
@@ -541,7 +549,7 @@ export class TearMesh {
       const v = this.source[d]! * 3;
       const rest = Math.hypot(src[u]! - src[v]!, src[u + 1]! - src[v + 1]!, src[u + 2]! - src[v + 2]!);
       const now = Math.hypot(at(c, 0) - at(d, 0), at(c, 1) - at(d, 1), at(c, 2) - at(d, 2));
-      if (now > STRETCH_HIDE * rest + STRETCH_SLACK) return true;
+      if (now > this.#stretchHide * rest + STRETCH_SLACK) return true;
     }
     return false;
   }
@@ -575,7 +583,7 @@ export class TearMesh {
     let hidden = 0;
     for (let t = 0; t < this.indices.length / 3; t++) {
       let bad = false;
-      for (let j = 0; j < 3; j++) if (this.#score[this.indices[t * 3 + j]!]! > MAX_WEIGHT_SUM) bad = true;
+      for (let j = 0; j < 3; j++) if (this.#score[this.indices[t * 3 + j]!]! > this.#maxWeightSum) bad = true;
       if (!bad) continue;
       hidden++;
       collapse(b, this.indices, t);
@@ -619,7 +627,7 @@ export class TearMesh {
               }
             }
       // A tetrahedron that holds the copy without a lever arm ends the search; otherwise more nodes are tried.
-      if (best <= MAX_WEIGHT_SUM || near.length < want) break;
+      if (best <= this.#maxWeightSum || near.length < want) break;
     }
     if (bestTet) {
       bindVertex(src.rest, bestTet, x, y, z, src.normals[v * 3]!, src.normals[v * 3 + 1]!, src.normals[v * 3 + 2]!, scratch, 0);

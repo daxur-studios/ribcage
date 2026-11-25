@@ -10,6 +10,7 @@ import type { CoreEvent, CraftPairView, SegmentView, VesselProps, VesselView } f
 import { DEFORM_GRID_CELL } from './commands.ts';
 import { DebrisEffect, DebrisSelect, DustBalls, EffectLayer, GapParticles, SeamTracker, TearEffect, TearMesh, TriggerTracker, WaterBalls, buildSeamTable, frameInput, seamDebugLines } from './effects/index.ts';
 import type { ContactGroup, FrameInput, GroundReads } from './effects/index.ts';
+import type { TearOptions } from './effects/tear.ts';
 import type { PanelSet } from './panels3d.ts';
 import { packSea } from './water-f32.ts';
 import type { Water } from './water.ts';
@@ -64,13 +65,13 @@ export class FxRig {
   ms = 0;
   frames = 0;
 
-  constructor(craft: RigCraft, world: RigWorld = {}) {
+  constructor(craft: RigCraft, world: RigWorld = {}, tear: Omit<TearOptions, "unshared"> = {}) {
     this.#beamEnds = craft.beamEnds;
     this.#world = world;
     const table = buildSeamTable({ nodeSegment: craft.segments.nodeSegment, parent: craft.segments.parent, seamA: craft.segments.seamA, seamB: craft.segments.seamB }, craft.beamEnds);
     this.tracker = new SeamTracker(table);
     const p = craft.panels;
-    this.tear = new TearMesh({ rest: p.rest, positions: p.positions, normals: p.normals, indices: p.indices, binding: p.binding }, table, { unshared: true });
+    this.tear = new TearMesh({ rest: p.rest, positions: p.positions, normals: p.normals, indices: p.indices, binding: p.binding }, table, { ...tear, unshared: true });
     this.gap = new GapParticles(this.tracker, craft.beamEnds);
     this.debris = new DebrisEffect(new DebrisSelect(craft.beamEnds));
     this.triggers = new TriggerTracker({ groups: craft.groups });
