@@ -16,7 +16,6 @@
  * on a real break. (Logged in the engineering record.)
  */
 
-import { readFileSync } from 'node:fs';
 import { CommandBatch, NO_SEGMENT } from '../../src/commands.ts';
 import { Core } from '../../src/core.ts';
 import type { TearOptions } from '../../src/effects/tear.ts';
@@ -27,7 +26,8 @@ import { buildLattice, type Lattice } from './lattice.ts';
 
 const WASM_PATH = new URL('../../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url);
 let corePromise: Promise<Core> | null = null;
-export const loadCore = (): Promise<Core> => (corePromise ??= Core.load(new Uint8Array(readFileSync(WASM_PATH))));
+/** Loads the core in Node. The fs import is lazy so this module also loads in a browser, where the page makes its own core from the fetched wasm. */
+export const loadCore = (): Promise<Core> => (corePromise ??= import('node:fs').then(({ readFileSync }) => Core.load(new Uint8Array(readFileSync(WASM_PATH)))));
 
 /** Core constants the scenarios depend on (checked in the 10.0 test). */
 export const SUBSTEPS = 24;

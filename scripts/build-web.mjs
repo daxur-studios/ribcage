@@ -56,6 +56,8 @@ copyFileSync(join(root, 'test', 'fixtures', 'tower-collapse.rcrd'), join(dist, '
 copyFileSync(join(root, 'web', 'threads.html'), join(dist, 'web', 'threads.html'));
 // The visual layer's headless frame-cost page (plan 009, phase 9.0).
 copyFileSync(join(root, 'web', 'effects.html'), join(dist, 'web', 'effects.html'));
+// The mesh separation scenes (plan 010, phase 10.5): the bar and slab scenes on the page's own drawing path.
+copyFileSync(join(root, 'web', 'separation.html'), join(dist, 'web', 'separation.html'));
 
 // The explainer shorts (docs/research/demo-and-media-plan.md): self-contained pages, recorded by
 // scripts/explainers/*.demo.mjs. No build step of their own; they are plain HTML plus canvas.
