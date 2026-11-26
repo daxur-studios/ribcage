@@ -11,7 +11,7 @@ import test from "node:test";
 import { CommandBatch } from "../src/commands.ts";
 import { Core } from "../src/core.ts";
 import { craftPanels } from "../src/craft-panels.ts";
-import { MAX_WEIGHT_SUM, TearMesh } from "../src/effects/tear.ts";
+import { HOME_WEIGHT_SUM, MAX_WEIGHT_SUM, TearMesh } from "../src/effects/tear.ts";
 import { FxRig, type PageReads } from "../src/fx-rig.ts";
 import type { PanelSet } from "../src/panels3d.ts";
 import { loadCraft } from "../src/parts/craft-file.ts";
@@ -111,6 +111,74 @@ function plates(rig: FxRig, panels: PanelSet, cells: readonly { tets: readonly (
   });
 }
 
+/** One piece at the last step: the rest area of the faces lying wholly on it, how much of that is drawn, and drawn elsewhere. */
+interface Piece {
+  vessel: number;
+  nodes: number;
+  own: number;
+  drawn: number;
+  away: number;
+}
+
+/**
+ * Plan 010, phase 10.3c: per piece, as the page draws it. A face lies on a piece when the node nearest each of its
+ * three corners at rest belongs to that piece (faces across a break, the crack ring, are excluded). Such a face is
+ * drawn when the shader gives it any area, and drawn at home when its drawn centre is within 3 m of a node of its piece.
+ */
+function pieces(rig: FxRig, panels: PanelSet, pageAttr: SkinAttributes, nodes: Float64Array, nodeVessel: ArrayLike<number>): Piece[] {
+  const count = nodes.length / 3;
+  const tex = new Float32Array(NODE_TEXTURE_WIDTH * nodeTextureRows(count) * 4);
+  packNodeTexture(nodes, tex);
+  const on = new Float64Array(rig.tear.vertexCount * 3);
+  const o = new Float64Array(6);
+  for (let v = 0; v < rig.tear.vertexCount; v++) {
+    shadeVertexF32(tex, pageAttr, v, o);
+    on.set(o.subarray(0, 3), v * 3);
+  }
+  const rest = panels.rest;
+  const homeOf = new Map<number, number>();
+  const home = (copy: number): number => {
+    const v = rig.tear.source[copy]!;
+    let h = homeOf.get(v);
+    if (h === undefined) {
+      let bd = Infinity;
+      h = 0;
+      for (let n = 0; n < count; n++) {
+        const d = (rest[n * 3]! - panels.positions[v * 3]!) ** 2 + (rest[n * 3 + 1]! - panels.positions[v * 3 + 1]!) ** 2 + (rest[n * 3 + 2]! - panels.positions[v * 3 + 2]!) ** 2;
+        if (d < bd) {
+          bd = d;
+          h = nodeVessel[n]!;
+        }
+      }
+      homeOf.set(v, h);
+    }
+    return h;
+  };
+  const out = new Map<number, Piece>();
+  for (let n = 0; n < count; n++) {
+    const v = nodeVessel[n]!;
+    if (v === 0xffffffff) continue;
+    if (!out.has(v)) out.set(v, { vessel: v, nodes: 0, own: 0, drawn: 0, away: 0 });
+    out.get(v)!.nodes++;
+  }
+  const idx = rig.tear.indices;
+  for (let t = 0; t < idx.length / 3; t++) {
+    const tri = [idx[t * 3]!, idx[t * 3 + 1]!, idx[t * 3 + 2]!];
+    const h = home(tri[0]!);
+    if (home(tri[1]!) !== h || home(tri[2]!) !== h || !out.has(h)) continue;
+    const e = out.get(h)!;
+    const r = area(rig.cutPanels.positions, tri);
+    e.own += r;
+    if (!(area(on, tri) > 1e-9)) continue;
+    e.drawn += r;
+    const g = [0, 1, 2].map((j) => (on[tri[0]! * 3 + j]! + on[tri[1]! * 3 + j]! + on[tri[2]! * 3 + j]!) / 3);
+    let d = Infinity;
+    for (let n = 0; n < count; n++) if (nodeVessel[n] === h) d = Math.min(d, Math.hypot(nodes[n * 3]! - g[0]!, nodes[n * 3 + 1]! - g[1]!, nodes[n * 3 + 2]! - g[2]!));
+    if (d > 3) e.away += r;
+  }
+  return [...out.values()].sort((p, q) => p.vessel - q.vessel);
+}
+
 function skin(b: SkinBinding, nodes: ArrayLike<number>): Float64Array {
   const pos = new Float64Array(b.vertexCount * 3);
   skinMesh(b, nodes, pos, new Float64Array(b.vertexCount * 3));
@@ -136,6 +204,7 @@ interface Run {
   restArea: number;
   hidden: number;
   plates: Plate[];
+  pieces: Piece[];
   maxFrameMs: number;
   meanMs: number;
 }
@@ -153,7 +222,7 @@ async function pull(withRig: boolean): Promise<Run> {
     // A twin mesh given only the seams (the 9.2 rule), to show what the vessel rule adds.
     const plain = rig ? new TearMesh({ rest: panels.rest, positions: panels.positions, normals: panels.normals, indices: panels.indices, binding: panels.binding }, rig.tracker.table, { unshared: true }) : null;
     const pilot = new LoadPilot(flight, pullSchedule(120, 6, 10));
-    const run: Run = { hash: "", maxSpanning: 0, firstSplit: -1, spanningAfter: [], versionAt: new Map(), closedDiff: 0, vesselCount: 1, unresolved: 0, rebinds: 0, plainSpanning: 0, binding: null as unknown as SkinBinding, maxWeightSum: 0, maxEdge: 0, maxBeamRatio: 0, areaEnd: 0, restArea: 0, hidden: 0, plates: [], maxFrameMs: 0, meanMs: 0 };
+    const run: Run = { hash: "", maxSpanning: 0, firstSplit: -1, spanningAfter: [], versionAt: new Map(), closedDiff: 0, vesselCount: 1, unresolved: 0, rebinds: 0, plainSpanning: 0, binding: null as unknown as SkinBinding, maxWeightSum: 0, maxEdge: 0, maxBeamRatio: 0, areaEnd: 0, restArea: 0, hidden: 0, plates: [], pieces: [], maxFrameMs: 0, meanMs: 0 };
     let worst = 0;
     // What the page's panel mesh holds: makePanels uploads the cut copy's closed binding, rebindPanels overwrites it.
     let pageAttr = rig ? skinAttributes(rig.cutPanels.binding) : null;
@@ -169,7 +238,10 @@ async function pull(withRig: boolean): Promise<Run> {
       rig.feed(reads);
       worst = Math.max(worst, rig.ms - before);
       pageAttr = rig.tearAttributes() ?? pageAttr;
-      if (s === STEPS) run.plates = plates(rig, panels, loaded.craft.panels, pageAttr!, Float64Array.from(reads.positions), vessels.nodeVessel);
+      if (s === STEPS) {
+        run.plates = plates(rig, panels, loaded.craft.panels, pageAttr!, Float64Array.from(reads.positions), vessels.nodeVessel);
+        run.pieces = pieces(rig, panels, pageAttr!, Float64Array.from(reads.positions), vessels.nodeVessel);
+      }
       const live = new Set(Array.from(vessels.nodeVessel).filter((v) => v !== 0xffffffff));
       if (live.size > 1 && run.firstSplit < 0) run.firstSplit = s;
       run.vesselCount = Math.max(run.vesselCount, live.size);
@@ -250,7 +322,9 @@ test("hard pull: once pieces separate, no triangle is bound across two vessels; 
   assert.ok(a.spanningAfter.length > 100 && a.spanningAfter.every((n) => n === 0));
   // Phase 9.12: no copy leans on its nodes with a lever arm, so no face stretches while no beam does.
   assert.ok(a.maxBeamRatio < 1.5, `an unbroken beam is stretched ${a.maxBeamRatio.toFixed(2)}x (the stretch check would not bite)`);
-  assert.ok(a.maxWeightSum <= MAX_WEIGHT_SUM + 1e-9, `a copy's weights sum to ${a.maxWeightSum.toFixed(2)} in magnitude (lever arm)`);
+  // Faces rebound whole to their own small piece (plan 010, phase 10.3c) may lean on it up to HOME_WEIGHT_SUM; others keep MAX_WEIGHT_SUM.
+  assert.ok(MAX_WEIGHT_SUM <= HOME_WEIGHT_SUM);
+  assert.ok(a.maxWeightSum <= HOME_WEIGHT_SUM + 1e-9, `a copy's weights sum to ${a.maxWeightSum.toFixed(2)} in magnitude (lever arm)`);
   assert.ok(a.maxEdge < 1, `a rendered triangle edge is ${a.maxEdge.toFixed(2)} m longer than three times its rest length after the split`);
   // ...and only the faces over a break go: the pieces keep their faces. Plan 010, phase 10.3b hides the faces that hang on a
   // broken beam whose ends have parted (9.12 drew them as whole stubs on one side), so the wreck's area is the uncut
@@ -276,6 +350,16 @@ test("hard pull: once pieces separate, no triangle is bound across two vessels; 
   const sumOf = (ps: Plate[], f: (p: Plate) => number) => ps.reduce((s, p) => s + f(p), 0);
   console.log(`  plates: ${whole.length} in one piece drawn whole (${sumOf(whole, (p) => p.on).toFixed(1)} of ${sumOf(whole, (p) => p.rest).toFixed(1)} m2); ${across.length} across the break drawn ${sumOf(across, (p) => p.on).toFixed(1)} of ${sumOf(across, (p) => p.rest).toFixed(1)} m2 (effects off stretches them to ${sumOf(across, (p) => p.off).toFixed(0)} m2)`);
   console.log(`  stretch: largest weight sum ${a.maxWeightSum.toFixed(2)}, worst edge ${a.maxEdge.toFixed(2)} m over 3x rest, area ${a.areaEnd.toFixed(1)} of ${a.restArea.toFixed(1)} m2, ${a.hidden} triangles hidden`);
+  // Piece by piece (plan 010, phase 10.3c): every piece keeps its own faces, the small ones too. Before 10.3c the nose pod
+  // (five nodes, no tetrahedron near its skin) drew a quarter of its faces; the rest hung on the body and were hidden.
+  // A bent piece may lose a few faces to the stretch rule, so the bar is 80% drawn, and none drawn away from its piece.
+  assert.ok(a.pieces.length >= 3, `${a.pieces.length} pieces`);
+  for (const p of a.pieces) {
+    if (p.own === 0) continue;
+    assert.ok(p.drawn >= 0.8 * p.own, `piece ${p.vessel} (${p.nodes} nodes) draws ${p.drawn.toFixed(2)} of its ${p.own.toFixed(2)} m2 of faces`);
+    assert.ok(p.away < 1e-9, `piece ${p.vessel} draws ${p.away.toFixed(2)} m2 of its faces more than 3 m from its nodes`);
+  }
+  console.log(`  pieces: ${a.pieces.map((p) => `vessel ${p.vessel} (${p.nodes} nodes) ${p.drawn.toFixed(2)} of ${p.own.toFixed(2)} m2`).join("; ")}`);
   // Deterministic: the same run gives the same binding, bit for bit.
   assert.deepEqual(Array.from(b.binding.nodes), Array.from(a.binding.nodes));
   assert.deepEqual(Array.from(b.binding.weights), Array.from(a.binding.weights));

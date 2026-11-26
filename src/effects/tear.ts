@@ -93,6 +93,13 @@ const TORN_PENALTY = 1000;
 export const STRETCH_HIDE = 1.02;
 /** Metres an edge may grow beyond `STRETCH_HIDE` times its rest length before its triangle is hidden. */
 const STRETCH_SLACK = 0.004;
+/**
+ * The largest weight sum a face rebound whole to its home piece may have (plan 010, phase 10.3c). A small piece (a nose
+ * pod of five nodes) has no tetrahedron near its skin, so its faces need a lever arm; an affine binding still follows a
+ * rigid piece exactly, and the per-frame stretch rule hides a face the moment its piece deforms under it. The plane's
+ * nose faces need at most 3.2; 8 leaves room for other small pieces while a node's jitter is amplified at most 8 times.
+ */
+export const HOME_WEIGHT_SUM = 8;
 
 /** A mesh cut at every seam of a table, with a binding that follows the seams' open state. */
 export class TearMesh {
@@ -149,6 +156,10 @@ export class TearMesh {
   hidden = 0;
   /** Per copy: the weight-magnitude sum of its rebinding in the binding being built (0 when not rebound). */
   #score: Float64Array;
+  /** Per copy: the node nearest its rest position, whose vessel is the piece the copy lies on (10.3c). */
+  readonly #homeNode: Uint32Array;
+  /** Per triangle: 1 when the vessel rule bound it whole to the piece all three corners lie on. */
+  #homeBound: Uint8Array;
   readonly #unshared: boolean;
   readonly #maxWeightSum: number;
   readonly #stretchHide: number;
@@ -240,7 +251,35 @@ export class TearMesh {
     this.#score = this.#seamScore;
     this.#shown = new Uint8Array(tris);
     this.#tornTris = new Uint8Array(tris);
+    this.#homeBound = new Uint8Array(tris);
     this.#beamEnds = options.beamEnds ?? null;
+    // The piece a copy lies on is the one of its nearest node at rest (ties to the lower node), not the one its binding
+    // leans on: a small piece's skin is often bound mostly to its neighbour's nodes.
+    const homeOf = new Map<number, number>();
+    this.#homeNode = new Uint32Array(this.vertexCount);
+    for (let c = 0; c < this.vertexCount; c++) {
+      const v = this.source[c]!;
+      let best = homeOf.get(v);
+      if (best === undefined) {
+        let bd = Infinity;
+        best = 0;
+        const x = src.positions[v * 3]!;
+        const y = src.positions[v * 3 + 1]!;
+        const z = src.positions[v * 3 + 2]!;
+        for (let n = 0; n < nodes; n++) {
+          const dx = src.rest[n * 3]! - x;
+          const dy = src.rest[n * 3 + 1]! - y;
+          const dz = src.rest[n * 3 + 2]! - z;
+          const d = dx * dx + dy * dy + dz * dz;
+          if (d < bd) {
+            bd = d;
+            best = n;
+          }
+        }
+        homeOf.set(v, best);
+      }
+      this.#homeNode[c] = best;
+    }
   }
 
   /** The side of vertex copy `copy` for seam `seam`. */
@@ -330,7 +369,10 @@ export class TearMesh {
       const c0 = this.indices[t * 3]!;
       if (isCollapsed(base, c0)) continue;
       const rebound = this.#score[c0]! > 0;
-      if (parted[t] === 1 && this.#stretched(closed, t)) out[t] = 1;
+      // A face bound whole to the piece it lies on is drawn by that piece alone, wherever its pre-cut binding would put it.
+      if (this.#homeBound[t] === 1) {
+        if (this.#stretched(base, t)) out[t] = 1;
+      } else if (parted[t] === 1 && this.#stretched(closed, t)) out[t] = 1;
       else if (rebound && this.#stretched(base, t)) out[t] = 1;
     }
     return out;
@@ -508,6 +550,8 @@ export class TearMesh {
     const triScore = new Float64Array(3);
     const bestScore = new Float64Array(3);
     const vesselOf = (n: number): number => (n < nv.length ? nv[n]! : NO_VESSEL);
+    const homeCap = Math.max(HOME_WEIGHT_SUM, this.#maxWeightSum);
+    this.#homeBound = new Uint8Array(tris);
     for (let t = 0; t < tris; t++) {
       const weight = new Map<number, number>();
       for (let j = 0; j < 3; j++) {
@@ -517,14 +561,29 @@ export class TearMesh {
           weight.set(v, (weight.get(v) ?? 0) + Math.abs(b.weights[c * 4 + i]!));
         }
       }
-      if (weight.size <= 1) continue;
+      // The piece the face lies on, when all three corners lie on one (10.3c).
+      const h = vesselOf(this.#homeNode[this.indices[t * 3]!]!);
+      const home = h !== NO_VESSEL && vesselOf(this.#homeNode[this.indices[t * 3 + 1]!]!) === h && vesselOf(this.#homeNode[this.indices[t * 3 + 2]!]!) === h ? h : NO_VESSEL;
+      if (weight.size <= 1 && (home === NO_VESSEL || weight.has(home))) {
+        // Already on its own piece (the seams put it there): it keeps a lever arm up to `HOME_WEIGHT_SUM` too.
+        if (home !== NO_VESSEL && weight.has(home)) {
+          let worst = 0;
+          for (let j = 0; j < 3; j++) worst = Math.max(worst, this.#score[this.indices[t * 3 + j]!]!);
+          if (worst > 0 && worst <= homeCap) this.#homeBound[t] = 1;
+        }
+        continue;
+      }
       const order = [...weight.entries()]
         .sort((p, q) => (p[0] === NO_VESSEL ? 1 : 0) - (q[0] === NO_VESSEL ? 1 : 0) || q[1] - p[1] || p[0] - q[0])
-        .map((e) => e[0]);
-      // Each vessel in turn (most weight first) is tried; the first that holds every corner without a lever arm
-      // takes the triangle, else the one whose worst corner is held best (the triangle is then hidden).
+        .map((e) => e[0])
+        .filter((v) => v !== home);
+      if (home !== NO_VESSEL) order.unshift(home);
+      // The face's own piece is tried first and keeps it while it holds the face with at most `HOME_WEIGHT_SUM`; else each
+      // vessel in turn (most weight first) is tried; the first that holds every corner without a lever arm takes the
+      // triangle, else the one whose worst corner is held best (the triangle is then hidden).
       let bestWorst = Infinity;
       let bestRebound = 0;
+      let bestTarget = NO_VESSEL;
       for (const target of order) {
         if (target === NO_VESSEL) continue;
         let ok = true;
@@ -569,9 +628,18 @@ export class TearMesh {
           triScore.fill(worst);
           count = 3;
         }
+        if (target === home && ok && worst <= homeCap) {
+          bestWorst = worst;
+          bestRebound = count;
+          bestTarget = target;
+          for (let j = 0; j < 3; j++) copyBinding(tri, j, bestTri, j);
+          bestScore.set(triScore);
+          break;
+        }
         if (!ok || !(worst < bestWorst)) continue;
         bestWorst = worst;
         bestRebound = count;
+        bestTarget = target;
         for (let j = 0; j < 3; j++) copyBinding(tri, j, bestTri, j);
         bestScore.set(triScore);
         if (worst <= this.#maxWeightSum) break;
@@ -580,6 +648,7 @@ export class TearMesh {
         unresolved++;
         continue;
       }
+      if (bestTarget === home) this.#homeBound[t] = 1;
       for (let j = 0; j < 3; j++) {
         const c = this.indices[t * 3 + j]!;
         copyBinding(bestTri, j, b, c);
@@ -732,9 +801,11 @@ export class TearMesh {
    */
   #hidePass(b: SkinBinding): number {
     let hidden = 0;
+    const homeCap = Math.max(HOME_WEIGHT_SUM, this.#maxWeightSum);
     for (let t = 0; t < this.indices.length / 3; t++) {
+      const cap = this.#homeBound[t] ? homeCap : this.#maxWeightSum;
       let bad = false;
-      for (let j = 0; j < 3; j++) if (this.#score[this.indices[t * 3 + j]!]! > this.#maxWeightSum) bad = true;
+      for (let j = 0; j < 3; j++) if (this.#score[this.indices[t * 3 + j]!]! > cap) bad = true;
       if (!bad) continue;
       hidden++;
       collapse(b, this.indices, t);
