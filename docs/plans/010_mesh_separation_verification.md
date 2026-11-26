@@ -92,8 +92,26 @@ S3 gets its seed from `0x5EED0010 + scenario index` through a small integer gene
 | 10.3c | The page check: the WebGPU page at step 600 of the hard pull showed fewer pieces with effects on. Measured, not guessed: the page camera fitted from the screenshots and a software render of the page path match both views, so nothing is culled or left unbound (the panel mesh is not frustum culled, `rebindPanels` uploads every copy). The two "pieces" that effects off draws are the long faces stretched across the body-tail break, which 10.3b hides; the real tail and nose are 180 m and 254 m from that camera, specks of 12 by 7 px and 1 px. One real loss found on the way: the five-node nose pod drew a quarter of its own faces, because no tetrahedron near its skin fits under the weight-sum cap, so they hung on the body and were hidden. Fix: a face whose corners all lie nearest nodes of one piece is rebound to that piece first, with a weight sum up to `HOME_WEIGHT_SUM` (8), and hidden only by the per-frame stretch rule. A per-piece test on the page path (each piece draws at least 80% of its own faces, none away from its nodes) fails on 10.3b (nose 0.10 of 0.40 m^2) and passes now | [x] |
 | 10.4 | Software rasteriser, silhouette test, long-face detector, PNGs in `artifacts/separation/` (`test/separation/raster.ts`, `test/separation-raster.test.ts`): passes on the page's rig for S1 to S4, S6, S7 side-on and oblique; fails on the layer-off control and on a hand-built plate; S5 draws the same mask with the layer on and off | [x] |
 | 10.5 | Page scene for S1, S3, S5 (`web/separation.html`, `web/separation3d.ts`) and a headless-browser pixel cross-check (`test/separation-browser.test.ts`): layer on draws 0 px in the projected gap box, layer off fills it; S5 draws the same picture on and off; pictures in `artifacts/separation/page/` for the owner's look | [x] |
-| 10.6 | Hand-over: the fix plan names the failing invariants; 9.12's plane test is kept as a regression | [ ] |
+| 10.6 | Hand-over (below): what the checks now guard; 9.12's plane test is kept as a regression | [x] |
 
 ## Test and done-when
 
-`pnpm test` runs 10.1 to 10.4 headless in under a minute with no GPU; `cargo test` is unaffected and no hash changes (the page-path and layer-off hashes are part of every scenario). Done when the failing invariants (or a recorded proof that none fail) are in the record with numbers per scenario and step, every negative control fails as expected, the S1 render shows the bug or its absence in a PNG, and the owner has seen S1 and S3 on screen.
+`pnpm test` runs 10.1 to 10.4 headless in under a minute with no GPU; the browser cross-check (10.5) runs in headless software GL and skips without a browser or a built page. `cargo test` is unaffected and no hash changes (the page-path and layer-off hashes are part of every scenario). Done when the failing invariants (or a recorded proof that none fail) are in the record with numbers per scenario and step, every negative control fails as expected, the S1 render shows the bug or its absence in a PNG, and the owner has seen S1 and S3 on screen.
+
+## Hand-over (10.6)
+
+**What guards the fix now.** Nothing from the original failing set is left: 10.3b made them required and they pass.
+
+- **I1 to I7** (`test/separation-invariants.test.ts`, `test/separation-current.test.ts`): on every scenario and step, no drawn face is stretched past 1.5 x its rest edge, no face spans two pieces, no triangle is lost, the gap holds no drawn area, thread-supported faces stay within reach of a beam, and the same holds at lerp alpha 0, 0.5 and 1 on the f32 shader path.
+- **Negative controls** (`test/separation-controls.test.ts`): each invariant has a fixture that must fail exactly it, and the layer-off render must fail I1, I2 and I5. A change that makes the invariants blind fails these.
+- **Raster detector** (`test/separation-raster.test.ts`): silhouette against a rigid-fit truth, side-on and oblique, so a long face that the numeric invariants somehow miss still shows up as pixels in the gap. It fails on the layer-off control and on a hand-built plate.
+- **Page pixel count** (`test/separation-browser.test.ts`): the live skinning shader in a real browser draws nothing in the projected gap box for S1 and S3, and draws the same picture with and without the layer for S5.
+- **Kept regression:** 9.12's plane test, the hard pull in `test/tear-vessels.test.ts` (with 10.3c's per-piece check, each piece draws at least 80% of its own faces). It is the only check on a real craft rather than a lattice, so it stays even though the scenario tests are stricter.
+
+**If a check fails after a renderer change.** Run `node --test test/separation-*.test.ts`; the failure names the scenario, the step and the invariant. For a picture, run the raster test and open `artifacts/separation/raster/`, or run the browser test and open `artifacts/separation/page/` (both gitignored, regenerated on each run).
+
+**Follow-ups, not part of this plan.**
+
+- About 14 m^2 of the plane's body faces are hidden by the stretch rule where the body bent (10.3c); they may read as holes up close.
+- The browser plane hard-pull test ("page did not print a hash") fails now and then in a loaded full run, with older tear code too; an environment follow-up. The separation browser test is also software GL and can stall under load, so it retries once and is best run alone.
+- The browser scenes cover S1, S3 and S5; S2, S4, S6 and S7 are covered by the Node invariants and the raster detector only.
