@@ -46,7 +46,7 @@ It is built first and run against the current pages to record the failing baseli
 
 ### Part A: cleanup
 
-- [ ] **11.0 Check script and baseline** (Sonnet). `test/site.test.ts` with C1 to C5, run on today's pages. *Owner sees:* a table of what fails now (no links, overflow at 1024 on the craft page, jargon on the first screen). Done when the baseline is committed.
+- [x] **11.0 Check script and baseline** (Sonnet). `test/site.test.ts` with C1 to C5, run on today's pages. *Owner sees:* a table of what fails now (no links, overflow at 1024 on the craft page, jargon on the first screen). Done when the baseline is committed.
 - [ ] **11.1 The bar and the stylesheet on the bridge editor** (Sonnet). `web/site.css`, `web/nav.ts`; the editor page uses both and its own CSS shrinks to what is its own. The build and serve scripts copy them. *Owner sees:* the editor with the bar, a title and one sentence, otherwise the same. C2, C3 on this page.
 - [ ] **11.2 Roll the bar out** (Haiku). The same two lines added to terrain, craft, threads, effects and separation, each page's pasted palette removed. *Owner sees:* every page with the same bar and colours and a Home link. C1, C2, C3 (the craft page may still overflow until 11.7).
 - [ ] **11.3 The home page** (Sonnet). `web/home.html`: a title, one sentence on what ribcage is, three big doors (Bridge editor, Terrain, Craft lab), then ten milestone cards (0 to 9), each with a one-sentence outcome and a link to the page and scene that shows it (M0 to M2 the editor and the docs; M3 terrain; M4 to M9 craft scenes by a `?scene=` address that the picker in 11.6 reads). `/` redirects here. *Owner sees:* the new front door at `/`.

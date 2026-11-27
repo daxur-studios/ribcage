@@ -21,3 +21,22 @@ Entries start with the plan's phases (11.0 onward). The phases and checks C1 to 
 - **[finding]** **Open:** whether the pool-worker failure appears outside the built-in pane (the survey ran only there). Settled first in 11.4.
 - **[finding]** **Video gaps from the survey:** no footage for milestones 0 to 2; the three milestone 5 clips are silent; the milestone 5, 6 and 8 wraps are one word per segment; the milestone 8 caption is stale (B3 is now met); the milestone 9 clip predates the face fixes and is quiet.
 - **[verified]** Nothing run.
+
+## 2026-11-27 (11.0, check script and baseline)
+
+- **[decision]** **`test/site.test.ts` built; no page, script or hash changed.** It starts `scripts/serve.mjs` (what `pnpm serve` runs) on a spare port against the existing `dist/`, drives headless Chrome over the DevTools protocol (no new dependency) and keeps a screenshot per page and width in `artifacts/ui/` (local). It never builds or deletes `dist/`; it skips with a reason when there is no browser or no built page.
+- **[decision]** **Contract for 11.1:** the bar is `<nav data-site-nav>` and its Home link goes to `/` or `/web/home.html`. C5 "engine number" means ms figures, hashes, substeps, backend and pool names, plan and phase labels, node and beam counts, airspeed, angle of attack, dynamic pressure and load factor seen in text that meets the first 1024 x 768 screen with every `<details>` closed. C4 is checked as "the seven hash-bearing browser tests are unchanged since commit 30d16ec"; they run unedited under `pnpm test`, this script only references them.
+- **[decision]** **Baseline as expected failures.** The 30 failing checks are listed in `EXPECTED_FAIL` in the test and run as `todo`, each with the phase that fixes it. A phase deletes the lines it fixes, and from then on they are required. Home is skipped until 11.3 builds it (8 checks).
+- **[verified]** Run on today's built pages (64 checks: 26 pass, 30 expected failures, 8 skipped, 0 unexpected failures). Baseline:
+
+  | Check | Fails now | Pages and numbers | Fixed in |
+  | --- | --- | --- | --- |
+  | C1 links resolve | 0 | no page has a link, so the check holds with nothing to follow; `/` answers 200 | stays green as links appear |
+  | C2 no dead ends | 12 of 12 | all six pages: no bar and 0 outgoing links | 11.1 (index), 11.2 (rest) |
+  | C3 overflow | 4 of 12 | craft 1024: 57 px; craft 390: 691 px; index 390: 46 px; separation 390: 570 px (fixed 960 px picture). Terrain, threads and effects fit at both widths | 11.1 index, 11.7 craft, 11.8 separation |
+  | C4 hashes | 0 of 7 | the seven hash-bearing browser tests are unchanged | stays green |
+  | C5 titles | 14 of 18 | no `<h1>` on index, terrain, craft, separation (a and b fail on those four); engine terms in the first screen: effects 25, terrain 8, craft 8, threads 4, index 2, separation 2 (c fails on all six). Threads and effects have an `<h1>` and one sentence | 11.4 (index, terrain, craft), 11.7 (craft status), 11.8 (check pages) |
+
+- **[finding]** The survey's "no links" and "craft overflows at 1024" are confirmed as numbers; the craft page also overflows at phone width by 691 px. Threads and effects do not overflow today; the first screen of effects is mostly engine terms (25).
+- **[finding]** The headless run uses software GL, so pages print "WebGL 2" where the survey's real-GPU pane printed "WebGPU"; both count as engine terms. The pool question of 11.4 is untouched.
+- **[verified]** `pnpm typecheck` clean. Screenshots: `artifacts/ui/<page>-1024.png` and `-390.png` for the six pages.
