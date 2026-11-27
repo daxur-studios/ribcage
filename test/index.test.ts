@@ -1,7 +1,35 @@
+/**
+ * Plan 012, phase 12.0: the package entry is enough for a host. Everything here is imported from
+ * `src/index.ts` only: a Node script (this test) loads the wasm, builds the reference plane from its
+ * craft file, and replays the plane circuit recording to the recorded hash (5999 steps, final hash
+ * 0x5e15eafd98b72994). The same scene is stepped from an installed tarball in 12.1.
+ */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
-import { hello } from "../src/index.ts";
+import * as ribcage from "../src/index.ts";
 
-test("hello returns greeting", () => {
-  assert.equal(hello(), "Hello from ribcage");
+const WASM_PATH = new URL("../target/wasm32-unknown-unknown/release/beam_core.wasm", import.meta.url);
+const fixture = (name: string) => new URL(`./fixtures/${name}`, import.meta.url);
+
+test("the entry exports what a host needs", () => {
+  for (const name of [
+    "Core", "World", "CommandBatch", "Recorder", "Player", "decodeRecording", "replayRecording",
+    "MATERIALS", "wing", "tank", "truss", "pod", "engine", "leg", "wheel", "rover", "assemble",
+    "AssemblyError", "loadCraft", "parseCraft", "saveCraft", "placeBeam", "newPlacement",
+    "lerpPositions", "terrainTriangles", "SimClient", "PoolFailure", "STEP_SECONDS",
+  ]) {
+    assert.notEqual((ribcage as Record<string, unknown>)[name], undefined, `${name} is exported`);
+  }
+});
+
+test("the entry alone builds the plane and replays the circuit to the recorded hash", async () => {
+  const core = await ribcage.Core.load(new Uint8Array(readFileSync(WASM_PATH)));
+  const loaded = ribcage.loadCraft(readFileSync(fixture("plane.craft.json"), "utf8"));
+  assert.ok(loaded.craft.nodes.length > 0, "the plane has nodes");
+  const rec = ribcage.decodeRecording(new Uint8Array(readFileSync(fixture("plane-circuit.rcrd"))));
+  const result = ribcage.replayRecording(() => new ribcage.World(core), rec);
+  assert.equal(result.ok, true);
+  assert.equal(result.steps, 5999);
+  assert.equal(result.hash, 0x5e15eafd98b72994n);
 });

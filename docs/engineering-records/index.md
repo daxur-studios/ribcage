@@ -6,7 +6,7 @@ description: Append-only decisions, findings, and verification evidence.
 
 # Engineering Records
 
-<!-- ae-managed:start id="records-index" sha256="3a7bd21cf42e7a19e8f74c35aa74d8c10ec9c4b0a0ef09f89461ecb072c21e77" -->
+<!-- ae-managed:start id="records-index" sha256="27954ae6ac9adcbbc868bc3333d137adf566ac1ee747216e0bf4b810e339e179" -->
 | Record | Plans | Description |
 | --- | --- | --- |
 | [Bootstrap ribcage](/docs/engineering-records/001_bootstrap.md) | [/docs/plans/001_bootstrap.md] | Initial scaffold provenance and verification log for ribcage. |
@@ -19,4 +19,6 @@ description: Append-only decisions, findings, and verification evidence.
 | [Collision and threads](/docs/engineering-records/008_collision_and_threads.md) | [/docs/plans/008_collision_and_threads.md] | Decisions, findings and verification evidence for milestone 8. |
 | [Visual layer](/docs/engineering-records/009_visual_layer.md) | [/docs/plans/009_visual_layer.md] | Decisions, findings and verification evidence for milestone 9. |
 | [Mesh separation verification](/docs/engineering-records/010_mesh_separation_verification.md) | [/docs/plans/010_mesh_separation_verification.md] | Findings and decisions for the test plan that reproduces and measures faces stretched across separated pieces. |
+| [UI cleanup and the growth video](/docs/engineering-records/011_ui_cleanup_and_growth_video.md) | [/docs/plans/011_ui_cleanup_and_growth_video.md] | Findings and decisions for the cleanup of the pages and the narrated video of how ribcage grew. |
+| [Installable package](/docs/engineering-records/012_installable_package.md) | [/docs/plans/012_installable_package.md] | Findings and decisions for making ribcage installable by a consuming game. |
 <!-- ae-managed:end -->

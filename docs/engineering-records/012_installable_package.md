@@ -1,0 +1,31 @@
+---
+type: EngineeringRecord
+title: Installable package
+description: Findings and decisions for making ribcage installable by a consuming game.
+timestamp: 2026-11-27T12:00:00.000Z
+plans: [/docs/plans/012_installable_package.md]
+tags: [package, consumer, wasm, workers]
+---
+
+# ER 012: Installable package
+
+Entries start with the plan's phases (12.0 onward). The phases and checks P1 to P3 are in [Plan 012](/docs/plans/012_installable_package.md).
+
+## 2026-11-27 (planning)
+
+- **[finding]** `package.json` is `private`, version 0.0.1, with no `main`, `exports` or `files`; `src/index.ts` is the bootstrap stub. There is no public API yet.
+- **[decision]** **Tarball delivery, no registry.** The consuming game pins a packed `.tgz`.
+- **[decision]** **Framework wrappers are not ribcage's job.** They live in the consuming game, and may later be lifted into that game's engine library.
+- **[decision]** **Raw buffers and helpers by default**, not the page layer; revisited in 12.0.
+- **[finding]** **Open:** whether the pool-worker failure of 11.4 appears under an Angular bundler. Settled in 12.2.
+- **[verified]** Nothing run.
+
+## 2026-11-27 (review)
+
+- **[decision]** An Opus review found the plan sound and listed edits, all applied: 12.1 needs declarations and a build order, 12.2 must check worker mode and pool count (the client falls back to the main thread silently), 12.0 names its scene, and the roadmap gets a pointer, no weight.
+- **[finding]** The library code has no bundler-specific URLs: the host passes the wasm and worker URLs, so a bundler never bundles the workers; they are served as static files with the compiled `src` tree. Nothing in `src/` imports Three.js.
+
+## 2026-11-27 (12.0, entry and contract)
+
+- **[decision]** `src/index.ts` is the package entry (core, commands, world, record and replay, part generators, assembly, craft file, plain drawing helpers, `SimClient`, `PoolFailure`); the bootstrap `hello()` is gone. `docs/research/consumer-api.md` lists it, the render buffer, the floating origin and the hosting contract.
+- **[verified]** `test/index.test.ts` imports the entry only, loads the wasm, loads the plane craft and replays the plane circuit: 5999 steps, hash `0x5e15eafd98b72994`. `pnpm typecheck` clean. Full `pnpm test`: 553 pass, 4 fail, 10 skipped; the failures are the two effects frame-cost timing tests (machine-load sensitive) and the C2 effects site check (a Plan 011 baseline failure, not touched here). No engine file changed.

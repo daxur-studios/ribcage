@@ -1,4 +1,47 @@
-/** Purpose: starter entrypoint for ribcage. Value: ready for Node >= 22.18 type stripping. */
-export function hello(target = "ribcage"): string {
-  return `Hello from ${target}`;
-}
+/**
+ * Purpose: the package entry. It exports what a host needs to build a craft, step the world, read
+ * the render buffers, record and replay, and run the simulation on workers: nothing from the pages,
+ * panels or effects, and nothing that imports Three.js.
+ * Value: a consuming game imports one module; everything not listed here is internal and may change
+ * between releases. The list and the buffer layout are in docs/research/consumer-api.md.
+ */
+
+// The core wrapper and the world on top of it.
+export * from './core.ts';
+export * from './commands.ts';
+export * from './world.ts';
+export { STEP_SECONDS, GRAVITY } from './design.ts';
+
+// Record and replay (the same bytes replay to the same hash).
+export * from './recording.ts';
+
+// Parts, materials, assembly and the craft file.
+export { MATERIALS, type MaterialId, type PartMaterial } from './parts/material.ts';
+export { wing, WING_CONTROLS, type WingParams } from './parts/wing.ts';
+export { tank, type TankParams } from './parts/tank.ts';
+export { truss, type TrussParams } from './parts/truss.ts';
+export { pod, type PodParams } from './parts/pod.ts';
+export { engine, type EngineParams } from './parts/engine.ts';
+export { leg, type LegParams } from './parts/leg.ts';
+export { wheel, type WheelParams } from './parts/wheel.ts';
+export { rover, compileRover, driveRover, type RoverParams, type Rover } from './parts/rover.ts';
+export { assemble, AssemblyError, WELD_TOLERANCE, type Assembly, type AssemblyPart, type AssemblyJoin, type Craft } from './parts/assemble.ts';
+export {
+  parseCraft,
+  saveCraft,
+  loadCraft,
+  buildAssembly,
+  CraftFileError,
+  CRAFT_FORMAT,
+  CRAFT_VERSION,
+  type CraftFile,
+  type CraftPartSpec,
+  type LoadedCraft,
+} from './parts/craft-file.ts';
+
+// Plain-number drawing helpers (no Three.js): where a beam's cylinder goes, terrain triangles.
+export { placeBeam, newPlacement, rotateBy, lerpPositions, pickNode, terrainTriangles, type BeamPlacement } from './render3d.ts';
+
+// The simulation on workers: the host serves the two worker files and the wasm, and passes their URLs.
+export { SimClient, type SimOptions, type SimStats } from './sim-client.ts';
+export { PoolFailure } from './sim-host.ts';
