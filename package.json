@@ -1,8 +1,24 @@
 {
   "name": "ribcage",
-  "version": "0.0.1",
+  "version": "0.1.0",
+  "description": "Real-time node-beam physics engine: Rust core in WebAssembly with a TypeScript host.",
   "private": true,
   "type": "module",
+  "main": "./pkg/index.js",
+  "types": "./pkg/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./pkg/index.d.ts",
+      "default": "./pkg/index.js"
+    },
+    "./sim-worker.js": "./pkg/sim-worker.js",
+    "./pool-worker.js": "./pkg/pool-worker.js",
+    "./beam_core.wasm": "./pkg/beam_core.wasm",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "pkg"
+  ],
   "engines": {
     "node": ">=22.18"
   },
@@ -13,7 +29,8 @@
     "serve": "node scripts/serve.mjs",
     "explainer": "node scripts/explainers/run.mjs",
     "replay": "node scripts/replay.mjs",
-    "test": "pnpm build:web && node --test \"test/**/*.test.ts\""
+    "test": "pnpm build:web && pnpm build:package && node --test \"test/**/*.test.ts\"",
+    "build:package": "pnpm build:wasm && node scripts/build-package.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
