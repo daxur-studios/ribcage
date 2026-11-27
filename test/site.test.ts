@@ -71,18 +71,18 @@ const HASH_TESTS = [
  * 1024 waits for 11.7), C5 per 11.4, 11.7 and 11.8.
  */
 const EXPECTED_FAIL: Record<string, string> = {};
-for (const p of ["index", "terrain", "craft", "threads", "effects", "separation"]) {
-  const bar = p === "index" ? "11.1" : "11.2";
-  EXPECTED_FAIL[`C2a ${p}`] = `the shared bar arrives in ${bar}`;
-  EXPECTED_FAIL[`C2b ${p}`] = `the Home link arrives in ${bar}`;
+for (const p of ["terrain", "craft", "threads", "effects", "separation"]) {
+  EXPECTED_FAIL[`C2a ${p}`] = "the shared bar arrives in 11.2";
+  EXPECTED_FAIL[`C2b ${p}`] = "the Home link arrives in 11.2";
 }
-EXPECTED_FAIL["C3 index 390"] = "the editor's toolbar fits a phone after 11.1 (its own CSS shrinks)";
 EXPECTED_FAIL["C3 craft 1024"] = "the toolbar is cut to a picker and three menus in 11.7";
 EXPECTED_FAIL["C3 craft 390"] = "the toolbar is cut to a picker and three menus in 11.7";
 EXPECTED_FAIL["C3 separation 390"] = "the fixed 960 px picture scales to the window in 11.8";
 for (const p of ["index", "terrain", "craft"]) {
-  EXPECTED_FAIL[`C5a ${p}`] = "a title arrives in 11.4";
-  EXPECTED_FAIL[`C5b ${p}`] = "one sentence under the title arrives in 11.4";
+  if (p !== "index") {
+    EXPECTED_FAIL[`C5a ${p}`] = "a title arrives in 11.4";
+    EXPECTED_FAIL[`C5b ${p}`] = "one sentence under the title arrives in 11.4";
+  }
   EXPECTED_FAIL[`C5c ${p}`] = p === "craft" ? "the plain status line arrives in 11.4 and 11.7" : "the plain status line arrives in 11.4";
 }
 EXPECTED_FAIL["C5c threads"] = "plan and phase numbers leave the heading in 11.8";

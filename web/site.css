@@ -1,0 +1,41 @@
+/* Purpose: the one stylesheet every page shares (plan 011, phase 11.1): the dark palette, the page frame,
+   the control bar, the status line and the site bar that web/nav.ts writes.
+   Value: the palette was pasted into every page; one file means one place to change it. */
+:root { --bg:#0e1116; --panel:#171b22; --fg:#e6e9ef; --dim:#8a93a3; --accent:#4aa3ff; --font:ui-monospace,Consolas,monospace; }
+* { box-sizing:border-box; }
+html, body { height:100%; }
+body { margin:0; background:var(--bg); color:var(--fg); font:13px/1.4 var(--font); display:flex; flex-direction:column; }
+
+/* The site bar (web/nav.ts): where you are and where else you can go. */
+nav[data-site-nav] { display:flex; gap:4px 14px; align-items:center; flex-wrap:wrap; padding:6px 12px; background:#10141a; border-bottom:1px solid #232a35; }
+nav[data-site-nav] a, nav[data-site-nav] summary { color:var(--dim); text-decoration:none; padding:2px 0; cursor:pointer; list-style:none; }
+nav[data-site-nav] summary::-webkit-details-marker { display:none; }
+nav[data-site-nav] summary::after { content:" \25BE"; }
+nav[data-site-nav] a:hover, nav[data-site-nav] summary:hover { color:var(--fg); }
+nav[data-site-nav] [aria-current="page"] { color:var(--fg); border-bottom:2px solid var(--accent); }
+nav[data-site-nav] details { position:relative; }
+nav[data-site-nav] details[open] > summary { color:var(--fg); }
+nav[data-site-nav] .menu { position:absolute; top:100%; left:0; z-index:10; display:flex; flex-direction:column; gap:2px; min-width:11em; padding:6px 10px; background:var(--panel); border:1px solid #323a49; border-radius:4px; }
+
+/* A page title and the one sentence under it. */
+.page-title { padding:6px 12px 2px; background:var(--panel); }
+.page-title h1 { margin:0; font-size:15px; font-weight:bold; }
+.page-title p { margin:2px 0 0; color:var(--dim); }
+
+/* The control bar and its groups. */
+#bar { display:flex; gap:6px 14px; align-items:center; padding:8px 12px; flex-wrap:wrap; background:var(--panel); }
+.group { display:flex; gap:4px; align-items:center; flex-wrap:wrap; }
+.group > span { color:var(--dim); margin-right:2px; }
+button, select { font:inherit; color:var(--fg); background:#232a35; border:1px solid #323a49; border-radius:4px; padding:3px 9px; cursor:pointer; }
+button:hover:not(:disabled) { border-color:var(--accent); }
+button:disabled { opacity:.4; cursor:default; }
+label { color:var(--dim); display:flex; gap:4px; align-items:center; cursor:pointer; }
+label.filebtn { color:var(--fg); background:#232a35; border:1px solid #323a49; border-radius:4px; padding:3px 9px; }
+label.filebtn:hover { border-color:var(--accent); }
+
+/* The stage and the status line under it. */
+#stage { flex:1; min-height:0; position:relative; }
+canvas { position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+#status { padding:6px 12px; background:var(--panel); color:var(--dim); white-space:pre-wrap; min-height:2.8em; }
+#status b { color:var(--fg); font-weight:normal; }
+#hint { position:absolute; left:12px; top:10px; color:var(--dim); pointer-events:none; max-width:60ch; }
