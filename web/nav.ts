@@ -3,8 +3,8 @@
  * Craft lab and a Checks menu (threads, effects, separation), with the current page marked.
  * Value: no page was linked to any other; one function means the bar is the same everywhere and a
  * page adds it with one call.
- * Notes: styled by web/site.css (`nav[data-site-nav]`). Links are relative to /web/ except Home, which
- * is `/`; 11.3 builds the home page that `/` then opens.
+ * Notes: styled by web/site.css (`nav[data-site-nav]`). Links are relative to /web/. Home is
+ * `./home.html` (phase 11.3), the page `/` redirects to, so it also works on a server with no redirect.
  */
 
 export interface NavEntry {
@@ -14,7 +14,7 @@ export interface NavEntry {
   href: string;
 }
 
-export const HOME: NavEntry = { key: 'home', label: 'Home', href: '/' };
+export const HOME: NavEntry = { key: 'home', label: 'Home', href: './home.html' };
 
 /** The main pages, in bar order. */
 export const PAGES: readonly NavEntry[] = [

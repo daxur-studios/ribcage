@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ribcage</title>
+<link rel="stylesheet" href="./site.css">
+<style>
+  body { overflow-y:auto; display:block; }
+  main { max-width:1100px; margin:0 auto; padding:0 12px 32px; }
+  main .page-title { padding:18px 0 6px; background:none; }
+  main .page-title h1 { font-size:26px; }
+  main .page-title p { font-size:15px; color:var(--fg); max-width:60ch; }
+  h2 { font-size:12px; font-weight:normal; color:var(--dim); text-transform:uppercase; letter-spacing:.08em; margin:26px 0 10px; }
+  .doors { display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; }
+  .door { display:block; padding:18px 16px; background:var(--panel); border:1px solid #323a49; border-radius:6px; color:var(--fg); text-decoration:none; }
+  .door:hover, .door:focus-visible { border-color:var(--accent); }
+  .door b { display:block; font-size:18px; margin-bottom:6px; }
+  .door span { color:var(--dim); }
+  .cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:10px; list-style:none; margin:0; padding:0; }
+  .card { display:flex; flex-direction:column; gap:6px; padding:12px; background:var(--panel); border:1px solid #232a35; border-radius:6px; }
+  .card .num { color:var(--accent); font-size:11px; letter-spacing:.06em; text-transform:uppercase; }
+  .card h3 { margin:0; font-size:14px; }
+  .card p { margin:0; color:var(--dim); flex:1; }
+  .card a { color:var(--accent); text-decoration:none; }
+  .card a:hover { text-decoration:underline; }
+  .card .scene { color:var(--dim); font-size:12px; }
+</style>
+</head>
+<body>
+<main>
+<header class="page-title">
+  <h1>ribcage</h1>
+  <p>A real-time node-and-beam physics engine for building craft and structures that bend and break.</p>
+</header>
+
+<h2>Start here</h2>
+<div class="doors">
+  <a class="door" href="./index.html"><b>Bridge editor</b><span>Draw a bridge and send a truck across it.</span></a>
+  <a class="door" href="./terrain.html"><b>Terrain</b><span>A tower and a bridge on rolling ground. Knock them down.</span></a>
+  <a class="door" href="./craft.html"><b>Craft lab</b><span>Fly a hopper, a plane or a rover, or build your own craft.</span></a>
+</div>
+
+<h2>How it grew, one step at a time</h2>
+<ol class="cards">
+  <li class="card"><span class="num">Milestone 0</span><h3>The starting point</h3>
+    <p>A small physics core and a browser page that load together, with tests that pass.</p>
+    <a href="./index.html">See the editor</a></li>
+  <li class="card"><span class="num">Milestone 1</span><h3>A solid core</h3>
+    <p>Beams hold, bend and snap the way real ones do, and the same input always gives the same result.</p>
+    <a href="./index.html">See the editor</a></li>
+  <li class="card"><span class="num">Milestone 2</span><h3>Draw a bridge</h3>
+    <p>Draw a bridge in the browser, run it, and watch a truck cross or the bridge give way.</p>
+    <a href="./index.html">Open the editor</a></li>
+  <li class="card"><span class="num">Milestone 3</span><h3>Ground and height</h3>
+    <p>A tower and a bridge stand on rolling terrain, then collapse when overloaded or knocked.</p>
+    <a href="./terrain.html">Open the terrain</a></li>
+  <li class="card"><span class="num">Milestone 4</span><h3>Build from parts</h3>
+    <p>A craft is put together from parts and lifts off, and a hard landing snaps a leg.</p>
+    <a href="./craft.html?scene=hop">Open the craft lab</a><span class="scene">Scene: Scripted hop</span></li>
+  <li class="card"><span class="num">Milestone 5</span><h3>Stiff by default</h3>
+    <p>Craft keep their shape and bend only where loaded; wheels and hinges work, and a craft cut in two becomes two craft.</p>
+    <a href="./craft.html?scene=rover">Open the craft lab</a><span class="scene">Scene: Test rover</span></li>
+  <li class="card"><span class="num">Milestone 6</span><h3>Wings and air</h3>
+    <p>A plane flies and steers, and its wing bends in a hard turn and snaps off in a harder one.</p>
+    <a href="./craft.html?scene=plane">Open the craft lab</a><span class="scene">Scene: Plane</span></li>
+  <li class="card"><span class="num">Milestone 7</span><h3>Soft ground and water</h3>
+    <p>Sand, mud and snow give way under weight, and craft float on waves until a hole floods them.</p>
+    <a href="./craft.html?scene=raft">Open the craft lab</a><span class="scene">Scene: Raft</span></li>
+  <li class="card"><span class="num">Milestone 8</span><h3>Craft hit craft</h3>
+    <p>Craft crash into each other and both crumple, and the work is shared across threads with the same result.</p>
+    <a href="./craft.html?scene=collide">Open the craft lab</a><span class="scene">Scene: Hopper on rover</span></li>
+  <li class="card"><span class="num">Milestone 9</span><h3>Looks to match</h3>
+    <p>Torn seams open with sparks, wreckage flies as debris, and splashes and dust follow the craft.</p>
+    <a href="./craft.html?scene=pull">Open the craft lab</a><span class="scene">Scene: Hard pull</span></li>
+</ol>
+</main>
+<script type="module">import { writeNav } from "./nav.js"; writeNav("home");</script>
+</body>
+</html>

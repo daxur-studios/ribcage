@@ -38,7 +38,7 @@ const BROWSERS = [
 ];
 const browserPath = BROWSERS.find((p) => p !== "" && existsSync(p));
 
-/** The pages, as served. `home` is skipped until 11.3 builds it. */
+/** The pages, as served. */
 const PAGES: { name: string; path: string }[] = [
   { name: "index", path: "/web/index.html" },
   { name: "terrain", path: "/web/terrain.html" },
@@ -296,10 +296,6 @@ function check(key: string, body: () => Promise<void>, extra: { skip?: string | 
   test(key, { timeout: 120_000, skip: skipReason || extra.skip || false, ...(todo ? { todo } : {}) }, body);
 }
 
-function pageSkip(name: string): string | false {
-  return name === "home" && !existsSync(join(DIST, "web", "home.html")) ? "home.html is built in 11.3" : false;
-}
-
 // ---------------------------------------------------------------------------------------------
 // The checks
 // ---------------------------------------------------------------------------------------------
@@ -308,6 +304,7 @@ describe("C1 links resolve", () => {
   check("C1a the front door answers", async () => {
     const res = await fetch(`${base}/`);
     assert.equal(res.status, 200, "`/` should end on a page that answers 200");
+    assert.equal(new URL(res.url).pathname, "/web/home.html", "`/` should land on the home page");
   });
   for (const { name, path } of PAGES) {
     check(`C1b ${name}`, async () => {
@@ -319,7 +316,7 @@ describe("C1 links resolve", () => {
         if (res.status !== 200) bad.push(`${href} ${res.status}`);
       }
       assert.deepEqual(bad, [], `${bad.length} of ${own.length} links did not return 200`);
-    }, { skip: pageSkip(name) });
+    });
   }
 });
 
@@ -328,12 +325,12 @@ describe("C2 no dead ends", () => {
     check(`C2a ${name}`, async () => {
       const m = await measure(name, path, 1024);
       assert.ok(m.hasNav, `no nav[data-site-nav] on ${name}`);
-    }, { skip: pageSkip(name) });
+    });
     check(`C2b ${name}`, async () => {
       const m = await measure(name, path, 1024);
       assert.ok(m.links.length > 0, `${name} has no outgoing <a href> (0 links)`);
       assert.ok(m.homeLink, `${name} has no Home link in its bar (${m.navLinks.length} links in the bar, ${m.links.length} on the page)`);
-    }, { skip: pageSkip(name) });
+    });
   }
 });
 
@@ -343,7 +340,7 @@ describe("C3 no horizontal overflow", () => {
       check(`C3 ${name} ${w}`, async () => {
         const m = await measure(name, path, w);
         assert.ok(m.overflowPx <= 0, `${name} at ${w} px is ${m.overflowPx} px wider than the window; wide: ${m.wide.join("; ")}`);
-      }, { skip: pageSkip(name) });
+      });
     }
   }
 });
@@ -369,16 +366,16 @@ describe("C5 titles", () => {
       const m = await measure(name, path, 1024);
       assert.equal(m.h1Count, 1, `${name} has ${m.h1Count} <h1> (want 1)`);
       assert.notEqual(m.h1Text, "");
-    }, { skip: pageSkip(name) });
+    });
     check(`C5b ${name}`, async () => {
       const m = await measure(name, path, 1024);
       assert.ok(m.h1Count >= 1, `${name} has no <h1>, so no sentence under it`);
       const sentences = m.under.split(/[.!?]+(?:\s|$)/).filter((s) => s.trim() !== "");
       assert.equal(sentences.length, 1, `${name}: ${sentences.length} sentences under the title: "${m.under.slice(0, 80)}"`);
-    }, { skip: pageSkip(name) });
+    });
     check(`C5c ${name}`, async () => {
       const m = await measure(name, path, 1024);
       assert.deepEqual(m.engineMatches, [], `${name}: ${m.engineMatches.length} engine terms in the first screen: ${m.engineMatches.slice(0, 6).join(", ")}`);
-    }, { skip: pageSkip(name) });
+    });
   }
 });

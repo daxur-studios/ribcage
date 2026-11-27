@@ -21,7 +21,7 @@ const TYPES = {
 createServer((req, res) => {
   const path = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
   if (path === '/') {
-    res.writeHead(302, { location: '/web/index.html' }).end();
+    res.writeHead(302, { location: '/web/home.html' }).end();
     return;
   }
   const file = normalize(join(dist, path));

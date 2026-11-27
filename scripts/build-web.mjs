@@ -23,6 +23,8 @@ execFileSync(process.execPath, [tsc, '-p', join(root, 'tsconfig.web.json')], { s
 mkdirSync(join(dist, 'web'), { recursive: true });
 copyFileSync(join(root, 'web', 'index.html'), join(dist, 'web', 'index.html'));
 copyFileSync(join(root, 'web', 'terrain.html'), join(dist, 'web', 'terrain.html'));
+// The home page, where `/` lands (plan 011, phase 11.3).
+copyFileSync(join(root, 'web', 'home.html'), join(dist, 'web', 'home.html'));
 // The shared stylesheet (web/nav.ts is compiled with the other web/*.ts) for every page (plan 011, phase 11.1).
 copyFileSync(join(root, 'web', 'site.css'), join(dist, 'web', 'site.css'));
 copyFileSync(wasm, join(dist, 'web', 'beam_core.wasm'));
