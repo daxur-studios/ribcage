@@ -32,6 +32,15 @@ The core computes in 64-bit around the world origin and hands out 32-bit render 
 - `SimClient.start({ wasm, pool, simUrl, poolUrl })` takes the URLs of the built `sim-worker.js` and `pool-worker.js`. A bundler does not bundle them: they are served as static files together with the rest of the compiled `src` tree they import.
 - `SimClient.start` falls back to the main thread without failing; check `client.mode` (`'worker'` or `'main'`) and `client.note`. A hash that matches does not prove a worker ran.
 - No shared memory is used, so no special response headers are needed.
+- In an Angular (esbuild) app, serve the installed package's `pkg` folder with an assets entry in both the build and test targets, then pass URLs under it (checked in phase 12.2):
+
+```json
+{ "glob": "**/*", "input": "node_modules/ribcage/pkg", "output": "/ribcage" }
+```
+
+```ts
+SimClient.start({ wasm, pool: 1, simUrl: new URL('ribcage/sim-worker.js', document.baseURI), poolUrl: new URL('ribcage/pool-worker.js', document.baseURI) });
+```
 
 ## Determinism
 
