@@ -71,10 +71,6 @@ const HASH_TESTS = [
  * 1024 waits for 11.7), C5 per 11.4, 11.7 and 11.8.
  */
 const EXPECTED_FAIL: Record<string, string> = {};
-for (const p of ["terrain", "craft", "threads", "effects", "separation"]) {
-  EXPECTED_FAIL[`C2a ${p}`] = "the shared bar arrives in 11.2";
-  EXPECTED_FAIL[`C2b ${p}`] = "the Home link arrives in 11.2";
-}
 EXPECTED_FAIL["C3 craft 1024"] = "the toolbar is cut to a picker and three menus in 11.7";
 EXPECTED_FAIL["C3 craft 390"] = "the toolbar is cut to a picker and three menus in 11.7";
 EXPECTED_FAIL["C3 separation 390"] = "the fixed 960 px picture scales to the window in 11.8";
