@@ -29,6 +29,7 @@ import { stressCss as stressColour } from '../src/stress-colour.ts';
 import type { SimClient } from '../src/sim-client.ts';
 import { startPageSim } from '../src/sim-page.ts';
 import type { Snapshot } from '../src/world.ts';
+import { esc, poolNote, rememberDetails } from './status.ts';
 
 type Tool = 'node' | 'beam' | 'pin' | 'delete';
 
@@ -50,6 +51,8 @@ const $ = <T extends HTMLElement>(id: string): T => {
 const canvas = $<HTMLCanvasElement>('view');
 const ctx = canvas.getContext('2d')!;
 const statusEl = $('status');
+const plainEl = $('plain');
+rememberDetails('index');
 const hintEl = $('hint');
 const runBtn = $<HTMLButtonElement>('run');
 const pauseBtn = $<HTMLButtonElement>('pause');
@@ -90,6 +93,8 @@ interface Run {
 let sim: SimClient;
 /** Where the simulation runs and how big its pool is, for the status line. */
 let simWhere = '';
+/** The quiet note for the plain line when the simulation is not running the way it was asked to (empty otherwise). */
+let simQuiet = '';
 /** Bumped by each start, so a start that was overtaken drops what it was waiting for. */
 let startGen = 0;
 let design: Design = bridgeDesign(STRONG_BRIDGE);
@@ -579,12 +584,26 @@ function updateText(): void {
       `yielded ${run.yielded} · broken ${run.broken} · hash ${hex(run.hash)} · ${simWhere}` +
       verdict +
       (message ? `\n${message}` : '');
+    const plainVerdict = p
+      ? p.mismatch
+        ? ` · <span class="warn">differs from the recording at step ${p.mismatch.step}</span>`
+        : p.rejected > 0
+          ? ' · <span class="warn">some recorded commands were refused</span>'
+          : p.done
+            ? ' · replay matches the recording'
+            : ' · matching the recording so far'
+      : '';
+    plainEl.innerHTML =
+      `<b>${state}</b>, step ${run.step}${of}${plainVerdict}${simQuiet ? ` · <span class="quiet">${simQuiet}</span>` : ''}` + (message ? `
+${esc(message)}` : '');
     hintEl.textContent = '';
   } else {
     const pinned = design.nodes.filter((n) => n.pinned).length;
     statusEl.innerHTML =
       `<b>editing</b> · ${design.nodes.length} nodes (${pinned} pinned) · ${design.beams.length} beams` +
       (message ? `\n${message}` : '');
+    plainEl.innerHTML = '<b>editing</b>' + (simQuiet ? ` · <span class="quiet">${simQuiet}</span>` : '') + (message ? `
+${esc(message)}` : '');
     hintEl.textContent =
       tool === 'node'
         ? 'Node: click to place (snaps to 0.5 m). Pin the supports, join with beams, then Run.'
@@ -635,6 +654,7 @@ async function main(): Promise<void> {
   const started = await startPageSim(wasm, new URLSearchParams(location.search), { sim: new URL('../src/sim-worker.js', import.meta.url), pool: new URL('../src/pool-worker.js', import.meta.url) });
   sim = started.sim;
   simWhere = started.where;
+  simQuiet = poolNote(started.where);
 
   for (const b of toolButtons) b.addEventListener('click', () => setTool(b.dataset.tool as Tool));
   $('preset-bridge').addEventListener('click', loadBridge);
@@ -682,5 +702,6 @@ async function main(): Promise<void> {
 
 main().catch((e: unknown) => {
   statusEl.textContent = `could not start: ${String(e)}`;
+  plainEl.textContent = `could not start: ${String(e)}`;
   console.error(e);
 });

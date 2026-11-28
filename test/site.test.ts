@@ -68,19 +68,12 @@ const HASH_TESTS = [
  * Baseline of 11.0: checks that fail on today's pages, keyed `C<n><letter> <page>[ <width>]`. A listed
  * check runs as `todo`. The phase that fixes it deletes its line (a fixed check that is still listed
  * only shows as a passing todo, so delete it then). Phases: C2 and C3 per 11.1 and 11.2 (craft C3 at
- * 1024 waits for 11.7), C5 per 11.4, 11.7 and 11.8.
+ * 1024 waits for 11.7), C5 per 11.4 (editor, terrain, craft) and 11.8 (the rest).
  */
 const EXPECTED_FAIL: Record<string, string> = {};
 EXPECTED_FAIL["C3 craft 1024"] = "the toolbar is cut to a picker and three menus in 11.7";
 EXPECTED_FAIL["C3 craft 390"] = "the toolbar is cut to a picker and three menus in 11.7";
 EXPECTED_FAIL["C3 separation 390"] = "the fixed 960 px picture scales to the window in 11.8";
-for (const p of ["index", "terrain", "craft"]) {
-  if (p !== "index") {
-    EXPECTED_FAIL[`C5a ${p}`] = "a title arrives in 11.4";
-    EXPECTED_FAIL[`C5b ${p}`] = "one sentence under the title arrives in 11.4";
-  }
-  EXPECTED_FAIL[`C5c ${p}`] = p === "craft" ? "the plain status line arrives in 11.4 and 11.7" : "the plain status line arrives in 11.4";
-}
 EXPECTED_FAIL["C5c threads"] = "plan and phase numbers leave the heading in 11.8";
 EXPECTED_FAIL["C5c effects"] = "plan and phase numbers leave the heading in 11.8";
 EXPECTED_FAIL["C5a separation"] = "a title arrives in 11.8";

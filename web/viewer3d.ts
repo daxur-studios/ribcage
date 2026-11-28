@@ -38,6 +38,7 @@ import { heightAt } from '../src/terrain.ts';
 import type { SimClient } from '../src/sim-client.ts';
 import { startPageSim } from '../src/sim-page.ts';
 import type { Snapshot } from '../src/world.ts';
+import { esc, poolNote, rememberDetails } from './status.ts';
 import { Stage } from './stage3d.ts';
 
 type SceneName = 'tower' | 'bridge';
@@ -52,6 +53,8 @@ const $ = <T extends HTMLElement>(id: string): T => {
 
 const canvas = $<HTMLCanvasElement>('view');
 const statusEl = $('status');
+const plainEl = $('plain');
+rememberDetails('terrain');
 const sceneSel = $<HTMLSelectElement>('scene');
 const runBtn = $<HTMLButtonElement>('run');
 const stopBtn = $<HTMLButtonElement>('stop');
@@ -141,9 +144,13 @@ aimMesh.visible = false;
 scene.add(aimMesh);
 /** True while the next click on a node knocks it. */
 let aiming = false;
+/** What each action is called on the plain line. */
+const ACTION_WORDS: Record<ActionKind, string> = { knock: 'knock', removeColumn: 'column removed', overload: 'overload' };
 let sim: SimClient;
 /** Where the simulation runs and how big its pool is, for the status line. */
 let simWhere = '';
+/** The quiet note for the plain line when the simulation is not running the way it was asked to (empty otherwise). */
+let simQuiet = '';
 /** Bumped by each start, so a start that was overtaken drops what it was waiting for. */
 let startGen = 0;
 let run: Run | null = null;
@@ -562,6 +569,7 @@ function updateText(): void {
   saveBtn.disabled = !canSave();
   if (!run) {
     statusEl.textContent = message || 'Pick a scene and press Run.';
+    plainEl.textContent = message || 'Pick a scene and press Run.';
     return;
   }
   const secs = (run.step * STEP_SECONDS).toFixed(2);
@@ -588,6 +596,20 @@ function updateText(): void {
     : '';
   const of = p ? ` of ${run.total} (${run.label})` : '';
   const action = run.armed ? ` · ${run.armed.kind}${run.armed.aim ? ' (aimed)' : ''} from step ${run.armed.start}` : '';
+  const plainState = p ? (p.done ? 'replay finished' : run.playing ? 'replaying' : 'replay paused') : run.playing ? 'running' : 'paused';
+  const plainAction = run.armed ? ` · ${ACTION_WORDS[run.armed.kind]} from step ${run.armed.start}` : '';
+  const plainVerdict = p
+    ? p.mismatch
+      ? ` · <span class="warn">differs from the recording at step ${p.mismatch.step}</span>`
+      : p.rejected > 0
+        ? ' · <span class="warn">some recorded commands were refused</span>'
+        : p.done
+          ? ' · replay matches the recording'
+          : ' · matching the recording so far'
+    : '';
+  plainEl.innerHTML =
+    `<b>${plainState}</b>, step ${run.step}${p ? ` of ${run.total}` : ''}${plainAction}${plainVerdict}${simQuiet ? ` · <span class="quiet">${simQuiet}</span>` : ''}` +
+    (aiming ? '\nKnock: click a node to push it away from the camera. Esc cancels.' : message ? `\n${esc(message)}` : '');
   statusEl.innerHTML =
     `<b>${state}</b> · ${run.scene}${action} · step ${run.step}${of} (${secs} s) · ${run.substeps} substeps · ` +
     (run.coreSteps > 0 ? `core ${(run.coreMs / run.coreSteps).toFixed(2)} ms/step (worst ${run.coreMsMax.toFixed(2)}) · ` : '') +
@@ -649,6 +671,7 @@ async function main(): Promise<void> {
   const started = await startPageSim(wasm, new URLSearchParams(location.search), { sim: new URL('../src/sim-worker.js', import.meta.url), pool: new URL('../src/pool-worker.js', import.meta.url) });
   sim = started.sim;
   simWhere = started.where;
+  simQuiet = poolNote(started.where);
 
   rendererName = await stage.init();
 
@@ -724,5 +747,6 @@ async function main(): Promise<void> {
 
 main().catch((e: unknown) => {
   statusEl.textContent = `could not start: ${String(e)}`;
+  plainEl.textContent = `could not start: ${String(e)}`;
   console.error(e);
 });

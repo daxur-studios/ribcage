@@ -55,6 +55,7 @@ import { arrowLines, arrowScale, elementArrows, flightState, isPlaneKey, planeSt
 import { decodeRecording, encodeRecording, ListPlayer, ListRecorder, type Recording } from '../src/recording.ts';
 import type { Terrain } from '../src/terrain.ts';
 import type { Snapshot } from '../src/world.ts';
+import { esc, poolNote, rememberDetails } from './status.ts';
 import type { ReadSpec } from '../src/sim-host.ts';
 import type { SimClient } from '../src/sim-client.ts';
 import { startPageSim } from '../src/sim-page.ts';
@@ -83,6 +84,8 @@ const $ = <T extends HTMLElement>(id: string): T => {
 
 const canvas = $<HTMLCanvasElement>('view');
 const statusEl = $('status');
+const plainEl = $('plain');
+rememberDetails('craft');
 const readoutEl = $('readout');
 const flyBtn = $<HTMLButtonElement>('fly');
 const hopBtn = $<HTMLButtonElement>('hop');
@@ -222,6 +225,8 @@ let core: Core;
 /** The simulation every run uses, and where it runs (for the status line). */
 let sim: SimClient;
 let simWhere = '';
+/** The quiet note for the plain line when the simulation is not running the way it was asked to (empty otherwise). */
+let simQuiet = '';
 /** Bumped by every start, so a start that was overtaken by a later one gives up. */
 let startGen = 0;
 let run: Run | null = null;
@@ -975,6 +980,7 @@ function updateText(): void {
   if (!run) {
     readoutEl.textContent = '';
     statusEl.textContent = message || 'Pick a scenario.';
+    plainEl.textContent = message || 'Pick a scenario.';
     return;
   }
   const r = run.read;
@@ -1039,6 +1045,19 @@ function updateText(): void {
     waterLine += ` · ${contactsBox.checked ? `${n} contact pairs` : 'contacts hidden'}` + (run.dropped > 0 ? ` · ${run.dropped} tanks dropped` : '');
   }
   const what = builder.building ? 'assembling' : run.kind === 'part' ? `part ${partSel.value}` : run.kind === 'drop' ? `drop ${dropSpeed} m/s at ${currentSpot().name}` : run.kind;
+  const plainState = builder.building ? 'assembling' : p ? (p.done ? 'replay finished' : run.playing ? 'replaying' : 'replay paused') : run.playing ? (run.slow < 1 ? 'running in slow motion' : 'running') : 'paused';
+  const plainVerdict = p
+    ? p.mismatch
+      ? ` · <span class="warn">differs from the recording at step ${p.mismatch.step}</span>`
+      : p.rejected > 0
+        ? ' · <span class="warn">some recorded commands were refused</span>'
+        : p.done
+          ? ' · replay matches the recording'
+          : ' · matching the recording so far'
+    : '';
+  plainEl.innerHTML =
+    `<b>${plainState}</b>, step ${run.step}${p ? ` of ${run.total}` : ''}${plainVerdict}${simQuiet ? ` · <span class="quiet">${simQuiet}</span>` : ''}` + (message ? `
+${esc(message)}` : '');
   statusEl.innerHTML =
     `<b>${state}</b> · ${p ? 'replay' : what} · step ${run.step}${of} (${(run.step * STEP_SECONDS).toFixed(2)} s)${planeLine}${waterLine} · ${run.substeps} substeps · ` +
     (run.coreSteps > 0 ? `core ${(run.coreMs / run.coreSteps).toFixed(2)} ms/step (worst ${run.coreMsMax.toFixed(2)}) · ` : '') +
@@ -1130,6 +1149,7 @@ async function main(): Promise<void> {
   const started = await startPageSim(wasm, new URLSearchParams(location.search), { sim: new URL('../src/sim-worker.js', import.meta.url), pool: new URL('../src/pool-worker.js', import.meta.url) });
   sim = started.sim;
   simWhere = started.where;
+  simQuiet = poolNote(started.where);
   const craftRes = await fetch('./hopper.craft.json');
   if (!craftRes.ok) throw new Error(`could not load hopper.craft.json (${craftRes.status})`);
   craftText = await craftRes.text();
@@ -1315,5 +1335,6 @@ async function main(): Promise<void> {
 
 main().catch((e: unknown) => {
   statusEl.textContent = `could not start: ${String(e)}`;
+  plainEl.textContent = `could not start: ${String(e)}`;
   console.error(e);
 });

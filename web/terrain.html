@@ -23,6 +23,10 @@
 </style>
 </head>
 <body>
+<header class="page-title">
+  <h1>Terrain</h1>
+  <p>Stand a tower or a bridge on real ground, then run it, push it and watch what gives way.</p>
+</header>
 <div id="bar">
   <div class="group"><span>Scene</span>
     <select id="scene" title="What stands on the terrain">
@@ -72,7 +76,10 @@
     <div><span class="swatch" style="background:#d96bff"></span>bent past yield &nbsp;(broken beams are hidden)</div>
   </div>
 </div>
-<div id="status">loading…</div>
+<div id="statusbar">
+  <div id="plain">loading…</div>
+  <details id="details"><summary>details</summary><div id="status">loading…</div></details>
+</div>
 <script type="module" src="./viewer3d.js"></script>
 <script type="module">import { writeNav } from "./nav.js"; writeNav("terrain");</script>
 </body>

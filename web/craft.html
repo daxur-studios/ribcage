@@ -45,6 +45,10 @@
 </style>
 </head>
 <body>
+<header class="page-title">
+  <h1>Craft lab</h1>
+  <p>Fly a craft, watch it land, float or break up, or put one together part by part.</p>
+</header>
 <div id="bar">
   <div class="group"><span>Fly</span>
     <button id="fly" title="The hopper on the pad: fly it with the throttle keys">Hopper</button>
@@ -166,7 +170,10 @@
    </div>
   </div>
 </div>
-<div id="status">loading…</div>
+<div id="statusbar">
+  <div id="plain">loading…</div>
+  <details id="details"><summary>details</summary><div id="status">loading…</div></details>
+</div>
 <script type="module" src="./craft3d.js"></script>
 <script type="module">import { writeNav } from "./nav.js"; writeNav("craft");</script>
 </body>
