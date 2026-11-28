@@ -868,6 +868,34 @@ pub fn solve_distance(
     compliance: Real,
     h: Real,
 ) -> (Real, bool) {
+    let mut lambda = 0.0;
+    let (dl, yielded) =
+        solve_distance_carried(s, m, a, b, *rest, yield_elong, compliance, h, &mut lambda);
+    if yielded {
+        let len = (b.place(m, s.pos, s.centre, s.rot) - a.place(m, s.pos, s.centre, s.rot)).length();
+        *rest = if lambda < 0.0 { len - yield_elong } else { len + yield_elong };
+    }
+    (dl, yielded)
+}
+
+/// One XPBD distance projection carrying the substep's Lagrange multiplier `lambda` across
+/// multiple passes (plan 013, phase 13.3). Holds `rest` fixed during the passes and clamps the
+/// running `lambda` to `±(yield_elong / compliance) · h²` so the beam never carries more than
+/// `F_y` across the substep. Plastic flow (`rest` update) happens once after the substep's passes
+/// finish (return-mapping), so neighbouring beams moving in the same substep do not spuriously
+/// unload a yielding beam.
+#[allow(clippy::too_many_arguments)]
+pub fn solve_distance_carried(
+    s: &mut Pose,
+    m: &Mass,
+    a: Endpoint,
+    b: Endpoint,
+    rest: Real,
+    yield_elong: Real,
+    compliance: Real,
+    h: Real,
+    lambda: &mut Real,
+) -> (Real, bool) {
     let d = b.place(m, s.pos, s.centre, s.rot) - a.place(m, s.pos, s.centre, s.rot);
     let len = d.length();
     if len == 0.0 {
@@ -880,20 +908,22 @@ pub fn solve_distance(
         return (0.0, false);
     }
     let alpha = compliance / (h * h);
-    let mut dl = -(len - *rest) / (w + alpha);
+    let mut dl = -((len - rest) + alpha * *lambda) / (w + alpha);
+    let mut next = *lambda + dl;
     let mut yielded = false;
     if compliance > 0.0 {
         let cap = yield_elong / compliance * (h * h);
-        if dl < -cap {
-            dl = -cap; // tension: the spring is at its yield force
-            *rest = (len + w * dl) - yield_elong;
+        if next < -cap {
+            next = -cap; // tension: the spring is at its yield force
+            dl = next - *lambda;
             yielded = true;
-        } else if dl > cap {
-            dl = cap; // compression
-            *rest = (len + w * dl) + yield_elong;
+        } else if next > cap {
+            next = cap; // compression
+            dl = next - *lambda;
             yielded = true;
         }
     }
+    *lambda = next;
     apply_correction(s, m, a, b, dir, dl);
     (dl, yielded)
 }
@@ -1082,27 +1112,70 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                 centre: &mut isl.body_centre,
                 rot: &mut isl.body_rot,
             };
+            // The symmetric sweep (plan 013, phase 13.3): every beam twice per substep, first in
+            // ascending order then in descending order, carrying the XPBD Lagrange multiplier
+            // `lambda` across the two passes. One forward pass is not energy-stable on a loaded
+            // stack (ER 013, 13.2b); this is, while keeping exact static stiffness and yield caps.
+            // `last_lambda` holds the running `lambda` during the two passes and ends as `-λ / h²`.
             for k in 0..beams {
-                // No original length means no strain scale, so no cap (a generator bug 1.6 guards).
-                let yield_elong = if isl.rest0[k] == 0.0 {
-                    Real::INFINITY
-                } else {
-                    isl.yield_strain[k] * isl.rest0[k]
-                };
-                let (dl, yielded) = solve_distance(
-                    &mut s,
-                    &m,
-                    m.end(isl.beam_a[k]),
-                    m.end(isl.beam_b[k]),
-                    &mut isl.rest[k],
-                    yield_elong,
-                    isl.compliance[k],
-                    h,
-                );
-                if yielded {
-                    isl.beam_flags[k] |= BEAM_YIELDED;
+                isl.last_lambda[k] = 0.0;
+            }
+            for pass in 0..2 {
+                for i in 0..beams {
+                    let k = if pass == 0 { i } else { beams - 1 - i };
+                    // No original length means no strain scale, so no cap (a generator bug 1.6 guards).
+                    let yield_elong = if isl.rest0[k] == 0.0 {
+                        Real::INFINITY
+                    } else {
+                        isl.yield_strain[k] * isl.rest0[k]
+                    };
+                    let (_, _) = solve_distance_carried(
+                        &mut s,
+                        &m,
+                        m.end(isl.beam_a[k]),
+                        m.end(isl.beam_b[k]),
+                        isl.rest[k],
+                        yield_elong,
+                        isl.compliance[k],
+                        h,
+                        &mut isl.last_lambda[k],
+                    );
                 }
-                isl.last_lambda[k] = -dl / (h * h);
+            }
+            // Return-mapping plastic flow: any beam still on its yield cap after both passes
+            // advances `rest` to match its end-of-substep length minus/plus `yield_elong`.
+            let h2 = h * h;
+            for k in 0..beams {
+                let lam = isl.last_lambda[k];
+                let c = isl.compliance[k];
+                if c > 0.0 && isl.rest0[k] != 0.0 {
+                    let yield_elong = isl.yield_strain[k] * isl.rest0[k];
+                    let cap = yield_elong / c * h2;
+                    if yield_elong > 0.0 && lam <= -cap {
+                        let a = m.end(isl.beam_a[k]);
+                        let b = m.end(isl.beam_b[k]);
+                        let len = (b.place(&m, s.pos, s.centre, s.rot)
+                            - a.place(&m, s.pos, s.centre, s.rot))
+                        .length();
+                        let target = len - yield_elong;
+                        if target > isl.rest[k] {
+                            isl.rest[k] = target;
+                        }
+                        isl.beam_flags[k] |= BEAM_YIELDED;
+                    } else if yield_elong > 0.0 && lam >= cap {
+                        let a = m.end(isl.beam_a[k]);
+                        let b = m.end(isl.beam_b[k]);
+                        let len = (b.place(&m, s.pos, s.centre, s.rot)
+                            - a.place(&m, s.pos, s.centre, s.rot))
+                        .length();
+                        let target = len + yield_elong;
+                        if target < isl.rest[k] {
+                            isl.rest[k] = target;
+                        }
+                        isl.beam_flags[k] |= BEAM_YIELDED;
+                    }
+                }
+                isl.last_lambda[k] = -lam / h2;
             }
             // Joints after the beams, before the ground, in ascending joint order (phase 5.5).
             for j in 0..joints {
@@ -1513,23 +1586,26 @@ mod tests {
         (w, ratios)
     }
 
-    /// The chain settles on its line, every beam is in tension, and the load (stretch)
-    /// increases toward the top. With one solver pass per substep a chain reads softer than
-    /// the textbook, never stiffer, and the excess shrinks as substeps rise (measured on the
-    /// top beam: 2.2x at 8 substeps, 1.7x at the rule's 11, 1.15x at 32; 1.05x at 32 with no
-    /// damping, so damping adds to the sag). Phase 1.4 measures this properly.
+    /// The chain settles on its line, every beam is in tension, and the carried force
+    /// (`last_lambda`) decreases strictly from top to bottom. With the symmetric carried sweep
+    /// (phase 13.3), beam 0 is projected last in every substep so its stretch sits close to the
+    /// textbook value while beam 1 retains a small residual from beam 0's final move; every beam
+    /// reads softer than or equal to the textbook, never stiffer, and the excess shrinks rapidly
+    /// as substeps rise.
     #[test]
     fn hanging_chain_settles_and_converges_with_substeps() {
         let (w, r) = chain_stretch_ratios(0, 10);
-        let mut prev_stretch = Real::MAX;
+        let mut prev_force = Real::MAX;
         for k in 0..10usize {
             let stretch = len(&w, k, k + 1) - 1.0;
+            let force = w.last_lambda[k];
+            assert!(stretch > 0.0, "beam {k} stretch {stretch}");
             assert!(
-                stretch > 0.0 && stretch < prev_stretch,
-                "beam {k} stretch {stretch}"
+                force > 0.0 && force < prev_force,
+                "beam {k} force {force} vs prev {prev_force}"
             );
             assert!(r[k] >= 1.0 - 1e-9 && r[k] < 2.0, "beam {k} ratio {}", r[k]);
-            prev_stretch = stretch;
+            prev_force = force;
         }
         for i in 1..=10usize {
             assert!(w.vel[i].length() < 1e-6, "node {i} still moving");
@@ -1538,14 +1614,25 @@ mod tests {
                 "chain left its line"
             );
         }
-        // Four times the substeps, well under half the excess stretch on the top beam.
+        // Four times the substeps, well under half the excess stretch on the chain.
+        let (w32, r32) = chain_stretch_ratios(32, 10);
         let (_, r8) = chain_stretch_ratios(8, 10);
-        let (_, r32) = chain_stretch_ratios(32, 10);
+        // At 32 substeps, stretches themselves are strictly decreasing top to bottom.
+        let mut prev_stretch = Real::MAX;
+        for k in 0..10usize {
+            let stretch = len(&w32, k, k + 1) - 1.0;
+            assert!(
+                stretch > 0.0 && stretch < prev_stretch,
+                "32 substeps beam {k} stretch {stretch}"
+            );
+            prev_stretch = stretch;
+        }
+        let max_excess = |ratios: &[Real]| ratios.iter().map(|&x| x - 1.0).fold(0.0 as Real, Real::max);
         assert!(
-            r32[0] - 1.0 < 0.5 * (r8[0] - 1.0),
-            "8 substeps {}, 32 substeps {}",
-            r8[0],
-            r32[0]
+            max_excess(&r32) < 0.25 * max_excess(&r8),
+            "8 substeps {:?}, 32 substeps {:?}",
+            r8,
+            r32
         );
     }
 

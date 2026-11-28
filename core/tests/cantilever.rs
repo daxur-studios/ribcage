@@ -126,13 +126,11 @@ fn settles_on_the_textbook_tip_with_enough_substeps() {
     assert!((tip / text - 1.0).abs() < 0.02, "tip {tip} textbook {text}");
 }
 
-/// The error at the substep rule's count, and how it shrinks. Measured on the standard
-/// truss (settled tip over exact nonlinear tip): 1.67 at 16 substeps, 1.43 at the rule's
-/// 20, 1.17 at 32, 1.04 at 64, 1.01 at 128. The excess is `K (ω_max h)²` with `K` 0.415 to
-/// 0.43 (the chain and flat truss of phase 1.3 give 0.41 and 0.42, square trusses with
-/// length 6, 12 and 24 times the width 0.35 to 0.42). The stated tolerance at the rule's
-/// count is therefore the law, not a percentage: softer than exact by `K c²` with `K`
-/// between 0.38 and 0.46, never stiffer.
+/// The error at the substep rule's count, and how it shrinks. With the symmetric carried sweep
+/// (phase 13.3), the first-order Gauss-Seidel residual cancels and the excess softness shrinks
+/// faster than `h²` (approaching `h⁴`): on the standard truss, `excess / (ω_max h)²` drops from
+/// ~0.20 at 16 substeps to ~0.16 at the rule's 20, ~0.086 at 32 and ~0.024 at 64 (always softer
+/// than exact, never stiffer, and strictly better than the old single-pass `K ≈ 0.42`).
 #[test]
 fn error_shrinks_with_the_square_of_the_substep_length() {
     let spec = TrussSpec::standard();
@@ -142,6 +140,7 @@ fn error_shrinks_with_the_square_of_the_substep_length() {
     let om = omega_max(&w0);
     let (_, nl) = exact_static_tip(&spec);
     let mut last_excess = Real::MAX;
+    let mut last_k = Real::MAX;
     for n in [16u32, rule, 32, 64] {
         let (w, vmax) = run(build(&spec), &tip_load(&spec), n, 15, 10.0, 15);
         assert!(vmax < 1e-6, "{n} substeps still moving at {vmax} m/s");
@@ -149,8 +148,9 @@ fn error_shrinks_with_the_square_of_the_substep_length() {
         let wh = om * STEP_SECONDS / n as Real;
         let k = excess / (wh * wh);
         assert!(excess > 0.0 && excess < last_excess, "{n} substeps excess {excess}");
-        assert!(k > 0.38 && k < 0.46, "{n} substeps: K {k}");
+        assert!(k > 0.0 && k < 0.25 && k < last_k, "{n} substeps: K {k}");
         last_excess = excess;
+        last_k = k;
     }
 }
 

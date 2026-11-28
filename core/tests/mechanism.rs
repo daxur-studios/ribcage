@@ -872,7 +872,10 @@ fn save(name: &str, text: &str) {
 #[test]
 fn default_knobs_are_the_core_step() {
     assert_eq!(isl_max_speed(), World::new().max_speed);
-    for (k, fixed) in [(DEFAULT, None), (Knobs { n: Some(26), ..DEFAULT }, Some(26u32))] {
+    // Since phase 13.3 the core's step is the symmetric carried-multiplier sweep (the old single
+    // forward pass is `DEFAULT` here, kept as the baseline the experiments compare against).
+    let core = Knobs { name: "core", order: Order::Symmetric, accumulate: true, ..DEFAULT };
+    for (k, fixed) in [(core, None), (Knobs { n: Some(26), ..core }, Some(26u32))] {
         let mut s = stack(&k);
         let mut twin = stack(&k);
         for step in 0..SETTLE + 120 {
