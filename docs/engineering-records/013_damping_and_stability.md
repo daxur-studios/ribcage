@@ -156,3 +156,19 @@ tags: [stability, damping, energy, solver, determinism]
   - Still failing from 13.3, with numbers moved: the 7 m/s leg loss (19 of 30), the trimmed plane height (297.16 to 323.79 m), rudder yaw 1.776°, the sleep wobble (4.09e-4 against 3.90e-4), the hopper rigid touchdown estimate peak (0.805), the rover rock peak (−0.229).
   - Moved hashes for 13.6: the collision fixtures, the `?scene=hop` and `?scene=raft` pages, and the goldens.
   - Flutter is core-only (`core/tests/flutter.rs`, no assembler), so it is unchanged.
+
+## 2026-11-28 (13.5b measured: parts left hanging on a strand)
+
+- **[verified]** `test/strand-support.ts` (`findHangs`) finds groups of 3 or more nodes joined to the rest of their piece through one node (a free ball joint) or two (a free hinge), on the graph of unbroken beams, with a rigid body's riders joined through a hub. A group counts only when a cut node touches a broken beam, so hinges the design has from the start are left out. `test/strands.test.ts` counts them at the end of each run and writes `artifacts/stability/strands.tsv` (local). Nested groups (a lower leg inside a whole leg) are counted once each, so the hopper totals overstate distinct legs.
+
+  | scene | α | runs | runs with a hold | holds | on 1 node | worst |
+  |---|---|---|---|---|---|---|
+  | plane hard pull 180 m/s | 0 | 1 | 1 | 2 | 1 | 36 nodes, 661 kg on 1 node, hold 0.51 × yield |
+  | plane hard pull 180 m/s | 2 | 1 | 1 | 2 | 0 | 20 nodes, 252 kg and 19 nodes, 239 kg on 2 nodes, hold 0.07 × yield |
+  | hopper 7 m/s, 5 rough + 30 unchosen | 0 | 35 | 33 | 195 | 20 | hold 8.75 × yield |
+  | hopper 7 m/s, 5 rough + 30 unchosen | 2 | 35 | 24 | 87 | 11 | hold 8.47 × yield |
+  | hopper on the rover | 2 | 1 | 1 | 4 | — | 2 vessels |
+  | plane into the rocket | 2 | 1 | 0 | 0 | 0 | 3 vessels |
+
+- **[finding]** Strand holds are the normal outcome of a break, with or without damping, as reported from play. Undamped, the plane's wing does come off at its root, but it leaves a 661 kg section hanging on one node elsewhere. The hopper legs hang on members that have yielded a long way (2 to 9 × yield) but sit under their break strain (aluminium 0.08 and steel 0.1, measured against `rest0` in `core/src/failure.rs`). A hinge carries no load across its axis, so nothing ever takes what is left to break. Damping does not cause this; it makes it worse in the wing pull, because the swing about the hinge is damped and the last root beams fall to 1–9 % of yield.
+- **[decision]** The release rule is break groups in the core. The host tags beams that fail together: each seam between parts, and each leg's crush bay, which `lostLegs` already counts as lost below 3 live members. After the break check, once a set share of a group's beams has broken, the core breaks the rest, in ascending group order, with a break event for each. The share starts at ½: the wing root had 9 of 12 gone, and a crush bay is lost with 3 of 5 gone. This follows the goals: it is deterministic, costs one pass over groups only on steps that break something, and is semi-realistic, because a joint that has lost most of its fasteners tears the rest by prying, a force a beam-only model cannot carry. The alternative, a time-based rule (break a hinge's last beams once they stay under a load share for a set time), was rejected: it needs per-beam state and a timer, and lets a part swing for that time first.
