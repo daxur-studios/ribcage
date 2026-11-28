@@ -1,6 +1,6 @@
 # Damping and stability: cause and fix consensus
 
-**Status:** open. Written during Plan 013 after phase 13.2; no solver change has been made. The aim is to agree a cause and a fix, with the experiments that would separate the candidates, before 13.3 changes the substep rule or the solver. Evidence is in [ER 013](../engineering-records/013_damping_and_stability.md) (13.0 to 13.2); the plan is [Plan 013](../plans/013_damping_and_stability.md).
+**Status:** decided in phase 13.2b (see the decision log): the cause is the one-sided beam sweep, and the fix is a symmetric sweep. Written during Plan 013 after phase 13.2; no solver change has been made. The aim is to agree a cause and a fix, with the experiments that would separate the candidates, before 13.3 changes the substep rule or the solver. Evidence is in [ER 013](../engineering-records/013_damping_and_stability.md) (13.0 to 13.2); the plan is [Plan 013](../plans/013_damping_and_stability.md).
 
 ## The question put to every reviewer
 
@@ -45,9 +45,70 @@ Each uses the awake craft stack (`stackScene(core, { sleeping: false })`) unless
 7. **One beam and a three-beam chain against analytic backward Euler** (Astra): confirms the implementation does not itself add energy (compliance `1 / (k h²)`, multiplier reset per substep, reconstructed velocity).
 8. **Velocity from the multiplier** (DeepSeek, `Δλ/h` impulses in place of `Δx/h` for the constraint part): does the `ω h / 2` floor go away without more substeps? Prototype only; it changes every hash.
 
+## Results (phase 13.2b)
+
+Run by `core/tests/mechanism.rs`, a test-side copy of the island solve with knobs (sweep count, sweep order, velocity source, outer step, stiffness and mass changes). With every knob at its default it is the core's step bit for bit, checked every step in the normal test run; nothing in `core/src` changed. Two kinds of number:
+
+- **Time runs:** the awake craft stack on rock, air on, knocked with 1 kN for 6 steps after 5 s, 600 s. `σ` is the growth rate of the mid-ring sway amplitude per second (least-squares slope of its logarithm from 60 s on); the class uses the 13.1 classifier. "Structure" is the ledger's prediction plus beams plus contacts term over the 600 s; "damping" is the beam damping pass. Kinetic energy is the largest in the last 10 s window.
+- **Linear rate:** the stack with its base pinned, no contact and no air, settled. The Jacobian of one 60 Hz step (central differences) gives the growth rate per second of its worst mode, `σ_lin`, and that mode's frequency. It is exact for small motion and has no fitting window, so it separates cases the time runs leave close.
+
+| Variant | Beam passes per 60 Hz step | Time run: class, `σ` /s | Sway left at 600 s | Kinetic energy at the end | Structure / damping, J | `σ_lin` /s (pinned) |
+|---|---|---|---|---|---|---|
+| Today: rule, 13 substeps, 1 forward pass | 13 | growth, +0.0058 | 6.7 cm | 301 J | +1627 / −858 | +0.0106 |
+| 1: `ω_max h` 0.3, 0.5, 0.76, 1.0, 1.5 at 13 | 13 | limit cycle, limit cycle, growth, growth, growth (+0.0000 to +0.0069) | | | | −0.0029, +0.0029, +0.0106, +0.0250, +0.0711 |
+| 2: 13 × 2 passes, multiplier carried | 26 | decay, −0.0068 | 0.03 mm | 1e-4 J | +1.1 / −0.4 | −0.0039; **+0.031 at `ω_max h` 1.5** |
+| 2: 13 × 2 passes, plain repeat | 26 | growth, +0.0059 | 3.6 cm | 156 J | +603 / −300 | +0.0105 |
+| 2: 26 × 1 | 26 | limit cycle, +0.0001 (damping off: growth, +0.0017) | 1.3 mm | 0.17 J | −3.8 / −3.3 | −0.0008 |
+| 2: 13 × 8 (and × 32) carried, converged | 104 | decay, −0.0092 | 0.008 mm | 6e-6 J | −0.3 / −0.4 | +0.0014 (unresolved) |
+| 3: reverse order | 13 | growth, +0.0059 | 6.9 cm | 315 J | +1645 / −872 | +0.0105 |
+| 3: alternating order (odd substeps forward, even reverse) | 13 | decay, −0.0080 | 0.02 mm | **0.47 J** | **+91,120 / −91,130** | −0.0089; decays at every `n` 4 to 26 and `ω_max h` to 2.0 |
+| 3: symmetric, multiplier carried | 26 | decay, −0.0091 | 0.008 mm | 8e-6 J | +0.6 / −0.4 | +0.0006 (unresolved) |
+| 3: **symmetric, half stiffness each pass** | 26 | **decay, −0.0089** (damping off −0.0076) | 0.01 mm | 9e-6 J | −8.0 / −0.5 | **−0.0113**; decays at `n` 4, 7, 10, 26 and at `ω_max h` 1.5 |
+| 3: the same at 7 substeps | 14 | decay, −0.0106 | 0.004 mm | 1e-6 J | +5.6 / −0.2 | −0.0141 |
+| 4: 60 Hz × 26 against 120 Hz × 13 | 26 | both limit cycle, +0.0001, same to four digits | 1.3 mm | 0.17 J | −3.8 / −3.3 | |
+| 5: equal node masses, 13 | 13 | growth, +0.0075 | 4.9 cm | 233 J | +1043 / −430 | +0.0075 |
+| 8: velocity from the multiplier, same direction | 13 | growth, +0.0058 (same bits up to rounding) | 6.7 cm | 301 J | +1627 / −858 | |
+| 8: velocity from the multiplier, end-of-substep direction | 13 | growth, +0.0058 | 6.8 cm | 302 J | +1585 / −865 | +0.0106 |
+| 32 × 1 (today's `c` 0.3 proposal) | 32 | damping off: limit cycle, +0.0001 | 1.4 mm | 0.21 J | −39 / 0 | −0.0023 |
+
+**Experiment 6 (modes).** The stack's lowest modes, from its stiffness and mass with the gravity load included, are a sway pair at 0.586 Hz, then 2.58, 3.11 and 4.54 Hz; the fastest is 135 Hz (`ω h` 1.09 at 13 substeps). The growing motion is the sway pair: from 20 s to 240 s, modes 0 and 1 hold all but 2e-6 of the kinetic energy. The mid-ring sways at 0.540 Hz throughout (the scheme runs the sway 8% slow), which is 111 steps and 1444 substeps per period, so it is no multiple or fraction of either rate. The Jacobian's worst mode is the same 0.540 Hz sway, `σ_lin` +0.0106 /s.
+
+**Experiment 7 (exact small cases).** One beam with one end pinned: one projection pass equals backward Euler to 1e-12 (`one_beam_is_backward_euler`, normal run). A three-beam chain along one line (equal, mass ratio 2.3, stiff middle), one forward pass against exact backward Euler, `ω_max h` 0.1 to 3: the spectral radius per substep is below 1 in every case (0.898 to 0.9999), forward or reverse order, and no state gains energy in one substep. The scheme slightly under-damps compared with backward Euler, but adds no energy to a chain. Growth needs the stack's cross-braced three-dimensional coupling. The gravity load is not needed: the pinned stack with gravity off and every rest length set to its settled length still grows (`σ_lin` +0.0094 /s).
+
+### Each experiment against each candidate cause
+
+| Experiment | (a) Gauss-Seidel asymmetry | (b) rule and cap mismatch | (c) aliasing | (d) velocity from position |
+|---|---|---|---|---|
+| 1 stiffness sweep | inconclusive | kills (smooth, grows inside the rule) | inconclusive | inconclusive |
+| 2 equal-cost sweeps | supports (carried passes cure, plain repeat does not) | kills (13 × 2 cures at the same `n`) | inconclusive | inconclusive |
+| 3 symmetric and alternating order | supports (both cure, reverse does not) | kills (cures at the same `n`) | inconclusive | inconclusive |
+| 4 60 Hz × 26 against 120 Hz × 13 | inconclusive | inconclusive | kills (outer rate does not matter) | inconclusive |
+| 5 equal masses | inconclusive (rules out the mass ratio only) | inconclusive | inconclusive | inconclusive |
+| 6 modes | inconclusive | inconclusive | kills (lowest sway pair, 111 steps per period) | inconclusive |
+| 7 one beam and chain | supports (a chain cannot grow; it takes the cross-braced coupling) | inconclusive | inconclusive | kills (one beam is backward Euler) |
+| 8 velocity from the multiplier | inconclusive | inconclusive | inconclusive | kills (same growth) |
+
+### Verdict per candidate cause
+
+- **(a) Gauss-Seidel asymmetry: supports.** A single forward pass is a non-symmetric operator (each beam sees the corrections of the beams before it but not after). Reversing it gives the mirror operator with the same growth (+0.0059, as 13.2 found). Breaking the one-sidedness cures it at 13 substeps: alternating order (−0.0080), symmetric order (−0.0089 to −0.0091), or iterating towards the converged solve (−0.0068 to −0.0092). Repeating the same pass without the carried multiplier does not (+0.0059), because it only makes the beams look stiffer. Mass ratio is not the driver: equal masses still grow (+0.0075).
+- **(b) Substep rule and cap mismatch: kills, as the cause.** The stack grows at 13 substeps, well inside the rule (`ω_max h` 0.76 ≤ 1) and far from the cap of 32. Experiment 1 shows a smooth rise, not a sharp threshold: `σ_lin` −0.003, +0.003, +0.011, +0.025, +0.071 /s at `ω_max h` 0.3, 0.5, 0.76, 1.0, 1.5. Lowering `c` only works below about 0.4. That needs 26 to 32 substeps here, and with beam damping off even 26 still grows (+0.0017) and 32 only reaches a limit cycle.
+- **(c) Aliasing: kills.** The growing motion is the lowest sway pair, 111 steps per period, with no energy elsewhere. A 120 Hz outer step gives the same numbers as 60 Hz at the same substep length.
+- **(d) Velocity from the position change: kills.** Taking velocity from the multiplier along the same direction gives the same bits up to rounding, as the algebra says. Using the end-of-substep direction changes the derive term (+36 J) but not the growth (+0.0058, `σ_lin` +0.0106).
+
 ## Decision log
 
-Empty. Record each decision here as `[decision]` with the experiment numbers behind it, then link it from the ER and from Plan 013 phase 13.3.
+- **[decision]** (experiments 1 to 8, phase 13.2b) The 13.3 fix is a **symmetric beam sweep in every substep**: one ascending pass, then one descending pass, each at half stiffness (twice the compliance, so `α` doubles), with the multiplier reset per pass as today. The substep rule, `c` = 1 and the cap of 32 stay as they are.
+  - **Cost:** twice the beam projection work. Today's `c` 0.3 proposal costs about 2.5 times here and still only reaches a limit cycle with damping off. Contacts, the velocity derive and beam damping are unchanged.
+  - **Evidence:**
+    - At 13 substeps the stack decays (`σ` −0.0089 /s, −0.0076 /s with beam damping off) and comes to rest (9e-6 J left).
+    - On the pinned stack it decays at every substep count tried from 4 to 26 and at `ω_max h` up to 1.5.
+    - The sway runs at 0.540 Hz, the same as today.
+  - **Rejected:**
+    - Alternating order is free and also stops the growth, but it never comes to rest. The forward and reverse passes settle the loaded stack to two slightly different shapes, and swapping between them every substep leaves a buzz at half the substep rate: 0.47 J of kinetic energy, against 9e-6 J for the symmetric sweep, with about 91 kJ churned through beam damping in 600 s. That would keep craft awake and feed friction.
+    - Two passes with the multiplier carried cost the same and decay at 13 substeps, but grow again at `ω_max h` 1.5 (`σ_lin` +0.031).
+    - The symmetric sweep with the multiplier carried decays in the time run, but its linear rate is unresolved.
+  - **Hash movement (prediction only):** every scene with moving beams changes bits, so every committed `.rcrd` golden and every hard-coded state hash moves, and is re-recorded in 13.6. On the awake stack, if 13.3 uses the same arithmetic as the test (compliance times 2 in each pass), step 300 goes from `0xe81efb3af5ec6016` to `0xfe14ac6e0d42f707`, step 600 from `0xe0f234ccc0c9dbcd` to `0x9f8446c4825dd69e`, and step 1500 from `0x0bbe790e208d43a3` to `0xf62a17da395a954e` (`fix_hash_prediction`).
+  - **Left for 13.3:** confirm on the terrain tower and the wing, with beam damping off. Run the wing's `ζ_floor` again, because the symmetric pass has its own numerical damping and 13.4 sets its rate above it. Decide whether bodies and joints in a mixed island take part in both passes.
 
 ## What would change the plan
 
