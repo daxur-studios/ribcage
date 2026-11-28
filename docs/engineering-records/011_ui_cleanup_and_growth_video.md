@@ -97,3 +97,10 @@ Entries start with the plan's phases (11.0 onward). The phases and checks C1 to 
 - **[finding]** No existing clip is usable as footage: all are 28 to 110 s against the 25 s target, shot on the pre-cleanup pages, with mixed narration style. Milestones 0 to 2 are new, 3 to 9 are retakes reusing the local recipes.
 - **[finding]** Recording is gated on 11.5, 11.8 and 11.9, still open (M3 needs the terrain Start button).
 - **[not checked]** Every on-screen timing and address in the storyboard (it is a plan, no page was run); the trace player's two traces for milestone 1; the camera for the milestone 9 close-up.
+
+## 2026-11-28 (11.5, terrain first view)
+
+- **[decision]** **A plain visit shows the standing tower, paused at step 0, with a Start button; the pause is in the page.** `startRun(..., autoplay)` opens the scene with `playing` false. Start (the first press on a standing scene) resumes the paused run; later presses restart. Deep links play on load: `autostart=1`, `steps`, `stopat` or `action` (for the tests and recordings, unchanged). The steps the core takes are the same, so every state hash ends where it did.
+- **[decision]** **Off controls say why in text.** `#why-run`, `#why-time`, `#why-action` and `#why-save` sit in their groups (Start first, Pause is off until Start, Queued for step N, Off in a replay, Nothing recorded yet, A replay is not saved). `#knock-hint` reads "Then click a node." and "Click a node to push it. Esc cancels." while aiming.
+- **[verified]** `pnpm typecheck` clean. `node --test test/site.test.ts`: 68 checks, 62 pass, 6 todo (the threads, effects and separation lines of 11.8), 0 fail. No browser test loads `terrain.html` (grep test/: only site.test.ts lists the page), so no test was edited and no hash test ran. Screenshot (local): `artifacts/ui/terrain-first-1024.png`. The `?autostart=1` address was checked in the preview pane: it plays on load.
+- **[not checked]** The 390 px layout of the terrain bar (the reason lines wrap; not screenshotted); a normal GPU browser (the pane's first paint waited for input and the pool note reads "running on one thread" in headless, as in 11.4); Knock on the bridge.

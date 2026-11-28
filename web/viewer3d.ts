@@ -8,6 +8,10 @@
  * Drawing only reads. The core steps at a fixed 60 Hz from the page's clock and never sees a frame
  * time. `?scene=bridge&steps=300` starts that scene paused after exactly that many steps, so the
  * hash on screen can be compared with the one Node computes for the same steps.
+ *
+ * A plain visit shows the standing scene, paused at step 0, with a Start button (plan 011, 11.5).
+ * An address with `autostart=1`, `steps`, `stopat` or `action` plays on load, as the tests and the
+ * recordings expect; `?scene=...&autostart=1` is the standard address for a run that starts by itself.
  */
 
 import { BoxGeometry, Mesh, MeshStandardMaterial, SphereGeometry, Vector3 } from 'three/webgpu';
@@ -66,6 +70,11 @@ const pauseBtn = $<HTMLButtonElement>('pause');
 const stepBtn = $<HTMLButtonElement>('step');
 const speedSel = $<HTMLSelectElement>('speed');
 const knockBtn = $<HTMLButtonElement>('knock');
+const knockHint = $('knock-hint');
+const whyRun = $('why-run');
+const whyTime = $('why-time');
+const whyAction = $('why-action');
+const whySave = $('why-save');
 const removeBtn = $<HTMLButtonElement>('remove');
 const overloadBtn = $<HTMLButtonElement>('overload');
 const saveBtn = $<HTMLButtonElement>('save');
@@ -229,7 +238,8 @@ function resetView(): void {
 
 // ---- running -------------------------------------------------------------------------------
 
-async function startRun(name: SceneName, until = -1, action: ActionKind | null = null): Promise<void> {
+/** `autoplay` false shows the standing scene paused at step 0; Start (or Pause/Step after it) takes it from there. */
+async function startRun(name: SceneName, until = -1, action: ActionKind | null = null, autoplay = true): Promise<void> {
   stopRun();
   setAiming(false);
   const g = ++startGen;
@@ -237,7 +247,7 @@ async function startRun(name: SceneName, until = -1, action: ActionKind | null =
   const layout = name === 'tower' ? buildTower(batch, STANDARD_TOWER) : buildBridge3(batch, STANDARD_BRIDGE3);
   const recorder = new ListRecorder();
   recorder.setup(batch.bytes);
-  const opened = await openRun(g, name, layout, batch.bytes, recorder, null, '', 0, until, action);
+  const opened = await openRun(g, name, layout, batch.bytes, recorder, null, '', 0, until, action, autoplay);
   if (!opened && g === startGen) syncButtons();
 }
 
@@ -253,6 +263,7 @@ async function openRun(
   total: number,
   until: number,
   action: ActionKind | null,
+  autoplay = true,
 ): Promise<boolean> {
   try {
     await sim.reset();
@@ -278,7 +289,7 @@ async function openRun(
       scene: name,
       layout,
       step: 0,
-      playing: until !== 0,
+      playing: autoplay && until !== 0,
       owed: 0,
       until,
       substeps: 0,
@@ -323,7 +334,7 @@ async function startReplay(rec: Recording, label: string, until = -1): Promise<v
   const g = ++startGen;
   const player = new ListPlayer(rec);
   sceneSel.value = found.scene;
-  const opened = await openRun(g, found.scene, found.layout, player.setup, null, player, label, rec.steps, until, null);
+  const opened = await openRun(g, found.scene, found.layout, player.setup, null, player, label, rec.steps, until, null, true);
   if (!opened && g === startGen) syncButtons();
 }
 
@@ -448,6 +459,7 @@ function setAiming(on: boolean): void {
   aiming = on && run !== null && run.armed === null;
   aimMesh.visible = false;
   knockBtn.textContent = aiming ? 'Knock: click a node' : 'Knock…';
+  knockHint.textContent = aiming ? 'Click a node to push it. Esc cancels.' : 'Then click a node.';
   canvas.style.cursor = aiming ? 'crosshair' : '';
 }
 
@@ -491,16 +503,45 @@ function canSave(): boolean {
   return run ? run.recorder !== null && run.recorder.steps > 0 : lastRecording !== null;
 }
 
+/** Start is the first press on a standing scene; after that it restarts the run. */
+function atStart(): boolean {
+  return run !== null && !run.playing && run.step === 0 && run.player === null;
+}
+
+/** Sets a reason line only when it changed (the frame loop calls this often). */
+function setWhy(el: HTMLElement, text: string): void {
+  if (el.textContent !== text) el.textContent = text;
+}
+
 function syncButtons(): void {
-  runBtn.textContent = run ? 'Restart' : 'Run';
+  runBtn.textContent = run === null || atStart() ? 'Start' : 'Restart';
   stopBtn.disabled = run === null;
-  pauseBtn.disabled = run === null;
-  pauseBtn.textContent = run && !run.playing ? 'Resume' : 'Pause';
+  pauseBtn.disabled = run === null || atStart();
+  pauseBtn.textContent = run && !run.playing && !atStart() ? 'Resume' : 'Pause';
   stepBtn.disabled = run === null || run.playing || replayDone(run);
   const free = run !== null && run.armed === null && run.player === null;
   knockBtn.disabled = !free;
   removeBtn.disabled = !free;
   overloadBtn.disabled = !free;
+  setWhy(whyRun, run === null ? 'Stop is off: nothing is running.' : '');
+  const time: string[] = [];
+  if (run === null) time.push('Start first.');
+  else if (atStart()) time.push('Pause is off until Start; Step runs one step.');
+  else {
+    if (run.playing) time.push('Pause to step.');
+    if (replayDone(run)) time.push('The replay is finished.');
+  }
+  setWhy(whyTime, time.join(' '));
+  setWhy(
+    whyAction,
+    run === null
+      ? 'Start first.'
+      : run.player
+        ? 'Off in a replay: Stop, then Start, to run live.'
+        : run.armed
+          ? `Queued for step ${run.armed.start}: it fires when the run gets there.`
+          : '',
+  );
 }
 
 // ---- picking -------------------------------------------------------------------------------
@@ -567,9 +608,10 @@ let last = performance.now();
 
 function updateText(): void {
   saveBtn.disabled = !canSave();
+  setWhy(whySave, canSave() ? '' : run?.player ? 'A replay is not saved.' : 'Nothing recorded yet.');
   if (!run) {
-    statusEl.textContent = message || 'Pick a scene and press Run.';
-    plainEl.textContent = message || 'Pick a scene and press Run.';
+    statusEl.textContent = message || 'Press Start to stand the scene.';
+    plainEl.textContent = message || 'Press Start to stand the scene.';
     return;
   }
   const secs = (run.step * STEP_SECONDS).toFixed(2);
@@ -694,8 +736,11 @@ async function main(): Promise<void> {
   const speed = params.get('speed');
   if (speed !== null && [...speedSel.options].some((o) => o.value === speed)) speedSel.value = speed;
 
-  sceneSel.addEventListener('change', () => void startRun(sceneSel.value as SceneName));
-  runBtn.addEventListener('click', () => void startRun(sceneSel.value as SceneName));
+  sceneSel.addEventListener('change', () => void startRun(sceneSel.value as SceneName, -1, null, false));
+  runBtn.addEventListener('click', () => {
+    if (atStart()) setPaused(false);
+    else void startRun(sceneSel.value as SceneName, -1, null, true);
+  });
   stopBtn.addEventListener('click', () => {
     stopRun();
     setAiming(false);
@@ -741,7 +786,11 @@ async function main(): Promise<void> {
 
   stage.resize();
   if (params.get('replay') === 'sample') await replaySample(until);
-  else await startRun(sceneSel.value as SceneName, until, action);
+  else {
+    // Deep links (tests, recordings) play by themselves; a plain visit waits for Start.
+    const autoplay = params.get('autostart') === '1' || params.get('steps') !== null || params.get('stopat') !== null || action !== null;
+    await startRun(sceneSel.value as SceneName, until, action, autoplay);
+  }
   requestAnimationFrame(frame);
 }
 

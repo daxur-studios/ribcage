@@ -20,6 +20,8 @@
   #legend .ramp { height:8px; border-radius:4px; margin:3px 0; background:linear-gradient(90deg,#4aa3ff,#8a93a3,#ff5d5d); }
   #legend .row { display:flex; justify-content:space-between; }
   #legend .swatch { display:inline-block; width:10px; height:3px; margin-right:4px; vertical-align:middle; }
+  .why { color:var(--dim); font-size:11px; }
+  #knock-hint { color:var(--dim); font-size:11px; }
 </style>
 </head>
 <body>
@@ -35,12 +37,14 @@
     </select>
   </div>
   <div class="group"><span>Run</span>
-    <button id="run">Run</button>
+    <button id="run" title="Start plays the scene from the standing start">Start</button>
     <button id="stop" disabled>Stop</button>
+    <span class="why" id="why-run"></span>
   </div>
   <div class="group"><span>Time</span>
     <button id="pause" disabled title="space">Pause</button>
     <button id="step" disabled title=". : one step (1/60 s)">Step</button>
+    <span class="why" id="why-time">Start first.</span>
     <select id="speed" title="Simulation speed">
       <option value="2">2×</option>
       <option value="1" selected>1×</option>
@@ -53,11 +57,14 @@
     <button id="knock" disabled title="Then click a node: it is pushed away from the camera for half a second">Knock…</button>
     <button id="remove" disabled title="Cuts the bottom storey's columns at two corners (tower) or the middle bay (bridge)">Remove column</button>
     <button id="overload" disabled title="A load past what the structure carries: a roof weight (tower) or a 50 t truck (bridge)">Overload</button>
+    <span class="why" id="why-action">Start first.</span>
+    <span id="knock-hint">Then click a node.</span>
   </div>
   <div class="group"><span>Recording</span>
     <button id="save" disabled title="Download the last run as a file: its commands and hash checkpoints">Save</button>
     <label class="filebtn" title="Replay a saved recording on a fresh world and check its hashes">Load…<input type="file" id="load" accept=".rcrd" hidden></label>
     <button id="sample" title="Replay a recording that ships with the page: the tower knocked over, 10 s">Replay sample</button>
+    <span class="why" id="why-save">Nothing recorded yet.</span>
   </div>
   <div class="group"><span>View</span>
     <label><input type="checkbox" id="beams" checked> beams</label>
