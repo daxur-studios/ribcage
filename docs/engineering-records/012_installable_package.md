@@ -39,3 +39,7 @@ Entries start with the plan's phases (12.0 onward). The phases and checks P1 to 
 
 - **[verified]** A scratch Angular 20 app (esbuild, zoneless, outside both repositories) installed the tarball, built under strict type checking against the shipped declarations, and served `node_modules/ribcage/pkg` as `/ribcage` through an assets glob. In headless Edge it ran the plane circuit through `SimClient` with pool 0 and pool 1: mode `worker` both times, pool 1 reported 1 running pool worker, no note, hash `0x5e15eafd98b72994`, 5999 steps. The glob and the URL snippet are in `docs/research/consumer-api.md`. The Karma (test target) glob was not exercised here; it is the same entry and belongs to the consuming app's own install phase.
 - **[finding]** In the built-in browser pane pool 1 fails ("pool workers could not start") and the client falls back to a pool of zero with the hash still right. Cause: that pane cannot start a nested module worker at all (a three-line page whose worker starts a trivial module worker fails the same way, no ribcage code involved). This is the known 11.4 pool failure; it is the pane, not the package or the hosting.
+
+## 2026-11-27 (12.3, tag)
+
+- **[verified]** Local annotated tag `v0.1.0` (not pushed). A clean checkout of the tag in a temporary worktree installed with the frozen lockfile, ran `pnpm build:package` and `npm pack`, and the tarball smoke test passed there. Plan 012 is complete; checks P1 to P3 hold.
