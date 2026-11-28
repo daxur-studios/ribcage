@@ -26,7 +26,22 @@
   #readout { position:absolute; left:12px; top:10px; pointer-events:none; white-space:pre; background:#0e1116b3; padding:6px 10px; border-radius:4px; }
   #readout .dim { color:var(--dim); }
   #readout .warn { color:#ff9a3c; }
-  #hint { position:absolute; left:12px; top:auto; bottom:10px; color:var(--dim); pointer-events:none; max-width:70ch; }
+  /* Menus (plan 011, phase 11.7): Recording, Craft file, View and Keys open a small panel under the bar, closed by default. */
+  #bar { position:relative; }
+  #menus { gap:6px; }
+  details.pop { position:static; }
+  details.pop > summary { list-style:none; cursor:pointer; color:var(--fg); background:#232a35; border:1px solid #323a49; border-radius:4px; padding:3px 9px; user-select:none; }
+  details.pop > summary::-webkit-details-marker { display:none; }
+  details.pop > summary::after { content:" \25BE"; color:var(--dim); }
+  details.pop > summary:hover, details.pop[open] > summary { border-color:var(--accent); }
+  .pop-body { position:absolute; left:12px; top:100%; z-index:20; display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; width:max-content; max-width:calc(100vw - 24px); padding:8px 10px; background:#171b22; border:1px solid #323a49; border-radius:6px; box-shadow:0 6px 18px #0009; }
+  .pop-body.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(10.5em,1fr)); width:min(38em, calc(100vw - 24px)); }
+  .pop-body.keys { display:flex; flex-direction:column; align-items:stretch; gap:3px; }
+  .pop-body.keys div { display:flex; gap:10px; }
+  .pop-body.keys b { flex:0 0 5em; font-weight:normal; color:var(--dim); }
+  .pop-body.keys span { color:var(--fg); }
+  #fx-cue { display:none; color:#7ee0a0; font-size:12px; }
+  body:has(#fx:checked) #fx-cue { display:block; }
   #legend { position:absolute; right:12px; top:10px; width:210px; pointer-events:none; color:var(--dim); font-size:12px; }
   #legend .ramp { height:8px; border-radius:4px; margin:3px 0; background:linear-gradient(90deg,#4aa3ff,#8a93a3,#ff5d5d); }
   #legend .row { display:flex; justify-content:space-between; }
@@ -101,8 +116,49 @@
       <label id="part-label" for="part">part <select id="part" title="One default part on its own on the pad"></select></label>
       <button id="breach" hidden title="Hole one of the raft's tanks: it floods and the raft goes down by that corner">Breach</button>
       <button id="drop-tank" hidden title="Spawn a tank over whatever is under the cursor (key D)">Drop a tank</button>
+    <div class="group" id="menus">
+      <details class="pop" name="menus"><summary>Recording</summary>
+        <div class="pop-body">
+          <button id="save" disabled title="Download the last flight as a file: its commands and hash checkpoints">Save</button>
+          <label class="filebtn" title="Replay a saved recording of this craft on a fresh world and check its hashes">Load…<input type="file" id="load" accept=".rcrd" hidden></label>
+          <button id="sample" title="Replay the hard landing that ships with the page">Replay hard landing</button>
+        </div>
+      </details>
+      <details class="pop" name="menus"><summary>Craft file</summary>
+        <div class="pop-body">
+          <button id="save-craft" title="Download the craft that is loaded as a craft file">Save</button>
+          <label class="filebtn" title="Load a craft file and fly it">Load…<input type="file" id="load-craft" accept=".json,application/json" hidden></label>
+        </div>
+      </details>
+      <details class="pop" name="menus"><summary>View</summary>
+        <div class="pop-body grid">
+          <label><input type="checkbox" id="beams" checked> beams</label>
+          <label><input type="checkbox" id="panels" checked> panels</label>
+          <label><input type="checkbox" id="nodes"> nodes</label>
+          <label><input type="checkbox" id="stress" checked> stress colours</label>
+          <label title="Colour each segment live, asleep or never-live rigid, with boxes round rigid bodies and vessels"><input type="checkbox" id="state"> segment state</label>
+          <label title="The plane's lift (blue) and drag (red) on each aero element, from the core's own forces"><input type="checkbox" id="arrows"> lift and drag</label>
+          <label title="The visual layer in the plane scene: tearing seams, gap sparks, debris, splashes and dust. Applies when a scene starts"><input type="checkbox" id="fx" checked> visual layer</label>
+          <label title="Draws each effect's debug lines: seams (green to red, white when open), spark sources, wake, debris and ball paths"><input type="checkbox" id="fxdebug"> effects debug</label>
+          <label title="Draw the step's contact points between craft: red where they overlap, amber where they are near"><input type="checkbox" id="contacts" checked> contacts</label>
+          <label><input type="checkbox" id="follow" checked> follow</label>
+          <button id="reset-view" title="Back to the starting view">Reset view</button>
+        </div>
+      </details>
+      <details class="pop" name="menus" id="keys"><summary>Keys</summary>
+        <div class="pop-body keys">
+          <div><b>Throttle</b> <span>↑ or w up · ↓ or s down · z full · x cut</span></div>
+          <div><b>Plane</b> <span>↓ or s pull up · ↑ or w push down</span></div>
+          <div><b></b> <span>← or a, → or d roll · q and e rudder</span></div>
+          <div><b></b> <span>= more throttle · − less throttle</span></div>
+          <div><b>Time</b> <span>space pause · . one step · r restart</span></div>
+          <div><b>Mouse</b> <span>drag to orbit · wheel to zoom</span></div>
+        </div>
+      </details>
+    </div>
     </div>
     <div id="scene-desc"></div>
+    <div id="fx-cue" title="The visual layer is on: tearing seams, sparks, debris, splashes and dust in the plane scenes. Switch it off in the View menu">● visual layer on</div>
     <div id="scene-note"></div>
   </div>
   <!-- The old scene buttons stay in the page, out of sight: the scene list clicks them, so each still starts its scene exactly as before. -->
@@ -144,28 +200,6 @@
     <label title="Slows to 0.1× on the way down near the ground and for 2/3 s after the first touch (the pace only: the steps are the same)"><input type="checkbox" id="slow" checked> slow-mo at touchdown</label>
     <label title="Rigid segments that rest go to sleep. Changing it mid-run is recorded (CMD_SET_SLEEPING)"><input type="checkbox" id="sleep" checked> sleeping</label>
   </div>
-  <div class="group"><span>Recording</span>
-    <button id="save" disabled title="Download the last flight as a file: its commands and hash checkpoints">Save</button>
-    <label class="filebtn" title="Replay a saved recording of this craft on a fresh world and check its hashes">Load…<input type="file" id="load" accept=".rcrd" hidden></label>
-    <button id="sample" title="Replay the hard landing that ships with the page">Replay hard landing</button>
-  </div>
-  <div class="group"><span>Craft file</span>
-    <button id="save-craft" title="Download the craft that is loaded as a craft file">Save</button>
-    <label class="filebtn" title="Load a craft file and fly it">Load…<input type="file" id="load-craft" accept=".json,application/json" hidden></label>
-  </div>
-  <div class="group"><span>View</span>
-    <label><input type="checkbox" id="beams" checked> beams</label>
-    <label><input type="checkbox" id="panels" checked> panels</label>
-    <label><input type="checkbox" id="nodes"> nodes</label>
-    <label><input type="checkbox" id="stress" checked> stress colours</label>
-    <label title="Colour each segment live, asleep or never-live rigid, with boxes round rigid bodies and vessels"><input type="checkbox" id="state"> segment state</label>
-    <label title="The plane's lift (blue) and drag (red) on each aero element, from the core's own forces"><input type="checkbox" id="arrows"> lift and drag</label>
-    <label title="The visual layer in the plane scene: tearing seams, gap sparks, debris, splashes and dust. Applies when a scene starts"><input type="checkbox" id="fx" checked> effects</label>
-    <label title="Draws each effect's debug lines: seams (green to red, white when open), spark sources, wake, debris and ball paths"><input type="checkbox" id="fxdebug"> effects debug</label>
-    <label title="Draw the step's contact points between craft: red where they overlap, amber where they are near"><input type="checkbox" id="contacts" checked> contacts</label>
-    <label><input type="checkbox" id="follow" checked> follow</label>
-    <button id="reset-view" title="Back to the starting view">Reset view</button>
-  </div>
 </div>
 <div id="stage">
   <canvas id="view"></canvas>
@@ -200,7 +234,6 @@
       <button id="b-clear" title="Start again with nothing">Clear</button>
     </div>
   </div>
-  <div id="hint">Throttle: ↑/w up, ↓/s down, z full, x cut. Plane: ↓/s pull up, ↑/w push down, ←/a and →/d roll, q/e rudder, = and − throttle, z full, x cut. Space pauses, . steps once, r restarts. Drag to orbit, wheel to zoom.</div>
   <div id="legend">
    <div id="state-legend" style="display:none">
     <div><span class="swatch" style="background:#ff8c32"></span>live (simulated, carries stress)</div>
@@ -221,6 +254,12 @@
   <details id="details"><summary>details</summary><div id="status">loading…</div></details>
 </div>
 <script type="module" src="./craft3d.js"></script>
+<script type="module">
+// A menu closes on Escape or a click anywhere outside it (the controls inside stay in the page either way).
+const menus = () => [...document.querySelectorAll("details.pop[open]")];
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") for (const d of menus()) d.open = false; });
+document.addEventListener("pointerdown", (e) => { for (const d of menus()) if (!d.contains(e.target)) d.open = false; });
+</script>
 <script type="module">import { writeNav } from "./nav.js"; writeNav("craft");</script>
 </body>
 </html>
