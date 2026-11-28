@@ -2,7 +2,8 @@
  * Plan 013, phase 13.0: the pinned-wing ringing, measured. No solver change.
  *
  * Quick mode (default): the owner's wing (span 5 m, aluminium, spar 3e-5 m^2, 600 kg, 5 bays, fuselage truss pinned)
- * at the generators' damping, plus its undamped twin. Long mode (`RIBCAGE_LONG=1`): the full table (both spar sets,
+ * at the generators' damping, plus its undamped twin. Structural damping is sent as 0 (13.5 made it the
+ * assembler's default), so these runs stay the undamped state 13.0 measured. Long mode (`RIBCAGE_LONG=1`): the full table (both spar sets,
  * three materials, damping 0.05 to 1.0) and the free wing for ten minutes; it is written to `artifacts/stability/`.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -12,7 +13,7 @@ import { classify, DT, LONG, loadCore, OWNER_SPAR, WINDOW_STEPS, type WingOption
 import { wingRow, wingRun, type WingRow } from './stability-wing-support.ts';
 
 const core = await loadCore();
-const owner = (material: WingOptions['material'], zeta: number): WingOptions => ({ material, sparArea: OWNER_SPAR, zeta });
+const owner = (material: WingOptions['material'], zeta: number): WingOptions => ({ material, sparArea: OWNER_SPAR, zeta, structDamp: 0 });
 
 test('owner wing: the pinned release rings for tens of seconds, as reported', () => {
   const row = wingRow(core, 'owner', owner('aluminium', 0.05), 1800);
@@ -38,9 +39,9 @@ test('long: the full wing table', { skip: !LONG }, () => {
   const rows: string[] = [header.join('\t')];
   for (const [wing, spar] of [['owner', OWNER_SPAR], ['default', undefined]] as const) {
     for (const material of ['aluminium', 'steel', 'carbon'] as const) {
-      const base: WingRow = wingRow(core, wing, { material, sparArea: spar, zeta: 0 }, 3000);
+      const base: WingRow = wingRow(core, wing, { material, sparArea: spar, zeta: 0, structDamp: 0 }, 3000);
       for (const zeta of [0.05, 0.2, 0.5, 1.0]) {
-        const r = wingRow(core, wing, { material, sparArea: spar, zeta }, 3000);
+        const r = wingRow(core, wing, { material, sparArea: spar, zeta, structDamp: 0 }, 3000);
         rows.push([r.wing, r.material, r.zeta, r.moving8to25, r.moving25to50, r.a1, r.a3, r.a6, r.crossings2s, r.freq, r.zetaM, base.zetaM, r.predicted, r.predictedAll, r.omegaB].map((v) => (typeof v === 'number' ? +v.toPrecision(3) : v)).join('\t'));
       }
     }

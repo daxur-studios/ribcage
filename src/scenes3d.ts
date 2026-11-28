@@ -14,6 +14,7 @@
 import { STRONG_BRIDGE } from './bridge.ts';
 import { CommandBatch } from './commands.ts';
 import { GRAVITY, locateTruck, type Deck, type Material, type Truck } from './design.ts';
+import { STRUCT_DAMP_DEFAULT } from './parts/part.ts';
 import { compileTerrain, plainTerrain, valleyTerrain, type Terrain } from './terrain.ts';
 
 /** The member every beam of both scenes is made of. */
@@ -138,6 +139,7 @@ export function buildTower(batch: CommandBatch, spec: TowerSpec = STANDARD_TOWER
   compileTerrain(batch, terrain);
   const { struct, column } = towerStruct(spec);
   compileStruct(batch, struct);
+  batch.setStructDamp(0, struct.nodes.length, STRUCT_DAMP_DEFAULT);
   return { spec, terrain, node: (l, c) => 4 * l + (c & 3), column, beamCount: struct.beams.length, nodeCount: struct.nodes.length };
 }
 
@@ -268,6 +270,7 @@ export function buildBridge3(batch: CommandBatch, spec: BridgeSpec3 = STANDARD_B
   compileTerrain(batch, terrain);
   const { struct, layout } = bridgeStruct(spec);
   compileStruct(batch, struct);
+  batch.setStructDamp(0, struct.nodes.length, STRUCT_DAMP_DEFAULT);
   const ids = Array.from({ length: spec.bays + 1 }, (_, i) => layout.deck(0, i));
   const rail: Deck = { ids, xs: ids.map((_, i) => i * spec.bayLength) };
   return { spec, terrain, rail, ...layout };

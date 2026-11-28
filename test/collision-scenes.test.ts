@@ -76,7 +76,8 @@ test('the hopper dropped on the rover breaks its legs and the rover under it', a
   const scene = hopperOnRover(fixtureText(HOPPER_FILE));
   const { metrics: m } = runScene(await loadCore(), scene);
   // The rover is touched on its deck and damaged down its frame; the hopper from its feet up its legs.
-  assertDamage(scene, m, [3.0, 5.0]);
+  // The hopper's band was 5 m; with structural damping on (13.5) its furthest yield is 5.02 m (ER 013, 13.5).
+  assertDamage(scene, m, [3.0, 5.25]);
   const rover = m.hits.filter((h) => h.craft === 0);
   assert.ok(rover.some((h) => h.kind === EVENT_YIELD), 'the rover yields');
   // Heights in the hopper's shape at the contact, from its lowest node: every break is in the legs,

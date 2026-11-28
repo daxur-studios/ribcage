@@ -50,7 +50,7 @@ import {
 import { NO_SEGMENT, SEG_NEVER_LIVE, SEG_NEVER_SLEEP, type CommandBatch } from '../commands.ts';
 import { compileAero } from './aero.ts';
 import { compileHull, hullProblems, type Compartment, type HullTri } from './hull.ts';
-import { compilePart } from './part.ts';
+import { compilePart, STRUCT_DAMP_DEFAULT } from './part.ts';
 import { markSurface, unitCosSin } from './shared.ts';
 
 /** How far apart two nodes to be merged may be after the child is placed, in metres (Plan 004: 1 mm). */
@@ -626,6 +626,12 @@ function fixTotalMass(nodes: PartNode[], target: number): void {
 
 /** Options of `compileCraft`. */
 export interface CompileCraftOptions {
+  /**
+   * Structural damping rate (1/s) sent for every craft node with `CMD_SET_STRUCT_DAMP`, right after
+   * the thrusters (plan 013, phase 13.5). Default `STRUCT_DAMP_DEFAULT`; 0 sends no record, so the
+   * state hash has no damping section.
+   */
+  structDamp?: number;
   /** Emit the segment commands after the craft's thrusters (default true; plan 005, phase 5.1). */
   segments?: boolean;
   /**
@@ -717,7 +723,7 @@ export function compileCollide(batch: CommandBatch, craft: Craft): void {
 }
 
 /**
- * Appends a craft to `batch`: `compilePart` (nodes, beams, thrusters), then, unless `segments` is
+ * Appends a craft to `batch`: `compilePart` (nodes, beams, thrusters), its structural damping rate, then, unless `segments` is
  * false, its segments, seams and tree as `CMD_ADD_SEGMENT` and `CMD_SET_NODE_SEGMENT` records, in
  * that order. Returns the core's segment number for each craft segment (for an empty world these
  * are the numbers the records get), or `null` when no segments were emitted.
@@ -731,6 +737,8 @@ export function compileCollide(batch: CommandBatch, craft: Craft): void {
  */
 export function compileCraft(batch: CommandBatch, craft: Craft, options: CompileCraftOptions = {}): number[] | null {
   compilePart(batch, craft);
+  const rate = options.structDamp ?? STRUCT_DAMP_DEFAULT;
+  if (rate !== 0 && craft.nodes.length > 0) batch.setStructDamp(0, craft.nodes.length, rate);
   if (options.segments === false) {
     if (options.rigid) throw new Error('compileCraft: rigid needs the segment commands');
     if (options.aero) compileAero(batch, craft);

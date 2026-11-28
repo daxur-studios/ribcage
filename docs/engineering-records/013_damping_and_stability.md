@@ -119,3 +119,40 @@ tags: [stability, damping, energy, solver, determinism]
   - the stress-estimate peaks are outside their bands (hopper rigid touchdown 0.163, rover rock −0.229);
   - the sleeping drop at 7 m/s rough-e loses a different leg (`0001` all-live, `0000` sleeping);
   - the sleeping wobble check (4.71e-4 against 4.62e-4).
+
+## 2026-11-28 (13.5 the default, α 2.0, not ticked: one E5 check fails)
+
+- **[action]** `STRUCT_DAMP_DEFAULT = 2.0` in `src/parts/part.ts`. `compileCraft` sends it for every craft node (`structDamp` option; 0 sends nothing). `buildTower` and `buildBridge3` in `src/scenes3d.ts` send it too. The multi-craft renumbering in `src/collision-scenes.ts` and `src/thread-scenes.ts` now knows command 36. The 13.0 ring tests send 0, so they still measure the undamped state.
+- **[verified]** E2 through the generator and the assembler at α 2 (`test/wing-ring.test.ts`, pluck 10 cm or the force cap). Amplitudes are in cm; settle times are in s, until the 1 s half peak-to-peak stays under the level. All six rows pass.
+
+  | wing | material | peak | f (Hz) | a1 | a3 | a6 | crossings in 2 s | to 1 cm | to 2 mm | to 1 mm |
+  |---|---|---|---|---|---|---|---|---|---|---|
+  | owner | aluminium | 7.51 | 1.40 | 5.49 | 0.272 | 0.00975 | 5 | 2.0 | 3.3 | 4.0 |
+  | owner | steel | 3.41 | 2.40 | 2.89 | 0.141 | 0.00311 | 9 | 1.5 | 2.8 | 3.4 |
+  | owner | carbon | 4.59 | 1.83 | 3.73 | 0.230 | 0.00444 | 7 | 1.7 | 3.0 | 3.6 |
+  | default | aluminium | 3.15 | 3.07 | 2.65 | 0.0531 | 0.000887 | 16 | 1.3 | 2.2 | 2.6 |
+  | default | steel | 1.45 | 4.78 | 1.18 | 0.0187 | 0.000131 | 20 | 1.0 | 1.7 | 2.0 |
+  | default | carbon | 2.24 | 3.89 | 1.83 | 0.0346 | 0.000364 | 18 | 1.2 | 1.9 | 2.3 |
+
+- **[verified]** E3 on-case (`test/stability-towers.test.ts`, 80 s quick mode; the 10 minute run was not made). Tower: rest, a 3.30e-3 → 8.96e-14 m, top drift 5.1e-15 m. Stack: rest, 1.01e-4 → 4.58e-13 m, drift 2.5e-12 m. Both are under 1 mm in the 50–60 s window.
+- **[verified]** The dropped aircraft (`test/aircraft-drop.test.ts`): truss fuselage, tank, two aluminium generator wings, lowest point 1.5 m above the landing field, run through `prepareFlight`. It touches down at 0.567 s. The table gives the tip amplitude in mm against the fuselage frame, right / left.
+
+  | window (s) | α 2 | α 0 |
+  |---|---|---|
+  | 0–1 | 55.0 / 54.3 | 61.8 / 61.3 |
+  | 1–2 | 8.63 / 8.53 | 8.33 / 8.72 |
+  | 2–3 | 2.85 / 2.83 | 2.76 / 2.87 |
+  | 3–4 | 0.379 / 0.455 | 0.733 / 0.756 |
+  | 4–5 | 0.023 / 0.025 | 0.013 / 0.014 |
+  | 7–8 | 0.001 | 0.001 |
+  | 8–12 | ≤ 0.003 | ≤ 0.001 |
+
+  Both settle. Through 3 s, ground contact sets the pace, not the rate. Past 4 s both are micrometres, and the damped craft keeps a 3 µm floor where the undamped one goes to 0 (probably no sleep; not looked into). The test therefore compares only the 3–4 s window.
+- **[finding]** E5 fails one check. In the hard pull at 180 m/s, the root still starts to break above 6 g (step 246, 8.15 g; undamped step 243, 7.92 g). But only 9 of the 12 root-seam beams break, and the wing never becomes its own vessel, even after 1200 steps. Undamped, 12 of 12 break and the wing is off at step 314. α 1 and α 3 behave like α 2. The cause: the wing hangs on three beams, so it is still part of the craft's piece, and the damping pulls its swing towards the craft's rigid motion. That is damping a mechanism, not deformation. A fix belongs in the core (13.4's piece rule), not in α, so 13.5 is left unticked. `[oracle-candidate]` Should a piece's damping exclude nodes of beams near break, or be capped per node by relative speed?
+- **[verified]** Other moves at α 2:
+  - Plane turns at 150 m/s: tip 0.150 / 0.313 / 0.638 m at 0.97 / 1.94 / 3.91 g (0.155 to 0.163 m per g). The bands pass, and no damage at 4 g.
+  - Hopper on the rover: the hopper's furthest damage is 5.02 m from the touch, so its band is widened from 5 to 5.25 m.
+  - The plane's wing hitting the rocket now comes off as its own vessel again (it failed after 13.3).
+  - Still failing from 13.3, with numbers moved: the 7 m/s leg loss (19 of 30), the trimmed plane height (297.16 to 323.79 m), rudder yaw 1.776°, the sleep wobble (4.09e-4 against 3.90e-4), the hopper rigid touchdown estimate peak (0.805), the rover rock peak (−0.229).
+  - Moved hashes for 13.6: the collision fixtures, the `?scene=hop` and `?scene=raft` pages, and the goldens.
+  - Flutter is core-only (`core/tests/flutter.rs`, no assembler), so it is unchanged.

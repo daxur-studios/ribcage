@@ -22,6 +22,12 @@ import { BUOYANCY_RATE_BUDGET, buoyancyRate, type Compartment, type HullTri } fr
 
 /** Damping ratio for ordinary structure (ER 004: the spec's minimum damping on every beam). */
 export const ZETA_STRUCTURE = 0.05;
+/**
+ * Structural damping rate (1/s) the assembler sends for every craft node (plan 013, phase 13.5):
+ * each beam-connected piece's motion relative to its own rigid motion decays as `e^(−α t / 2)`, so a
+ * slow mode falls to 5% in 3 s whatever its frequency. Overall motion and spin are untouched.
+ */
+export const STRUCT_DAMP_DEFAULT = 2.0;
 /** Damping ratio for the sprung bay of a leg (ER 004: no bounce). */
 export const ZETA_SPRUNG = 0.6;
 

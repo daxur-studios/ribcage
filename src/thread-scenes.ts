@@ -158,6 +158,9 @@ function shifted(src: Uint8Array, s: Shift): Uint8Array {
       break;
     case 20:
       break;
+    case 36:
+      v.setUint32(4, node(a), true);
+      break;
     case 21:
       v.setUint32(4, a + s.elements, true);
       v.setUint32(8, node(b), true);

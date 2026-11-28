@@ -218,6 +218,8 @@ export interface WingOptions {
   sparArea?: number;
   mass?: number;
   zeta?: number;
+  /** Structural damping rate (1/s) sent for every craft node; undefined is the assembler's default (`STRUCT_DAMP_DEFAULT`), 0 sends none. */
+  structDamp?: number;
 }
 
 /** The owner's wing: span 5 m, 5 bays, mass 600 kg, spar 3e-5 m^2. */
@@ -263,7 +265,7 @@ export function wingScene(core: Core, o: WingOptions, pinned: boolean): WingScen
   const loaded = loadCraft(wingCraft(o, pinned, pinned ? 6 : 1000));
   if (o.zeta !== undefined) for (const b of loaded.craft.beams) b.zeta = o.zeta;
   const batch = new CommandBatch();
-  compileCraft(batch, loaded.craft, { segments: false, aero: false });
+  compileCraft(batch, loaded.craft, { segments: false, aero: false, structDamp: o.structDamp });
   const pin: number[] = pinned ? [...new Set(loaded.craft.tree.find((t) => t.id === 'fuselage')!.nodeOf)] : [];
   for (const n of pin) batch.setInvMass(n, 0);
   const world = new World(core);
