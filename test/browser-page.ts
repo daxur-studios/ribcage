@@ -197,6 +197,22 @@ async function closeBrowser(port: number, child: ChildProcess): Promise<boolean>
 }
 
 /**
+ * Stops a browser a test started with `--remote-debugging-port=0` and `--user-data-dir=<userData>`:
+ * closed over DevTools when the port is known (so Edge closes its helper processes too), killed as a
+ * tree otherwise. Call it in a `finally`; it never throws.
+ */
+export async function stopBrowser(child: ChildProcess, userData: string): Promise<void> {
+  let port: number | null = null;
+  try {
+    const first = readFileSync(join(userData, "DevToolsActivePort"), "utf8").split(/\r?\n/, 1)[0];
+    if (first !== undefined && /^\d+$/.test(first)) port = Number(first);
+  } catch {
+    // The browser never got as far as writing its port.
+  }
+  if (port === null || !(await closeBrowser(port, child))) killTree(child);
+}
+
+/**
  * Kills Chrome and every child it made: Windows needs `taskkill /T` for the renderer processes, and
  * elsewhere the browser leads its own process group (it is spawned detached), so the group is killed.
  */

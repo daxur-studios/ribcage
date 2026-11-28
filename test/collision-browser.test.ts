@@ -6,61 +6,21 @@
  * Value: the page and the core agree on the collision scenes through the page's own frame path.
  */
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { createServer } from "node:http";
-import { extname, join, normalize } from "node:path";
+import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { decodeRecording } from "../src/recording.ts";
+import { browserPath, pageDom as loadPage } from "./browser-page.ts";
 
 const DIST = fileURLToPath(new URL("../dist/", import.meta.url));
-const BROWSERS = [
-  process.env["BROWSER_PATH"] ?? "",
-  "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
-  "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
-  "C:/Program Files/Google/Chrome/Application/chrome.exe",
-  "/usr/bin/google-chrome",
-  "/usr/bin/chromium",
-];
-const browser = BROWSERS.find((p) => p !== "" && existsSync(p));
+const browser = browserPath;
 const skip = browser === undefined || !existsSync(join(DIST, "web", "craft.html")) ? "no browser or no built page (pnpm build:web)" : false;
-const MIME: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".wasm": "application/wasm", ".rcrd": "application/octet-stream" };
 const hex = (h: bigint): string => `0x${h.toString(16).padStart(16, "0")}`;
 const fixture = (name: string): Uint8Array => new Uint8Array(readFileSync(new URL(`./fixtures/${name}`, import.meta.url)));
 
 async function pageDom(scene: string, steps: number, extra = ""): Promise<string> {
-  const server = createServer((req, res) => {
-    const path = normalize(join(DIST, decodeURIComponent((req.url ?? "/").split("?")[0]!)));
-    if (!path.startsWith(DIST) || !existsSync(path)) {
-      res.statusCode = 404;
-      res.end();
-      return;
-    }
-    res.setHeader("content-type", MIME[extname(path)] ?? "application/octet-stream");
-    res.end(readFileSync(path));
-  });
-  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
-  const port = (server.address() as { port: number }).port;
-  try {
-    const url = `http://127.0.0.1:${port}/web/craft.html?scene=${scene}&steps=${steps}&stopat=${steps}&jump=1&webgl=1${extra}`;
-    let dom = "";
-    // Software rendering in a headless browser now and then stalls; a stalled run is killed and tried again.
-    for (let attempt = 0; attempt < 5 && !dom.includes("hash 0x"); attempt++) {
-      dom = await new Promise<string>((done) => {
-        const child = execFile(
-          browser!,
-          ["--headless=new", "--disable-gpu", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--no-sandbox", "--virtual-time-budget=3000", "--dump-dom", url],
-          { encoding: "utf8", timeout: 60_000, maxBuffer: 1 << 26 },
-          (_e, out) => done(out ?? ""),
-        );
-        child.on("error", () => done(""));
-      });
-    }
-    return dom;
-  } finally {
-    server.close();
-  }
+  return loadPage(`scene=${scene}&steps=${steps}&stopat=${steps}&jump=1${extra}`);
 }
 
 for (const [scene, file] of [

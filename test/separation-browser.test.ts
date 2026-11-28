@@ -15,18 +15,11 @@ import { tmpdir } from 'node:os';
 import { extname, join, normalize } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { browserPath, stopBrowser } from './browser-page.ts';
 
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
 const OUT = fileURLToPath(new URL('../artifacts/separation/page/', import.meta.url));
-const BROWSERS = [
-  process.env['BROWSER_PATH'] ?? '',
-  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-  'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
-  'C:/Program Files/Google/Chrome/Application/chrome.exe',
-  '/usr/bin/google-chrome',
-  '/usr/bin/chromium',
-];
-const browser = BROWSERS.find((p) => p !== '' && existsSync(p));
+const browser = browserPath;
 const MIME: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.wasm': 'application/wasm' };
 const skip = browser === undefined || !existsSync(join(DIST, 'web', 'separation.html')) ? 'no browser or no built page (pnpm build:web)' : false;
 
@@ -74,7 +67,7 @@ async function runScene(scene: string, layer: 'on' | 'off', steps: readonly numb
   const port = (server.address() as { port: number }).port;
   const profile = mkdtempSync(join(tmpdir(), 'ribcage-separation-'));
   const url = `http://127.0.0.1:${port}/web/separation.html?scene=${scene}&layer=${layer}&steps=${steps.join(',')}&report=1&webgl=1`;
-  const child = spawn(browser!, ['--headless=new', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox', '--no-first-run', `--user-data-dir=${profile}`, url], { stdio: 'ignore' });
+  const child = spawn(browser!, ['--headless=new', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox', '--no-first-run', '--remote-debugging-port=0', `--user-data-dir=${profile}`, url], { stdio: 'ignore' });
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -84,7 +77,7 @@ async function runScene(scene: string, layer: 'on' | 'off', steps: readonly numb
     ]);
   } finally {
     clearTimeout(timer);
-    child.kill();
+    await stopBrowser(child, profile);
     server.close();
     try {
       rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

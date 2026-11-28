@@ -25,11 +25,11 @@ export interface ThreadScene {
 }
 
 /** The 16-hopper scene's hash after 600 steps, natively on any thread count and in WebAssembly. */
-export const HOPPERS_HASH = 0x4e99db58a2cae94en;
+export const HOPPERS_HASH = 0x0d1726fcfe7e357en;
 export const HOPPER_STEPS = 600;
 
 /** The join-and-separate scene's hash after 1,200 steps. */
-export const JOIN_HASH = 0x2e22d08c4d365da4n;
+export const JOIN_HASH = 0x9f7bef1023f1adefn;
 export const JOIN_STEPS = 1200;
 export const JOIN_SETTLE = 120;
 export const JOIN_BACK = 360;

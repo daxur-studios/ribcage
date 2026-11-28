@@ -17,17 +17,10 @@ import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { browserPath, stopBrowser } from "./browser-page.ts";
 
 const DIST = fileURLToPath(new URL("../dist/", import.meta.url));
-const BROWSERS = [
-  process.env["BROWSER_PATH"] ?? "",
-  "C:/Program Files/Google/Chrome/Application/chrome.exe",
-  "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
-  "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
-  "/usr/bin/google-chrome",
-  "/usr/bin/chromium",
-];
-const browser = BROWSERS.find((p) => p !== "" && existsSync(p));
+const browser = browserPath;
 const MIME: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".wasm": "application/wasm", ".rcrd": "application/octet-stream" };
 
 interface Report {
@@ -68,7 +61,7 @@ test("islands on worker threads give the native hashes in a browser, fall back, 
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
   const port = (server.address() as { port: number }).port;
   const profile = mkdtempSync(join(tmpdir(), "ribcage-threads-"));
-  const child = spawn(browser!, ["--headless=new", "--disable-gpu", "--no-sandbox", "--no-first-run", `--user-data-dir=${profile}`, `http://127.0.0.1:${port}/web/threads.html?report=1&b3=180`], { stdio: "ignore" });
+  const child = spawn(browser!, ["--headless=new", "--disable-gpu", "--no-sandbox", "--no-first-run", "--remote-debugging-port=0", `--user-data-dir=${profile}`, `http://127.0.0.1:${port}/web/threads.html?report=1&b3=180`], { stdio: "ignore" });
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const report = await Promise.race([
@@ -98,7 +91,7 @@ test("islands on worker threads give the native hashes in a browser, fall back, 
     assert.ok(report.ok);
   } finally {
     clearTimeout(timer);
-    child.kill();
+    await stopBrowser(child, profile);
     server.close();
     try {
       rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

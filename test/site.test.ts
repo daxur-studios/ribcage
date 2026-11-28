@@ -23,20 +23,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { browserPath, stopBrowser } from "./browser-page.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const DIST = join(ROOT, "dist");
 const SHOTS = join(ROOT, "artifacts", "ui");
 const BASELINE_COMMIT = "30d16ec";
-const BROWSERS = [
-  process.env["BROWSER_PATH"] ?? "",
-  "C:/Program Files/Google/Chrome/Application/chrome.exe",
-  "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
-  "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
-  "/usr/bin/google-chrome",
-  "/usr/bin/chromium",
-];
-const browserPath = BROWSERS.find((p) => p !== "" && existsSync(p));
 
 /** The pages, as served. */
 const PAGES: { name: string; path: string }[] = [
@@ -230,7 +222,7 @@ before(async () => {
 
 after(async () => {
   cdp?.close();
-  browser?.kill();
+  if (browser && profile) await stopBrowser(browser, profile);
   server?.kill();
   if (profile) {
     await new Promise((r) => setTimeout(r, 300));
