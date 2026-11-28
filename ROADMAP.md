@@ -145,6 +145,7 @@ Planning has two stages. The costly-to-redo milestones (5 and 8) have an early d
 - [x] The craft page has a scene picker grouped by milestone, menus for Recording, Craft file and View, a readable hint and no horizontal overflow at 1024 and 390 px; developer check pages are labelled.
 - [x] A narrated video of how ribcage grew, milestone 0 to 9, one voice, landscape, every clip with real speech (local only).
 - All of it with no engine change and every hash unchanged.
+- Follow-up, not a check, done ([Plan 012](docs/plans/012_installable_package.md)): the package installs from a packed tarball and steps the plane circuit to its recorded hash in Node and in an Angular (esbuild) app, workers and wasm included; tags `v0.1.0` and `v0.1.1`, no engine change and no percentage change.
 
 ## How this page is kept
 

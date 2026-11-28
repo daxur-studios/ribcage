@@ -3,7 +3,7 @@ type: Plan
 title: Installable package
 description: A real package entry, the wasm shipped inside, a packed tarball a consuming game installs, and a check that it loads in an Angular (esbuild) app including the worker.
 timestamp: 2026-11-27T12:00:00.000Z
-status: active
+status: done
 record: /docs/engineering-records/012_installable_package.md
 tags: [package, consumer, wasm, workers]
 ---

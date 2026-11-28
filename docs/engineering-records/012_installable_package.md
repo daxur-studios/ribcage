@@ -46,4 +46,11 @@ Entries start with the plan's phases (12.0 onward). The phases and checks P1 to 
 
 ## 2026-11-28 (0.1.1, compileCraft)
 
-- **[finding]** A consuming game's first page needs to turn a craft into commands, and 0.1.0 did not export `compileCraft`. Added it (with `CompileCraftOptions`) to the entry and the API page; version 0.1.1. Tests of the entry and the tarball pass. Not tagged yet.
+- **[finding]** A consuming game's first page needs to turn a craft into commands, and 0.1.0 did not export `compileCraft`. Added it (with `CompileCraftOptions`) to the entry and the API page; version 0.1.1. Tests of the entry and the tarball pass. Not tagged yet at the time of writing.
+
+## 2026-11-28 (wrap, 0.1.1 tagged)
+
+- **[verified]** Annotated tag `v0.1.1` (not pushed) covers the `compileCraft` release. `git diff v0.1.1 HEAD` is empty for `src/`, `package.json`, `tsconfig.package.json`, `scripts/build-package.mjs` and the two package tests, so the tree these tests cover is the tagged tree.
+- **[verified]** `node --test test/index.test.ts test/package.test.ts`: 3 tests, 3 pass, 15 s. The entry alone reloads the wasm and replays the plane circuit (5999 steps, `0x5e15eafd98b72994`); `npm pack` then install in a scratch folder replays the same hash through the installed entry, resolves `ribcage/sim-worker.js`, `ribcage/pool-worker.js` and `ribcage/beam_core.wasm`, and type-checks a consumer file under `nodenext` with `skipLibCheck: false`. `pnpm typecheck` clean.
+- **[finding]** P2 (every golden unchanged) was proven in 12.1, 12.2 and again in the Plan 011 wrap; it was not re-run here because the working tree carries another session's uncommitted core work, and 012 changes no engine file. P1 and P3 hold from 12.1 and 12.2.
+- **[decision]** **Plan 012 is done.** All four phases are ticked and both tags exist. The roadmap gets the one-line pointer under milestone 10 that the plan asks for, with no weight and no percentage change.
