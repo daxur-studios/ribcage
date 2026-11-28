@@ -21,4 +21,5 @@ description: Append-only decisions, findings, and verification evidence.
 | [Mesh separation verification](/docs/engineering-records/010_mesh_separation_verification.md) | [/docs/plans/010_mesh_separation_verification.md] | Findings and decisions for the test plan that reproduces and measures faces stretched across separated pieces. |
 | [UI cleanup and the growth video](/docs/engineering-records/011_ui_cleanup_and_growth_video.md) | [/docs/plans/011_ui_cleanup_and_growth_video.md] | Findings and decisions for the cleanup of the pages and the narrated video of how ribcage grew. |
 | [Installable package](/docs/engineering-records/012_installable_package.md) | [/docs/plans/012_installable_package.md] | Findings and decisions for making ribcage installable by a consuming game. |
+| [Damping and stability](/docs/engineering-records/013_damping_and_stability.md) | [/docs/plans/013_damping_and_stability.md] | Findings and decisions for the long-ringing wing and growing tower wobble work. |
 <!-- ae-managed:end -->
