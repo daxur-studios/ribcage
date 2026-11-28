@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 24;
+export const ABI_VERSION = 25;
 
 /** A host pointer inside the core (an integer to JavaScript). */
 export type HostPtr = number;

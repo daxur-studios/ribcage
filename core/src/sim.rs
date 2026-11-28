@@ -650,6 +650,12 @@ fn physics_hash_state(world: &World) -> u64 {
             mix(&mut h, b as u64);
         }
     }
+    // Structural damping rates (phase 13.4), only once a rate has been non-zero.
+    if world.struct_damp_on {
+        for &r in &world.struct_damp {
+            mix_real(&mut h, r);
+        }
+    }
     // Aero elements (phase 6.2), only once one exists.
     let el = &world.aero_el;
     if !el.kind.is_empty() {

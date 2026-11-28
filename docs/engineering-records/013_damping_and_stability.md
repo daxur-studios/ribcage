@@ -87,3 +87,35 @@ tags: [stability, damping, energy, solver, determinism]
   - `core/tests/threads.rs` `two_rovers_through_one_mud_patch_*` (state, grid): `(0xbe4bc7a07b2ae558, 0x257f7e62c502cce4)` → `(0xfd6a0e7280280e7f, 0x3b6a22ed0a9fe912)`
   - `core/tests/threads.rs` `two_hoppers_on_one_sand_patch_*` (state, grid): `(0xa08afcc8829ab7c6, 0x745226df8f6ec1a2)` → `(0x89a7a5d3b840e659, 0x925bf4908999e944)`
   - Recordings (final checkpoint): `weak-bridge` `0xb580a6d8faa6610d` → `0xc6938b1cc25befb6`; `tower-collapse` `0xa33aaf9bc3c996da` → `0xcb87203e2d5ca319`; `hard-landing` `0x43e030a8976e9b5e` → `0x9292996de5675a31`; `hard-landing-rigid` `0x4ef3ec75635810a4` → `0x9b452965185d0926`; `raft-breach` `0x6cad5ed649885bb2` → `0x46a44575b4daf3d6`; `plane-circuit` `0xd6107d80140cbe5a` → `0xd7ce05248cf32498`; `collide-hopper` `0x192363c028caf795` → `0x3ac2661570f6cc06`; `collide-headon` `0x1e6141627366c018` → `0x668b993e5df3a571`; `collide-headon-mu0` `0x580146190cd69f0e` → `0x9f1a7629a850f04e`.
+
+## 2026-11-28 (13.4 structural damping in the core)
+
+- **[action]** Per-node `struct_damp` (1/s) in `World`, set by `CMD_SET_STRUCT_DAMP` (36: first node, count, rate; a negative or non-finite rate, a range past the last node or a zero count is rejected). ABI 25. The rates enter the state hash as their own section only once any rate has been non-zero (`struct_damp_on`), so every scene that never sends the command keeps its bits. `pack_pieces` (`core/src/island.rs`) finds the pieces when the island is packed: union-find over riders of one body and over beams whose two ends both move; joints and contacts do not join pieces. `damp_structure` (`core/src/solver.rs`) runs once per step after the last substep, per piece: mass, centre, `V`, `L` and inertia (riding nodes through their body's mass and spin), `ω = I⁻¹ L`, then `v ← v_rigid + (v − v_rigid) / (1 + α dt)` with `α` the mass-weighted rate. An anchored piece damps towards rest. A body's own spin relative to its piece is damped the same way. TypeScript: `CommandBatch.setStructDamp`, ABI 25 in `src/core.ts`.
+- **[decision]** E4 is proven per pass, not by on-against-off runs. Two worlds damped and undamped diverge through flex and ground contact (rover on rock 8% apart after 10 s, contact slide 2.6%, free-truss `L` 1.6e-4), so the plan's literal "on against off over 10 s to 1e-12" cannot hold for any damping that does anything. Instead, twin worlds are stepped k steps, checked hash-equal, the rates of one zeroed, and both stepped once more: the difference is the damping pass alone. One pass conserves `P` and `L` to 6.4e-16 and 2.2e-16 (free truss, twins at k 3 to 400) while moving node velocities by up to 5e-2 m/s; since every pass conserves, so does any run. E4 uses a rigid-ended free truss, not the hopper or wing.
+- **[verified]** `core/tests/structural_damping.rs`, 9 tests, release about 52 s:
+  - Free truss, two modes against its undamped twin at α 1: bending decays at 0.4964 /s, torsion at 0.4966 /s (α/2 = 0.5; raw 2.52 and 3.40 /s with the solver's own loss).
+  - Anchored cantilever: 0.4930 /s, and at α 2 the tip returns to its pre-pluck pose within 6.4e-7 m.
+  - Steady turn: one pass changes spin by 3.4e-16 relative. Over 10 s damped and undamped stay 4.9e-5 apart; both drop from 1.004 to 0.988 rad/s, the solver's shape effect.
+  - Rotor coast: one pass changes wheel spin by 0 and momentum by about 3e-16. Over 10 s in air the mean wheel spin stays 1.938 rad/s in both runs; on rock 1.959 → 0.662 damped, 1.960 → 0.718 undamped (they diverge through ground contact).
+  - Contact-joined craft: on 21 steps where two boxes 3.5 m/s apart are one island through contact, one pass changes their relative velocity by 2.2e-16.
+  - Zero rate: the 9 committed `.rcrd` recordings and 6 `.cmds` fixtures on rock give the same bits with and without `CMD_SET_STRUCT_DAMP(0, n, 0)`.
+  - Threads: rover fixture on rock with a 4-bay truss, every node at 2.0, 600 steps: `0x335d052f3452ef7b` on 1, 2 and 8 threads, forward and reversed task order. `test/structural-damping.test.ts` gives the same hash in WebAssembly and checks the three rejects.
+- **[verified]** The 13.0 pinned wing, plucked 10 cm, rate by hand (E2: a3 < 1.0 cm, a6 < 0.2 cm, at least 3 crossings in 2 s):
+
+  | α (1/s) | a1 | a3 | a6 | crossings in 2 s |
+  |---|---|---|---|---|
+  | 0 | 9.790 cm | 6.371 cm | 3.625 cm | 5 |
+  | 1 | 9.055 cm | 2.100 cm | 0.299 cm | 5 |
+  | 2 | 8.438 cm | 0.703 cm | 0.0252 cm | 5 |
+  | 3 | 7.915 cm | 0.277 cm | 0.0021 cm | 5 |
+
+  α 2 meets E2; α 1 does not (a3 2.1 cm).
+- **[verified]** A worktree run of the full release `cargo test` at the 13.3 commit and with this phase gave the same output, so the 13 failing targets are the 13.3 moved goldens, left for 13.6. Also stale since 13.3: `HOPPER_PAIRS_DIGEST` in `core/tests/collide_scenes.rs` (now `0xed034144977cdccb`).
+- **[verified]** `pnpm test`: 606 tests, 541 pass, 61 fail. One failure came from this phase: `test/recording.test.ts` still said "ABI 2 to 24", and that is fixed (ABI 25 is now read, 26 refused). The other 60 come from 13.3, because no scene in them sends the new command and a zero rate is bit-identical. Most are moved goldens and recordings, for 13.6. Several are feel checks the 13.3 sweep moved, which 13.5 must look at with damping on:
+  - the tower overload breaks no beam (25 yields);
+  - a 7 m/s touchdown loses a leg on only 20 of 30 unchosen spots;
+  - the trimmed plane leaves 300 ± 5 m (297.1 to 323.8 m);
+  - a rudder pulse yaws only 1.78°;
+  - the stress-estimate peaks are outside their bands (hopper rigid touchdown 0.163, rover rock −0.229);
+  - the sleeping drop at 7 m/s rough-e loses a different leg (`0001` all-live, `0000` sleeping);
+  - the sleeping wobble check (4.71e-4 against 4.62e-4).

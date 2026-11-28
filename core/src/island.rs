@@ -120,7 +120,17 @@ pub struct Island {
     /// Friction coefficient and recovery cap (m/s) of every craft contact.
     pub craft_mu: Real,
     pub craft_recovery: Real,
+    /// Structural damping (phase 13.4), all empty while no node has a rate. Per packed node: its
+    /// beam-connected piece ([`NO_PIECE`] for a pinned node). Per packed body: its piece. Per
+    /// piece: the mass-weighted rate α (1/s) and whether a beam ties it to a pinned node.
+    pub node_piece: Vec<u32>,
+    pub body_piece: Vec<u32>,
+    pub piece_rate: Vec<Real>,
+    pub piece_anchored: Vec<bool>,
 }
+
+/// A packed node in no damped piece (a pinned node).
+pub const NO_PIECE: u32 = u32::MAX;
 
 /// The second node of a craft contact side that is a sphere.
 pub const NO_NODE: u32 = u32::MAX;
@@ -452,7 +462,92 @@ fn pack(world: &World, nodes: &[u32], beams: &[u32], root: u32) -> Island {
         island.beam_flags.push(world.beam_flags[u]);
         island.last_lambda.push(world.last_lambda[u]);
     }
+    if world.struct_damp_on {
+        pack_pieces(world, &mut island);
+    }
     island
+}
+
+/// Finds a packed island's beam-connected pieces for structural damping (phase 13.4): movable
+/// nodes (loose or riding) joined by packed beams whose ends both move, and every rider of one
+/// body together. Joints and craft contacts never join pieces. A piece is anchored when a beam
+/// ties it to a pinned node. Pieces are numbered by their lowest packed node, so the order is the
+/// packed node order. Each piece's rate is its nodes' rates weighted by their mass.
+fn pack_pieces(world: &World, island: &mut Island) {
+    let n = island.node_world.len();
+    let moves = |i: usize| island.node_body[i] != NO_BODY || island.inv_mass[i] != 0.0;
+    let mut parent: Vec<u32> = (0..n as u32).collect();
+    fn find(parent: &mut [u32], mut x: u32) -> u32 {
+        while parent[x as usize] != x {
+            let up = parent[parent[x as usize] as usize];
+            parent[x as usize] = up;
+            x = up;
+        }
+        x
+    }
+    fn union(parent: &mut [u32], a: u32, c: u32) {
+        let (ra, rc) = (find(parent, a), find(parent, c));
+        if ra != rc {
+            parent[ra.max(rc) as usize] = ra.min(rc);
+        }
+    }
+    let mut first_rider = vec![u32::MAX; island.body_world.len()];
+    for i in 0..n {
+        let b = island.node_body[i];
+        if b != NO_BODY {
+            if first_rider[b as usize] == u32::MAX {
+                first_rider[b as usize] = i as u32;
+            } else {
+                union(&mut parent, first_rider[b as usize], i as u32);
+            }
+        }
+    }
+    for k in 0..island.beam_a.len() {
+        let (a, c) = (island.beam_a[k], island.beam_b[k]);
+        if moves(a as usize) && moves(c as usize) {
+            union(&mut parent, a, c);
+        }
+    }
+    let mut piece_of_root = vec![NO_PIECE; n];
+    let mut node_piece = vec![NO_PIECE; n];
+    let mut count = 0u32;
+    for i in 0..n {
+        if !moves(i) {
+            continue;
+        }
+        let r = find(&mut parent, i as u32) as usize;
+        if piece_of_root[r] == NO_PIECE {
+            piece_of_root[r] = count;
+            count += 1;
+        }
+        node_piece[i] = piece_of_root[r];
+    }
+    let mut anchored = vec![false; count as usize];
+    for k in 0..island.beam_a.len() {
+        let (a, c) = (island.beam_a[k] as usize, island.beam_b[k] as usize);
+        if moves(a) != moves(c) {
+            anchored[node_piece[if moves(a) { a } else { c }] as usize] = true;
+        }
+    }
+    let mut mass = vec![0.0 as Real; count as usize];
+    let mut weighted = vec![0.0 as Real; count as usize];
+    for i in 0..n {
+        let p = node_piece[i];
+        let w = island.node_world[i] as usize;
+        let im = world.inv_mass[w];
+        if p == NO_PIECE || im == 0.0 {
+            continue;
+        }
+        let m = 1.0 / im;
+        mass[p as usize] += m;
+        weighted[p as usize] += m * world.struct_damp[w];
+    }
+    island.piece_rate = (0..count as usize)
+        .map(|p| if mass[p] > 0.0 { weighted[p] / mass[p] } else { 0.0 })
+        .collect();
+    island.body_piece = first_rider.iter().map(|&i| node_piece[i as usize]).collect();
+    island.node_piece = node_piece;
+    island.piece_anchored = anchored;
 }
 
 /// Adds the listed joints (ascending) to a packed island, after its nodes.

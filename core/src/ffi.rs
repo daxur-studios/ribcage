@@ -77,7 +77,11 @@ use crate::world::{BeamSpec, World};
 /// than one step's recovery are moved apart, positions only, with a hash section that exists only
 /// while a pair is ghosted. A list with collide flags whose craft spawn deep inside each other can
 /// now end on another hash; every other older recording replays unchanged.
-pub const ABI_VERSION: u32 = 24;
+/// 25 adds `CMD_SET_STRUCT_DAMP` (kind 36, phase 13.4): a per-node structural damping rate that
+/// damps each beam-connected piece's motion about its own rigid motion once per step, with a hash
+/// section that exists only once a rate has been non-zero. Every older recording replays
+/// unchanged.
+pub const ABI_VERSION: u32 = 25;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

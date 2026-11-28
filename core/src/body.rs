@@ -480,7 +480,7 @@ fn midpoint_spin(q: Quat, pi0: Vec3, inv: Sym3, h: Real) -> (Quat, Vec3) {
 }
 
 /// `I⁻¹`, or `None` when `I` is degenerate ([`DEGENERATE`]) or not finite.
-fn degenerate_or_inverse(i: Sym3) -> Option<Sym3> {
+pub(crate) fn degenerate_or_inverse(i: Sym3) -> Option<Sym3> {
     if !i.is_finite() {
         return None;
     }

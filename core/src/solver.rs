@@ -10,10 +10,10 @@
 //! pass a node faster than `max_speed` is clamped ([`solve_island`]), and a non-finite position
 //! or velocity freezes the island ([`SolveOutput::frozen`]).
 
-use crate::body::{derive_body, predict_body, NO_BODY};
+use crate::body::{degenerate_or_inverse, derive_body, predict_body, NO_BODY};
 use crate::event::{Event, EVENT_FREEZE};
 use crate::failure::check_failure;
-use crate::island::Island;
+use crate::island::{Island, NO_PIECE};
 use crate::joint::{geometry, solve_joint, wrap, JOINT_MOVE_EPS};
 use crate::maths::{Quat, Sym3, PI};
 use crate::real::{Real, Vec3};
@@ -1022,6 +1022,111 @@ fn soil_of(stiffness: &[Real; MAX_MATERIALS], damping: &[Real; MAX_MATERIALS], m
 /// in newtons, positive in tension. It never exceeds the beam's yield force, and it does not
 /// include the damper (zero for a beam that just broke).
 #[allow(clippy::needless_range_loop)] // explicit ascending index order is a determinism rule
+/// Structural damping (phase 13.4), once per 60 Hz step after the last substep. For each
+/// beam-connected piece with a rate α: its mass `M`, centre `X`, velocity `V`, angular momentum
+/// `L` about `X` and inertia `I` (riders count through their body's mass, inertia and spin), and
+/// `ω = I⁻¹ L`. Each loose node's velocity relative to `V + ω × (x − X)` is divided by
+/// `1 + α dt`, and so are each body's velocity and spin relative to the piece's; a piece a beam
+/// ties to a pinned node damps toward rest instead. Linear and angular momentum of a free piece are
+/// kept by construction. A free piece whose inertia is degenerate (one node, a line) is left
+/// alone. Packed order throughout; empty piece tables (no rate anywhere) cost nothing.
+fn damp_structure(isl: &mut Island) {
+    let pieces = isl.piece_rate.len();
+    if pieces == 0 {
+        return;
+    }
+    let nodes = isl.pos.len();
+    let bodies = isl.body_world.len();
+    let loose = |isl: &Island, i: usize| {
+        let p = isl.node_piece[i];
+        (!isl.rides(i) && p != NO_PIECE && isl.piece_rate[p as usize] > 0.0).then_some(p as usize)
+    };
+    let in_body = |isl: &Island, b: usize| {
+        let p = isl.body_piece[b];
+        (p != NO_PIECE && isl.piece_rate[p as usize] > 0.0).then_some(p as usize)
+    };
+    let mut mass = vec![0.0 as Real; pieces];
+    let mut moment = vec![Vec3::ZERO; pieces];
+    let mut momentum = vec![Vec3::ZERO; pieces];
+    for i in 0..nodes {
+        if let Some(p) = loose(isl, i) {
+            let m = 1.0 / isl.inv_mass[i];
+            mass[p] += m;
+            moment[p] = moment[p] + isl.pos[i] * m;
+            momentum[p] = momentum[p] + isl.vel[i] * m;
+        }
+    }
+    for b in 0..bodies {
+        if let Some(p) = in_body(isl, b) {
+            let m = isl.body_mass[b];
+            mass[p] += m;
+            moment[p] = moment[p] + isl.body_centre[b] * m;
+            momentum[p] = momentum[p] + isl.body_vel[b] * m;
+        }
+    }
+    let centre: Vec<Vec3> = (0..pieces).map(|p| moment[p] / mass[p]).collect();
+    let vel: Vec<Vec3> = (0..pieces).map(|p| momentum[p] / mass[p]).collect();
+    let mut spin = vec![Vec3::ZERO; pieces];
+    let mut inertia = vec![Sym3::ZERO; pieces];
+    for i in 0..nodes {
+        if let Some(p) = loose(isl, i) {
+            let m = 1.0 / isl.inv_mass[i];
+            let r = isl.pos[i] - centre[p];
+            spin[p] = spin[p] + r.cross(isl.vel[i] - vel[p]) * m;
+            inertia[p] = inertia[p].add(Sym3::point(m, r));
+        }
+    }
+    let world_inertia: Vec<Sym3> = (0..bodies)
+        .map(|b| isl.body_inertia[b].rotated(&isl.body_rot[b].to_mat3()))
+        .collect();
+    for b in 0..bodies {
+        if let Some(p) = in_body(isl, b) {
+            let m = isl.body_mass[b];
+            let r = isl.body_centre[b] - centre[p];
+            spin[p] = spin[p] + r.cross(isl.body_vel[b] - vel[p]) * m + world_inertia[b].mul_vec(isl.body_omega[b]);
+            inertia[p] = inertia[p].add(world_inertia[b]).add(Sym3::point(m, r));
+        }
+    }
+    // Per piece: the kept factor and the rigid motion (zero for an anchored piece); `None` skips.
+    let rigid: Vec<Option<(Real, Vec3, Vec3)>> = (0..pieces)
+        .map(|p| {
+            let f = 1.0 / (1.0 + isl.piece_rate[p] * STEP_SECONDS);
+            if isl.piece_anchored[p] {
+                Some((f, Vec3::ZERO, Vec3::ZERO))
+            } else {
+                degenerate_or_inverse(inertia[p]).map(|inv| (f, vel[p], inv.mul_vec(spin[p])))
+            }
+        })
+        .collect();
+    for i in 0..nodes {
+        if let Some(p) = loose(isl, i) {
+            if let Some((f, v, w)) = rigid[p] {
+                let r = if isl.piece_anchored[p] { Vec3::ZERO } else { isl.pos[i] - centre[p] };
+                let base = v + w.cross(r);
+                isl.vel[i] = base + (isl.vel[i] - base) * f;
+            }
+        }
+    }
+    for b in 0..bodies {
+        if let Some(p) = in_body(isl, b) {
+            if let Some((f, v, w)) = rigid[p] {
+                let r = if isl.piece_anchored[p] { Vec3::ZERO } else { isl.body_centre[b] - centre[p] };
+                let base = v + w.cross(r);
+                isl.body_vel[b] = base + (isl.body_vel[b] - base) * f;
+                isl.body_omega[b] = w + (isl.body_omega[b] - w) * f;
+            }
+        }
+    }
+    if bodies > 0 {
+        for i in 0..nodes {
+            if isl.rides(i) {
+                let b = isl.node_body[i] as usize;
+                isl.vel[i] = isl.body_vel[b] + isl.body_omega[b].cross(isl.pos[i] - isl.body_centre[b]);
+            }
+        }
+    }
+}
+
 pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     let h = STEP_SECONDS / n as Real;
     let nodes = isl.pos.len();
@@ -1453,6 +1558,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
         isl.pos[i] = p;
         isl.vel[i] = isl.body_vel[b] + isl.body_omega[b].cross(p - isl.body_centre[b]);
     }
+    damp_structure(isl);
     for j in 0..joints {
         let end = joint_angle_at(isl, j);
         let d = wrap(end - joint_start[j]);

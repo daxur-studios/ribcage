@@ -135,6 +135,10 @@ pub struct World {
     // segments and grow when the first body is made): the rest, one array per field.
     pub node_body: Vec<u32>,
     pub node_offset: Vec<Vec3>,
+    /// Per node: its structural damping rate α (1/s, phase 13.4), 0 by default.
+    pub struct_damp: Vec<Real>,
+    /// Set once any node has had a non-zero rate (sticky: the hash section stays once it exists).
+    pub struct_damp_on: bool,
     pub seg_body: Vec<u32>,
     pub body_flags: Vec<u32>,
     pub body_centre: Vec<Vec3>,
@@ -254,6 +258,8 @@ impl Default for World {
             seam_bending: Vec::new(),
             node_body: Vec::new(),
             node_offset: Vec::new(),
+            struct_damp: Vec::new(),
+            struct_damp_on: false,
             seg_body: Vec::new(),
             body_flags: Vec::new(),
             body_centre: Vec::new(),
@@ -346,6 +352,7 @@ impl World {
             self.node_segment[u] = crate::segment::NO_SEGMENT;
             self.node_body[u] = NO_BODY;
             self.node_offset[u] = Vec3::ZERO;
+            self.struct_damp[u] = 0.0;
             Handle {
                 index: i,
                 generation: self.node_gen[u],
@@ -362,6 +369,7 @@ impl World {
             self.node_segment.push(crate::segment::NO_SEGMENT);
             self.node_body.push(NO_BODY);
             self.node_offset.push(Vec3::ZERO);
+            self.struct_damp.push(0.0);
             Handle {
                 index: self.node_count() - 1,
                 generation: 0,

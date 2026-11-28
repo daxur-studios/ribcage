@@ -65,6 +65,8 @@ export const CMD_ADD_COARSE_SHAPE = 33;
 export const CMD_DOCK = 34;
 /** Sets the craft contact friction and recovery cap. See `CommandBatch.setContact`. */
 export const CMD_SET_CONTACT = 35;
+/** Sets structural damping on a node range. See `CommandBatch.setStructDamp`. */
+export const CMD_SET_STRUCT_DAMP = 36;
 /** Slots one `CMD_SET_COLLIDE` record carries (six numbers of 24 bits). */
 export const COLLIDE_SLOTS_PER_RECORD = 144;
 /** The compartment of a hull triangle that bounds none, an open shell (`hull::NO_COMPARTMENT`). */
@@ -434,6 +436,16 @@ export class CommandBatch {
    */
   dock(a: number, b: number, compliance: number, damping: number, yieldStrain: number, breakStrain: number): number {
     return this.#push(CMD_DOCK, a, b, [compliance, damping, yieldStrain, breakStrain]);
+  }
+
+  /**
+   * Sets the structural damping rate (ABI 25, phase 13.4) of `count` nodes from `first` to `rate`
+   * (1/s, zero or more). Once per step each beam-connected piece's flex about its own rigid motion
+   * is divided by `1 + rate dt` (mass-weighted over the piece); rigid motion and momentum are kept,
+   * and a piece tied to a pinned node damps toward rest. Result: 1.
+   */
+  setStructDamp(first: number, count: number, rate: number): number {
+    return this.#push(CMD_SET_STRUCT_DAMP, first, count, [rate]);
   }
 
   /** Adds a compartment of rest volume `volume` (m3, above zero). The result is its index. */

@@ -185,6 +185,12 @@ pub const CMD_SET_CONTACT: u32 = 35;
 /// `CMD_BREAK_BEAM` on the returned beams. Rejected, and nothing changed, when a node is dead, the
 /// two are one node or sit at one point, or a number is out of range. Result: the beam's index.
 pub const CMD_DOCK: u32 = 34;
+/// Sets structural damping (ABI 25, phase 13.4): `a` = the first node, `b` = how many, `f[0]` =
+/// the rate α in 1/s (finite, zero or more). Once per step each beam-connected piece's motion
+/// relative to its own rigid motion (or to rest, for a piece a beam ties to a pinned node) is
+/// divided by `1 + α dt`, α the piece's mass-weighted rate; momentum is kept. Dead slots in the
+/// range are skipped. Rejected for an empty range or one past the end. Result: 1.
+pub const CMD_SET_STRUCT_DAMP: u32 = 36;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -617,6 +623,22 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 return REJECTED;
             }
             w.collide.contact = Some((mu, recovery));
+            1
+        }
+        CMD_SET_STRUCT_DAMP => {
+            let rate = c.f[0];
+            let end = c.a as u64 + c.b as u64;
+            if c.b == 0 || end > w.node_count() as u64 || !(rate.is_finite() && rate >= 0.0) {
+                return REJECTED;
+            }
+            for i in c.a..c.a + c.b {
+                if w.node_alive(i) {
+                    w.struct_damp[i as usize] = rate;
+                }
+            }
+            if rate != 0.0 {
+                w.struct_damp_on = true;
+            }
             1
         }
         CMD_ADD_COMPARTMENT => match w.add_compartment(c.f[0]) {

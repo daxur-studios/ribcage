@@ -283,7 +283,8 @@ macro_rules! island_fields {
             body_inertia, body_inv_inertia, body_force, body_torque, body_pred_centre,
             body_pred_rot, spin_form, max_angular_speed, joint_world, joint_ends, joint_spec,
             joint_angle, joint_torque, joint_peak, joint_moved, contact_impulse, craft_a, craft_b,
-            craft_radius, craft_normal, craft_mu, craft_recovery
+            craft_radius, craft_normal, craft_mu, craft_recovery, node_piece, body_piece, piece_rate,
+            piece_anchored
         )
     };
 }
