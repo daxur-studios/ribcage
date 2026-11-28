@@ -3,20 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ribcage effects frame cost</title>
+<title>ribcage visual layer check</title>
 <link rel="stylesheet" href="./site.css">
 <style>
   @media (prefers-color-scheme: light) { :root { --bg:#fafbfc; --fg:#1b1f24; --dim:#5b6472; } }
   body { margin:0; padding:12px 16px; background:var(--bg); color:var(--fg); font:13px/1.45 var(--font); }
+  .check-label { display:inline-block; align-self:flex-start; margin:0 0 6px; padding:2px 8px; border:1px solid var(--line,#2a3340); border-radius:999px; color:var(--dim); font-size:11px; letter-spacing:.04em; text-transform:uppercase; }
   h1 { font-size:15px; margin:0 0 4px; }
   p { color:var(--dim); margin:0 0 10px; }
-  pre { white-space:pre-wrap; overflow-wrap:anywhere; margin:0; }
+  #summary { color:var(--fg); }
+  button { font:inherit; color:var(--fg); background:var(--panel,#18202b); border:1px solid var(--line,#2a3340); border-radius:6px; padding:5px 12px; cursor:pointer; }
+  button:disabled { color:var(--dim); cursor:default; }
+  pre { white-space:pre-wrap; overflow-wrap:anywhere; margin:10px 0 0; }
 </style>
 </head>
 <body>
-<h1>Visual layer frame cost (plan 009, phase 9.0)</h1>
-<p>Each recording runs with the simulation in a worker and a pool, once with the layer off and once with a stub effect on; both must end on the recorded hash, and the effect's time per frame is measured here, not in the in-app pane.</p>
-<pre id="out">starting…</pre>
+<p class="check-label">Developer check</p>
+<h1>Visual layer</h1>
+<p>Checks that the visual layer changes no simulation result, and measures what it costs per frame.</p>
+<p id="summary" role="status">Not run yet.</p>
+<p><button id="start" type="button">Run the checks</button> Takes about a minute.</p>
+<pre id="out">ready.</pre>
 <script type="module" src="./effects.js"></script>
 <script type="module">import { writeNav } from "./nav.js"; writeNav("effects");</script>
 </body>

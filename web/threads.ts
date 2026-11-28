@@ -6,7 +6,8 @@
  * `POST /result` for test/threads-browser.test.ts.
  * Value: the hashes compared here are the native ones, so a pass means the copy protocol and the
  * merge are bit for bit the single-threaded step in a real browser with real threads.
- * Query: `?only=<scene name part>` runs one scene; `?b3=<steps>` sets the B3 timing run (0 skips it).
+ * Query: `?only=<scene name part>` runs one scene; `?b3=<steps>` sets the B3 timing run (0 skips it);
+ * `?start=1` (or `?report=1`, which the headless test sends) starts at once instead of waiting for the button.
  */
 
 import { PoolFailure, type CopyShare } from '../src/sim-host.ts';
@@ -15,6 +16,8 @@ import { b3ThreadScene, HOPPER_PAIRS_DIGEST, hopperThreadScene, joinThreadScene,
 import type { CraftPairView } from '../src/core.ts';
 
 const out = document.getElementById('out')!;
+const summary = document.getElementById('summary')!;
+const startButton = document.getElementById('start') as HTMLButtonElement | null;
 const params = new URLSearchParams(location.search);
 const lines: string[] = [];
 const log = (s: string): void => {
@@ -121,7 +124,7 @@ async function failing(module: WebAssembly.Module, setup: Uint8Array, harm: (sim
   }
 }
 
-async function main(): Promise<void> {
+async function main(): Promise<boolean> {
   const module = await WebAssembly.compile(await bytes('beam_core.wasm'));
   const rigid = await bytes('hard-landing-rigid.rcrd');
   const only = params.get('only');
@@ -206,11 +209,27 @@ async function main(): Promise<void> {
   const ok = report.runs.every((r) => r.ok) && report.pairs.every((r) => r.ok) && report.kill.loud && report.crash.loud && (report.fallback?.ok ?? true);
   log(ok ? 'ALL SAME' : 'SOMETHING DIFFERS');
   document.documentElement.dataset['done'] = ok ? 'pass' : 'fail';
+  summary.textContent = ok ? 'Pass: every run ended on the same result.' : 'Fail: some runs differ; the lines below say which.';
   if (params.get('report') === '1') await fetch('/result', { method: 'POST', body: JSON.stringify({ ok, ...report }) });
+  return ok;
 }
 
-main().catch(async (e: unknown) => {
-  log(`error: ${e instanceof Error ? `${e.message}\n${e.stack ?? ''}` : String(e)}`);
-  document.documentElement.dataset['done'] = 'error';
-  if (params.get('report') === '1') await fetch('/result', { method: 'POST', body: JSON.stringify({ ok: false, error: String(e) }) });
-});
+/** Runs the checks once, from the button or at once for the headless test. */
+async function begin(): Promise<void> {
+  if (startButton) {
+    startButton.disabled = true;
+    startButton.textContent = 'Running…';
+  }
+  summary.textContent = 'Running…';
+  try {
+    await main();
+  } catch (e: unknown) {
+    log(`error: ${e instanceof Error ? `${e.message}\n${e.stack ?? ''}` : String(e)}`);
+    summary.textContent = 'Fail: the check stopped with an error; the lines below say why.';
+    document.documentElement.dataset['done'] = 'error';
+    if (params.get('report') === '1') await fetch('/result', { method: 'POST', body: JSON.stringify({ ok: false, error: String(e) }) });
+  }
+}
+
+if (params.get('report') === '1' || params.get('start') === '1') void begin();
+else startButton?.addEventListener('click', () => void begin());

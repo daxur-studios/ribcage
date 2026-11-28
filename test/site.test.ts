@@ -68,15 +68,10 @@ const HASH_TESTS = [
  * Baseline of 11.0: checks that fail on today's pages, keyed `C<n><letter> <page>[ <width>]`. A listed
  * check runs as `todo`. The phase that fixes it deletes its line (a fixed check that is still listed
  * only shows as a passing todo, so delete it then). Phases: C2 and C3 per 11.1 and 11.2 (craft C3 at
- * 1024 waits for 11.7), C5 per 11.4 (editor, terrain, craft) and 11.8 (the rest).
+ * 1024 waits for 11.7), C5 per 11.4 (editor, terrain, craft) and 11.8 (the rest). Every 11.0 line is
+ * gone as of 11.8, so each check below is required.
  */
 const EXPECTED_FAIL: Record<string, string> = {};
-EXPECTED_FAIL["C3 separation 390"] = "the fixed 960 px picture scales to the window in 11.8";
-EXPECTED_FAIL["C5c threads"] = "plan and phase numbers leave the heading in 11.8";
-EXPECTED_FAIL["C5c effects"] = "plan and phase numbers leave the heading in 11.8";
-EXPECTED_FAIL["C5a separation"] = "a title arrives in 11.8";
-EXPECTED_FAIL["C5b separation"] = "one sentence under the title arrives in 11.8";
-EXPECTED_FAIL["C5c separation"] = "the caption replaces the pixel count in 11.8";
 
 /** What counts as an engine number: milliseconds, hashes, substeps, backend and pool names, plan and phase labels, node and beam counts. */
 const ENGINE_NUMBER = /\b\d+(\.\d+)?\s*ms\b|0x[0-9a-f]{4,}|\bsubsteps?\b|\bhash(es)?\b|\bWebGPU\b|\bWebGL\b|\bpool\b|\bplan \d+|\bphase \d|\b\d+ (nodes?|beams?)\b|\bcore \d+(\.\d+)?\s*ms\b|\b(airspeed|angle of attack|dynamic pressure|load factor)\b|\bdrawn pixels\b/gi;

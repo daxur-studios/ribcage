@@ -6,6 +6,8 @@
  * Value: covers the live GPU shader path that a Node test cannot, and makes the pictures the owner looks at.
  * `?scene=S1&layer=on|off&steps=120,180,300&report=1` runs the scene, takes a picture at each step and, with `report=1`,
  * posts the counts and the PNGs to `/result` (the headless test); without it the last picture stays on the canvas.
+ * The scene picker (phase 11.8) lists S1 to S7 and reloads the page on a choice; the caption under it says what the
+ * picture is, and a pass or fail line at the top says whether the gap stayed empty.
  */
 
 import { RenderTarget, Vector3 } from 'three/webgpu';
@@ -50,8 +52,41 @@ interface Report {
 
 const params = new URLSearchParams(location.search);
 const statusEl = document.getElementById('status')!;
+const summaryEl = document.getElementById('summary')!;
+const captionEl = document.getElementById('caption')!;
+const sceneEl = document.getElementById('scene') as HTMLSelectElement | null;
 const canvas = document.getElementById('canvas') as HTMLCanvasElement;
 const stage = new Stage(canvas, params.get('webgl') === '1');
+
+/** The scenes the picker offers, in order: short names for the list and one plain line for the caption. */
+const SCENE_TEXT: readonly { id: string; label: string; caption: string }[] = [
+  { id: 'S1', label: 'S1 clean cut', caption: 'Scene S1: a bar cut across the middle, its ends pulled apart.' },
+  { id: 'S2', label: 'S2 two cuts', caption: 'Scene S2: a bar cut twice, both ends pulled out and the middle held.' },
+  { id: 'S3', label: 'S3 ragged cut', caption: 'Scene S3: a slab cut across, held by one thread until it breaks.' },
+  { id: 'S4', label: 'S4 cut on a seam', caption: 'Scene S4: a slab cut along a segment seam, its ends pulled apart.' },
+  { id: 'S5', label: 'S5 bent, not cut', caption: 'Scene S5: a bar bent at one end, never cut, so there is no gap.' },
+  { id: 'S6', label: 'S6 bent, then cut', caption: 'Scene S6: a bent bar cut near the clamp, the far piece pulled out.' },
+  { id: 'S7', label: 'S7 cut, then twisted', caption: 'Scene S7: a bar cut across, the far half twisted then released.' },
+];
+
+/** Fills the scene picker and shows the caption for `id`; a choice reloads the page on that scene. */
+function writePicker(id: string): void {
+  if (sceneEl) {
+    for (const s of SCENE_TEXT) {
+      const o = document.createElement('option');
+      o.value = s.id;
+      o.textContent = s.label;
+      sceneEl.appendChild(o);
+    }
+    sceneEl.value = id;
+    sceneEl.addEventListener('change', () => {
+      const q = new URLSearchParams(location.search);
+      q.set('scene', sceneEl.value);
+      location.search = q.toString();
+    });
+  }
+  captionEl.textContent = SCENE_TEXT.find((s) => s.id === id)?.caption ?? `Scene ${id}.`;
+}
 
 function countErrors(): void {
   const mark = (): void => document.documentElement.setAttribute('data-errors', String(Number(document.documentElement.getAttribute('data-errors') ?? '0') + 1));
@@ -160,6 +195,7 @@ async function main(): Promise<void> {
   const make = SCENARIOS.find((m) => m().id === id);
   if (!make) throw new Error(`there is no scene ${id}`);
   const s = make();
+  writePicker(id);
   const res = await fetch('./beam_core.wasm');
   if (!res.ok) throw new Error(`could not load beam_core.wasm (${res.status})`);
   const core = await Core.load(await res.arrayBuffer());
@@ -223,6 +259,13 @@ async function main(): Promise<void> {
   }
   report.hidden = rig.tear.hidden;
   report.ok = true;
+  // The page's own verdict: every step drew the pieces, and no pixel was drawn where the tear should be.
+  const emptyGap = report.shots.every((shot) => shot.box === null || shot.gapPixels === 0);
+  const drawn = report.shots.every((shot) => shot.drawn > 500);
+  const onePiece = report.shots.every((shot) => shot.box === null);
+  summaryEl.textContent = emptyGap && drawn
+    ? onePiece ? 'Pass: one piece, drawn whole, as this scene should be.' : 'Pass: the pieces are drawn and nothing is drawn in the gap.'
+    : 'Fail: the gap or the pieces are drawn wrong; the numbers below say how.';
   document.documentElement.setAttribute('data-done', '1');
   if (params.get('report') === '1') await fetch('/result', { method: 'POST', body: JSON.stringify(report) });
   world.free();
@@ -230,6 +273,7 @@ async function main(): Promise<void> {
 
 main().catch(async (e: unknown) => {
   statusEl.textContent = `could not run: ${String(e)}`;
+  summaryEl.textContent = 'Fail: the scene stopped with an error.';
   console.error(e);
   if (params.get('report') === '1') await fetch('/result', { method: 'POST', body: JSON.stringify({ ok: false, error: String(e instanceof Error ? e.stack : e), shots: [] }) });
 });
