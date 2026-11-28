@@ -63,7 +63,7 @@ function read(dom: string): { picked: string; plain: string; hash: string | null
 function assertStarted(name: string, query: string, dom: string): ReturnType<typeof read> {
   const got = read(dom);
   assert.ok(got.hash !== null, `${name}: the page did not print a hash: ${dom.slice(0, 300)}`);
-  assert.doesNotMatch(got.plain, /loading|could not start/, `${name}: the plain line still says "${got.plain}"`);
+  assert.doesNotMatch(got.plain, /loading|could not start|simulation stopped/i, `${name}: the plain line says "${got.plain}"`);
   assert.notEqual(got.plain, "", `${name}: the plain line is empty (${query})`);
   assert.equal(got.picked, name, `${name}: the scene list shows "${got.picked}"`);
   assert.equal(got.errors, "0", `${name}: ${got.errors} errors on the page`);

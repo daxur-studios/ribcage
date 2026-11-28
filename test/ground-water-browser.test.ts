@@ -46,6 +46,7 @@ test("the page's raft, holed at the recorded step, ends on the recorded hash wit
   const m = /hash (0x[0-9a-f]{16})/.exec(dom);
   assert.ok(m, `the page did not print a hash: ${dom.slice(0, 300)}`);
   assert.equal(m[1], expected);
+  assert.match(dom, new RegExp(`step ${RECORDED_STEPS} `));
   const f = /flooded ((?:\d+% ?)+)/.exec(dom);
   assert.ok(f, "the status line shows the flooded fractions");
   const fractions = f[1]!.trim().split(" ").map((x) => parseInt(x, 10));

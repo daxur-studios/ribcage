@@ -11,7 +11,13 @@
  * Here Chrome is launched once with remote debugging, and the test asks the page (over the DevTools
  * protocol) whether its status line holds a hash or a start error. That is a real-time wait with no
  * retries; the DOM is read once, after two frames have settled. A page that never gets there fails
- * once, with its own last status line in the message.
+ * once, with its own last status line in the message; so does a page that says it could not start.
+ * Each poll may take as long as the page deadline allows: `jump=1` runs the whole scene in one call on
+ * the page's main thread, and the page cannot answer until that call returns.
+ *
+ * The browser is closed over DevTools first (`Browser.close`), so it shuts its own helper processes
+ * down; a forced kill of the process tree is only the fallback. Edge left pooled utility processes
+ * running when it was only killed.
  *
  * Local test helper only: this never runs in the library or on a page.
  */
@@ -29,8 +35,14 @@ const BROWSERS = [
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
   "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
   "C:/Program Files/Google/Chrome/Application/chrome.exe",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+  "/Applications/Chromium.app/Contents/MacOS/Chromium",
   "/usr/bin/google-chrome",
+  "/usr/bin/google-chrome-stable",
   "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+  "/snap/bin/chromium",
 ];
 
 /** The first browser on this machine, or `undefined` when the tests should skip. */
@@ -63,7 +75,8 @@ const READ_STATE = `(() => {
 
 /** A minimal DevTools-protocol client: one request at a time is all the tests need. */
 interface Cdp {
-  call(method: string, params?: unknown): Promise<unknown>;
+  /** One request; `timeoutMs` (default 15 s) is how long the browser may take to answer it. */
+  call(method: string, params?: unknown, timeoutMs?: number): Promise<unknown>;
   close(): void;
 }
 
@@ -94,13 +107,17 @@ async function connect(wsUrl: string): Promise<Cdp> {
     waiting.clear();
   });
   return {
-    call(method, params) {
+    call(method, params, timeoutMs = 15_000) {
       const id = ++next;
       return new Promise((ok, bad) => {
+        if (ws.readyState !== WebSocket.OPEN) {
+          bad(new Error(`${method}: the DevTools socket is not open`));
+          return;
+        }
         const timer = setTimeout(() => {
           waiting.delete(id);
-          bad(new Error(`${method} did not answer within 15 s`));
-        }, 15_000);
+          bad(new Error(`${method} did not answer within ${Math.round(timeoutMs / 1000)} s`));
+        }, timeoutMs);
         waiting.set(id, { ok, bad, timer });
         ws.send(JSON.stringify({ id, method, params: params ?? {} }));
       });
@@ -110,10 +127,12 @@ async function connect(wsUrl: string): Promise<Cdp> {
 }
 
 /** The port Chrome writes into `DevToolsActivePort`, once it is up. */
-async function waitForPort(userData: string, child: ChildProcess, timeoutMs: number): Promise<number> {
+async function waitForPort(userData: string, child: ChildProcess, spawnError: () => Error | null, timeoutMs: number): Promise<number> {
   const file = join(userData, "DevToolsActivePort");
   const end = Date.now() + timeoutMs;
   while (Date.now() < end) {
+    const e = spawnError();
+    if (e !== null) throw new Error(`could not start the browser: ${e.message}`);
     if (existsSync(file)) {
       const first = readFileSync(file, "utf8").split(/\r?\n/, 1)[0];
       if (first !== undefined && /^\d+$/.test(first)) return Number(first);
@@ -149,9 +168,41 @@ async function waitForTarget(port: number, base: string, timeoutMs: number): Pro
   throw new Error(`Chrome did not open a page target for ${base} within ${timeoutMs / 1000} s (${last})`);
 }
 
-/** Kills Chrome and every child it made; Windows needs `taskkill /T` for the renderer processes. */
+/** Resolves true once `child` has exited, false when `ms` pass first. */
+function exited(child: ChildProcess, ms: number): Promise<boolean> {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true);
+  return new Promise((ok) => {
+    const timer = setTimeout(() => ok(false), ms);
+    child.once("exit", () => {
+      clearTimeout(timer);
+      ok(true);
+    });
+  });
+}
+
+/** Asks the browser to shut down over its own DevTools socket, so it closes its helper processes itself. */
+async function closeBrowser(port: number, child: ChildProcess): Promise<boolean> {
+  try {
+    const version = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()) as { webSocketDebuggerUrl?: string };
+    if (version.webSocketDebuggerUrl === undefined) return false;
+    const browser = await connect(version.webSocketDebuggerUrl);
+    // The browser may drop the socket before it answers; the exit is what counts.
+    browser.call("Browser.close", {}, 5_000).catch(() => undefined);
+    const done = await exited(child, 5_000);
+    browser.close();
+    return done;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Kills Chrome and every child it made: Windows needs `taskkill /T` for the renderer processes, and
+ * elsewhere the browser leads its own process group (it is spawned detached), so the group is killed.
+ */
 function killTree(child: ChildProcess): void {
-  if (process.platform === "win32" && child.pid !== undefined) {
+  if (child.pid === undefined) return;
+  if (process.platform === "win32") {
     try {
       execFileSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" });
     } catch {
@@ -159,7 +210,11 @@ function killTree(child: ChildProcess): void {
     }
     return;
   }
-  child.kill("SIGKILL");
+  try {
+    process.kill(-child.pid, "SIGKILL");
+  } catch {
+    child.kill("SIGKILL");
+  }
 }
 
 /**
@@ -187,33 +242,43 @@ export async function pageDom(query: string, opts: { timeoutMs?: number } = {}):
   const url = `${base}?${query}&webgl=1`;
   const userData = mkdtempSync(join(tmpdir(), "ribcage-cdp-"));
   let cdp: Cdp | null = null;
-  const child = spawn(
-    browserPath,
-    [
-      "--headless=new",
-      "--disable-gpu",
-      "--use-angle=swiftshader",
-      "--enable-unsafe-swiftshader",
-      "--no-sandbox",
-      "--no-first-run",
-      "--no-default-browser-check",
-      "--remote-debugging-port=0",
-      "--remote-allow-origins=*",
-      `--user-data-dir=${userData}`,
-      url,
-    ],
-    { stdio: "ignore" },
-  );
+  let devtools: number | null = null;
+  let child: ChildProcess | null = null;
+  // A browser path that cannot be run fails this page, not the whole test file, and still cleans up.
+  let spawnError: Error | null = null;
   try {
-    const devtools = await waitForPort(userData, child, 20_000);
+    child = spawn(
+      browserPath,
+      [
+        "--headless=new",
+        "--disable-gpu",
+        "--use-angle=swiftshader",
+        "--enable-unsafe-swiftshader",
+        "--no-sandbox",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--remote-debugging-port=0",
+        `--user-data-dir=${userData}`,
+        url,
+      ],
+      { stdio: "ignore", detached: process.platform !== "win32" },
+    );
+    child.once("error", (e) => {
+      spawnError = e;
+    });
+    devtools = await waitForPort(userData, child, () => spawnError, 20_000);
     const target = await waitForTarget(devtools, base, 20_000);
     cdp = await connect(target.webSocketDebuggerUrl!);
     const end = Date.now() + timeoutMs;
     let last: PageState = { plain: "", text: "", hash: false, bad: false, errors: null };
     for (;;) {
-      const res = (await cdp.call("Runtime.evaluate", { expression: READ_STATE, returnByValue: true })) as { result?: { value?: PageState } };
+      // A page busy with its jump answers only when the jump is done, so the poll may use the whole deadline.
+      const res = (await cdp.call("Runtime.evaluate", { expression: READ_STATE, returnByValue: true }, Math.max(15_000, end - Date.now()))) as {
+        result?: { value?: PageState };
+      };
       last = res.result?.value ?? last;
-      if (last.hash || last.bad) break;
+      if (last.bad) throw new Error(`the page could not start: "${last.plain.slice(0, 300)}"`);
+      if (last.hash) break;
       if (Date.now() > end) {
         throw new Error(`the page did not print a hash or an error within ${timeoutMs / 1000} s; it still says "${last.plain.slice(0, 120)}"`);
       }
@@ -229,7 +294,7 @@ export async function pageDom(query: string, opts: { timeoutMs?: number } = {}):
     return dom.result?.value ?? "";
   } finally {
     cdp?.close();
-    killTree(child);
+    if (child !== null && (devtools === null || !(await closeBrowser(devtools, child)))) killTree(child);
     // Windows can still hold the profile for a moment after taskkill; the directory is throwaway either way.
     await new Promise((r) => setTimeout(r, 200));
     try {
