@@ -129,6 +129,11 @@ const nodesBox = $<HTMLInputElement>('nodes');
 const stressBox = $<HTMLInputElement>('stress');
 const followBox = $<HTMLInputElement>('follow');
 const resetViewBtn = $<HTMLButtonElement>('reset-view');
+const sceneSel = $<HTMLSelectElement>('scene');
+const sceneDescEl = $('scene-desc');
+const sceneNoteEl = $('scene-note');
+const spotLabel = $('spot-label');
+const partLabel = $('part-label');
 
 type Craft = LoadedCraft['craft'];
 
@@ -961,6 +966,82 @@ function syncButtons(): void {
   for (const [k, b] of collideBtns) b.classList.toggle('on', run?.kind === k);
   dropTankBtn.disabled = run === null || run.player !== null || !run.scenario.collide;
   for (const b of dropBtns) b.classList.toggle('on', run?.kind === 'drop' && Number(b.dataset.speed) === dropSpeed);
+  syncScene();
+}
+
+/** The visual layer scene last picked (`fx-plane` or `fx-pull`), or empty: the same run is also the plane or the hard pull. */
+let fxPick = '';
+
+/** The scene list's value for what is on the page now: assembling, a replay (none), or the running scene. */
+function sceneValue(): string {
+  if (builder.building) return 'assemble';
+  if (run === null || run.player !== null) return '';
+  switch (run.kind) {
+    case 'drop':
+      return `drop${dropSpeed}`;
+    case 'plane':
+    case 'pull':
+      // A scene picked from the visual layer group stays there while it runs.
+      return fxPick === `fx-${run.kind}` ? fxPick : run.kind;
+    default:
+      return run.kind;
+  }
+}
+
+/**
+ * Keeps the scene list, the line under it and the scene's own controls in step with the run (plan 011, phase 11.6):
+ * Breach and Drop a tank show only in a scene that uses them, the spot and part lists only for the drop and part
+ * scenes, and a short line says why a control is hidden or off.
+ */
+function syncScene(): void {
+  const value = sceneValue();
+  if (value !== '' && ![...sceneSel.options].some((o) => o.value === value)) {
+    const o = new Option(`Drop at ${dropSpeed} m/s`, value);
+    o.dataset.desc = `Drop the hopper to touch down at about ${dropSpeed} m/s.`;
+    sceneSel.querySelector('optgroup[label="Drop tests"]')?.append(o);
+  }
+  sceneSel.value = value;
+  sceneSel.dataset.picked = value; // test hook: what the list shows, in the DOM
+  const first = sceneSel.options[0];
+  if (first) first.textContent = run?.player ? 'Replaying a recording' : 'Pick a scene';
+  const chosen = sceneSel.selectedOptions[0];
+  sceneDescEl.textContent = value !== '' && chosen?.dataset.desc ? chosen.dataset.desc : run?.player ? `Replaying ${run.label}: a replay flies itself.` : 'Pick a scene and it starts.';
+  breachBtn.hidden = breachBtn.disabled;
+  dropTankBtn.hidden = dropTankBtn.disabled;
+  spotLabel.hidden = !value.startsWith('drop');
+  partLabel.hidden = value !== 'part';
+  const why: string[] = [];
+  if (breachBtn.hidden) why.push('Breach: the raft only.');
+  if (dropTankBtn.hidden) why.push('Drop a tank: the collision scenes only.');
+  if (pauseBtn.disabled) why.push('Pause and Step: start a scene first.');
+  else if (stepBtn.disabled) why.push(run && !run.playing ? 'Step: the replay has finished.' : 'Step: while paused.');
+  sceneNoteEl.textContent = why.join(' ');
+}
+
+/** The scene list was changed: close the panel if it was open, then press the matching old button so the scene starts as it always did. */
+function pickScene(value: string): void {
+  if (value === 'assemble') {
+    if (!builder.building) builder.open();
+    syncButtons();
+    return;
+  }
+  if (builder.isOpen) builder.close();
+  fxPick = value.startsWith('fx-') ? value : '';
+  const drop = /^drop(\d+)$/.exec(value);
+  if (drop) {
+    dropBtns.find((b) => b.dataset.speed === drop[1])?.click();
+  } else if (value === 'part') {
+    if (partSel.value === '') partSel.value = GALLERY_PARTS[0]!.type;
+    partSel.dispatchEvent(new Event('change'));
+  } else if (value === 'fx-plane' || value === 'fx-pull') {
+    fxBox.checked = true;
+    (value === 'fx-plane' ? planeBtn : pullBtn).click();
+  } else {
+    const kind = COLLIDE_KINDS.find((k) => k === value);
+    const button = kind ? collideBtns.get(kind) : document.getElementById(value);
+    if (button instanceof HTMLButtonElement) button.click();
+  }
+  syncScene();
 }
 
 const hex = (h: bigint): string => '0x' + h.toString(16).padStart(16, '0');
@@ -1163,7 +1244,12 @@ async function main(): Promise<void> {
   partSel.value = '';
 
   const params = new URLSearchParams(location.search);
-  const sceneParam = params.get('scene');
+  const sceneAsked = params.get('scene');
+  // The picker's own names too: `fx-plane` and `fx-pull` start that scene with the visual layer on, `drop5` drops at 5 m/s, `assemble` opens the panel.
+  const dropAsked = /^drop([1-9]\d*)$/.exec(sceneAsked ?? '');
+  if (dropAsked) dropSpeed = Number(dropAsked[1]);
+  const sceneParam = sceneAsked === 'fx-plane' ? 'plane' : sceneAsked === 'fx-pull' ? 'pull' : dropAsked ? 'drop' : sceneAsked;
+  if (sceneAsked === 'fx-plane' || sceneAsked === 'fx-pull') fxPick = sceneAsked;
   const kind: ScenarioKind =
     sceneParam === 'hop' || sceneParam === 'drop' || sceneParam === 'part' || sceneParam === 'rocket' || sceneParam === 'rover' || sceneParam === 'mud' || sceneParam === 'raft' || sceneParam === 'plane' || sceneParam === 'circuit' || sceneParam === 'pull' ? sceneParam : COLLIDE_KINDS.find((k) => k === sceneParam) ?? 'fly';
   const rocketRes = await fetch('./tall-rocket.craft.json');
@@ -1183,6 +1269,7 @@ async function main(): Promise<void> {
   if (params.get('view') === 'state') stateBox.checked = true;
   if (params.get('arrows') === '1') arrowsBox.checked = true;
   if (params.get('fx') === '0') fxBox.checked = false;
+  else if (sceneAsked === 'fx-plane' || sceneAsked === 'fx-pull') fxBox.checked = true;
   if (params.get('fxdebug') === '1') fxDebugBox.checked = true;
   if (params.get('contacts') === '1') contactsBox.checked = true;
   syncLegend();
@@ -1289,7 +1376,12 @@ async function main(): Promise<void> {
     if (run) drawRun(run);
   });
   resetViewBtn.addEventListener('click', resetView);
-  $('build').addEventListener('click', () => (builder.isOpen ? builder.close() : builder.open()));
+  $('build').addEventListener('click', () => {
+    if (builder.isOpen) builder.close();
+    else builder.open();
+    syncButtons();
+  });
+  sceneSel.addEventListener('change', () => pickScene(sceneSel.value));
   window.addEventListener('resize', () => stage.resize());
   window.addEventListener('keydown', (e) => {
     if (e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement) return;
@@ -1315,9 +1407,10 @@ async function main(): Promise<void> {
   const buildParam = params.get('build');
   // Test hook: where a free port's marker is on the page, so a headless browser can click it.
   (window as unknown as { __ribcage: unknown }).__ribcage = { markerScreenPosition: (name: string) => builder.markerAt(name) };
-  if (buildParam !== null) {
+  if (buildParam !== null || sceneAsked === 'assemble') {
     builder.open();
     if (buildParam === 'hopper') void builder.demo();
+    syncButtons();
   } else if (params.get('replay') === 'sample') await replaySample(steps === null ? -1 : Math.max(0, Number(steps) | 0));
   else {
     const until = steps !== null ? Math.max(0, Number(steps) | 0) : kind === 'hop' ? HOP_STEPS : kind === 'part' ? 0 : kind === 'circuit' ? CIRCUIT_STEPS : kind === 'pull' ? PULL_STEPS : kind === 'mud' ? MUD_STEPS : kind in COLLIDE_RUN ? COLLIDE_RUN[kind as CollideKind] : -1;

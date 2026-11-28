@@ -71,8 +71,6 @@ const HASH_TESTS = [
  * 1024 waits for 11.7), C5 per 11.4 (editor, terrain, craft) and 11.8 (the rest).
  */
 const EXPECTED_FAIL: Record<string, string> = {};
-EXPECTED_FAIL["C3 craft 1024"] = "the toolbar is cut to a picker and three menus in 11.7";
-EXPECTED_FAIL["C3 craft 390"] = "the toolbar is cut to a picker and three menus in 11.7";
 EXPECTED_FAIL["C3 separation 390"] = "the fixed 960 px picture scales to the window in 11.8";
 EXPECTED_FAIL["C5c threads"] = "plan and phase numbers leave the heading in 11.8";
 EXPECTED_FAIL["C5c effects"] = "plan and phase numbers leave the heading in 11.8";
@@ -351,6 +349,87 @@ describe("C4 hashes unchanged", () => {
       assert.equal(changed, "", `${file} was edited since ${BASELINE_COMMIT}; a hash test may not be edited to fit a page change`);
     }, { skip: false });
   }
+});
+
+/** Opens a page in its own tab, runs `body` with a function that evaluates an expression in the page, and closes the tab. */
+async function inPage(path: string, width: number, body: (js: <T>(expr: string) => Promise<T>) => Promise<void>): Promise<void> {
+  const c = cdp!;
+  const { targetId } = await c.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
+  const { sessionId } = await c.send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
+  try {
+    await c.send("Page.enable", {}, sessionId);
+    await c.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false }, sessionId);
+    await c.send("Page.navigate", { url: base + path }, sessionId);
+    const js = async <T>(expr: string): Promise<T> => {
+      const out = await c.send<{ result: { value: T }; exceptionDetails?: { text: string } }>("Runtime.evaluate", { expression: expr, returnByValue: true }, sessionId);
+      if (out.exceptionDetails) throw new Error(out.exceptionDetails.text);
+      return out.result.value;
+    };
+    await body(js);
+  } finally {
+    await c.send("Target.closeTarget", { targetId }).catch(() => {});
+  }
+}
+
+/** Waits (in the page) until `cond` is true; throws with `what` after `ms`. */
+async function until(js: <T>(expr: string) => Promise<T>, what: string, cond: string, ms = 40_000): Promise<void> {
+  await waitFor(what, async () => ((await js<boolean>(`!!(${cond})`)) ? true : undefined), ms);
+}
+
+describe("C4b the craft scene picker", () => {
+  // What the page shows for the controls that belong to some scenes only.
+  const SHOWN = `(() => {
+    const vis = (id) => { const e = document.getElementById(id); return !!e && !e.hidden && getComputedStyle(e).display !== "none"; };
+    return { breach: vis("breach"), tank: vis("drop-tank"), note: document.getElementById("scene-note").textContent, desc: document.getElementById("scene-desc").textContent,
+      picked: document.getElementById("scene").dataset.picked, plain: document.getElementById("plain").textContent };
+  })()`;
+  type Shown = { breach: boolean; tank: boolean; note: string; desc: string; picked: string; plain: string };
+  const PICK = (v: string): string => `(() => { const s = document.getElementById("scene"); s.value = ${JSON.stringify(v)}; s.dispatchEvent(new Event("change")); return s.value; })()`;
+
+  check("C4b the list offers every scene, grouped, with one line under it", async () => {
+    await inPage("/web/craft.html", 1024, async (js) => {
+      await until(js, "the scene list", `document.getElementById("scene")`);
+      const groups = await js<string[]>(`[...document.querySelectorAll("#scene optgroup")].map((g) => g.label)`);
+      for (const g of ["Fly yourself", "Scripted flights", "Collisions", "Water", "Visual layer", "Assemble"]) assert.ok(groups.includes(g), `no group "${g}" in the scene list (has ${groups.join(", ")})`);
+      const values = await js<string[]>(`[...document.querySelectorAll("#scene option")].map((o) => o.value)`);
+      for (const v of ["fly", "rocket", "rover", "mud", "plane", "hop", "circuit", "pull", "collide", "headon", "dock", "stack", "raft", "fx-plane", "fx-pull", "assemble"]) assert.ok(values.includes(v), `no scene "${v}" in the list`);
+      const empty = await js<string[]>(`[...document.querySelectorAll("#scene option")].filter((o) => o.value && !o.dataset.desc).map((o) => o.value)`);
+      assert.deepEqual(empty, [], "scenes without a one-line description");
+    });
+  });
+
+  check("C4b choosing a scene starts it, and Breach / Drop a tank show only where they are used", async () => {
+    await inPage("/web/craft.html?webgl=1", 1024, async (js) => {
+      await until(js, "the page to be ready", `document.getElementById("scene") && !/loading/.test(document.getElementById("plain").textContent)`);
+      for (const [scene, breach, tank] of [["raft", true, false], ["collide", false, true], ["plane", false, false]] as const) {
+        await js(PICK(scene));
+        await until(js, `${scene} to start`, `document.getElementById("scene").dataset.picked === ${JSON.stringify(scene)} && !/loading|could not start/.test(document.getElementById("plain").textContent)`);
+        const s = await js<Shown>(SHOWN);
+        assert.equal(s.breach, breach, `${scene}: Breach shown = ${s.breach}`);
+        assert.equal(s.tank, tank, `${scene}: Drop a tank shown = ${s.tank}`);
+        assert.notEqual(s.desc, "", `${scene}: no line under the list`);
+        if (!breach) assert.match(s.note, /Breach/, `${scene}: no reason for the hidden Breach (note "${s.note}")`);
+        if (!tank) assert.match(s.note, /Drop a tank/, `${scene}: no reason for the hidden Drop a tank (note "${s.note}")`);
+      }
+    });
+  });
+
+  check("C4b the address picks a scene on load and the list follows", async () => {
+    await inPage("/web/craft.html?scene=raft&webgl=1", 1024, async (js) => {
+      await until(js, "the raft to start", `document.getElementById("scene") && document.getElementById("scene").dataset.picked === "raft" && !/loading/.test(document.getElementById("plain").textContent)`);
+      const s = await js<Shown>(SHOWN);
+      assert.equal(s.picked, "raft");
+      assert.ok(s.breach, "Breach should show on the raft");
+    });
+  });
+
+  check("C4b the assembly panel opens from the list and the list shows it", async () => {
+    await inPage("/web/craft.html?webgl=1", 1024, async (js) => {
+      await until(js, "the page to be ready", `document.getElementById("scene") && !/loading/.test(document.getElementById("plain").textContent)`);
+      await js(PICK("assemble"));
+      await until(js, "the list to say assemble", `document.getElementById("scene").dataset.picked === "assemble"`);
+    });
+  });
 });
 
 describe("C5 titles", () => {

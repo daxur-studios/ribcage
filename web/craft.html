@@ -17,6 +17,12 @@
 </script>
 <style>
   button.on { border-color:var(--accent); }
+  /* The scene list (plan 011, phase 11.6): one list, a line on what it is, and a line on controls that are not shown. */
+  .scene-block { display:flex; flex-direction:column; gap:2px; min-width:0; }
+  .scene-block [hidden], #scene-legacy[hidden] { display:none !important; }
+  #scene { max-width:100%; }
+  #scene-desc { color:var(--fg); }
+  #scene-note { color:var(--dim); font-size:12px; min-height:1.2em; }
   #readout { position:absolute; left:12px; top:10px; pointer-events:none; white-space:pre; background:#0e1116b3; padding:6px 10px; border-radius:4px; }
   #readout .dim { color:var(--dim); }
   #readout .warn { color:#ff9a3c; }
@@ -50,35 +56,74 @@
   <p>Fly a craft, watch it land, float or break up, or put one together part by part.</p>
 </header>
 <div id="bar">
-  <div class="group"><span>Fly</span>
-    <button id="fly" title="The hopper on the pad: fly it with the throttle keys">Hopper</button>
-    <button id="rocket" title="The tall rocket on its clamp: thrust, a knock at 20 s, engine cut">Tall rocket</button>
-    <button id="rover" title="The test rover driving over a flat field">Test rover</button>
-    <button id="mud" title="The rover drives a straight line over mud and leaves ruts (38 s)">Rover on mud</button>
-    <button id="raft" title="The raft afloat in the reference sea, riding the waves">Raft</button>
-    <button id="breach" title="Hole one of the raft's tanks: it floods and the raft goes down by that corner" disabled>Breach</button>
-    <button id="plane" title="The reference plane in the air at 70 m/s: fly it with the keys">Plane</button>
-    <button id="circuit" title="The plane flies the scripted circuit: four 90 degree turns (100 s)">Circuit</button>
-    <button id="pull" title="The plane at 180 m/s in a hard pull: the wing comes off (10 s)">Hard pull</button>
-    <label title="Rigid segments that rest go to sleep. Changing it mid-run is recorded (CMD_SET_SLEEPING)"><input type="checkbox" id="sleep" checked> sleeping</label>
-    <button id="c-collide" title="The hopper lands on the rover and crumples onto it (5 s)">Hopper on rover</button>
-    <button id="c-headon" title="Two rovers drive at each other and crush their fronts (5 s)">Head-on rovers</button>
-    <button id="c-dock" title="Two tanks dock end to end, then settle (4 s)">Docking</button>
-    <button id="c-stack" title="A tank on the rock: drop more on it and they stack (D, or point and press Drop a tank)">Tank stack</button>
-    <button id="drop-tank" title="Spawn a tank over whatever is under the cursor (key D)" disabled>Drop a tank</button>
-    <button id="hop" title="The scripted hop: lift off, drift 7 m, cut the engine, hard landing (22 s)">Scripted hop</button>
+  <div class="scene-block">
+    <div class="group"><label for="scene">Scene</label>
+      <select id="scene" title="Pick a scene: it starts at once. The same name works in the address, as craft.html?scene=name">
+        <option value="" disabled hidden>Pick a scene</option>
+        <optgroup label="Fly yourself">
+          <option value="fly" data-desc="The hopper on the pad: fly it with the throttle keys.">Hopper</option>
+          <option value="rocket" data-desc="The tall rocket on its clamp: thrust, a knock at 20 s, engine cut.">Tall rocket</option>
+          <option value="rover" data-desc="The test rover driving over a flat field.">Test rover</option>
+          <option value="mud" data-desc="The rover drives a straight line over mud and leaves ruts (38 s).">Rover on mud</option>
+          <option value="plane" data-desc="The reference plane in the air at 70 m/s: fly it with the keys.">Plane</option>
+        </optgroup>
+        <optgroup label="Scripted flights">
+          <option value="hop" data-desc="The scripted hop: lift off, drift 7 m, cut the engine, hard landing (22 s).">Scripted hop</option>
+          <option value="circuit" data-desc="The plane flies the scripted circuit: four 90 degree turns (100 s).">Circuit</option>
+          <option value="pull" data-desc="The plane at 180 m/s in a hard pull: the wing comes off (10 s).">Hard pull</option>
+        </optgroup>
+        <optgroup label="Collisions">
+          <option value="collide" data-desc="The hopper lands on the rover and crumples onto it (5 s).">Hopper on rover</option>
+          <option value="headon" data-desc="Two rovers drive at each other and crush their fronts (5 s).">Head-on rovers</option>
+          <option value="dock" data-desc="Two tanks dock end to end, then settle (4 s).">Docking</option>
+          <option value="stack" data-desc="A tank on the rock: drop more on it and they stack (key D, or point and press Drop a tank).">Tank stack</option>
+        </optgroup>
+        <optgroup label="Water">
+          <option value="raft" data-desc="The raft afloat in the reference sea, riding the waves. Breach holes one of its tanks.">Raft</option>
+        </optgroup>
+        <optgroup label="Visual layer">
+          <option value="fx-plane" data-desc="Fly the plane with the visual layer on: tearing seams, gap sparks, debris, splashes and dust.">Plane with effects</option>
+          <option value="fx-pull" data-desc="The hard pull with the visual layer on: the wing tears off in sparks and flying debris (10 s).">Hard pull with effects</option>
+        </optgroup>
+        <optgroup label="Drop tests">
+          <option value="drop3" data-desc="Drop the hopper to touch down at about 3 m/s.">Drop at 3 m/s</option>
+          <option value="drop5" data-desc="Drop the hopper to touch down at about 5 m/s.">Drop at 5 m/s</option>
+          <option value="drop7" data-desc="Drop the hopper to touch down at about 7 m/s.">Drop at 7 m/s</option>
+        </optgroup>
+        <optgroup label="Single parts">
+          <option value="part" data-desc="One default part on its own on the pad. Pick which part next to the list.">One part on the pad</option>
+        </optgroup>
+        <optgroup label="Assemble">
+          <option value="assemble" data-desc="Open the assembly panel and put parts together one at a time.">Assemble a craft…</option>
+        </optgroup>
+      </select>
+      <label id="spot-label" for="spot">falls at <select id="spot" title="Where on the field it falls"></select></label>
+      <label id="part-label" for="part">part <select id="part" title="One default part on its own on the pad"></select></label>
+      <button id="breach" hidden title="Hole one of the raft's tanks: it floods and the raft goes down by that corner">Breach</button>
+      <button id="drop-tank" hidden title="Spawn a tank over whatever is under the cursor (key D)">Drop a tank</button>
+    </div>
+    <div id="scene-desc"></div>
+    <div id="scene-note"></div>
   </div>
-  <div class="group"><span>Drop</span>
-    <button class="drop" data-speed="3" title="Drop the hopper to touch down at about 3 m/s">3 m/s</button>
-    <button class="drop" data-speed="5" title="Drop the hopper to touch down at about 5 m/s">5 m/s</button>
-    <button class="drop" data-speed="7" title="Drop the hopper to touch down at about 7 m/s">7 m/s</button>
-    <select id="spot" title="Where on the field it falls"></select>
-  </div>
-  <div class="group"><span>Parts</span>
-    <select id="part" title="One default part on its own on the pad"></select>
-  </div>
-  <div class="group"><span>Build</span>
-    <button id="build" title="Open the assembly panel: put parts together one at a time">Assemble…</button>
+  <!-- The old scene buttons stay in the page, out of sight: the scene list clicks them, so each still starts its scene exactly as before. -->
+  <div id="scene-legacy" hidden>
+    <button id="fly">Hopper</button>
+    <button id="rocket">Tall rocket</button>
+    <button id="rover">Test rover</button>
+    <button id="mud">Rover on mud</button>
+    <button id="raft">Raft</button>
+    <button id="plane">Plane</button>
+    <button id="circuit">Circuit</button>
+    <button id="pull">Hard pull</button>
+    <button id="c-collide">Hopper on rover</button>
+    <button id="c-headon">Head-on rovers</button>
+    <button id="c-dock">Docking</button>
+    <button id="c-stack">Tank stack</button>
+    <button id="hop">Scripted hop</button>
+    <button class="drop" data-speed="3">3 m/s</button>
+    <button class="drop" data-speed="5">5 m/s</button>
+    <button class="drop" data-speed="7">7 m/s</button>
+    <button id="build">Assemble…</button>
   </div>
   <div class="group"><span>Throttle</span>
     <button id="t-down" title="↓ or s">−</button>
@@ -97,6 +142,7 @@
       <option value="0.1">0.1×</option>
     </select>
     <label title="Slows to 0.1× on the way down near the ground and for 2/3 s after the first touch (the pace only: the steps are the same)"><input type="checkbox" id="slow" checked> slow-mo at touchdown</label>
+    <label title="Rigid segments that rest go to sleep. Changing it mid-run is recorded (CMD_SET_SLEEPING)"><input type="checkbox" id="sleep" checked> sleeping</label>
   </div>
   <div class="group"><span>Recording</span>
     <button id="save" disabled title="Download the last flight as a file: its commands and hash checkpoints">Save</button>
