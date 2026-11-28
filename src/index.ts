@@ -25,7 +25,7 @@ export { engine, type EngineParams } from './parts/engine.ts';
 export { leg, type LegParams } from './parts/leg.ts';
 export { wheel, type WheelParams } from './parts/wheel.ts';
 export { rover, compileRover, driveRover, type RoverParams, type Rover } from './parts/rover.ts';
-export { assemble, AssemblyError, WELD_TOLERANCE, type Assembly, type AssemblyPart, type AssemblyJoin, type Craft } from './parts/assemble.ts';
+export { assemble, compileCraft, AssemblyError, WELD_TOLERANCE, type CompileCraftOptions, type Assembly, type AssemblyPart, type AssemblyJoin, type Craft } from './parts/assemble.ts';
 export {
   parseCraft,
   saveCraft,

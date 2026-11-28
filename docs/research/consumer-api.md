@@ -11,7 +11,7 @@ What a game (or any host) may import from the package entry, `src/index.ts`. Any
 | Time and gravity | `STEP_SECONDS` (1/60), `GRAVITY` | The fixed step; never use frame time |
 | Record and replay | `Recorder`, `Player`, `ListRecorder`, `ListPlayer`, `encodeRecording`, `decodeRecording`, `replayRecording` | Same bytes replay to the same hash |
 | Parts | `wing`, `tank`, `truss`, `pod`, `engine`, `leg`, `wheel`, `rover` with their `*Params` types, `MATERIALS`, `MaterialId` | Parametric generators; each returns a part (nodes, beams, panels, segments, mount rings) or refuses with numbers |
-| Assembly and craft file | `assemble`, `AssemblyError`, `parseCraft`, `saveCraft`, `loadCraft`, `buildAssembly`, `CraftFileError`, types | Weld parts into a craft; save and load the JSON craft file |
+| Assembly and craft file | `assemble`, `compileCraft` (craft to commands), `AssemblyError`, `parseCraft`, `saveCraft`, `loadCraft`, `buildAssembly`, `CraftFileError`, types | Weld parts into a craft; save and load the JSON craft file |
 | Drawing helpers | `placeBeam`, `newPlacement`, `rotateBy`, `lerpPositions`, `pickNode`, `terrainTriangles` | Plain-number geometry for any renderer |
 | Workers | `SimClient`, `SimOptions`, `SimStats`, `PoolFailure` | Run the simulation on a worker with an optional pool |
 

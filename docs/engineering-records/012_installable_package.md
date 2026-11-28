@@ -43,3 +43,7 @@ Entries start with the plan's phases (12.0 onward). The phases and checks P1 to 
 ## 2026-11-27 (12.3, tag)
 
 - **[verified]** Local annotated tag `v0.1.0` (not pushed). A clean checkout of the tag in a temporary worktree installed with the frozen lockfile, ran `pnpm build:package` and `npm pack`, and the tarball smoke test passed there. Plan 012 is complete; checks P1 to P3 hold.
+
+## 2026-11-28 (0.1.1, compileCraft)
+
+- **[finding]** A consuming game's first page needs to turn a craft into commands, and 0.1.0 did not export `compileCraft`. Added it (with `CompileCraftOptions`) to the entry and the API page; version 0.1.1. Tests of the entry and the tarball pass. Not tagged yet.

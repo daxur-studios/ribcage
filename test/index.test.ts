@@ -16,7 +16,7 @@ test("the entry exports what a host needs", () => {
   for (const name of [
     "Core", "World", "CommandBatch", "Recorder", "Player", "decodeRecording", "replayRecording",
     "MATERIALS", "wing", "tank", "truss", "pod", "engine", "leg", "wheel", "rover", "assemble",
-    "AssemblyError", "loadCraft", "parseCraft", "saveCraft", "placeBeam", "newPlacement",
+    "AssemblyError", "loadCraft", "compileCraft", "parseCraft", "saveCraft", "placeBeam", "newPlacement",
     "lerpPositions", "terrainTriangles", "SimClient", "PoolFailure", "STEP_SECONDS",
   ]) {
     assert.notEqual((ribcage as Record<string, unknown>)[name], undefined, `${name} is exported`);
