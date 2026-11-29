@@ -288,7 +288,7 @@ macro_rules! island_fields {
             body_world, body_centre, body_rot, body_vel, body_omega, body_mass, body_inv_mass,
             body_inertia, body_inv_inertia, body_force, body_torque, body_pred_centre,
             body_pred_rot, spin_form, max_angular_speed, joint_world, joint_ends, joint_spec,
-            joint_angle, joint_torque, joint_peak, joint_moved, joint_broke, contact_impulse, craft_a, craft_b,
+            joint_angle, joint_torque, joint_peak, joint_moved, joint_broke, contact_impulse, damp_dv, mean_lambda, craft_a, craft_b,
             craft_radius, craft_normal, craft_mu, craft_recovery, node_piece, body_piece, piece_rate,
             piece_anchored
         )
@@ -302,7 +302,7 @@ macro_rules! reply_fields {
         $m!(
             pos, vel, rest, beam_flags, last_lambda, contact_jn, beam_contact_jn, body_centre,
             body_rot, body_vel, body_omega, body_pred_centre, body_pred_rot, joint_angle,
-            joint_torque, joint_peak, joint_moved, joint_broke, contact_impulse
+            joint_torque, joint_peak, joint_moved, joint_broke, contact_impulse, damp_dv, mean_lambda
         )
     };
 }
@@ -450,6 +450,8 @@ fn reply_fits(isl: &Island) -> bool {
     let (n, b, bodies, joints) = (isl.node_world.len(), isl.beam_world.len(), isl.body_world.len(), isl.joint_world.len());
     [isl.pos.len(), isl.vel.len()].iter().all(|&l| l == n)
         && (isl.contact_impulse.is_empty() || isl.contact_impulse.len() == n)
+        && (isl.damp_dv.is_empty() || isl.damp_dv.len() == n)
+        && (isl.mean_lambda.is_empty() || isl.mean_lambda.len() == b)
         && [isl.rest.len(), isl.beam_flags.len(), isl.last_lambda.len()].iter().all(|&l| l == b)
         && isl.contact_jn.len() == isl.contact_node.len()
         && isl.beam_contact_jn.len() == isl.beam_contact.len()

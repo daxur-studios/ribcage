@@ -97,6 +97,10 @@ pub fn prepare_island(isl: &mut Island, shared: &Shared) {
     if shared.estimate {
         // Asks the solver to read off each node's contact impulse (output only).
         isl.contact_impulse = vec![Vec3::ZERO; isl.node_world.len()];
+        // And the damping pass's velocity change (phase 13.6b), the estimate's reference reads it.
+        isl.damp_dv = vec![Vec3::ZERO; isl.node_world.len()];
+        // And each beam's step-mean spring force (13.6b), the reference's other half.
+        isl.mean_lambda = vec![0.0; isl.beam_world.len()];
     }
 }
 

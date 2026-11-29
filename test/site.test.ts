@@ -28,7 +28,7 @@ import { browserPath, stopBrowser } from "./browser-page.ts";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const DIST = join(ROOT, "dist");
 const SHOTS = join(ROOT, "artifacts", "ui");
-const BASELINE_COMMIT = "9879ab6";
+const BASELINE_COMMIT = "5e0246f";
 
 /** The pages, as served. */
 const PAGES: { name: string; path: string }[] = [

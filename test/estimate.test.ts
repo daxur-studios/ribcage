@@ -6,9 +6,16 @@
  *
  * What is compared, per seam and per step: the estimate's worst beam load ratio (|T| / F_yield)
  * against the measured worst ratio of the same beams. The estimate is a step average and includes
- * the dampers and any joint; the measurement is the last substep's spring force alone, so single
- * steps differ under impact. The bounds are on steps where the seam carries at least a tenth of
- * its run's peak (below that, both are noise around zero).
+ * the dampers and any joint; the measurement is the spring force alone, so single steps differ
+ * under impact. The bounds are on steps where the seam carries at least a tenth of its run's peak
+ * (below that, both are noise around zero).
+ *
+ * Plan 013 (13.6b): the measurement is each beam's spring force averaged over the step's substeps
+ * (was the last substep's), plus its share of the structural damping pass's transfer, so it is a
+ * step average like the estimate. The 7 m/s drop's median went from 0.709 to 0.966 with it: break
+ * groups release a leg whole in one step, and the last substep of that step rings far above the
+ * step's mean (0.79 against an estimate of 0.28 on the pod seam). The damping share is small (at
+ * most 0.024 of yield per beam in that drop).
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -233,12 +240,19 @@ function cutRover(batch: CommandBatch, split: boolean) {
  * The rover's script: settle, a 4 kN push up on the front +z wheel's hub (called the rock; it is past the
  * 2.26 kN that tips the rover about the opposite wheel, so it flips it: real physics, checked in
  * rover.test.ts), drive, stop.
+ *
+ * Plan 013 (13.6b): the held push throws the rover about 4 m up, and since 13.3 it lands at step 333,
+ * inside the old drive window (300 to 540): the "driven" peak was that one landing step (estimate
+ * 0.239 against 0.358 measured), an impact, not the drive. The drive now starts once the rover has
+ * come to rest (it lies still from about step 420) and lasts 2 s, so the windows check driving and
+ * braking again. (A 3 or 4 s drive leaves a stopping median of 0.81 or 0.78: by then the rover is
+ * settling, the locked-in-stress limit the hopper's rest shows; ER 013.)
  */
 const ROCK_FROM = 120;
 const ROCK_TO = 300;
-const DRIVE_FROM = 300;
-const DRIVE_TO = 540;
-const ROVER_STEPS = 720;
+const DRIVE_FROM = 450;
+const DRIVE_TO = 570;
+const ROVER_STEPS = 750;
 function roverScript(r: ReturnType<typeof rover>) {
   const hub = r.wheels[0]!.hinge.slice(3, 5);
   return (b: CommandBatch, s: number) => {

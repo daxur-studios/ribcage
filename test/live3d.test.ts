@@ -86,7 +86,7 @@ for (const kind of ["knock", "removeColumn", "overload"] as ActionKind[]) {
   });
 }
 
-for (const kind of ["knock", "removeColumn"] as ActionKind[]) {
+for (const kind of ["knock"] as ActionKind[]) {
   test(`live bridge ${kind}: the truck crosses as usual, the action is the headless one at its start`, () => {
     const layout = buildBridge3(new CommandBatch());
     for (let step = 0; step < 420; step++) {
@@ -106,9 +106,10 @@ for (const kind of ["knock", "removeColumn"] as ActionKind[]) {
   });
 }
 
-test("live bridge overload: the light truck until the press, then the heavy one as the headless action", () => {
+for (const kind of ["overload", "removeColumn"] as ActionKind[]) {
+test(`live bridge ${kind}: the light truck until the press, then the heavy one as the headless action`, () => {
   const layout = buildBridge3(new CommandBatch());
-  const armed: ArmedAction = { kind: "overload", start: 200 };
+  const armed: ArmedAction = { kind, start: 200 };
   for (let step = 0; step < 200; step++) {
     assert.equal(
       bytesOf((b) => liveBridgeCommands(b, layout, armed, step, STANDARD_TRUCK)),
@@ -119,11 +120,12 @@ test("live bridge overload: the light truck until the press, then the heavy one 
   for (let step = 200; step < 500; step++) {
     assert.equal(
       bytesOf((b) => liveBridgeCommands(b, layout, armed, step, STANDARD_TRUCK)),
-      bytesOf((b) => bridgeAction(b, layout, "overload", step - 200 + ACTION_START_STEP, STANDARD_TRUCK)),
+      bytesOf((b) => bridgeAction(b, layout, kind, step - 200 + ACTION_START_STEP, STANDARD_TRUCK)),
       `after, step ${step}`,
     );
   }
 });
+}
 
 for (const [scene, node] of [["tower", 24], ["bridge", 8]] as const) {
   test(`an aimed knock on the ${scene}'s node ${node} is deterministic and brings beams down`, async () => {

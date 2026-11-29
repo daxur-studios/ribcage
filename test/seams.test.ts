@@ -141,7 +141,7 @@ test("the plane's hard pull: the wing's root seam opens when its last beam break
         if (allBroken && openAt[seam.index] === undefined) openAt[seam.index] = s;
       }
     }
-    assert.deepEqual(tracker.dump(), [{ seam: 12, open_step: 254 }], "the snapped wing's root seam, at the step it came off");
+    assert.deepEqual(tracker.dump(), [{ seam: 7, open_step: 252 }], "the snapped wing's root seam, at the step it came off");
     // Since the break groups (13.5b) a seam that loses half its beams lets go whole, and in this pull no
     // other seam loses any, so no seam is left partly broken (before, seam 3 opened with others partly cut).
     assert.ok([...tracker.broken].every((n, k) => n === 0 || tracker.isOpen(k)), "only the open seam lost beams");

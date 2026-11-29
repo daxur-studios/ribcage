@@ -160,7 +160,7 @@ export function trimFromDegrees(t: { alpha: number; elevator: number; throttle: 
  * a small rudder trim (no aileron trim to speak of). The reference model's trim (`planeTrim`)
  * holds the rigid plane.
  */
-export const LIVE_TRIM_DEGREES = { alpha: 5.9373, elevator: -3.8834, throttle: 0.24206, aileron: 0.0039, rudder: -0.7678 } as const;
+export const LIVE_TRIM_DEGREES = { alpha: 5.9517, elevator: -3.7779, throttle: 0.24189, aileron: -0.0009, rudder: 0.0242 } as const;
 
 /** The control strips of a craft, with the sign each takes: ailerons by side, elevators and the rudder by the measured sense. */
 export function controlStrips(craft: Part): ControlStrip[] {
