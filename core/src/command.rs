@@ -200,6 +200,12 @@ pub const CMD_ADD_BREAK_GROUP: u32 = 37;
 /// number is not a whole number, a beam is not a live unbroken slot or is already in a group, or
 /// a beam is listed twice. Result: 1.
 pub const CMD_ADD_GROUP_BEAMS: u32 = 38;
+/// Locks or unlocks a joint (ABI 27, plan 014, phase 14.1; see [`crate::joint`]): `a` = joint,
+/// `b` = 1 lock, 0 unlock (anything else rejects the record), `f[0]` = the break torque in
+/// newton-metres, above zero (infinity never breaks; ignored on unlock). A lock holds the angle
+/// the joint has now. Rejected, and nothing changed, for an unknown joint, a break torque not
+/// above zero, or a joint whose nodes are not live. Result: 1.
+pub const CMD_SET_JOINT_LOCK: u32 = 39;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -390,6 +396,16 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
         }
         CMD_SET_JOINT_TARGET => {
             if w.set_joint_target(c.a, c.b, c.f[0], c.f[1], c.f[2]) {
+                1
+            } else {
+                REJECTED
+            }
+        }
+        CMD_SET_JOINT_LOCK => {
+            if c.b > 1 {
+                return REJECTED;
+            }
+            if w.set_joint_lock(c.a, c.b == 1, c.f[0]) {
                 1
             } else {
                 REJECTED

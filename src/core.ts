@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 26;
+export const ABI_VERSION = 27;
 
 /** A host pointer inside the core (an integer to JavaScript). */
 export type HostPtr = number;
@@ -258,6 +258,11 @@ export const EVENT_COMPARTMENT_BREACHED = 8;
  * step before. `index` is the lower vessel id; `value` the higher. One per vessel pair, ascending.
  */
 export const EVENT_CONTACT_BEGAN = 9;
+/**
+ * A joint's lock reached its break torque and let go (ABI 27): `index` is the joint, `value` its
+ * break torque in newton-metres. After the island's beam events, ascending joint.
+ */
+export const EVENT_JOINT_BROKEN = 10;
 /** No vessel: a dead node slot, a node added since the last check (`vessel::NO_VESSEL`). */
 export const NO_VESSEL = 0xffff_ffff;
 /** Wake reasons (`sleep::WAKE_*`). */

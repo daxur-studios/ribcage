@@ -181,6 +181,14 @@ pub struct World {
     pub joint_angle: Vec<Real>,
     pub joint_torque: Vec<Real>,
     pub joint_peak: Vec<Real>,
+    /// Joint locks (phase 14.1): locked, the angle held, the break torque (N·m), and whether the
+    /// lock broke (cleared by the next lock).
+    pub joint_locked: Vec<bool>,
+    pub joint_lock_angle: Vec<Real>,
+    pub joint_lock_break: Vec<Real>,
+    pub joint_broken: Vec<bool>,
+    /// A lock command ran: the lock fields join the hash from then on (older hashes unchanged).
+    pub joint_locks_used: bool,
     /// Per segment: a moving joint touched it in the last step (phase 5.8 reads it). Sized and
     /// cleared at the start of every step once a joint exists; empty before.
     pub seg_triggered: Vec<bool>,
@@ -298,6 +306,11 @@ impl Default for World {
             joint_angle: Vec::new(),
             joint_torque: Vec::new(),
             joint_peak: Vec::new(),
+            joint_locked: Vec::new(),
+            joint_lock_angle: Vec::new(),
+            joint_lock_break: Vec::new(),
+            joint_broken: Vec::new(),
+            joint_locks_used: false,
             seg_triggered: Vec::new(),
             est: crate::estimate::Estimate::default(),
             sleep: crate::sleep::Sleep::default(),

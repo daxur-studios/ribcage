@@ -41,6 +41,12 @@ pub const EVENT_COMPARTMENT_BREACHED: u32 = 8;
 /// order, after any wake events of the craft contact wake and before the island events.
 pub const EVENT_CONTACT_BEGAN: u32 = 9;
 
+/// A joint's lock reached its break torque and let go (ABI 27, plan 014, phase 14.1; see
+/// [`crate::joint`]). `index` is the joint; `value` is its break torque in newton-metres. One per
+/// broken lock, after its island's beam events, in ascending joint order. The joint is free from
+/// the end of that step.
+pub const EVENT_JOINT_BROKEN: u32 = 10;
+
 /// One event. `index` is a world index (a beam for yield and break, a node for freeze), never a
 /// packed one.
 /// `step` is the world's step count after the step that produced the event. `value` is the

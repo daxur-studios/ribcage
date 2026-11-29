@@ -174,6 +174,9 @@ impl Wire for JointSpec {
         for v in [self.min, self.max, self.target, self.rate, self.cap, self.zero] {
             v.put(o);
         }
+        self.locked.put(o);
+        self.lock_angle.put(o);
+        self.lock_break.put(o);
     }
     fn get(i: &mut In) -> Result<JointSpec, WireError> {
         Ok(JointSpec {
@@ -184,6 +187,9 @@ impl Wire for JointSpec {
             rate: Real::get(i)?,
             cap: Real::get(i)?,
             zero: Real::get(i)?,
+            locked: bool::get(i)?,
+            lock_angle: Real::get(i)?,
+            lock_break: Real::get(i)?,
         })
     }
 }
@@ -282,7 +288,7 @@ macro_rules! island_fields {
             body_world, body_centre, body_rot, body_vel, body_omega, body_mass, body_inv_mass,
             body_inertia, body_inv_inertia, body_force, body_torque, body_pred_centre,
             body_pred_rot, spin_form, max_angular_speed, joint_world, joint_ends, joint_spec,
-            joint_angle, joint_torque, joint_peak, joint_moved, contact_impulse, craft_a, craft_b,
+            joint_angle, joint_torque, joint_peak, joint_moved, joint_broke, contact_impulse, craft_a, craft_b,
             craft_radius, craft_normal, craft_mu, craft_recovery, node_piece, body_piece, piece_rate,
             piece_anchored
         )
@@ -296,7 +302,7 @@ macro_rules! reply_fields {
         $m!(
             pos, vel, rest, beam_flags, last_lambda, contact_jn, beam_contact_jn, body_centre,
             body_rot, body_vel, body_omega, body_pred_centre, body_pred_rot, joint_angle,
-            joint_torque, joint_peak, joint_moved, contact_impulse
+            joint_torque, joint_peak, joint_moved, joint_broke, contact_impulse
         )
     };
 }
@@ -451,7 +457,7 @@ fn reply_fits(isl: &Island) -> bool {
             .iter()
             .chain(&[isl.body_pred_centre.len(), isl.body_pred_rot.len()])
             .all(|&l| l == bodies)
-        && [isl.joint_angle.len(), isl.joint_torque.len(), isl.joint_peak.len(), isl.joint_moved.len()]
+        && [isl.joint_angle.len(), isl.joint_torque.len(), isl.joint_peak.len(), isl.joint_moved.len(), isl.joint_broke.len()]
             .iter()
             .all(|&l| l == joints)
 }

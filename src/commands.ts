@@ -71,6 +71,8 @@ export const CMD_SET_STRUCT_DAMP = 36;
 export const CMD_ADD_BREAK_GROUP = 37;
 /** Adds beams to a break group. See `CommandBatch.addGroupBeams`. */
 export const CMD_ADD_GROUP_BEAMS = 38;
+/** Locks or unlocks a joint. See `CommandBatch.setJointLock`. */
+export const CMD_SET_JOINT_LOCK = 39;
 /** Slots one `CMD_SET_COLLIDE` record carries (six numbers of 24 bits). */
 export const COLLIDE_SLOTS_PER_RECORD = 144;
 /** The compartment of a hull triangle that bounds none, an open shell (`hull::NO_COMPARTMENT`). */
@@ -275,6 +277,15 @@ export class CommandBatch {
    */
   setJointTarget(joint: number, mode: number, target: number, rate: number, cap: number): number {
     return this.#push(CMD_SET_JOINT_TARGET, joint, mode, [target, rate, cap]);
+  }
+
+  /**
+   * Locks a joint at the angle it has now, held up to `breakTorque` newton-metres (above zero;
+   * `Infinity` never breaks), or unlocks it (ABI 27). Past its break torque the lock lets go in one
+   * step with an `EVENT_JOINT_BROKEN` and the joint is free. Result: 1, or rejected.
+   */
+  setJointLock(joint: number, lock: boolean, breakTorque = Infinity): number {
+    return this.#push(CMD_SET_JOINT_LOCK, joint, lock ? 1 : 0, [breakTorque]);
   }
 
   /**

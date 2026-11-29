@@ -104,6 +104,8 @@ pub struct Island {
     pub joint_torque: Vec<Real>,
     pub joint_peak: Vec<Real>,
     pub joint_moved: Vec<bool>,
+    /// The joint's lock reached its break torque in this step (phase 14.1).
+    pub joint_broke: Vec<bool>,
     /// Per packed node, the step's summed contact impulse (normal and friction, without the part
     /// that only drained old overlap), in N·s. Sized by the caller to ask for it (the stress
     /// estimate, phase 5.7); left empty, the solver records nothing. Never read by the solve.
@@ -563,6 +565,7 @@ fn pack_joints(world: &World, island: &mut Island, joints: &[u32], nodes: &[u32]
         island.joint_torque.push(0.0);
         island.joint_peak.push(0.0);
         island.joint_moved.push(false);
+        island.joint_broke.push(false);
     }
 }
 
@@ -649,6 +652,9 @@ pub fn copy_back(world: &mut World, island: &Island) {
         world.joint_peak[j] = island.joint_peak[p];
         if island.joint_moved[p] {
             world.joint_moved(j);
+        }
+        if island.joint_broke[p] {
+            world.joint_lock_broke(j);
         }
     }
 }
