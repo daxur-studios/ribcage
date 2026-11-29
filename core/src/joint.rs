@@ -38,6 +38,17 @@
 //! stores nothing; stalled against a larger load it gives exactly `τ_max`, a constant torque about
 //! a fixed axis, which does work only while the angle moves.
 //!
+//! **Lock (plan 014, phase 14.1).** A locked joint is held at its lock angle (the angle when it was
+//! locked) by the same angular correction, two-sided and with zero compliance, in place of the
+//! drive (a locked joint's drive does nothing). Its corrections over a substep's passes are summed
+//! and clamped to `±τ_break · h²`, as a drive's are to its cap, so the lock never gives more than
+//! its break torque. A substep in which the clamp binds is one whose load needs more than
+//! `τ_break`: the lock breaks there, holds no more for the rest of the step, and the step reports
+//! it (an [`crate::event::EVENT_JOINT_BROKEN`] in the island's events), then the joint goes free:
+//! unlocked, mode [`JOINT_FREE`], its limits kept. An infinite break torque never breaks. The lock
+//! is a constraint, not a spring, so it stores nothing and does work only while the angle moves,
+//! which it does not while it holds.
+//!
 //! **Trigger.** A joint whose angle changes by more than [`JOINT_MOVE_EPS`] over a step marks the
 //! segments of `a0` and `b0` as triggered (`World::seg_triggered`), cleared at the start of each
 //! step. Phase 5.8 reads it to wake sleeping segments; nothing here reads it.
@@ -126,7 +137,7 @@ pub fn geometry(
 }
 
 /// One angular correction of `C` (radians) with `Δλ` clamped to `[lo, hi]`, through the kernel.
-/// Returns `Δλ`.
+/// Returns `Δλ` and whether the clamp bound (the unclamped `Δλ` lay outside `[lo, hi]`).
 fn turn_joint(
     s: &mut Pose,
     m: &Mass,
@@ -135,23 +146,26 @@ fn turn_joint(
     c: Real,
     lo: Real,
     hi: Real,
-) -> Real {
+) -> (Real, bool) {
     let wa = e[2].weight(m, s.rot, g.tan_a) + e[0].weight(m, s.rot, g.tan_a);
     let wb = e[5].weight(m, s.rot, g.tan_b) + e[3].weight(m, s.rot, g.tan_b);
     let denom = wa / (g.lever_a * g.lever_a) + wb / (g.lever_b * g.lever_b);
     if !(denom > 0.0) {
-        return 0.0;
+        return (0.0, false);
     }
     let mut dl = -c / denom;
+    let mut bound = false;
     if dl > hi {
         dl = hi;
+        bound = true;
     } else if dl < lo {
         dl = lo;
+        bound = true;
     }
     // Side B: rb along +t_B, b0 along −t_B. Side A: ra along −t_A, a0 along +t_A.
     apply_correction(s, m, e[3], e[5], g.tan_b, dl / g.lever_b);
     apply_correction(s, m, e[2], e[0], g.tan_a, dl / g.lever_a);
-    dl
+    (dl, bound)
 }
 
 /// One joint's settings, as packed into an island.
@@ -164,6 +178,19 @@ pub struct JointSpec {
     pub rate: Real,
     pub cap: Real,
     pub zero: Real,
+    /// Locked (phase 14.1): held at `lock_angle` up to `lock_break` newton-metres.
+    pub locked: bool,
+    pub lock_angle: Real,
+    pub lock_break: Real,
+}
+
+/// What [`solve_joint`] did in one substep.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct JointOut {
+    /// The drive's torque, or the lock's while it holds, newton-metres (zero with neither).
+    pub torque: Real,
+    /// The lock reached its break torque in this substep.
+    pub broke: bool,
 }
 
 /// Passes over one joint per substep. One pass leaves a body side short: the angular push turns a
@@ -172,21 +199,32 @@ pub struct JointSpec {
 /// local passes converge it: see ER 005, phase 5.5, for the measured effect of each count.
 pub const JOINT_PASSES: u32 = 8;
 
-/// Solves one joint in a substep: [`JOINT_PASSES`] passes of the two hinge points, then the
-/// drive, then the limit. The drive's corrections over the passes are summed and the sum is
-/// clamped to `±cap · h²`, so its torque over the substep never exceeds the cap. `phi0` is the
-/// angle at the substep's start (NaN if it could not be measured: no drive). Returns the drive's
-/// torque in newton-metres (zero with no drive).
+/// Passes over a locked joint per substep (phase 14.1). The same shortfall as [`JOINT_PASSES`]
+/// leaves a body side's lock short in proportion to its load, about 0.87 of the error kept per
+/// pass on a 400 kg arm: at 8 passes 1.2° under 1.125 MN·m, at 16 0.27°, at 32 0.028°, at 64
+/// 4e-4°. 32 holds J2's 0.5° with a wide margin and costs only locked joints. See ER 014.
+pub const LOCK_PASSES: u32 = 32;
+
+/// Solves one joint in a substep: [`JOINT_PASSES`] ([`LOCK_PASSES`] locked) passes of the two
+/// hinge points, then the lock or the drive, then the limit. The lock's or drive's corrections over the passes are summed
+/// and the sum is clamped to `±τ · h²` (`τ` the break torque or the cap), so its torque over the
+/// substep never exceeds it. `phi0` is the angle at the substep's start (NaN if it could not be
+/// measured: no drive). `locked` says whether the lock holds in this substep (it is off for the
+/// rest of a step once it broke). Returns the lock's or drive's torque in newton-metres and
+/// whether the lock's clamp bound (the lock breaks).
 pub fn solve_joint(
     s: &mut Pose,
     m: &Mass,
     e: &[Endpoint; 6],
     j: &JointSpec,
     phi0: Real,
+    locked: bool,
     h: Real,
-) -> Real {
-    let driven = j.mode != JOINT_FREE && j.cap > 0.0 && phi0.is_finite();
-    let aim = if j.mode == JOINT_SERVO {
+) -> JointOut {
+    let driven = !locked && j.mode != JOINT_FREE && j.cap > 0.0 && phi0.is_finite();
+    let aim = if locked {
+        j.lock_angle
+    } else if j.mode == JOINT_SERVO {
         let step = j.rate * h;
         let mut d = wrap(j.target - phi0);
         if d > step {
@@ -199,16 +237,23 @@ pub fn solve_joint(
         phi0 + j.target * h
     };
     let limited = j.min > -PI || j.max < PI;
-    let cap = j.cap * (h * h);
+    let cap = if locked { j.lock_break } else { j.cap } * (h * h);
     let mut total: Real = 0.0;
-    for _ in 0..JOINT_PASSES {
+    let mut broke = false;
+    let passes = if locked { LOCK_PASSES } else { JOINT_PASSES };
+    for _ in 0..passes {
         let mut rest: Real = 0.0;
         solve_distance(s, m, e[0], e[3], &mut rest, Real::INFINITY, 0.0, h);
         rest = 0.0;
         solve_distance(s, m, e[1], e[4], &mut rest, Real::INFINITY, 0.0, h);
-        if driven {
+        if (driven || locked) && !broke {
             if let Some(g) = geometry(m, s.pos, s.centre, s.rot, e, j.zero) {
-                total += turn_joint(s, m, e, &g, wrap(g.angle - aim), -cap - total, cap - total);
+                let (dl, bound) =
+                    turn_joint(s, m, e, &g, wrap(g.angle - aim), -cap - total, cap - total);
+                total += dl;
+                // A lock whose clamp binds breaks at once: what it gave in this substep stays
+                // (no more than its break torque), and it pushes no more.
+                broke = locked && bound;
             }
         }
         if limited {
@@ -237,7 +282,10 @@ pub fn solve_joint(
             }
         }
     }
-    total / (h * h)
+    JointOut {
+        torque: total / (h * h),
+        broke,
+    }
 }
 
 impl World {
@@ -292,6 +340,10 @@ impl World {
         self.joint_angle.push(0.0);
         self.joint_torque.push(0.0);
         self.joint_peak.push(0.0);
+        self.joint_locked.push(false);
+        self.joint_lock_angle.push(0.0);
+        self.joint_lock_break.push(0.0);
+        self.joint_broken.push(false);
         Some(self.joint_count() - 1)
     }
 
@@ -334,7 +386,50 @@ impl World {
             rate: self.joint_rate[j],
             cap: self.joint_cap[j],
             zero: self.joint_zero[j],
+            locked: self.joint_locked[j],
+            lock_angle: self.joint_lock_angle[j],
+            lock_break: self.joint_lock_break[j],
         }
+    }
+
+    /// Locks a joint at its current angle with a break torque in newton-metres (above zero; an
+    /// infinite one never breaks), or unlocks it (`lock` false, `break_torque` ignored). Locking
+    /// clears the joint's broken flag; a relock takes the angle the joint has now. Returns `false`
+    /// and changes nothing for an unknown joint, a break torque that is not above zero (NaN
+    /// included), a joint whose nodes are not all the live nodes it was made on, or one whose
+    /// angle cannot be measured now.
+    pub fn set_joint_lock(&mut self, j: u32, lock: bool, break_torque: Real) -> bool {
+        if j >= self.joint_count() {
+            return false;
+        }
+        let u = j as usize;
+        if !lock {
+            self.joint_locks_used = true;
+            self.joint_locked[u] = false;
+            return true;
+        }
+        if !(break_torque > 0.0) || !self.joint_nodes_live(u) {
+            return false;
+        }
+        let nodes = self.joint_nodes[u];
+        let Some(g) = measure(nodes.map(|i| self.pos[i as usize]), self.joint_zero[u]) else {
+            return false;
+        };
+        self.joint_locks_used = true;
+        self.joint_locked[u] = true;
+        self.joint_lock_angle[u] = g.angle;
+        self.joint_lock_break[u] = break_torque;
+        self.joint_broken[u] = false;
+        true
+    }
+
+    /// A lock that reached its break torque in the last step lets go: unlocked, drive free (limits
+    /// kept), flagged broken.
+    pub(crate) fn joint_lock_broke(&mut self, j: usize) {
+        self.joint_locked[j] = false;
+        self.joint_broken[j] = true;
+        self.joint_mode[j] = JOINT_FREE;
+        self.joint_cap[j] = 0.0;
     }
 
     /// Start of a step with joints: no segment is triggered yet and no drive has pushed.

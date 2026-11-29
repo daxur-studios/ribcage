@@ -565,6 +565,15 @@ fn physics_hash_state(world: &World) -> u64 {
             mix_real(&mut h, world.joint_cap[j]);
             mix_real(&mut h, world.joint_zero[j]);
         }
+        // Locks (ABI 27, phase 14.1), only once a lock command has run.
+        if world.joint_locks_used {
+            for j in 0..world.joint_count() as usize {
+                mix(&mut h, world.joint_locked[j] as u64);
+                mix_real(&mut h, world.joint_lock_angle[j]);
+                mix_real(&mut h, world.joint_lock_break[j]);
+                mix(&mut h, world.joint_broken[j] as u64);
+            }
+        }
     }
     // Air (plan 006, phase 6.1), only once `CMD_SET_AIR` has run: a world that never sent it
     // hashes as before. Air pushes, so it is physics.

@@ -11,7 +11,7 @@
 //! or velocity freezes the island ([`SolveOutput::frozen`]).
 
 use crate::body::{degenerate_or_inverse, derive_body, predict_body, NO_BODY};
-use crate::event::{Event, EVENT_FREEZE};
+use crate::event::{Event, EVENT_FREEZE, EVENT_JOINT_BROKEN};
 use crate::failure::check_failure;
 use crate::island::{Island, NO_PIECE};
 use crate::joint::{geometry, solve_joint, wrap, JOINT_MOVE_EPS};
@@ -1229,6 +1229,9 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     let mut phi0 = joint_start.clone();
     let mut joint_torque = vec![0.0 as Real; joints];
     let mut joint_peak = vec![0.0 as Real; joints];
+    // Locks (phase 14.1): held until one breaks, then off for the rest of the step.
+    let mut lock_on: Vec<bool> = isl.joint_spec.iter().map(|j| j.locked).collect();
+    let mut joint_broke = vec![false; joints];
     for substep in 1..=n {
         if substep > 1 {
             for j in 0..joints {
@@ -1324,7 +1327,20 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             }
             // Joints after the beams, before the ground, in ascending joint order (phase 5.5).
             for j in 0..joints {
-                let t = solve_joint(&mut s, &m, &joint_ends[j], &isl.joint_spec[j], phi0[j], h);
+                let out = solve_joint(
+                    &mut s,
+                    &m,
+                    &joint_ends[j],
+                    &isl.joint_spec[j],
+                    phi0[j],
+                    lock_on[j],
+                    h,
+                );
+                if out.broke {
+                    lock_on[j] = false;
+                    joint_broke[j] = true;
+                }
+                let t = out.torque;
                 joint_torque[j] = t;
                 let a = if t < 0.0 { -t } else { t };
                 if a > joint_peak[j] {
@@ -1636,9 +1652,22 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
         isl.joint_torque[j] = joint_torque[j];
         isl.joint_peak[j] = joint_peak[j];
         isl.joint_moved[j] = d > JOINT_MOVE_EPS || d < -JOINT_MOVE_EPS;
+        isl.joint_broke[j] = joint_broke[j];
+    }
+    let mut events = check_failure(isl, &flags_before);
+    // Broken locks after the beam events, ascending joint (phase 14.1).
+    for j in 0..joints {
+        if joint_broke[j] {
+            events.push(Event {
+                kind: EVENT_JOINT_BROKEN,
+                index: isl.joint_world[j],
+                step: 0,
+                value: isl.joint_spec[j].lock_break,
+            });
+        }
     }
     SolveOutput {
-        events: check_failure(isl, &flags_before),
+        events,
         clamped,
         frozen: false,
     }
