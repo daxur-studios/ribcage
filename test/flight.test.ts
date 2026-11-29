@@ -144,12 +144,16 @@ test("a throttle script is checked, and a step with no key adds no commands", ()
 
 test("the setup sends the thruster to the core, and the core accepts every record", async () => {
   const core = await loadCore();
-  // All-live: the last record is the thruster, result 0, the first thruster.
+  // All-live: the thruster is the last but one record, result 0, the first thruster.
   const live = prepareFlight(HOPPER_TEXT, undefined, { rigid: false });
   const world = new World(core);
   const r = world.apply(live.setup);
   assert.equal(r.rejected, 0);
-  assert.equal(r.results[r.results.length - 1], 0);
+  // The thruster record is followed by the structural damping and break group records (13.5), so find it by kind.
+  const bytes = live.setup.bytes;
+  const at: number[] = [];
+  for (let o = 0; o < bytes.byteLength; o += 64) if (new DataView(bytes.buffer, bytes.byteOffset + o, 4).getUint32(0, true) === 9) at.push(o / 64);
+  assert.equal(r.results[at[0]!], 0);
   assert.equal(world.nodeCount, live.loaded.craft.nodes.length);
   world.free();
   // Rigid (the default): the setup ends with one make-rigid per never-live segment, each result

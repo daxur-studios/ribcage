@@ -16,7 +16,7 @@ const TERRAIN_SCENE_120 = 0xdbd0d571d44c8bfen;
 const THRUST_SCENE_120 = 0x719bdc8177b8fe91n;
 /** A box and a tetrahedron as two segments, made rigid, merged and released (`BODY_SCENE_61` and `BODY_SCENE_120` in core/tests/ffi.rs). */
 const BODY_SCENE_61 = 0x18d0a2fb19558fecn;
-const BODY_SCENE_120 = 0x722722cfee9354f3n;
+const BODY_SCENE_120 = 0x4745167bca4a3cd7n;
 /** The body scene with sleeping on and the thrust cut before step 150, after 200 steps (core/tests/sleep.rs). */
 const SLEEP_SCENE_200 = 0x00d302242eead309n;
 /** The same scene with the seam beam cut before step 120, asleep, after 200 steps (core/tests/vessel.rs). */

@@ -106,7 +106,7 @@ test("hard landing: the dump lists the seams the core's own broken beams say, tw
     if (name === "hard-landing-rigid.rcrd") {
       // The same numbers core/tests/seam_dump.rs pins for 1 and 8 threads: legs and frame lose beams, no whole seam opens.
       assert.deepEqual(a.d.table.seams.map((s) => s.beams.length), [24, 24, 24, 24, 40, 12, 12, 12, 12]);
-      assert.deepEqual(a.brokenInSeams, [0, 0, 1, 0, 0, 3, 0, 0, 0]);
+      assert.deepEqual(a.brokenInSeams, [0, 0, 2, 0, 0, 2, 0, 0, 0]);
       assert.deepEqual(a.d.open, []);
     }
   }
@@ -141,7 +141,7 @@ test("the plane's hard pull: the wing's root seam opens when its last beam break
         if (allBroken && openAt[seam.index] === undefined) openAt[seam.index] = s;
       }
     }
-    assert.deepEqual(tracker.dump(), [{ seam: 3, open_step: 318 }], "the snapped wing's root seam, at the step it came off");
+    assert.deepEqual(tracker.dump(), [{ seam: 12, open_step: 254 }], "the snapped wing's root seam, at the step it came off");
     assert.ok([...tracker.broken].some((n, k) => n > 0 && !tracker.isOpen(k)), "other seams lost beams and stayed closed");
     for (const o of tracker.dump()) assert.equal(o.open_step, openAt[o.seam], "open_step is the step the core's flags first showed the seam open");
   } finally {

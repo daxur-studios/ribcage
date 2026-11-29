@@ -210,7 +210,7 @@ test("panels: a seam that is not in the table cuts nothing, and the bridge deck 
 function wingMesh(world: World, table: SeamTable): TearSource {
   const rest = world.positions();
   const ends = world.snapshot().beams.ends;
-  const seam = table.seams[3]!;
+  const seam = table.seams[12]!;
   const parentSet = new Set(seam.parentVertices);
   const pairs = seam.beams.map((b) => {
     const a = ends[b * 2]!;
@@ -333,18 +333,18 @@ test("the plane's snapped wing: the mesh opens at the step its seam opens, and t
         assert.ok(maxDiff(cut.pos, ref.pos) < 1e-12 && maxDiff(cut.nrm, ref.nrm) < 1e-12, `step ${s}: a closed seam's sides differ from the uncut mesh`);
       }
     }
-    assert.deepEqual(tracker.dump(), [{ seam: 3, open_step: 318 }]);
-    assert.equal(openedAt, 318, "the mesh opens at the step the seam opened");
+    assert.deepEqual(tracker.dump(), [{ seam: 12, open_step: 254 }]);
+    assert.equal(openedAt, 254, "the mesh opens at the step the seam opened");
     // The seam's opening is one change; the tail splitting off at step 325 (phase 9.11's vessel rule) may add more.
     assert.ok(mesh.version >= 1);
-    assert.ok(mesh.isOpen(3) && !mesh.isOpen(0));
-    assert.ok(gapAt[317]! < 1e-12, `the sides were apart (${gapAt[317]} m) before the seam opened`);
+    assert.ok(mesh.isOpen(12) && !mesh.isOpen(0));
+    assert.ok(gapAt[253]! < 1e-12, `the sides were apart (${gapAt[253]} m) before the seam opened`);
     assert.ok(gapAt[340]! > 0.05, `the sides are only ${gapAt[340]} m apart 22 steps after the wing came off`);
-    console.log(`  wing seam: closed gap ${gapAt[317]!.toExponential(1)} m at step 317, ${gapAt[318]!.toFixed(4)} m at 318, ${gapAt[340]!.toFixed(3)} m at 340; ${mesh.vertexCount} copies of ${src.binding.vertexCount} vertices`);
+    console.log(`  wing seam: closed gap ${gapAt[253]!.toExponential(1)} m at step 253, ${gapAt[254]!.toFixed(4)} m at 254, ${gapAt[340]!.toFixed(3)} m at 340; ${mesh.vertexCount} copies of ${src.binding.vertexCount} vertices`);
 
     // Open, each copy is bound to nodes of its own side and equals that skinning term by term.
-    const parentNodes = new Set(table.seams[3]!.parentVertices);
-    const childNodes = new Set(table.seams[3]!.childVertices);
+    const parentNodes = new Set(table.seams[12]!.parentVertices);
+    const childNodes = new Set(table.seams[12]!.childVertices);
     const p = world.positions();
     const cut = skin(mesh.binding, p);
     for (let c = 0; c < mesh.vertexCount; c++) {

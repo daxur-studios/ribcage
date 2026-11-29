@@ -38,7 +38,7 @@ const r = replayRecording(() => new World(core), rec);
 console.log(JSON.stringify({ ok: r.ok, steps: r.steps, hash: r.hash.toString(16) }));
 `);
     const out = JSON.parse(execFileSync(process.execPath, ["run.mjs"], { cwd: app, encoding: "utf8" }));
-    assert.deepEqual(out, { ok: true, steps: 5999, hash: "5e15eafd98b72994" });
+    assert.deepEqual(out, { ok: true, steps: 5999, hash: "9b58a080a3b9c2b2" });
 
     // The worker files and wasm resolve as package subpaths, so a host can copy them out.
     for (const sub of ["ribcage/sim-worker.js", "ribcage/pool-worker.js", "ribcage/beam_core.wasm"]) {

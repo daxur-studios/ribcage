@@ -25,7 +25,7 @@ const WASM_PATH = new URL("../target/wasm32-unknown-unknown/release/beam_core.wa
 const HOPPER = readFileSync(new URL("./fixtures/hopper.craft.json", import.meta.url), "utf8");
 const HOP_HASH = 0x3cbcf62d5c0ecf51n;
 /** The rigid hop with sleeping off (the 5.4 to 5.8 default): the estimate is compared against the measurement here. Phase 5.10: the vessel ids enter the hash once leg 0 is cut off (was 0x5a1c383b76d89ea6; the physics hash is unchanged). */
-const RIGID_HOP_HASH = 0x87029cbf63df4630n;
+const RIGID_HOP_HASH = 0xa9568e1e369b9b03n;
 const loadCore = async (): Promise<Core> => Core.load(new Uint8Array(readFileSync(WASM_PATH)));
 
 /** Per-seam traces of a run: estimated and measured worst ratio per step. */
