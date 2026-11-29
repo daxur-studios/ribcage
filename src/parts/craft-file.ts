@@ -12,9 +12,19 @@
  * id), `place` ({x, y, z, yaw}: metres and whole 15° steps), `parts` (each {id, type, params}) and
  * `joins` (each {child, childPort, parent, parentPort, clock}). The order of parts and joins is
  * the order of nodes in the craft, so it is kept. No damage layer yet: wrecks are not saved.
+ *
+ * Version 2 (plan 014, phase 14.0) adds moving parts: the part types `wheel` and `chassis`, a
+ * `hinge` field on a join ({min, max} in radians, either left out for the whole turn) that hinges
+ * the child on an axle instead of welding it, and an `actions` list after `joins` (each {name,
+ * targets}, each target {joint, mode, scale, rate, cap}, the joint named by the hinged part's id).
+ * A file is saved at the lowest version that says it, so a craft with no moving part is still
+ * written as version 1, byte for byte as before.
  */
 
-import { AssemblyError, assemble, type Assembly, type AssemblyJoin, type Craft, type RootPlacement } from './assemble.ts';
+import { JOINT_MODES, type CraftAction, type JointMode } from './actions.ts';
+import { AssemblyError, assemble, type Assembly, type AssemblyJoin, type Craft, type HingeLimits, type RootPlacement } from './assemble.ts';
+import { chassis, type ChassisParams } from './chassis.ts';
+import { wheel, type WheelParams } from './wheel.ts';
 import { engine, type EngineParams } from './engine.ts';
 import { leg, type LegParams } from './leg.ts';
 import { MATERIALS } from './material.ts';
@@ -25,7 +35,7 @@ import { truss, type TrussParams } from './truss.ts';
 import { wing, type WingParams } from './wing.ts';
 
 export const CRAFT_FORMAT = 'ribcage-craft';
-export const CRAFT_VERSION = 1;
+export const CRAFT_VERSION = 2;
 
 /** Why a craft file is refused. */
 export type CraftFileRefusal =
@@ -55,7 +65,12 @@ export type CraftPartSpec =
   | { id: string; type: 'leg'; params: LegParams }
   | { id: string; type: 'engine'; params: EngineParams }
   | { id: string; type: 'pod'; params: PodParams }
-  | { id: string; type: 'wing'; params: WingParams };
+  | { id: string; type: 'wing'; params: WingParams }
+  | { id: string; type: 'wheel'; params: WheelParams }
+  | { id: string; type: 'chassis'; params: ChassisParams };
+
+/** The part types a version 1 file may not use. */
+const V2_TYPES: readonly string[] = ['wheel', 'chassis'];
 
 export type CraftPartType = CraftPartSpec['type'];
 
@@ -65,9 +80,11 @@ export interface CraftFile {
   place: RootPlacement;
   parts: CraftPartSpec[];
   joins: AssemblyJoin[];
+  /** Named actions on the hinges (version 2); none when absent. */
+  actions?: CraftAction[];
 }
 
-type Kind = 'number' | 'material' | 'section';
+type Kind = 'number' | 'material' | 'section' | 'boolean';
 /** One parameter of a part type: its key, what kind of value it takes, and whether it may be left out. */
 export interface Field {
   key: string;
@@ -100,6 +117,8 @@ const SCHEMAS: Readonly<Record<CraftPartType, readonly Field[]>> = {
   ],
   engine: [num('ringNodes'), num('topRadius'), num('nozzleRadius'), num('height'), material, num('memberArea'), num('mass'), num('maxThrust'), num('nodeRadius', true)],
   pod: [num('ringNodes'), num('bottomRadius'), num('topRadius'), num('height'), num('apexRise', true), material, num('memberArea'), num('mass'), num('nodeRadius', true), num('turn', true)],
+  wheel: [num('rimNodes'), num('radius'), num('axleLength'), material, num('memberArea'), num('mass'), num('rimShare', true), num('nodeRadius', true), { key: 'halfTurn', kind: 'boolean', optional: true }],
+  chassis: [num('length'), num('width'), num('height'), num('stub'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
   wing: [num('span'), num('chord'), num('taper'), num('thickness'), num('bays'), material, num('sparArea', true), num('skinArea', true), num('mass', true), num('control', true), num('controlBays', true), num('controlTau', true), num('nodeRadius', true), num('mirror', true)],
 };
 
@@ -155,6 +174,9 @@ function readParams(type: CraftPartType, raw: unknown, where: string): Raw {
     else if (f.kind === 'material') {
       if (typeof v !== 'string' || !Object.hasOwn(MATERIALS, v)) throw new CraftFileError('bad-value', `${at} must be one of ${Object.keys(MATERIALS).join(', ')}, not ${describe(v)}`);
       out[f.key] = v;
+    } else if (f.kind === 'boolean') {
+      if (typeof v !== 'boolean') throw new CraftFileError('bad-value', `${at} must be true or false, not ${describe(v)}`);
+      out[f.key] = v;
     } else {
       if (v !== 'square' && v !== 'triangle') throw new CraftFileError('bad-value', `${at} must be "square" or "triangle", not ${describe(v)}`);
       out[f.key] = v;
@@ -170,7 +192,8 @@ function readFile(raw: unknown): CraftFile {
   const v = raw.version;
   if (typeof v !== 'number' || !Number.isInteger(v) || v < 1) throw new CraftFileError('version', `the file's version is ${describe(v)}, not a whole number from 1`);
   if (v > CRAFT_VERSION) throw new CraftFileError('version', `the file is version ${v}, and this build reads versions up to ${CRAFT_VERSION}`);
-  const top = exactKeys(raw, ['format', 'version', 'root', 'place', 'parts', 'joins'], [], 'the craft file');
+  const v2 = v >= 2;
+  const top = exactKeys(raw, v2 ? ['format', 'version', 'root', 'place', 'parts', 'joins', 'actions'] : ['format', 'version', 'root', 'place', 'parts', 'joins'], ['actions'], 'the craft file');
 
   const root = text(top.root, 'root');
   const place = exactKeys(top.place, ['x', 'y', 'z', 'yaw', 'pitch'], ['pitch'], 'place');
@@ -186,6 +209,7 @@ function readFile(raw: unknown): CraftFile {
     if (typeof type !== 'string' || !PART_TYPES.includes(type as CraftPartType)) {
       throw new CraftFileError('unknown-part-type', `${where} (${id}) has the part type ${describe(type)}; the types are ${PART_TYPES.join(', ')}`);
     }
+    if (!v2 && V2_TYPES.includes(type)) throw new CraftFileError('unknown-part-type', `${where} (${id}) is a ${type}, which needs version 2`);
     const params = readParams(type as CraftPartType, o.params, `${where}.params`);
     return { id, type, params } as unknown as CraftPartSpec;
   });
@@ -193,17 +217,43 @@ function readFile(raw: unknown): CraftFile {
   if (!Array.isArray(top.joins)) throw new CraftFileError('shape', `joins must be a list, not ${describe(top.joins)}`);
   const joins = (top.joins as unknown[]).map((j, i): AssemblyJoin => {
     const where = `joins[${i}]`;
-    const o = exactKeys(j, ['child', 'childPort', 'parent', 'parentPort', 'clock'], [], where);
-    return {
+    const o = exactKeys(j, v2 ? ['child', 'childPort', 'parent', 'parentPort', 'clock', 'hinge'] : ['child', 'childPort', 'parent', 'parentPort', 'clock'], ['hinge'], where);
+    const join: AssemblyJoin = {
       child: text(o.child, `${where}.child`),
       childPort: text(o.childPort, `${where}.childPort`),
       parent: text(o.parent, `${where}.parent`),
       parentPort: text(o.parentPort, `${where}.parentPort`),
       clock: finite(o.clock, `${where}.clock`),
     };
+    if (o.hinge !== undefined) {
+      const h = exactKeys(o.hinge, ['min', 'max'], ['min', 'max'], `${where}.hinge`);
+      const hinge: HingeLimits = {};
+      if (h.min !== undefined) hinge.min = finite(h.min, `${where}.hinge.min`);
+      if (h.max !== undefined) hinge.max = finite(h.max, `${where}.hinge.max`);
+      join.hinge = hinge;
+    }
+    return join;
   });
 
-  return { root, place: placed, parts, joins };
+  const file: CraftFile = { root, place: placed, parts, joins };
+  if (top.actions !== undefined) {
+    if (!Array.isArray(top.actions)) throw new CraftFileError('shape', `actions must be a list, not ${describe(top.actions)}`);
+    file.actions = (top.actions as unknown[]).map((a, i): CraftAction => {
+      const where = `actions[${i}]`;
+      const o = exactKeys(a, ['name', 'targets'], [], where);
+      if (!Array.isArray(o.targets)) throw new CraftFileError('shape', `${where}.targets must be a list, not ${describe(o.targets)}`);
+      const targets = (o.targets as unknown[]).map((t, k) => {
+        const at = `${where}.targets[${k}]`;
+        const q = exactKeys(t, ['joint', 'mode', 'scale', 'rate', 'cap'], [], at);
+        if (typeof q.mode !== 'string' || !JOINT_MODES.includes(q.mode as JointMode)) {
+          throw new CraftFileError('bad-value', `${at}.mode must be one of ${JOINT_MODES.join(', ')}, not ${describe(q.mode)}`);
+        }
+        return { joint: text(q.joint, `${at}.joint`), mode: q.mode as JointMode, scale: finite(q.scale, `${at}.scale`), rate: finite(q.rate, `${at}.rate`), cap: finite(q.cap, `${at}.cap`) };
+      });
+      return { name: text(o.name, `${where}.name`), targets };
+    });
+  }
+  return file;
 }
 
 /** Reads the text of a craft file and checks it. Refuses with the reason; builds nothing. */
@@ -219,9 +269,19 @@ export function parseCraft(source: string): CraftFile {
 
 /** The canonical text of a craft file. Checks the file first, so it never writes what it would refuse to read. */
 export function saveCraft(file: CraftFile): string {
-  const c = readFile({ format: CRAFT_FORMAT, version: CRAFT_VERSION, root: file.root, place: file.place, parts: file.parts, joins: file.joins });
-  const out = { format: CRAFT_FORMAT, version: CRAFT_VERSION, root: c.root, place: c.place, parts: c.parts, joins: c.joins };
+  const version = craftVersion(file);
+  const raw: Raw = { format: CRAFT_FORMAT, version, root: file.root, place: file.place, parts: file.parts, joins: file.joins };
+  if (file.actions !== undefined) raw.actions = file.actions;
+  const c = readFile(raw);
+  const out: Raw = { format: CRAFT_FORMAT, version, root: c.root, place: c.place, parts: c.parts, joins: c.joins };
+  if (c.actions !== undefined) out.actions = c.actions;
   return `${JSON.stringify(out, null, 2)}\n`;
+}
+
+/** The lowest version that says the file: 2 once it has a wheel, a chassis, a hinge or an action, else 1. */
+export function craftVersion(file: CraftFile): number {
+  const moving = file.actions !== undefined || file.joins.some((j) => j.hinge !== undefined) || file.parts.some((p) => V2_TYPES.includes(p.type));
+  return moving ? 2 : 1;
 }
 
 function buildPart(spec: CraftPartSpec): Part {
@@ -238,6 +298,10 @@ function buildPart(spec: CraftPartSpec): Part {
       return pod(spec.params);
     case 'wing':
       return wing(spec.params);
+    case 'wheel':
+      return wheel(spec.params);
+    case 'chassis':
+      return chassis(spec.params);
   }
 }
 
@@ -251,7 +315,9 @@ export function buildAssembly(file: CraftFile): Assembly {
       throw e;
     }
   });
-  return { parts, root: file.root, joins: file.joins.map((j) => ({ ...j })), place: { ...file.place } };
+  const assembly: Assembly = { parts, root: file.root, joins: file.joins.map((j) => (j.hinge === undefined ? { ...j } : { ...j, hinge: { ...j.hinge } })), place: { ...file.place } };
+  if (file.actions !== undefined) assembly.actions = file.actions.map((a) => ({ name: a.name, targets: a.targets.map((t) => ({ ...t })) }));
+  return assembly;
 }
 
 export interface LoadedCraft {

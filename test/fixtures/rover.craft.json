@@ -1,0 +1,148 @@
+{
+  "format": "ribcage-craft",
+  "version": 2,
+  "root": "chassis",
+  "place": {
+    "x": -13,
+    "y": 0.452,
+    "z": 0,
+    "yaw": 0
+  },
+  "parts": [
+    {
+      "id": "chassis",
+      "type": "chassis",
+      "params": {
+        "length": 2,
+        "width": 1.2,
+        "height": 0.5,
+        "stub": 0.3,
+        "material": "aluminium",
+        "memberArea": 0.0005,
+        "mass": 340,
+        "nodeRadius": 0.05
+      }
+    },
+    {
+      "id": "wheel0",
+      "type": "wheel",
+      "params": {
+        "rimNodes": 24,
+        "radius": 0.4,
+        "axleLength": 0.3,
+        "material": "steel",
+        "memberArea": 0.0002,
+        "mass": 30,
+        "nodeRadius": 0.05
+      }
+    },
+    {
+      "id": "wheel1",
+      "type": "wheel",
+      "params": {
+        "rimNodes": 24,
+        "radius": 0.4,
+        "axleLength": 0.3,
+        "material": "steel",
+        "memberArea": 0.0002,
+        "mass": 30,
+        "nodeRadius": 0.05
+      }
+    },
+    {
+      "id": "wheel2",
+      "type": "wheel",
+      "params": {
+        "rimNodes": 24,
+        "radius": 0.4,
+        "axleLength": 0.3,
+        "material": "steel",
+        "memberArea": 0.0002,
+        "mass": 30,
+        "nodeRadius": 0.05
+      }
+    },
+    {
+      "id": "wheel3",
+      "type": "wheel",
+      "params": {
+        "rimNodes": 24,
+        "radius": 0.4,
+        "axleLength": 0.3,
+        "material": "steel",
+        "memberArea": 0.0002,
+        "mass": 30,
+        "nodeRadius": 0.05
+      }
+    }
+  ],
+  "joins": [
+    {
+      "child": "wheel0",
+      "childPort": "hub",
+      "parent": "chassis",
+      "parentPort": "axle0",
+      "clock": 0,
+      "hinge": {}
+    },
+    {
+      "child": "wheel1",
+      "childPort": "hub",
+      "parent": "chassis",
+      "parentPort": "axle1",
+      "clock": 0,
+      "hinge": {}
+    },
+    {
+      "child": "wheel2",
+      "childPort": "hub",
+      "parent": "chassis",
+      "parentPort": "axle2",
+      "clock": 0,
+      "hinge": {}
+    },
+    {
+      "child": "wheel3",
+      "childPort": "hub",
+      "parent": "chassis",
+      "parentPort": "axle3",
+      "clock": 0,
+      "hinge": {}
+    }
+  ],
+  "actions": [
+    {
+      "name": "throttle",
+      "targets": [
+        {
+          "joint": "wheel0",
+          "mode": "rotor",
+          "scale": -1,
+          "rate": 0,
+          "cap": 150
+        },
+        {
+          "joint": "wheel1",
+          "mode": "rotor",
+          "scale": -1,
+          "rate": 0,
+          "cap": 150
+        },
+        {
+          "joint": "wheel2",
+          "mode": "rotor",
+          "scale": 1,
+          "rate": 0,
+          "cap": 150
+        },
+        {
+          "joint": "wheel3",
+          "mode": "rotor",
+          "scale": 1,
+          "rate": 0,
+          "cap": 150
+        }
+      ]
+    }
+  ]
+}

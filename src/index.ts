@@ -24,8 +24,10 @@ export { pod, type PodParams } from './parts/pod.ts';
 export { engine, type EngineParams } from './parts/engine.ts';
 export { leg, type LegParams } from './parts/leg.ts';
 export { wheel, type WheelParams } from './parts/wheel.ts';
-export { rover, compileRover, driveRover, type RoverParams, type Rover } from './parts/rover.ts';
-export { assemble, compileCraft, AssemblyError, WELD_TOLERANCE, type CompileCraftOptions, type Assembly, type AssemblyPart, type AssemblyJoin, type Craft } from './parts/assemble.ts';
+export { rover, compileRover, driveRover, roverCraftFile, type RoverParams, type Rover } from './parts/rover.ts';
+export { chassis, type ChassisParams } from './parts/chassis.ts';
+export { sendAction, JOINT_MODES, type CraftAction, type ActionTarget, type JointMode } from './parts/actions.ts';
+export { assemble, compileCraft, AssemblyError, WELD_TOLERANCE, type CompileCraftOptions, type Assembly, type AssemblyPart, type AssemblyJoin, type Craft, type CraftJoint, type HingeLimits } from './parts/assemble.ts';
 export {
   parseCraft,
   saveCraft,
@@ -34,6 +36,7 @@ export {
   CraftFileError,
   CRAFT_FORMAT,
   CRAFT_VERSION,
+  craftVersion,
   type CraftFile,
   type CraftPartSpec,
   type LoadedCraft,

@@ -172,6 +172,21 @@ export interface Part {
   quads: SurfaceQuad[];
   /** Beams that fail together (plan 013, phase 13.5b): sent as core break groups. None when absent. */
   breakGroups?: BreakGroup[];
+  /** Hinge ports (plan 014, phase 14.0): where another part may be hinged on, not welded. None when absent. */
+  axles?: AxlePort[];
+}
+
+/**
+ * A hinge port (plan 014, phase 14.0): an axle from node `a` to node `b` and a reference node `ref`
+ * off the axle. A hinge join puts the child's `a` on the parent's `a` and its `b` on the parent's
+ * `b` (the nodes stay apart, pinned by the core's hinge, not merged), so the joint's angle is zero
+ * in the pose the file builds; `ref` fixes which way round the child is before its clock turns it.
+ */
+export interface AxlePort {
+  id: string;
+  a: number;
+  b: number;
+  ref: number;
 }
 
 /**

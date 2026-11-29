@@ -15,6 +15,7 @@ import { distributeMass } from './shared.ts';
 import { compileAero } from './aero.ts';
 import { ZETA_STRUCTURE, compilePart, emptyPart, type Part } from './part.ts';
 import { wheel, type WheelParams } from './wheel.ts';
+import type { CraftFile, CraftPartSpec } from './craft-file.ts';
 
 export interface RoverParams {
   /** Chassis length (x), width between the wheel hinges (z), and height (y), in metres. */
@@ -167,4 +168,26 @@ export function compileRover(batch: CommandBatch, r: Rover, options: { rigid?: b
  */
 export function driveRover(batch: CommandBatch, r: Rover, speed: number, cap: number): void {
   for (const [k, w] of r.wheels.entries()) batch.setJointTarget(k, JOINT_ROTOR, w.side > 0 ? -speed : speed, 0, cap);
+}
+
+/**
+ * The same rover as a craft file (plan 014, phase 14.0): a `chassis` part as the root at the
+ * chassis's place, four `wheel` parts hinged on its axles `axle0` to `axle3` (no limits), and a
+ * `throttle` action whose value is the wheels' rotor speed in rad/s toward +x, capped at `cap` N·m
+ * per wheel (the -z wheels' hinge axis points the other way, so they take scale +1 and the +z
+ * wheels -1, as in `driveRover`). The wheels are turned, not mirrored, onto the -z side, so their
+ * rim nodes run the other way round from the hand-wired rover's: the same wheel, other numbers.
+ */
+export function roverCraftFile(p: RoverParams, cap: number): CraftFile {
+  const wheels = [0, 1, 2, 3].map((i) => `wheel${i}`);
+  return {
+    root: 'chassis',
+    place: { x: p.x, y: p.axleHeight, z: p.z, yaw: 0 },
+    parts: [
+      { id: 'chassis', type: 'chassis', params: { length: p.length, width: p.width, height: p.height, stub: p.stub, material: 'aluminium', memberArea: 5e-4, mass: p.chassisMass, nodeRadius: 0.05 } },
+      ...wheels.map((id): CraftPartSpec => ({ id, type: 'wheel', params: { ...p.wheel, axleLength: p.stub } })),
+    ],
+    joins: wheels.map((id, i) => ({ child: id, childPort: 'hub', parent: 'chassis', parentPort: `axle${i}`, clock: 0, hinge: {} })),
+    actions: [{ name: 'throttle', targets: wheels.map((id, i) => ({ joint: id, mode: 'rotor' as const, scale: i < 2 ? -1 : 1, rate: 0, cap })) }],
+  };
 }

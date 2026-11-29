@@ -16,8 +16,10 @@ import { CommandBatch, DEFORM_GRID_CELL, DEFORM_GRID_N } from './commands.ts';
 import { EVENT_BREAK, EVENT_FREEZE, EVENT_YIELD, type Core } from './core.ts';
 import { prepareFlight } from './flight.ts';
 import { footNodes, HOP_STEPS, hopCommands, lostLegs, partNodes, prepareHop } from './landing.ts';
-import type { LoadedCraft } from './parts/craft-file.ts';
-import { compileRover, driveRover, rover, type Rover, type RoverParams } from './parts/rover.ts';
+import { sendAction } from './parts/actions.ts';
+import { compileCraft } from './parts/assemble.ts';
+import { loadCraft, saveCraft, type LoadedCraft } from './parts/craft-file.ts';
+import { compileRover, driveRover, rover, roverCraftFile, type Rover, type RoverParams } from './parts/rover.ts';
 import { cellCount, coverWith, type SurfaceMaterial, SAND, MUD, SNOW } from './surface.ts';
 import { compileTerrain, flatTerrain, heightAt, type Terrain } from './terrain.ts';
 import { World } from './world.ts';
@@ -163,14 +165,27 @@ export interface RoverRun {
   ms: number;
 }
 
-/** Runs the rover on `ground`: settle 3 s, drive 25 s at `ROVER_ROTOR`, rest 10 s. */
-export function runRover(core: Core, ground: Ground, rotor = ROVER_ROTOR): RoverRun {
+/**
+ * Runs the rover on `ground`: settle 3 s, drive 25 s at `ROVER_ROTOR`, rest 10 s. With `file` the
+ * rover is the one `roverCraftFile` writes (plan 014, phase 14.0), saved, loaded, sent by
+ * `compileCraft` with nothing the hand-wired rover lacks (rigid wheels, no damping, no break groups)
+ * and driven by its `throttle` action; `rover` is then still the hand-wired layout, whose chassis
+ * nodes 0 to 11 are the file's too.
+ */
+export function runRover(core: Core, ground: Ground, rotor = ROVER_ROTOR, options: { file?: boolean } = {}): RoverRun {
   const field = roverField();
   const r = rover(ROVER_PARAMS);
   const world = new World(core);
   const setup = new CommandBatch();
   placeGround(setup, field, ground);
-  compileRover(setup, r);
+  const built = options.file ? loadCraft(saveCraft(roverCraftFile(ROVER_PARAMS, ROVER_CAP))).craft : null;
+  if (built === null) compileRover(setup, r);
+  else compileCraft(setup, built, { rigid: true, structDamp: 0, breakGroups: false });
+  const drive = (cmds: CommandBatch, speed: number): void => {
+    if (built === null) driveRover(cmds, r, speed, ROVER_CAP);
+    else sendAction(cmds, built, 'throttle', speed);
+  };
+  const nodeCount = built === null ? r.craft.nodes.length : built.nodes.length;
   if (world.apply(setup).rejected !== 0) throw new Error('the rover setup was rejected');
   const total = ROVER_SETTLE_STEPS + ROVER_DRIVE_STEPS + ROVER_REST_STEPS;
   const x = new Float64Array(total);
@@ -182,8 +197,8 @@ export function runRover(core: Core, ground: Ground, rotor = ROVER_ROTOR): Rover
   const t0 = performance.now();
   for (let s = 0; s < total; s++) {
     const cmds = new CommandBatch();
-    if (s === ROVER_SETTLE_STEPS) driveRover(cmds, r, rotor, ROVER_CAP);
-    if (s === ROVER_SETTLE_STEPS + ROVER_DRIVE_STEPS) driveRover(cmds, r, 0, ROVER_CAP);
+    if (s === ROVER_SETTLE_STEPS) drive(cmds, rotor);
+    if (s === ROVER_SETTLE_STEPS + ROVER_DRIVE_STEPS) drive(cmds, 0);
     world.apply(cmds);
     world.step();
     tally(world, trouble);
@@ -196,7 +211,7 @@ export function runRover(core: Core, ground: Ground, rotor = ROVER_ROTOR): Rover
     }
     x[s] = cx / r.chassisNodes.length;
     y[s] = cy / r.chassisNodes.length;
-    for (let i = 0; i < r.craft.nodes.length; i++) {
+    for (let i = 0; i < nodeCount; i++) {
       const v = Math.hypot(p[3 * i]! - prev[3 * i]!, p[3 * i + 1]! - prev[3 * i + 1]!, p[3 * i + 2]! - prev[3 * i + 2]!) * 60;
       if (v > maxSpeedNode) maxSpeedNode = v;
     }

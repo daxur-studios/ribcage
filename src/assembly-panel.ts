@@ -21,7 +21,7 @@ import {
   loadCraft,
   parseCraft,
   PART_FIELDS,
-  PART_TYPES,
+  PART_TYPES as FILE_PART_TYPES,
   saveCraft,
   type CraftFile,
   type CraftPartSpec,
@@ -30,7 +30,9 @@ import {
 } from './parts/craft-file.ts';
 import type { Part, V3 } from './parts/part.ts';
 
-export { PART_FIELDS, PART_TYPES };
+/** The types the panel builds: the welded gallery parts (hinged parts, such as wheels, come with plan 014, phase 14.7). */
+export const PART_TYPES: CraftPartType[] = FILE_PART_TYPES.filter((t) => GALLERY_PARTS.some((p) => p.type === t));
+export { PART_FIELDS };
 export type { CraftPartType };
 
 /** Whether an action was applied, and if not, why not (the words to show). */

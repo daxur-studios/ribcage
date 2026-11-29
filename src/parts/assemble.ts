@@ -32,6 +32,7 @@
 import type { SkinCell, Tet } from '../skin.ts';
 import {
   SUBSTEP_BUDGET,
+  SUBSTEP_MAX,
   partBudget,
   partMass,
   type AeroElement,
@@ -50,8 +51,9 @@ import {
 import { NO_SEGMENT, SEG_NEVER_LIVE, SEG_NEVER_SLEEP, type CommandBatch } from '../commands.ts';
 import { compileAero } from './aero.ts';
 import { compileHull, hullProblems, type Compartment, type HullTri } from './hull.ts';
-import { compilePart, SEAM_RELEASE_SHARE, STRUCT_DAMP_DEFAULT, type BreakGroup } from './part.ts';
+import { compilePart, resolveBeam, SEAM_RELEASE_SHARE, STRUCT_DAMP_DEFAULT, substepCount, type BreakGroup } from './part.ts';
 import { markSurface, unitCosSin } from './shared.ts';
+import { JOINT_MODES, type CraftAction } from './actions.ts';
 
 /** How far apart two nodes to be merged may be after the child is placed, in metres (Plan 004: 1 mm). */
 export const WELD_TOLERANCE = 1e-3;
@@ -85,7 +87,11 @@ export type AssemblyRefusal =
   | 'patch-clock'
   | 'substeps'
   | 'mass-ratio'
-  | 'hull-open';
+  | 'hull-open'
+  | 'axle-shape'
+  | 'axle-length'
+  | 'bad-limit'
+  | 'bad-action';
 
 export class AssemblyError extends Error {
   readonly code: AssemblyRefusal;
@@ -110,8 +116,37 @@ export interface AssemblyJoin {
   parent: string;
   /** A ring id or a patch id of the parent. */
   parentPort: string;
-  /** Whole ring steps the child is turned by (rings only; a patch takes 0). */
+  /**
+   * Whole ring steps the child is turned by (a patch takes 0). For a hinge, whole 15° steps the
+   * child is turned about the axle from the pose that lines its reference node up with the parent's.
+   */
   clock: number;
+  /**
+   * Present for a hinge join (plan 014, phase 14.0): the two ports are axles, the child is placed
+   * axle on axle with no node merged and no seam, and the core gets a hinge between them, its angle
+   * zero in the built pose and limited to `[min, max]` radians (default the whole turn).
+   */
+  hinge?: HingeLimits;
+}
+
+export interface HingeLimits {
+  min?: number;
+  max?: number;
+}
+
+/** A hinge of the craft, in craft node numbers: parent side `a0, a1, refA`, child side `b0, b1, refB`. */
+export interface CraftJoint {
+  /** Tree entries of the two parts. */
+  parent: number;
+  child: number;
+  a0: number;
+  a1: number;
+  refA: number;
+  b0: number;
+  b1: number;
+  refB: number;
+  min: number;
+  max: number;
 }
 
 /** Where the root part goes: a position and a yaw in whole 15° steps (turning +x toward +z). */
@@ -129,6 +164,8 @@ export interface Assembly {
   root: string;
   joins: readonly AssemblyJoin[];
   place?: RootPlacement;
+  /** Named actions on the hinges (plan 014, phase 14.0); none when absent. */
+  actions?: readonly CraftAction[];
 }
 
 /** A part's place in the craft and in the assembly tree. */
@@ -173,6 +210,10 @@ export interface Craft extends Part {
   tree: TreeEntry[];
   /** The craft's own budget numbers (substeps and node-mass ratio). */
   budget: PartBudget;
+  /** The hinges, in join order; the core numbers them in this order (14.0). */
+  joints: CraftJoint[];
+  /** The named actions, as given (14.0). */
+  actions: CraftAction[];
 }
 
 type Mat = readonly [V3, V3, V3];
@@ -339,6 +380,7 @@ export function assemble(assembly: Assembly): Craft {
   const quads: SurfaceQuad[] = [];
   const tree: TreeEntry[] = [];
   const breakGroups: BreakGroup[] = [];
+  const joints: CraftJoint[] = [];
   const placedBy = new Map<string, Placed>();
   const used = new Map<string, Set<string>>();
   for (const id of byId.keys()) used.set(id, new Set<string>());
@@ -491,6 +533,52 @@ export function assemble(assembly: Assembly): Craft {
     const parent = placedBy.get(join.parent)!;
     const text = `${join.child} ${join.childPort} on ${join.parent} ${join.parentPort}`;
 
+    if (join.hinge !== undefined) {
+      // A hinge (14.0): axle on axle, nothing merged. The child's frame (its axle, then its reference
+      // node off the axle) goes onto the parent's, the parent's reference turned by the clock.
+      const cAxle = (child.axles ?? []).find((x) => x.id === join.childPort);
+      const pAxle = (parent.part.axles ?? []).find((x) => x.id === join.parentPort);
+      if (cAxle === undefined) throw new AssemblyError('unknown-port', `${join.child} has no axle ${join.childPort} to hinge on; ${text}`);
+      if (pAxle === undefined) throw new AssemblyError('unknown-port', `${join.parent} has no axle ${join.parentPort} to hinge on; ${text}`);
+      const min = join.hinge.min ?? -Math.PI;
+      const max = join.hinge.max ?? Math.PI;
+      if (!(Number.isFinite(min) && Number.isFinite(max) && -Math.PI <= min && min <= max && max <= Math.PI)) {
+        throw new AssemblyError('bad-limit', `a hinge's limits must satisfy -pi <= min <= max <= pi, not [${min}, ${max}]; ${text}`);
+      }
+      claim(join.parent, parent.part, join.parentPort, text);
+      claim(join.child, child, join.childPort, text);
+      const ca = pos(child.nodes[cAxle.a]!);
+      const e1 = unit(sub(pos(child.nodes[cAxle.b]!), ca), `${join.child} ${join.childPort}'s axle`, 'axle-shape');
+      const e2 = unit(removeAlong(sub(pos(child.nodes[cAxle.ref]!), ca), e1), `${join.child} ${join.childPort}'s reference`, 'axle-shape');
+      const pa = parent.at[pAxle.a]!;
+      const pb = parent.at[pAxle.b]!;
+      const f1 = unit(sub(pb, pa), `${join.parent} ${join.parentPort}'s axle`, 'axle-shape');
+      const g = unit(removeAlong(sub(parent.at[pAxle.ref]!, pa), f1), `${join.parent} ${join.parentPort}'s reference`, 'axle-shape');
+      const [c, s] = unitCosSin(2 * join.clock);
+      const f2 = add(scale(g, c), scale(cross(f1, g), s));
+      const hingeMove = frameMove([e1, e2, cross(e1, e2)], ca, [f1, f2, cross(f1, f2)], pa);
+      const at = child.nodes.map((n) => hingeMove.point(pos(n)));
+      const gap = length(sub(at[cAxle.b]!, pb));
+      if (!(gap <= WELD_TOLERANCE)) {
+        throw new AssemblyError('axle-length', `the axles differ in length: ${join.child} ${join.childPort}'s far end lands ${gap} m from ${join.parent} ${join.parentPort}'s, over the limit of ${WELD_TOLERANCE} m; ${text}`);
+      }
+      addPart(join.child, child, at, hingeMove, parent, new Map(), join, null);
+      const mine = tree[tree.length - 1]!.nodeOf;
+      joints.push({
+        parent: parent.entry,
+        child: tree.length - 1,
+        a0: parent.nodeOf[pAxle.a]!,
+        a1: parent.nodeOf[pAxle.b]!,
+        refA: parent.nodeOf[pAxle.ref]!,
+        b0: mine[cAxle.a]!,
+        b1: mine[cAxle.b]!,
+        refB: mine[cAxle.ref]!,
+        min,
+        max,
+      });
+      continue;
+    }
+
     const cRing = child.rings.find((r) => r.id === join.childPort);
     const cPatch = child.patches.find((p) => p.id === join.childPort);
     const pRing = parent.part.rings.find((r) => r.id === join.parentPort);
@@ -589,9 +677,26 @@ export function assemble(assembly: Assembly): Craft {
   for (const { part } of assembly.parts) target += partMass(part);
   fixTotalMass(nodes, target);
 
-  // The rings and patches still free, in craft node numbers.
+  // The actions: unique names, each target a hinged part, sound numbers.
+  const actions: CraftAction[] = [];
+  for (const a of assembly.actions ?? []) {
+    if (a.name.length === 0) throw new AssemblyError('bad-action', 'an action has no name');
+    if (actions.some((b) => b.name === a.name)) throw new AssemblyError('bad-action', `two actions are called ${a.name}`);
+    for (const t of a.targets) {
+      const where = `action ${a.name}, target ${t.joint}`;
+      if (!joints.some((j) => tree[j.child]!.id === t.joint)) throw new AssemblyError('bad-action', `${where}: ${t.joint} is not a part hinged on by a join`);
+      if (!JOINT_MODES.includes(t.mode)) throw new AssemblyError('bad-action', `${where}: the mode is ${String(t.mode)}, not one of ${JOINT_MODES.join(', ')}`);
+      if (!Number.isFinite(t.scale)) throw new AssemblyError('bad-action', `${where}: the scale must be finite`);
+      if (!(t.rate >= 0 && Number.isFinite(t.rate))) throw new AssemblyError('bad-action', `${where}: the rate must be 0 or more`);
+      if (!(t.cap >= 0 && Number.isFinite(t.cap))) throw new AssemblyError('bad-action', `${where}: the cap must be 0 or more`);
+    }
+    actions.push({ name: a.name, targets: a.targets.map((t) => ({ ...t })) });
+  }
+
+  // The rings, patches and axles still free, in craft node numbers.
   const rings: AttachmentRing[] = [];
   const patches: Part['patches'] = [];
+  const axles: NonNullable<Part['axles']> = [];
   for (const entry of tree) {
     const placed = placedBy.get(entry.id)!;
     for (const r of placed.part.rings) {
@@ -603,14 +708,59 @@ export function assemble(assembly: Assembly): Craft {
       const [a, b, c, d] = p.nodes;
       patches.push({ id: `${entry.id}.${p.id}`, nodes: [entry.nodeOf[a]!, entry.nodeOf[b]!, entry.nodeOf[c]!, entry.nodeOf[d]!] });
     }
+    for (const x of placed.part.axles ?? []) {
+      if (placed.used.has(x.id)) continue;
+      axles.push({ id: `${entry.id}.${x.id}`, a: entry.nodeOf[x.a]!, b: entry.nodeOf[x.b]!, ref: entry.nodeOf[x.ref]! });
+    }
   }
 
-  const craft = { type: 'craft', nodes, beams, panels, rings, patches, seams, segments, capsule: null, thrusters, aero, hull, compartments, quads, tree, breakGroups } as Craft;
+  const craft = { type: 'craft', nodes, beams, panels, rings, patches, seams, segments, capsule: null, thrusters, aero, hull, compartments, quads, tree, breakGroups, joints, actions } as Craft;
+  if (axles.length > 0) craft.axles = axles;
   // A beam along a face of another part (a cap fan edge on a truss rib) is skin once the parts are welded.
   markSurface(craft, true);
   const hullProblemList = hullProblems(craft);
   if (hullProblemList.length > 0) throw new AssemblyError('hull-open', `the welded hull is not sound: ${hullProblemList[0]}`);
   const budget = partBudget(craft);
+  if (joints.length > 0) {
+    // Parts on either side of a hinge are separate bodies: no beam runs between them, so the
+    // node-mass ratio is a rule for each welded group, not for the craft (14.0). With no hinge the
+    // craft is one group and the number is the craft's, as before.
+    const group: number[] = [];
+    for (const [i, t] of tree.entries()) group.push(t.parent === null || t.join?.hinge !== undefined ? i : group[t.parent]!);
+    let worst = 0;
+    for (const g of new Set(group)) {
+      const members = new Set<number>();
+      for (const [i, t] of tree.entries()) if (group[i] === g) for (const k of t.nodeOf) members.add(k);
+      let lo = Infinity;
+      let hi = 0;
+      for (const k of members) {
+        const m = nodes[k]!.mass;
+        if (m < lo) lo = m;
+        if (m > hi) hi = m;
+      }
+      if (hi / lo > worst) worst = hi / lo;
+    }
+    budget.massRatio = worst;
+    // A craft with a hinge is sent with its never-live segments rigid (the hinge needs bodies), and
+    // the core counts no beam inside a rigid body, so neither does its substep budget (14.0): a
+    // wheel's rim spokes would ask for 32 substeps as a lattice and ask for none as a body.
+    let omega2Max = 0;
+    let forceMax = false;
+    for (const b of beams) {
+      const p = nodes[b.a]!;
+      const q = nodes[b.b]!;
+      if (p.segment === q.segment && segments[p.segment]!.neverLive) continue;
+      const w = 1 / p.mass + 1 / q.mass;
+      if (w === 0) continue;
+      const c = resolveBeam(craft, b).compliance;
+      if (c === 0) {
+        forceMax = true;
+        continue;
+      }
+      if (w / c > omega2Max) omega2Max = w / c;
+    }
+    budget.substeps = forceMax ? SUBSTEP_MAX : substepCount(omega2Max);
+  }
   if (budget.substeps > SUBSTEP_BUDGET) {
     throw new AssemblyError('substeps', `the craft would need ${budget.substeps} substeps, over the budget of ${SUBSTEP_BUDGET}`);
   }
@@ -679,6 +829,11 @@ export interface CompileCraftOptions {
    * collide section in its state hash, so the committed recordings regenerate byte for byte.
    */
   collide?: boolean;
+  /**
+   * Send the craft's hinges (default true; plan 014, phase 14.0): one `CMD_ADD_JOINT` per hinge in
+   * join order, after the segments and the rigid bodies. A craft with no hinge sends none.
+   */
+  joints?: boolean;
 }
 
 /** One coarse capsule of a craft: on craft nodes `a` and `b`, of `radius`, brought by tree entry `part`. */
@@ -773,6 +928,7 @@ export function compileCraft(batch: CommandBatch, craft: Craft, options: Compile
   if (options.breakGroups !== false) compileBreakGroups(batch, craft);
   if (options.segments === false) {
     if (options.rigid) throw new Error('compileCraft: rigid needs the segment commands');
+    if (options.joints !== false && (craft.joints ?? []).length > 0) throw new Error('compileCraft: hinges need the segment commands');
     if (options.aero) compileAero(batch, craft);
     if (options.hull) compileHull(batch, craft);
     if (options.collide) compileCollide(batch, craft);
@@ -783,6 +939,9 @@ export function compileCraft(batch: CommandBatch, craft: Craft, options: Compile
   const parent: (number | null)[] = new Array(count).fill(null);
   const seamOf: (number | null)[] = new Array(count).fill(null);
   const seen: boolean[] = new Array(count).fill(false);
+  // A hinge (14.0) is a tree edge too, after the seams, with no seam area; its child is never made rigid with its parent.
+  const hinged: boolean[] = new Array(count).fill(false);
+  const joints = craft.joints ?? [];
   for (let start = 0; start < count; start++) {
     if (seen[start]) continue;
     seen[start] = true;
@@ -795,6 +954,16 @@ export function compileCraft(batch: CommandBatch, craft: Craft, options: Compile
         seen[other] = true;
         parent[other] = s;
         seamOf[other] = k;
+        queue.push(other);
+      }
+      for (const j of joints) {
+        const a = craft.nodes[j.a0]!.segment;
+        const b = craft.nodes[j.b0]!.segment;
+        const other = a === s ? b : b === s ? a : -1;
+        if (other < 0 || other >= count || seen[other]) continue;
+        seen[other] = true;
+        parent[other] = s;
+        hinged[other] = true;
         queue.push(other);
       }
     }
@@ -828,10 +997,11 @@ export function compileCraft(batch: CommandBatch, craft: Craft, options: Compile
       const s = craftOf[c]!;
       if (!craft.segments[s]!.neverLive) continue;
       const p = parent[s];
-      if (p !== null && craft.segments[p]!.neverLive) batch.makeRigid(c, coreOf[p]!);
+      if (p !== null && !hinged[s] && craft.segments[p]!.neverLive) batch.makeRigid(c, coreOf[p]!);
       else batch.makeRigid(c);
     }
   }
+  if (options.joints !== false) for (const j of joints) batch.addJoint(j.a0, j.a1, j.refA, j.b0, j.b1, j.refB, j.min, j.max);
   if (options.aero) compileAero(batch, craft);
   if (options.hull) compileHull(batch, craft);
   if (options.collide) compileCollide(batch, craft);
