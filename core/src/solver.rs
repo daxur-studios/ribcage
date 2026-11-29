@@ -14,7 +14,10 @@ use crate::body::{degenerate_or_inverse, derive_body, predict_body, NO_BODY};
 use crate::event::{Event, EVENT_FREEZE, EVENT_JOINT_BROKEN};
 use crate::failure::check_failure;
 use crate::island::{Island, NO_PIECE};
-use crate::joint::{geometry, solve_joint, wrap, JOINT_MOVE_EPS};
+use crate::joint::{
+    geometry, slide_position, solve_joint, solve_slider, wrap, JOINT_MOVE_EPS,
+    JOINT_SLIDER,
+};
 use crate::maths::{Quat, Sym3, PI};
 use crate::real::{Real, Vec3};
 use crate::sim::gravity_at;
@@ -1207,6 +1210,10 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     };
     let joint_angle_at = |isl: &Island, j: usize| -> Real {
         let m = mass!(isl);
+        if isl.joint_spec[j].kind == JOINT_SLIDER {
+            let p = joint_ends[j].map(|x| x.place(&m, &isl.pos, &isl.body_centre, &isl.body_rot));
+            return slide_position(p, isl.joint_spec[j].slide_zero).unwrap_or(Real::NAN);
+        }
         match geometry(
             &m,
             &isl.pos,
@@ -1327,15 +1334,28 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             }
             // Joints after the beams, before the ground, in ascending joint order (phase 5.5).
             for j in 0..joints {
-                let out = solve_joint(
-                    &mut s,
-                    &m,
-                    &joint_ends[j],
-                    &isl.joint_spec[j],
-                    phi0[j],
-                    lock_on[j],
-                    h,
-                );
+                let out = if isl.joint_spec[j].kind == JOINT_SLIDER {
+                    solve_slider(
+                        &mut s,
+                        &m,
+                        &isl.joint_ends[j],
+                        &joint_ends[j],
+                        &isl.joint_spec[j],
+                        phi0[j],
+                        lock_on[j],
+                        h,
+                    )
+                } else {
+                    solve_joint(
+                        &mut s,
+                        &m,
+                        &joint_ends[j],
+                        &isl.joint_spec[j],
+                        phi0[j],
+                        lock_on[j],
+                        h,
+                    )
+                };
                 if out.broke {
                     lock_on[j] = false;
                     joint_broke[j] = true;
@@ -1647,7 +1667,11 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     damp_structure(isl);
     for j in 0..joints {
         let end = joint_angle_at(isl, j);
-        let d = wrap(end - joint_start[j]);
+        let d = if isl.joint_spec[j].kind == JOINT_SLIDER {
+            end - joint_start[j]
+        } else {
+            wrap(end - joint_start[j])
+        };
         isl.joint_angle[j] = end;
         isl.joint_torque[j] = joint_torque[j];
         isl.joint_peak[j] = joint_peak[j];

@@ -88,7 +88,11 @@ use crate::world::{BeamSpec, World};
 /// 27 adds joint locks (plan 014, phase 14.1): `CMD_SET_JOINT_LOCK` (kind 39) holds a joint at its
 /// angle up to a break torque, and `EVENT_JOINT_BROKEN` (kind 10) reports a lock letting go. A hash
 /// section exists only once a lock command has run. Every older recording replays unchanged.
-pub const ABI_VERSION: u32 = 27;
+/// 28 adds sliders (plan 014, phase 14.2): `CMD_ADD_SLIDER` (kind 40) and `CMD_SET_SLIDER_SPRING`
+/// (kind 41). A slider's `rc_joint_angle_ptr` entry is its position in metres and its torque entry
+/// a force in newtons. A hash section exists only once a slider has been added. Every older
+/// recording replays unchanged.
+pub const ABI_VERSION: u32 = 28;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

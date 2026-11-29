@@ -73,6 +73,10 @@ export const CMD_ADD_BREAK_GROUP = 37;
 export const CMD_ADD_GROUP_BEAMS = 38;
 /** Locks or unlocks a joint. See `CommandBatch.setJointLock`. */
 export const CMD_SET_JOINT_LOCK = 39;
+/** Adds a sliding joint (plan 014, phase 14.2). See `CommandBatch.addSlider`. */
+export const CMD_ADD_SLIDER = 40;
+/** Sets a slider's spring and damper. See `CommandBatch.setSliderSpring`. */
+export const CMD_SET_SLIDER_SPRING = 41;
 /** Slots one `CMD_SET_COLLIDE` record carries (six numbers of 24 bits). */
 export const COLLIDE_SLOTS_PER_RECORD = 144;
 /** The compartment of a hull triangle that bounds none, an open shell (`hull::NO_COMPARTMENT`). */
@@ -286,6 +290,27 @@ export class CommandBatch {
    */
   setJointLock(joint: number, lock: boolean, breakTorque = Infinity): number {
     return this.#push(CMD_SET_JOINT_LOCK, joint, lock ? 1 : 0, [breakTorque]);
+  }
+
+  /**
+   * Adds a sliding joint (plan 014, phase 14.2, ABI 28), nodes as for `addJoint`: `a0 → a1` is the
+   * line of travel on side A, and side B (`b0`, `b1`, `refB`) slides along it without turning. The
+   * position is zero in the current pose; `min` and `max` are travel limits in metres,
+   * `min <= 0 <= max` (infinite for none). It is a joint like a hinge: `setJointTarget` (servo only,
+   * target in metres, rate in m/s, cap in newtons), `setJointLock` (break force in newtons) and the
+   * joint outputs (metres and newtons) all take its index. Result: the index, or rejected.
+   */
+  addSlider(a0: number, a1: number, refA: number, b0: number, b1: number, refB: number, min: number = -Infinity, max: number = Infinity): number {
+    return this.#push(CMD_ADD_SLIDER, a0, b0, [a1, b1, refA, refB, min, max]);
+  }
+
+  /**
+   * Sets a slider's spring: `rate` N/m toward `rest` metres from the build pose, and a damper of
+   * `damping` N·s/m (ABI 28). Both zero (the default) is a free slide. Result: 1, or rejected for a
+   * hinge or a negative number.
+   */
+  setSliderSpring(joint: number, rate: number, damping: number, rest = 0): number {
+    return this.#push(CMD_SET_SLIDER_SPRING, joint, 0, [rate, damping, rest]);
   }
 
   /**

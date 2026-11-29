@@ -127,6 +127,12 @@ export interface AssemblyJoin {
    * zero in the built pose and limited to `[min, max]` radians (default the whole turn).
    */
   hinge?: HingeLimits;
+  /**
+   * Present for a slider join (plan 014, phase 14.2), in place of `hinge`: placed as a hinge is,
+   * axle on axle, but the core gets a slider whose line of travel is the parent's axle. Its
+   * position is zero in the built pose, in metres.
+   */
+  slider?: SliderSpec;
 }
 
 export interface HingeLimits {
@@ -134,8 +140,26 @@ export interface HingeLimits {
   max?: number;
 }
 
-/** A hinge of the craft, in craft node numbers: parent side `a0, a1, refA`, child side `b0, b1, refB`. */
+/** A slider join's numbers: travel limits in metres (left out for none), and its spring. */
+export interface SliderSpec {
+  min?: number;
+  max?: number;
+  /** Spring rate in N/m (default 0). */
+  stiffness?: number;
+  /** Damper in N·s/m (default 0). */
+  damping?: number;
+  /** Where the spring rests, in metres from the built pose (default 0). */
+  rest?: number;
+}
+
+/** A hinge or slider of the craft, in craft node numbers: parent side `a0, a1, refA`, child side `b0, b1, refB`. */
 export interface CraftJoint {
+  /** Absent for a hinge (14.0); `slider` for a slider (14.2), whose limits are metres. */
+  kind?: 'slider';
+  /** A slider's spring (absent for a hinge or a slider with no spring). */
+  stiffness?: number;
+  damping?: number;
+  rest?: number;
   /** Tree entries of the two parts. */
   parent: number;
   child: number;
@@ -533,16 +557,26 @@ export function assemble(assembly: Assembly): Craft {
     const parent = placedBy.get(join.parent)!;
     const text = `${join.child} ${join.childPort} on ${join.parent} ${join.parentPort}`;
 
-    if (join.hinge !== undefined) {
-      // A hinge (14.0): axle on axle, nothing merged. The child's frame (its axle, then its reference
+    if (join.hinge !== undefined && join.slider !== undefined) throw new AssemblyError('bad-limit', `a join is a hinge or a slider, not both; ${text}`);
+    if (join.hinge !== undefined || join.slider !== undefined) {
+      // A hinge (14.0) or a slider (14.2): axle on axle, nothing merged. The child's frame (its axle, then its reference
       // node off the axle) goes onto the parent's, the parent's reference turned by the clock.
       const cAxle = (child.axles ?? []).find((x) => x.id === join.childPort);
       const pAxle = (parent.part.axles ?? []).find((x) => x.id === join.parentPort);
       if (cAxle === undefined) throw new AssemblyError('unknown-port', `${join.child} has no axle ${join.childPort} to hinge on; ${text}`);
       if (pAxle === undefined) throw new AssemblyError('unknown-port', `${join.parent} has no axle ${join.parentPort} to hinge on; ${text}`);
-      const min = join.hinge.min ?? -Math.PI;
-      const max = join.hinge.max ?? Math.PI;
-      if (!(Number.isFinite(min) && Number.isFinite(max) && -Math.PI <= min && min <= max && max <= Math.PI)) {
+      const sl = join.slider;
+      const min = sl !== undefined ? (sl.min ?? -Infinity) : (join.hinge!.min ?? -Math.PI);
+      const max = sl !== undefined ? (sl.max ?? Infinity) : (join.hinge!.max ?? Math.PI);
+      if (sl !== undefined) {
+        if (!(min <= 0 && 0 <= max) || Number.isNaN(min) || Number.isNaN(max)) {
+          throw new AssemblyError('bad-limit', `a slider's limits must satisfy min <= 0 <= max, not [${min}, ${max}]; ${text}`);
+        }
+        for (const [key, v] of [['stiffness', sl.stiffness], ['damping', sl.damping]] as const) {
+          if (v !== undefined && !(v >= 0 && Number.isFinite(v))) throw new AssemblyError('bad-limit', `a slider's ${key} must be 0 or more, not ${v}; ${text}`);
+        }
+        if (sl.rest !== undefined && !Number.isFinite(sl.rest)) throw new AssemblyError('bad-limit', `a slider's rest must be finite, not ${sl.rest}; ${text}`);
+      } else if (!(Number.isFinite(min) && Number.isFinite(max) && -Math.PI <= min && min <= max && max <= Math.PI)) {
         throw new AssemblyError('bad-limit', `a hinge's limits must satisfy -pi <= min <= max <= pi, not [${min}, ${max}]; ${text}`);
       }
       claim(join.parent, parent.part, join.parentPort, text);
@@ -575,6 +609,7 @@ export function assemble(assembly: Assembly): Craft {
         refB: mine[cAxle.ref]!,
         min,
         max,
+        ...(sl === undefined ? {} : { kind: 'slider' as const, stiffness: sl.stiffness ?? 0, damping: sl.damping ?? 0, rest: sl.rest ?? 0 }),
       });
       continue;
     }
@@ -684,7 +719,9 @@ export function assemble(assembly: Assembly): Craft {
     if (actions.some((b) => b.name === a.name)) throw new AssemblyError('bad-action', `two actions are called ${a.name}`);
     for (const t of a.targets) {
       const where = `action ${a.name}, target ${t.joint}`;
-      if (!joints.some((j) => tree[j.child]!.id === t.joint)) throw new AssemblyError('bad-action', `${where}: ${t.joint} is not a part hinged on by a join`);
+      if (!joints.some((j) => tree[j.child]!.id === t.joint)) throw new AssemblyError('bad-action', `${where}: ${t.joint} is not a part hinged on (or slid on) by a join`);
+      const joint = joints.find((j) => tree[j.child]!.id === t.joint)!;
+      if (joint.kind === 'slider' && t.mode === 'rotor') throw new AssemblyError('bad-action', `${where}: a slider has no rotor mode`);
       if (!JOINT_MODES.includes(t.mode)) throw new AssemblyError('bad-action', `${where}: the mode is ${String(t.mode)}, not one of ${JOINT_MODES.join(', ')}`);
       if (!Number.isFinite(t.scale)) throw new AssemblyError('bad-action', `${where}: the scale must be finite`);
       if (!(t.rate >= 0 && Number.isFinite(t.rate))) throw new AssemblyError('bad-action', `${where}: the rate must be 0 or more`);
@@ -726,7 +763,7 @@ export function assemble(assembly: Assembly): Craft {
     // node-mass ratio is a rule for each welded group, not for the craft (14.0). With no hinge the
     // craft is one group and the number is the craft's, as before.
     const group: number[] = [];
-    for (const [i, t] of tree.entries()) group.push(t.parent === null || t.join?.hinge !== undefined ? i : group[t.parent]!);
+    for (const [i, t] of tree.entries()) group.push(t.parent === null || t.join?.hinge !== undefined || t.join?.slider !== undefined ? i : group[t.parent]!);
     let worst = 0;
     for (const g of new Set(group)) {
       const members = new Set<number>();
@@ -830,8 +867,10 @@ export interface CompileCraftOptions {
    */
   collide?: boolean;
   /**
-   * Send the craft's hinges (default true; plan 014, phase 14.0): one `CMD_ADD_JOINT` per hinge in
-   * join order, after the segments and the rigid bodies. A craft with no hinge sends none.
+   * Send the craft's hinges and sliders (default true; plan 014, phases 14.0 and 14.2): in join
+   * order, one `CMD_ADD_JOINT` per hinge, or one `CMD_ADD_SLIDER` per slider followed by its
+   * `CMD_SET_SLIDER_SPRING` when it has a spring or damper, after the segments and the rigid
+   * bodies. A craft with neither sends none.
    */
   joints?: boolean;
 }
@@ -1001,7 +1040,18 @@ export function compileCraft(batch: CommandBatch, craft: Craft, options: Compile
       else batch.makeRigid(c);
     }
   }
-  if (options.joints !== false) for (const j of joints) batch.addJoint(j.a0, j.a1, j.refA, j.b0, j.b1, j.refB, j.min, j.max);
+  if (options.joints !== false) {
+    // In join order, so the core numbers hinges and sliders as `Craft.joints` does. The craft's
+    // nodes are the world's first, and so are its joints: joint `k` is core joint `k`.
+    for (const [k, j] of joints.entries()) {
+      if (j.kind !== 'slider') {
+        batch.addJoint(j.a0, j.a1, j.refA, j.b0, j.b1, j.refB, j.min, j.max);
+        continue;
+      }
+      batch.addSlider(j.a0, j.a1, j.refA, j.b0, j.b1, j.refB, j.min, j.max);
+      if ((j.stiffness ?? 0) > 0 || (j.damping ?? 0) > 0) batch.setSliderSpring(k, j.stiffness ?? 0, j.damping ?? 0, j.rest ?? 0);
+    }
+  }
   if (options.aero) compileAero(batch, craft);
   if (options.hull) compileHull(batch, craft);
   if (options.collide) compileCollide(batch, craft);

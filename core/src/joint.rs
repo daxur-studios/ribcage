@@ -53,13 +53,48 @@
 //! segments of `a0` and `b0` as triggered (`World::seg_triggered`), cleared at the start of each
 //! step. Phase 5.8 reads it to wake sleeping segments; nothing here reads it.
 //!
+//! **Slider (plan 014, phase 14.2).** The same six nodes and arrays, kind [`JOINT_SLIDER`]. A's
+//! axis `a0 → a1` is the line of travel; B's two axis nodes `b0` and `b1` lie on it. Each pass:
+//! 1. **On the line.** For `b0`, then `b1`: the foot of the node on A's line,
+//!    `q = a0 + t (a1 − a0)` with `t = u · (b − a0) / |a1 − a0|`, as a kernel end
+//!    ([`crate::solver::craft_end`]: the exact riding point when A is one body, else the
+//!    [`crate::solver::Endpoint::Point`] between `a0` and `a1`), joined to the node by a
+//!    zero-length point constraint. The push is perpendicular to the line, so travel is free.
+//! 2. **No twist.** The hinge angle about the line held at zero by the angular correction above,
+//!    two-sided and uncapped.
+//! 3. **Along the line.** The slide position is `x = u · (b0 − a0) − x_build`, metres, zero at the
+//!    build pose. Corrections along `u` between `b0`'s foot and `b0`, `Δλ = −C / (w_q + w_b0)`:
+//!    the spring first (XPBD, `C = x − rest`, compliance `1 / k`, its `λ` carried over the passes
+//!    of the substep, as a carried beam's), then the lock or the drive (summed `Δλ` clamped to
+//!    `±F · h²` as a hinge's: a servo aims at `x₀ + clamp(target − x₀, ±rate · h)`, no wrap), then
+//!    the hard one-sided limits, so the limit wins. `min ≤ 0 ≤ max`, infinite for no limit. A
+//!    locked slider's spring is off (the lock holds the position by itself).
+//!
+//! Every push is a pair of equal and opposite pushes through the kernel, so a slider inside a free
+//! assembly keeps its linear momentum, and its angular to the kernel's first order. The damper is
+//! one more XPBD push along the line, after the spring: `C = x − x₀` (the travel since the
+//! substep's start) with compliance `h / c`, its `λ` carried, so it gives `c · v` at convergence,
+//! implicitly, and nothing while the slide is still. A spring solved this way also decays by
+//! itself, at `ω² h / 2` (implicit Euler, as a beam does), so the measured decay is that plus
+//! `c / 2m`. `Δλ / h²` is the drive's or lock's force in newtons. A slider's "angle" outputs
+//! (`World::joint_angle`, `joint_torque`, the lock position and break value) are metres and
+//! newtons.
+//!
 //! Only add, subtract, multiply, divide and square root on `Real`, plus the core's own `atan2`,
 //! in ascending joint order (determinism list).
 
 use crate::maths::{atan2, Quat, PI, TAU};
 use crate::real::{Real, Vec3};
-use crate::solver::{apply_correction, solve_distance, Endpoint, Mass, Pose};
+use crate::solver::{apply_correction, craft_end, solve_distance, Endpoint, Mass, Pose};
 use crate::world::World;
+
+/// Joint kind: a hinge (one turn about the axis).
+pub const JOINT_HINGE: u32 = 0;
+/// Joint kind: a slider (one travel along A's axis, phase 14.2).
+pub const JOINT_SLIDER: u32 = 1;
+
+/// A slider's `b0` and `b1` must lie within this distance of A's line when it is added, metres.
+pub const SLIDER_LINE_EPS: Real = 1.0e-6;
 
 /// Joint drive mode: no drive (a free hinge, with its limit if it has one).
 pub const JOINT_FREE: u32 = 0;
@@ -147,8 +182,26 @@ fn turn_joint(
     lo: Real,
     hi: Real,
 ) -> (Real, bool) {
-    let wa = e[2].weight(m, s.rot, g.tan_a) + e[0].weight(m, s.rot, g.tan_a);
-    let wb = e[5].weight(m, s.rot, g.tan_b) + e[3].weight(m, s.rot, g.tan_b);
+    turn_pair(s, m, [e[0], e[2], e[3], e[5]], g, c, lo, hi)
+}
+
+/// [`turn_joint`]'s couple with its pivots given: `ends = [pivot_a, ra, pivot_b, rb]`. A hinge
+/// pivots on `a0` and `b0`; a slider on the reference nodes' feet on each axis, so each arm is
+/// square to the line and the couple turns about the line alone.
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+fn turn_pair(
+    s: &mut Pose,
+    m: &Mass,
+    ends: [Endpoint; 4],
+    g: &JointGeom,
+    c: Real,
+    lo: Real,
+    hi: Real,
+) -> (Real, bool) {
+    let [pa, ra, pb, rb] = ends;
+    let wa = ra.weight(m, s.rot, g.tan_a) + pa.weight(m, s.rot, g.tan_a);
+    let wb = rb.weight(m, s.rot, g.tan_b) + pb.weight(m, s.rot, g.tan_b);
     let denom = wa / (g.lever_a * g.lever_a) + wb / (g.lever_b * g.lever_b);
     if !(denom > 0.0) {
         return (0.0, false);
@@ -162,9 +215,9 @@ fn turn_joint(
         dl = lo;
         bound = true;
     }
-    // Side B: rb along +t_B, b0 along −t_B. Side A: ra along −t_A, a0 along +t_A.
-    apply_correction(s, m, e[3], e[5], g.tan_b, dl / g.lever_b);
-    apply_correction(s, m, e[2], e[0], g.tan_a, dl / g.lever_a);
+    // Side B: rb along +t_B, its pivot along −t_B. Side A: ra along −t_A, its pivot along +t_A.
+    apply_correction(s, m, pb, rb, g.tan_b, dl / g.lever_b);
+    apply_correction(s, m, ra, pa, g.tan_a, dl / g.lever_a);
     (dl, bound)
 }
 
@@ -182,6 +235,13 @@ pub struct JointSpec {
     pub locked: bool,
     pub lock_angle: Real,
     pub lock_break: Real,
+    /// [`JOINT_HINGE`] or [`JOINT_SLIDER`]; the rest is the slider's (zero for a hinge): build
+    /// offset along the line, spring rate N/m, damper N·s/m, spring rest position m.
+    pub kind: u32,
+    pub slide_zero: Real,
+    pub stiffness: Real,
+    pub damping: Real,
+    pub spring_rest: Real,
 }
 
 /// What [`solve_joint`] did in one substep.
@@ -288,6 +348,193 @@ pub fn solve_joint(
     }
 }
 
+/// A slider's position from six positions: `u · (b0 − a0) − slide_zero`, `None` when A's axis has
+/// no length.
+pub fn slide_position(p: [Vec3; 6], slide_zero: Real) -> Option<Real> {
+    let axis = p[1] - p[0];
+    let al = axis.length();
+    if !(al > 0.0) {
+        return None;
+    }
+    Some((axis / al).dot(p[3] - p[0]) - slide_zero)
+}
+
+/// Where a slider's node `b` (packed) meets A's line now: its foot as a kernel end, the line's
+/// unit direction, and the node's distance along it from `a0`. `None` when the axis has no length.
+#[inline(always)]
+fn foot(s: &Pose, m: &Mass, packed: &[u32; 6], e: &[Endpoint; 6], k: usize) -> Option<(Endpoint, Vec3, Real)> {
+    let a0 = e[0].place(m, s.pos, s.centre, s.rot);
+    let axis = e[1].place(m, s.pos, s.centre, s.rot) - a0;
+    let al = axis.length();
+    if !(al > 0.0) {
+        return None;
+    }
+    let u = axis / al;
+    let along = u.dot(e[k].place(m, s.pos, s.centre, s.rot) - a0);
+    Some((craft_end(m, (packed[0], packed[1], along / al)), u, along))
+}
+
+/// A slider's twist pivots: `ra`'s foot on A's line and `rb`'s on B's (`b0 → b1`), as kernel
+/// ends, with `ra` and `rb`: `[pivot_a, ra, pivot_b, rb]`. `None` when an axis has no length.
+#[inline(always)]
+fn twist_pivots(s: &Pose, m: &Mass, packed: &[u32; 6], e: &[Endpoint; 6]) -> Option<[Endpoint; 4]> {
+    let p = e.map(|x| x.place(m, s.pos, s.centre, s.rot));
+    let (axa, axb) = (p[1] - p[0], p[4] - p[3]);
+    let (la2, lb2) = (axa.length_squared(), axb.length_squared());
+    if !(la2 > 0.0 && lb2 > 0.0) {
+        return None;
+    }
+    let ta = axa.dot(p[2] - p[0]) / la2;
+    let tb = axb.dot(p[5] - p[3]) / lb2;
+    Some([
+        craft_end(m, (packed[0], packed[1], ta)),
+        e[2],
+        craft_end(m, (packed[3], packed[4], tb)),
+        e[5],
+    ])
+}
+
+/// One push along the line between `b0`'s foot `q` and `b0`: `Δλ = −c / w` clamped to `[lo, hi]`
+/// (or the XPBD spring's when `alpha` is above zero, `λ` carried). Returns `Δλ` and whether the
+/// clamp bound.
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+fn slide_push(
+    s: &mut Pose,
+    m: &Mass,
+    a0: Endpoint,
+    a1: Endpoint,
+    q: Endpoint,
+    b: Endpoint,
+    u: Vec3,
+    c: Real,
+    alpha: Real,
+    lambda: Real,
+    lo: Real,
+    hi: Real,
+) -> (Real, bool) {
+    let w = q.weight(m, s.rot, u) + b.weight(m, s.rot, u);
+    if !(w + alpha > 0.0) {
+        return (0.0, false);
+    }
+    let mut dl = -(c + alpha * lambda) / (w + alpha);
+    let mut bound = false;
+    if dl > hi {
+        dl = hi;
+        bound = true;
+    } else if dl < lo {
+        dl = lo;
+        bound = true;
+    }
+    // `b` sits off the line by the residual `d = b − q`, so the push along `u` would turn the pair
+    // by `d × u · Δλ`. The slide's true gradient also pushes `a1` by `+d / |axis|` and `a0` by the
+    // opposite, which turns it back: applied as one more correction between the axis ends.
+    let d = b.place(m, s.pos, s.centre, s.rot) - q.place(m, s.pos, s.centre, s.rot);
+    let dlen = d.length();
+    apply_correction(s, m, q, b, u, dl);
+    if dlen > 0.0 {
+        let al = (a1.place(m, s.pos, s.centre, s.rot) - a0.place(m, s.pos, s.centre, s.rot)).length();
+        if al > 0.0 {
+            apply_correction(s, m, a0, a1, d / dlen, dl * dlen / al);
+        }
+    }
+    (dl, bound)
+}
+
+/// Solves one slider in a substep (see the module notes): [`JOINT_PASSES`] ([`LOCK_PASSES`]
+/// locked) passes of the line, the twist, the spring, the lock or drive, and the limits. `packed`
+/// are the joint's packed node indices (for the feet), `x0` the slide position at the substep's
+/// start (NaN: no drive). Returns the drive's or lock's force in newtons and whether the lock's
+/// clamp bound (the lock breaks).
+#[allow(clippy::too_many_arguments)]
+pub fn solve_slider(
+    s: &mut Pose,
+    m: &Mass,
+    packed: &[u32; 6],
+    e: &[Endpoint; 6],
+    j: &JointSpec,
+    x0: Real,
+    locked: bool,
+    h: Real,
+) -> JointOut {
+    let driven = !locked && j.mode == JOINT_SERVO && j.cap > 0.0 && x0.is_finite();
+    let aim = if locked {
+        j.lock_angle
+    } else {
+        let step = j.rate * h;
+        let mut d = j.target - x0;
+        if d > step {
+            d = step;
+        } else if d < -step {
+            d = -step;
+        }
+        x0 + d
+    };
+    let spring = !locked && j.stiffness > 0.0;
+    let alpha = if spring { 1.0 / (j.stiffness * (h * h)) } else { 0.0 };
+    // The damper as a constraint on the substep's travel: `C = x − x₀` with compliance `h / c`,
+    // so its force is `c · (x − x₀) / h` at convergence, implicit, and zero when the slide is still.
+    let damped = !locked && j.damping > 0.0 && x0.is_finite();
+    let alpha_d = if damped { 1.0 / (j.damping * h) } else { 0.0 };
+    let mut lambda_d: Real = 0.0;
+    let cap = if locked { j.lock_break } else { j.cap } * (h * h);
+    let (inf, ninf) = (Real::INFINITY, Real::NEG_INFINITY);
+    let mut total: Real = 0.0;
+    let mut lambda: Real = 0.0;
+    let mut broke = false;
+    let passes = if locked { LOCK_PASSES } else { JOINT_PASSES };
+    for _ in 0..passes {
+        for k in [3, 4] {
+            if let Some((q, _, _)) = foot(s, m, packed, e, k) {
+                let mut rest: Real = 0.0;
+                solve_distance(s, m, q, e[k], &mut rest, inf, 0.0, h);
+            }
+        }
+        if let Some(ends) = twist_pivots(s, m, packed, e) {
+            if let Some(g) = geometry(m, s.pos, s.centre, s.rot, e, j.zero) {
+                turn_pair(s, m, ends, &g, g.angle, ninf, inf);
+            }
+        }
+        if spring {
+            if let Some((q, u, along)) = foot(s, m, packed, e, 3) {
+                let c = along - j.slide_zero - j.spring_rest;
+                let (dl, _) = slide_push(s, m, e[0], e[1], q, e[3], u, c, alpha, lambda, ninf, inf);
+                lambda += dl;
+            }
+        }
+        if damped {
+            if let Some((q, u, along)) = foot(s, m, packed, e, 3) {
+                let c = along - j.slide_zero - x0;
+                let (dl, _) = slide_push(s, m, e[0], e[1], q, e[3], u, c, alpha_d, lambda_d, ninf, inf);
+                lambda_d += dl;
+            }
+        }
+        if (driven || locked) && !broke {
+            if let Some((q, u, along)) = foot(s, m, packed, e, 3) {
+                let c = along - j.slide_zero - aim;
+                let (dl, bound) =
+                    slide_push(s, m, e[0], e[1], q, e[3], u, c, 0.0, 0.0, -cap - total, cap - total);
+                total += dl;
+                broke = locked && bound;
+            }
+        }
+        if j.min > ninf || j.max < inf {
+            if let Some((q, u, along)) = foot(s, m, packed, e, 3) {
+                let x = along - j.slide_zero;
+                if x < j.min {
+                    slide_push(s, m, e[0], e[1], q, e[3], u, x - j.min, 0.0, 0.0, ninf, inf);
+                } else if x > j.max {
+                    slide_push(s, m, e[0], e[1], q, e[3], u, x - j.max, 0.0, 0.0, ninf, inf);
+                }
+            }
+        }
+    }
+    JointOut {
+        torque: total / (h * h),
+        broke,
+    }
+}
+
 impl World {
     pub fn joint_count(&self) -> u32 {
         self.joint_mode.len() as u32
@@ -344,12 +591,72 @@ impl World {
         self.joint_lock_angle.push(0.0);
         self.joint_lock_break.push(0.0);
         self.joint_broken.push(false);
+        self.joint_kind.push(JOINT_HINGE);
+        self.joint_slide_zero.push(0.0);
+        self.joint_stiffness.push(0.0);
+        self.joint_damping.push(0.0);
+        self.joint_spring_rest.push(0.0);
         Some(self.joint_count() - 1)
+    }
+
+    /// Adds a slider (phase 14.2) on `nodes = [a0, a1, ra, b0, b1, rb]`: travel along A's line
+    /// `a0 → a1`, limits `min` and `max` in metres from the current pose (`min ≤ 0 ≤ max`,
+    /// infinite for none), no spring, damper or drive. Returns its index, or `None` and changes
+    /// nothing when [`World::add_joint`] would refuse the nodes, a limit is NaN or on the wrong
+    /// side of zero, `b0` and `b1` are the same place, or either lies further than
+    /// [`SLIDER_LINE_EPS`] from A's line.
+    pub fn add_slider(&mut self, nodes: [u32; 6], min: Real, max: Real) -> Option<u32> {
+        if !(min <= 0.0 && max >= 0.0) {
+            return None;
+        }
+        let n = self.node_count();
+        if nodes.iter().any(|&i| i >= n || !self.node_alive(i)) {
+            return None;
+        }
+        let p = nodes.map(|i| self.pos[i as usize]);
+        let axis = p[1] - p[0];
+        let al = axis.length();
+        if !(al > 0.0) || !((p[4] - p[3]).length() > 0.0) {
+            return None;
+        }
+        let u = axis / al;
+        for k in [3, 4] {
+            let d = p[k] - p[0];
+            let off = d - u * u.dot(d);
+            if !(off.length() <= SLIDER_LINE_EPS) {
+                return None;
+            }
+        }
+        let j = self.add_joint(nodes, -PI, PI)? as usize;
+        self.joint_min[j] = min;
+        self.joint_max[j] = max;
+        self.joint_kind[j] = JOINT_SLIDER;
+        self.joint_slide_zero[j] = u.dot(p[3] - p[0]);
+        self.joint_sliders_used = true;
+        Some(j as u32)
+    }
+
+    /// Sets a slider's spring rate `k` (N/m), damper `c` (N·s/m) and spring rest position `rest`
+    /// (metres from the build pose). Returns `false` and changes nothing for an unknown joint, a
+    /// hinge, a negative or non-finite number.
+    pub fn set_slider_spring(&mut self, j: u32, k: Real, c: Real, rest: Real) -> bool {
+        if j >= self.joint_count() || self.joint_kind[j as usize] != JOINT_SLIDER {
+            return false;
+        }
+        if !(k.is_finite() && c.is_finite() && rest.is_finite()) || k < 0.0 || c < 0.0 {
+            return false;
+        }
+        let u = j as usize;
+        self.joint_stiffness[u] = k;
+        self.joint_damping[u] = c;
+        self.joint_spring_rest[u] = rest;
+        true
     }
 
     /// Sets a joint's drive: `mode` [`JOINT_FREE`], [`JOINT_SERVO`] (target angle in `[−π, π]`
     /// from the build pose, `rate` in rad/s) or [`JOINT_ROTOR`] (target speed in rad/s), with a
-    /// torque cap in newton-metres. Returns `false` and changes nothing for an unknown joint or
+    /// torque cap in newton-metres. A slider takes free or servo only, the target a position in
+    /// metres from the build pose, the rate in m/s and the cap in newtons. Returns `false` and changes nothing for an unknown joint or
     /// mode, a non-finite number, a negative rate or cap, or a servo target outside `[−π, π]`.
     pub fn set_joint_target(
         &mut self,
@@ -365,7 +672,11 @@ impl World {
         if !(target.is_finite() && rate.is_finite() && cap.is_finite()) || rate < 0.0 || cap < 0.0 {
             return false;
         }
-        if mode == JOINT_SERVO && !(-PI..=PI).contains(&target) {
+        let slider = self.joint_kind[j as usize] == JOINT_SLIDER;
+        if slider && mode == JOINT_ROTOR {
+            return false;
+        }
+        if !slider && mode == JOINT_SERVO && !(-PI..=PI).contains(&target) {
             return false;
         }
         let u = j as usize;
@@ -389,6 +700,11 @@ impl World {
             locked: self.joint_locked[j],
             lock_angle: self.joint_lock_angle[j],
             lock_break: self.joint_lock_break[j],
+            kind: self.joint_kind[j],
+            slide_zero: self.joint_slide_zero[j],
+            stiffness: self.joint_stiffness[j],
+            damping: self.joint_damping[j],
+            spring_rest: self.joint_spring_rest[j],
         }
     }
 
@@ -412,12 +728,18 @@ impl World {
             return false;
         }
         let nodes = self.joint_nodes[u];
-        let Some(g) = measure(nodes.map(|i| self.pos[i as usize]), self.joint_zero[u]) else {
+        let p = nodes.map(|i| self.pos[i as usize]);
+        let at = if self.joint_kind[u] == JOINT_SLIDER {
+            slide_position(p, self.joint_slide_zero[u])
+        } else {
+            measure(p, self.joint_zero[u]).map(|g| g.angle)
+        };
+        let Some(at) = at else {
             return false;
         };
         self.joint_locks_used = true;
         self.joint_locked[u] = true;
-        self.joint_lock_angle[u] = g.angle;
+        self.joint_lock_angle[u] = at;
         self.joint_lock_break[u] = break_torque;
         self.joint_broken[u] = false;
         true
