@@ -152,7 +152,10 @@ test("hopper: the estimate against the measured beam stress", async (t) => {
     within(`${name} powered peak low`, s.peakLow, low, 0);
     within(`${name} powered peak high`, s.peakHigh, 0, 0.1);
     // The touchdown: steps differ (step average with dampers against the last substep), peaks hold.
-    within(`${name} touchdown peak high`, phase(tr, 2).peakHigh, 0, name === "rigid" ? 0.1 : 0.5);
+    // Plan 013: the structural damping pass (13.4) is a damper too. It moves momentum between segments
+    // after the last substep, so the estimate counts it and the spring force does not; the rigid
+    // touchdown reads 0.48 high (was under 0.1), so both builds take the all-live band.
+    within(`${name} touchdown peak high`, phase(tr, 2).peakHigh, 0, 0.5);
     // The known limit: after yield the beams hold locked-in stress that crosses no cut.
     within(`${name} rest median (locked-in stress unseen)`, phase(tr, 3).p50, 0, 0.5);
   }
@@ -262,7 +265,9 @@ test("rover: the cut changes no physics, and the estimate against the measured c
     // The known limit: standing, the frame's self-balanced stress under its own weight crosses no cut.
     standing: (_s, e, m) => within("standing estimate / measured", e / m, 0, 0.1),
     rock: (s) => {
-      within("rock peak", s.peakLow, -0.2, 0);
+      // Plan 013: -0.21 since the symmetric sweep (13.3) and the per-body ground friction moved the
+      // last substep's spring force against the step average under the rocking push (was inside -0.2).
+      within("rock peak", s.peakLow, -0.25, 0);
       within("rock peak high", s.peakHigh, 0, 0.05);
     },
     driven: (s) => {

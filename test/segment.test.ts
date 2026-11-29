@@ -5,7 +5,7 @@ import { CommandBatch, NO_SEGMENT, REJECTED, SEG_NEVER_LIVE } from "../src/comma
 import { Core } from "../src/core.ts";
 import { prepareFlight } from "../src/flight.ts";
 import { HOP_STEPS, hopCommands, prepareHop } from "../src/landing.ts";
-import { compileCraft } from "../src/parts/assemble.ts";
+import { compileBreakGroups, compileCraft } from "../src/parts/assemble.ts";
 import { compilePart, STRUCT_DAMP_DEFAULT } from "../src/parts/part.ts";
 import { decodeRecording, replayRecording } from "../src/recording.ts";
 import { World } from "../src/world.ts";
@@ -190,6 +190,7 @@ test("compileCraft without segments is compilePart, byte for byte", () => {
   const plain = new CommandBatch();
   compilePart(plain, craft);
   plain.setStructDamp(0, craft.nodes.length, STRUCT_DAMP_DEFAULT); // compileCraft sends the default rate (13.5)
+  compileBreakGroups(plain, craft); // and the seam and leg-bay break groups (13.5b), which are not segment commands
   const off = new CommandBatch();
   assert.equal(compileCraft(off, craft, { segments: false }), null);
   assert.deepEqual(off.bytes.slice(), plain.bytes.slice());

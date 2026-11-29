@@ -348,7 +348,7 @@ test("the plane's snapped wing: the mesh opens at the step its seam opens, and t
     const p = world.positions();
     const cut = skin(mesh.binding, p);
     for (let c = 0; c < mesh.vertexCount; c++) {
-      const own = mesh.side(c, 3) === SIDE_CHILD ? childNodes : parentNodes;
+      const own = mesh.side(c, 12) === SIDE_CHILD ? childNodes : parentNodes;
       for (let k = 0; k < 3; k++) {
         let want = 0;
         for (let j = 0; j < 4; j++) {

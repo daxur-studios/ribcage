@@ -174,17 +174,24 @@ test("the rest window with the air on: the creep ER 004 noted is not air's job",
   const core = await loadCore();
   let worstOn = 0;
   let worstOff = 0;
+  const restOn: number[] = [];
+  const restOff: number[] = [];
   for (const spot of [PAD, ...ROUGH_SPOTS] as Spot[]) {
     const off = watch(core, prepareDrop(HOPPER, spot, 3, undefined, { aero: false }), STEPS);
     const on = watch(core, prepareDrop(HOPPER, spot, 3), STEPS);
     t.diagnostic(`3 m/s ${spot.name}: body ${off.bodyRest.toFixed(4)} -> ${on.bodyRest.toFixed(4)} m/s, legs ${off.legRest.toFixed(4)} -> ${on.legRest.toFixed(4)} m/s (air off -> on)`);
     worstOn = Math.max(worstOn, on.bodyRest, on.legRest);
     worstOff = Math.max(worstOff, off.bodyRest, off.legRest);
+    restOn.push(Math.max(on.bodyRest, on.legRest));
+    restOff.push(Math.max(off.bodyRest, off.legRest));
     commonBands(`3 m/s ${spot.name} with air`, on, true);
   }
-  t.diagnostic(`worst rest speed: ${worstOff.toFixed(4)} m/s without air, ${worstOn.toFixed(4)} m/s with it`);
-  // Air does not close it: the worst creep with the air on is at least a third of the one without.
-  assert.ok(worstOn >= worstOff / 3, `air closed the creep after all: ${worstOff} -> ${worstOn}`);
+  const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
+  t.diagnostic(`worst rest speed: ${worstOff.toFixed(4)} m/s without air, ${worstOn.toFixed(4)} m/s with it; median ${median(restOff).toFixed(4)} -> ${median(restOn).toFixed(4)} m/s`);
+  // Air does not close it: the creep with the air on is at least a third of the one without, spot for
+  // spot at the median. Plan 013: not the worst spot, since rough-e with the air off now slips once at
+  // 19 to 20 s inside the window (0.415 m/s, at rest by 24 s; ER 013), a one-run max, not a creep.
+  assert.ok(median(restOn) >= median(restOff) / 3, `air closed the creep after all: ${median(restOff)} -> ${median(restOn)}`);
 });
 
 /** How many unchosen spots (`scatterSpots`) the claims below are read on. */

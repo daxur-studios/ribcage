@@ -32,6 +32,8 @@ const SLEEP_LEVEL = 0.25;
 const WAKE_LEVEL = 0.3;
 /** The tank: core segment 0, the root every leg hangs from. */
 const TANK = 0;
+/** The top of the legs' hanging band afloat (27 to 35% of yield, ER 007). */
+const LEG_HANG = 0.35;
 
 let corePromise: Promise<Core> | null = null;
 const loadCore = () => (corePromise ??= Core.load(new Uint8Array(readFileSync(WASM_PATH))));
@@ -59,6 +61,8 @@ async function splash(vacuum: boolean) {
   let entry = -1;
   let flyingSteps = 0;
   let touched = false;
+  /** Per segment, the highest reading once calm. */
+  const calmRatio: number[] = [];
   for (let s = 0; s < STEPS; s++) {
     world.step();
     for (const e of world.events()) {
@@ -66,6 +70,7 @@ async function splash(vacuum: boolean) {
       if (e.kind === EVENT_SLEEP) sleeps.push({ step: s, segment: e.index, reason: 0 });
     }
     checks.push(...world.sleep().checks);
+    if (s >= CALM) world.sleep().ratio.forEach((x, i) => (calmRatio[i] = Math.max(calmRatio[i] ?? 0, x)));
     const p = world.positions();
     const low = Math.min(...craft.nodes.map((_, i) => p[3 * i + 1]!));
     if (entry < 0 && low < ground + DEPTH) entry = s;
@@ -88,7 +93,7 @@ async function splash(vacuum: boolean) {
     dl = Math.max(dl, Math.hypot(...c.spinAfter.map((x, i) => x - c.spinBefore[i]!)) / (pScale * 20));
   }
   world.free();
-  return { wakes, sleeps, entry, flyingSteps, flyingAtEnd, asleep, awakeQuiet, loaded, worstLoaded, touched, dp, dl, switches: checks.length };
+  return { wakes, sleeps, entry, flyingSteps, flyingAtEnd, asleep, awakeQuiet, loaded, worstLoaded, touched, dp, dl, calmRatio, switches: checks.length };
 }
 
 /**
@@ -96,11 +101,16 @@ async function splash(vacuum: boolean) {
  * sleep in this run at all (no sleep event), and the tank, which a leg at or over the wake level
  * keeps waking as its neighbour (the 5.x neighbour rule; standing load, not waves).
  */
-function assertQuietAsleep(r: Awaited<ReturnType<typeof splash>>) {
+function assertQuietAsleep(r: Awaited<ReturnType<typeof splash>>, legsHang = false) {
   const slept = new Set(r.sleeps.map((s) => s.segment));
   const held = r.awakeQuiet.filter((s) => slept.has(s));
-  assert.ok(held.every((s) => s === TANK), `only the tank is held live (${held})`);
-  if (held.length > 0) assert.ok(r.worstLoaded >= WAKE_LEVEL, `and only by a leg at the wake level (${r.worstLoaded})`);
+  // With `legsHang` (the air case, Plan 013), a leg hanging on the hull near the wake level may be awake
+  // at the end, woken late by its estimate and not yet back asleep (calm reading at most LEG_HANG).
+  const ok = (s: number) => s === TANK || (legsHang && (r.calmRatio[s] ?? Infinity) <= LEG_HANG);
+  assert.ok(held.every(ok), `only the tank is held live (${held})`);
+  // A hanging leg holds the tank from between the levels (it reads 0.253 at the end of the air case), not over the wake level.
+  const holdLevel = legsHang ? SLEEP_LEVEL : WAKE_LEVEL;
+  if (held.length > 0) assert.ok(r.worstLoaded >= holdLevel, `and only by a leg at the wake level (${r.worstLoaded})`);
 }
 
 test("the hopper asleep in free fall wakes once by its estimate on entering the water, and sleeps afloat once calm", async (t) => {
@@ -137,8 +147,15 @@ test("the hopper falling through air is in flight, entering the water clears the
   assert.equal(r.flyingAtEnd, false, "the latch is clear afloat");
   assert.ok(r.sleeps.every((s) => s.step > r.entry), "no sleep in flight");
   assert.ok(r.wakes.every((w) => w.reason === WAKE_ESTIMATE || w.reason === WAKE_NEIGHBOUR), "no trigger fires on the water");
-  assert.ok(r.wakes.every((w) => w.step < CALM), "nothing wakes once calm");
-  assertQuietAsleep(r);
+  // Once calm, the only wakes are a hanging leg whose own load sits at the wake level and the tank
+  // it wakes as its neighbour (the case `assertQuietAsleep` allows). With damping (13.4) and break
+  // groups (13.5b) the legs stay on and hang at 0.24 to 0.30, so one crosses 0.30 now and then.
+  const late = r.wakes.filter((w) => w.step >= CALM);
+  assert.ok(
+    late.every((w) => (w.reason === WAKE_ESTIMATE && (r.calmRatio[w.segment] ?? 0) <= LEG_HANG) || (w.reason === WAKE_NEIGHBOUR && w.segment === TANK)),
+    `once calm, only a leg at the wake level and the tank wake (${JSON.stringify(late)}, readings ${r.calmRatio.map((x) => x.toFixed(3))})`,
+  );
+  assertQuietAsleep(r, true);
   assert.ok(r.asleep > 0);
   assert.equal(r.touched, false, "it never reached the bottom");
   assert.ok(r.dp <= 1e-12 && r.dl <= 1e-12, `momentum ${r.dp}, spin ${r.dl}`);

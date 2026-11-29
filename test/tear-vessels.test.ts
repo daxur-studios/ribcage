@@ -312,7 +312,9 @@ test("hard pull: once pieces separate, no triangle is bound across two vessels; 
   const a = await pull(true);
   const b = await pull(true);
   assert.equal(a.hash, off.hash, "the layer changed the core's state");
-  assert.ok(a.vesselCount >= 3, `the pull should split the craft in at least three (got ${a.vesselCount})`);
+  // Plan 013 (13.5b): the wing's root seam now lets go whole, so the pull gives 2 vessels (was 3 or more,
+  // a shredded root); the spanning count below keeps the check biting.
+  assert.ok(a.vesselCount >= 2, `the pull should split the craft (got ${a.vesselCount})`);
   assert.ok(a.firstSplit > 0);
   assert.equal(a.closedDiff < 1e-12, true, `before any split the cut mesh differs from the uncut mesh by ${a.closedDiff}`);
   assert.ok(a.plainSpanning > 100, `without the vessel rule ${a.plainSpanning} triangles still span vessels (the test would not bite otherwise)`);

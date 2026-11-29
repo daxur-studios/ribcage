@@ -34,7 +34,7 @@ interface PlaneRun {
   tracker: SeamTracker | null;
   openPositions: Float64Array | null;
   ends: Uint32Array;
-  /** Live counts of seam 3 per step. */
+  /** Live counts of seam 12 (the wing root) per step. */
   live: Map<number, number>;
 }
 
@@ -60,8 +60,8 @@ async function planeRun(on: boolean, opts: { pool?: number; repeat?: number } = 
       world.step();
       const input = readFrameInput(world);
       for (let r = 0; r < (opts.repeat ?? 1); r++) layer.frame(input);
-      if (on && !openPositions && tracker.isOpen(3)) openPositions = Float64Array.from(input.positions);
-      live.set(s, fx.liveCount(s, 3));
+      if (on && !openPositions && tracker.isOpen(12)) openPositions = Float64Array.from(input.positions);
+      live.set(s, fx.liveCount(s, 12));
     }
     return { hash: String(world.stateHash), fx: on ? fx : null, tracker: on ? tracker : null, openPositions, ends, live };
   } finally {
