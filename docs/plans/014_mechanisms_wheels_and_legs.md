@@ -3,16 +3,16 @@ type: Plan
 title: Mechanisms, wheels and legs
 description: Joints declared in the craft file with named actions and a lock, a sliding joint with spring and drive, a wheel that meets the ground as a true circle with tyre grip, wings whose thickness is free of the fuselage, and the parts built from them - deployable landing legs, aircraft gear, suspended steerable wheels, hinge and rotor parts.
 timestamp: 2026-11-29T12:00:00.000Z
-status: planned
+status: active
 record: /docs/engineering-records/014_mechanisms_wheels_and_legs.md
 tags: [joints, wheels, legs, landing-gear, wings, parts, craft-file]
 ---
 
 # Plan 014: Mechanisms, wheels and legs
 
-**TL;DR.** A KSP-like game needs parts that move: rotors, arms, landing legs and gear that deploy and retract, and wheels that roll properly. The core has had hinges, servos and rotors since milestone 5, but the craft file cannot declare them (the rover's hinges are wired by hand), there is no sliding joint, and wheels are a 24-sided rigid ring that rolls over its corners. The rule this plan follows: **structure stays nodes and beams, mechanisms are joints, and only the wheel gets its own contact.** It adds joints and named actions to the craft file (14.0), a lock (14.1), a sliding joint (14.2), a wheel contact (14.3) and a wing fix (14.4), then builds the parts from them (14.5 to 14.7). It starts after Plan 013's goldens (13.6) land, so hashes move only once each.
+**TL;DR.** A KSP-like game needs parts that move: rotors, arms, landing legs and gear that deploy and retract, and wheels that roll properly. The core has had hinges, servos and rotors since milestone 5, but the craft file cannot declare them (the rover's hinges are wired by hand), there is no sliding joint, and wheels are a 24-sided rigid ring that rolls over its corners. The rule this plan follows: **structure stays nodes and beams, mechanisms are joints, and only the wheel gets its own contact.** It adds joints and named actions to the craft file (14.0), a lock (14.1), a sliding joint (14.2), a wheel contact (14.3) and a wing fix (14.4), then builds the parts from them (14.5 to 14.7). Phases that move existing hashes (14.3 the wheel contact, 14.4 the wing) wait for Plan 013's goldens (13.6), so each hash moves once; 14.0 to 14.2 add new joints and scenes and leave every existing hash alone, so they start now.
 
-Not a new version 1 milestone: tracked as a follow-up like Plans 012 and 013, with no roadmap weight unless the owner asks.
+This is **roadmap milestone 11** (weight 10, added 2026-11-29 by the owner); its checks are in the [roadmap](/ROADMAP.md), each proved by one or more of J1 to J8 below.
 
 ## Why
 
@@ -63,5 +63,5 @@ Every phase finishes the usual way: tests, tick here, one record line, commit on
 
 ## Open questions
 
-- [ ] Should this plan carry roadmap weight as a milestone 11? (Default: no, a follow-up like 012 and 013; the owner can promote it.)
+- [x] Should this plan carry roadmap weight? Yes: milestone 11, weight 10 (owner, 2026-11-29).
 - [ ] Is a hinged flap that physically moves needed, or is a control strip that changes lift enough? (Default: a strip; a moving flap is a 14.6 hinge part if the owner asks.)
