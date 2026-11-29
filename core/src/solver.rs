@@ -1071,6 +1071,18 @@ fn damp_structure(isl: &mut Island) {
     if pieces == 0 {
         return;
     }
+    // The estimate's record (phase 13.6b): the velocities before, the change after. Output only.
+    let before = (!isl.damp_dv.is_empty()).then(|| isl.vel.clone());
+    damp_pieces(isl, pieces);
+    if let Some(before) = before {
+        for (i, v) in before.iter().enumerate() {
+            isl.damp_dv[i] = isl.vel[i] - *v;
+        }
+    }
+}
+
+/// The damping of [`damp_structure`] proper, over its `pieces` (at least one).
+fn damp_pieces(isl: &mut Island, pieces: usize) {
     let nodes = isl.pos.len();
     let bodies = isl.body_world.len();
     let loose = |isl: &Island, i: usize| {
@@ -1324,6 +1336,11 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                     }
                 }
                 isl.last_lambda[k] = -lam / h2;
+            }
+            if !isl.mean_lambda.is_empty() {
+                for k in 0..beams {
+                    isl.mean_lambda[k] += isl.last_lambda[k] / n as Real;
+                }
             }
             // Joints after the beams, before the ground, in ascending joint order (phase 5.5).
             for j in 0..joints {
@@ -1621,6 +1638,9 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             isl.rest.copy_from_slice(&start_rest);
             isl.beam_flags.copy_from_slice(&flags_before);
             isl.last_lambda.copy_from_slice(&start_lambda);
+            if !isl.mean_lambda.is_empty() {
+                isl.mean_lambda.copy_from_slice(&start_lambda);
+            }
             let event = Event {
                 kind: EVENT_FREEZE,
                 index: isl.root,

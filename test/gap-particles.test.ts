@@ -1,6 +1,6 @@
 /**
  * Purpose: plan 009, phase 9.3, particles over the gap of a torn seam. On the plane's snapped wing
- * (seam 12 opens at step 254) and on the hopper's hard landing (two seams only partly broken): the spawn
+ * (seam 7 opens at step 252) and on the hopper's hard landing (two seams only partly broken): the spawn
  * starts at the open step, the pool is bounded, the particles' box covers the gap line at the open step,
  * the CPU twin and the shader's 32-bit copy agree, the same recording gives the same particles twice,
  * a paused or repeated frame changes nothing, and the core's hash is the same with the layer on.
@@ -34,7 +34,7 @@ interface PlaneRun {
   tracker: SeamTracker | null;
   openPositions: Float64Array | null;
   ends: Uint32Array;
-  /** Live counts of seam 12 (the wing root) per step. */
+  /** Live counts of seam 7 (the wing root) per step. */
   live: Map<number, number>;
 }
 
@@ -60,8 +60,8 @@ async function planeRun(on: boolean, opts: { pool?: number; repeat?: number } = 
       world.step();
       const input = readFrameInput(world);
       for (let r = 0; r < (opts.repeat ?? 1); r++) layer.frame(input);
-      if (on && !openPositions && tracker.isOpen(12)) openPositions = Float64Array.from(input.positions);
-      live.set(s, fx.liveCount(s, 12));
+      if (on && !openPositions && tracker.isOpen(7)) openPositions = Float64Array.from(input.positions);
+      live.set(s, fx.liveCount(s, 7));
     }
     return { hash: String(world.stateHash), fx: on ? fx : null, tracker: on ? tracker : null, openPositions, ends, live };
   } finally {
@@ -72,22 +72,22 @@ async function planeRun(on: boolean, opts: { pool?: number; repeat?: number } = 
 test("the plane's snapped wing: the spawn starts at the open step, the box covers the gap line, the gap is never bare", async () => {
   const run = await planeRun(true);
   const fx = run.fx!;
-  assert.deepEqual(run.tracker!.dump(), [{ seam: 12, open_step: 254 }]);
+  assert.deepEqual(run.tracker!.dump(), [{ seam: 7, open_step: 252 }]);
   // Nothing spawns for a closed seam; every particle is the open seam's, born from the open step on.
   const born = new Set<number>();
   for (let i = 0; i < fx.pool; i++) {
     if (fx.seam[i]! < 0) continue;
-    assert.equal(fx.seam[i], 12);
+    assert.equal(fx.seam[i], 7);
     born.add(fx.born[i]!);
   }
-  assert.equal(Math.min(...born), 254, "the spawn starts at the open step, within one step");
+  assert.equal(Math.min(...born), 252, "the spawn starts at the open step, within one step");
   assert.equal(Math.max(...born), 340);
-  for (let s = 1; s < 254; s++) assert.equal(run.live.get(s), 0, `particles before the seam opened (step ${s})`);
-  for (let s = 254; s <= 340; s++) assert.ok(run.live.get(s)! > 0, `the gap is bare at step ${s}`);
+  for (let s = 1; s < 252; s++) assert.equal(run.live.get(s), 0, `particles before the seam opened (step ${s})`);
+  for (let s = 252; s <= 340; s++) assert.ok(run.live.get(s)! > 0, `the gap is bare at step ${s}`);
   // The box of the particles born at the open step covers the gap line (every beam's two end nodes) then.
-  const box = fx.boxOfBorn(12, 254)!;
+  const box = fx.boxOfBorn(7, 252)!;
   const p = run.openPositions!;
-  for (const b of run.tracker!.table.seams[12]!.beams) {
+  for (const b of run.tracker!.table.seams[7]!.beams) {
     for (let e = 0; e < 2; e++) {
       const n = run.ends[b * 2 + e]!;
       for (let d = 0; d < 3; d++) {
@@ -98,15 +98,15 @@ test("the plane's snapped wing: the spawn starts at the open step, the box cover
   const dbg = fx.debug(340, p);
   assert.equal(dbg.rows.filter((r) => r.spawning).length, 1);
   assert.equal(dbg.total, fx.liveCount(340));
-  assert.equal(dbg.lines.positions.length, run.tracker!.table.seams[12]!.beams.length * 6);
-  console.log(`  wing seam 12: ${run.tracker!.table.seams[12]!.beams.length} beams, ${fx.spawned} spawned, ${fx.liveCount(340)} live at step 340, box ${box.map((v) => v.toFixed(2)).join(" ")}`);
+  assert.equal(dbg.lines.positions.length, run.tracker!.table.seams[7]!.beams.length * 6);
+  console.log(`  wing seam 7: ${run.tracker!.table.seams[7]!.beams.length} beams, ${fx.spawned} spawned, ${fx.liveCount(340)} live at step 340, box ${box.map((v) => v.toFixed(2)).join(" ")}`);
 });
 
 test("the pool is bounded, oldest first", async () => {
   const run = await planeRun(true, { pool: 128 });
   const fx = run.fx!;
   assert.ok(fx.spawned > 128, "the small pool was recycled");
-  for (let s = 254; s <= 340; s++) assert.ok(run.live.get(s)! <= 128);
+  for (let s = 252; s <= 340; s++) assert.ok(run.live.get(s)! <= 128);
   assert.ok(fx.liveCount(340) <= 128);
   assert.equal(fx.pool, 128);
   assert.equal(POOL, 4096);
@@ -114,7 +114,7 @@ test("the pool is bounded, oldest first", async () => {
   // Oldest recycled first: the newest step is present, the open step's particles are gone.
   const steps = [...fx.born].filter((b) => b >= 0);
   assert.equal(Math.max(...steps), 340);
-  assert.ok(Math.min(...steps) > 254, "the oldest particles were recycled");
+  assert.ok(Math.min(...steps) > 252, "the oldest particles were recycled");
 });
 
 test("the CPU twin and the shader's 32-bit copy agree", async () => {
@@ -124,7 +124,7 @@ test("the CPU twin and the shader's 32-bit copy agree", async () => {
   const b = new Float64Array(3);
   let worst = 0;
   let checked = 0;
-  for (const step of [254, 261, 340]) {
+  for (const step of [252, 261, 340]) {
     for (let i = 0; i < fx.pool; i++) {
       if (!fx.isLive(i, step)) continue;
       const age = (step - fx.born[i]!) / 60;

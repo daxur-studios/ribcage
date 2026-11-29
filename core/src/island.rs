@@ -110,6 +110,14 @@ pub struct Island {
     /// that only drained old overlap), in N·s. Sized by the caller to ask for it (the stress
     /// estimate, phase 5.7); left empty, the solver records nothing. Never read by the solve.
     pub contact_impulse: Vec<Vec3>,
+    /// Per packed node, the velocity change the structural damping pass made this step, m/s
+    /// (plan 013, phase 13.6b). Sized with `contact_impulse` for the estimate; left empty, nothing
+    /// is recorded. Never read by the solve.
+    pub damp_dv: Vec<Vec3>,
+    /// Per packed beam, the spring force (`last_lambda`'s units and sign) averaged over the step's
+    /// substeps (plan 013, phase 13.6b): the stress estimate's reference, a step average like the
+    /// estimate. Sized by the caller with `contact_impulse`; left empty, nothing is recorded.
+    pub mean_lambda: Vec<Real>,
     // Craft contacts (plan 008, phase 8.5), in the search's `(kind, a, b)` order. Each side is
     // `(n0, n1, t)` in packed nodes: a sphere is `(node, NO_NODE, 0)`, a capsule the beam's two
     // ends and the parameter of its nearest point at the step's start. `craft_radius` is the two

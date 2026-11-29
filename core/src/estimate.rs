@@ -16,6 +16,15 @@
 //! beam stretches by `u·(d + θ×r)` and pulls back with its own spring rate `1/compliance`. Six
 //! unknowns, one small solve per seam. The estimated ratio is the worst beam's `|T| / F_yield`.
 //!
+//! **The reference.** What the estimate is checked against is each beam's spring force averaged
+//! over the step's substeps (`mean_lambda`, phase 13.6b) plus its share of the structural damping
+//! pass's transfer. The estimate is a step average, so its reference is one too: the last substep
+//! alone rings when a break group releases a part (0.79 of yield against a 0.28 estimate on a
+//! hopper's pod seam). The damping pass moves momentum between nodes of a piece once per step, so
+//! it is an internal force across a seam like a beam's; its per-node `m Δv / dt` is summed per
+//! subtree as the cut is, and spread over the seam's beams by the same stiffness spread (elastic,
+//! no caps). It is small: at most 0.024 of yield per beam in the tested scenes.
+//!
 //! Deterministic maths only: `+ - * /` and `sqrt` on `Real`, fixed iteration order.
 
 use crate::real::{Real, Vec3};
@@ -34,6 +43,11 @@ pub struct Estimate {
     pub ext_force: Vec<Vec3>,
     /// Summed contact impulse per node over the step, N·s, from the solver.
     pub contact: Vec<Vec3>,
+    /// Velocity change per node from the structural damping pass over the step, m/s (13.6b).
+    pub damp_dv: Vec<Vec3>,
+    /// Per beam, the spring force averaged over the step's substeps, N, `last_lambda`'s sign
+    /// (13.6b). Beams no island solved keep `last_lambda`.
+    pub mean_lambda: Vec<Real>,
     /// Per seam: force from the parent side on the child's subtree, newtons (step average).
     pub seam_force: Vec<Vec3>,
     /// Per seam: moment from the parent side on the child's subtree about [`Self::seam_centre`].
@@ -43,10 +57,11 @@ pub struct Estimate {
     pub seam_centre: Vec<Vec3>,
     /// Per seam: estimated worst `|T| / F_yield` over its live beams; 0 with no beams.
     pub seam_ratio: Vec<Real>,
-    /// Per seam: measured worst `|last_lambda| / F_yield` over the same beams, the solver's own
-    /// spring force (no damper) in the last substep; NaN when none of them is solved as a beam.
+    /// Per seam: measured worst `|mean_lambda + T_damp| / F_yield` over the same beams, the
+    /// solver's own spring force (no damper) averaged over the step plus the beam's share of the
+    /// damping pass's transfer (13.6b; zero with no damping); NaN when none of them is solved as a beam.
     pub seam_measured: Vec<Real>,
-    /// Per seam: the measured beams' resultant on the child, `Σ -λ u`, newtons.
+    /// Per seam: the measured beams' resultant on the child, `Σ -(λ + T_damp) u`, newtons.
     pub seam_measured_force: Vec<Vec3>,
     /// Per segment: the worst estimated ratio over the seams it touches.
     pub seg_ratio: Vec<Real>,
@@ -64,6 +79,12 @@ pub fn begin_step(world: &mut World) {
     world.est.prev_vel = prev;
     world.est.contact.clear();
     world.est.contact.resize(n, Vec3::ZERO);
+    world.est.damp_dv.clear();
+    world.est.damp_dv.resize(n, Vec3::ZERO);
+    let mut mean = core::mem::take(&mut world.est.mean_lambda);
+    mean.clear();
+    mean.extend_from_slice(&world.last_lambda);
+    world.est.mean_lambda = mean;
 }
 
 /// Called after thrust went in, before the solve: remembers the external forces.
@@ -96,6 +117,9 @@ fn compute(world: &World, est: &mut Estimate) {
     // Per segment: the force and the moment about the origin the rest of the craft puts on it.
     let mut force = vec![Vec3::ZERO; segs];
     let mut moment = vec![Vec3::ZERO; segs];
+    // And the part of it the damping pass moved (13.6b), for the reference.
+    let mut dforce = vec![Vec3::ZERO; segs];
+    let mut dmoment = vec![Vec3::ZERO; segs];
     for i in 0..world.pos.len() {
         let s = world.node_segment[i];
         if s == NO_SEGMENT || world.node_flags[i] & NODE_ALIVE == 0 || world.node_flags[i] & NODE_FROZEN != 0 {
@@ -111,6 +135,9 @@ fn compute(world: &World, est: &mut Estimate) {
         let r = accel - outside;
         force[s as usize] = force[s as usize] + r;
         moment[s as usize] = moment[s as usize] + world.pos[i].cross(r);
+        let d = est.damp_dv[i] * (m / dt);
+        dforce[s as usize] = dforce[s as usize] + d;
+        dmoment[s as usize] = dmoment[s as usize] + world.pos[i].cross(d);
     }
     // A beam from a segment node to a node with no segment (or a pinned one) is outside too:
     // its spring force is taken off, so it does not show up as seam load.
@@ -131,7 +158,7 @@ fn compute(world: &World, est: &mut Estimate) {
             continue;
         }
         let u = d / len;
-        let lam = world.last_lambda[k];
+        let lam = beam_force(world, &est.mean_lambda, k);
         // Tension pulls a toward b.
         let (n, s, f) = if ia { (a, sa, u * lam) } else { (b, sb, u * -lam) };
         force[s as usize] = force[s as usize] - f;
@@ -144,6 +171,8 @@ fn compute(world: &World, est: &mut Estimate) {
         if p != NO_SEGMENT && world.segment_vessel(p) == world.segment_vessel(s as u32) {
             force[p as usize] = force[p as usize] + force[s];
             moment[p as usize] = moment[p as usize] + moment[s];
+            dforce[p as usize] = dforce[p as usize] + dforce[s];
+            dmoment[p as usize] = dmoment[p as usize] + dmoment[s];
         }
     }
 
@@ -179,7 +208,8 @@ fn compute(world: &World, est: &mut Estimate) {
         };
         let f = force[child];
         let m = moment[child] - centre.cross(f);
-        let (ratio, measured, measured_force) = seam_beams(world, list, child as u32, centre, f, m);
+        let damp = (dforce[child], dmoment[child] - centre.cross(dforce[child]));
+        let (ratio, measured, measured_force) = seam_beams(world, &est.mean_lambda, list, child as u32, centre, f, m, damp);
         est.seam_force.push(f);
         est.seam_moment.push(m);
         est.seam_centre.push(centre);
@@ -209,9 +239,10 @@ fn yield_force(world: &World, k: usize) -> Real {
     strain * world.rest0[k] / c
 }
 
-/// The stiffness spread of one seam's load over its beams. Returns the estimated worst ratio, the
-/// measured worst ratio and the measured resultant on the child.
-fn seam_beams(world: &World, list: &[u32], child: u32, centre: Vec3, f: Vec3, m: Vec3) -> (Real, Real, Vec3) {
+/// The stiffness spread of one seam's load `(f, m)` over its beams. Returns the estimated worst
+/// ratio, the measured worst ratio and the measured resultant on the child; the measurement adds
+/// to each beam's λ its elastic share of the damping pass's transfer `damp` (force, moment).
+fn seam_beams(world: &World, mean: &[Real], list: &[u32], child: u32, centre: Vec3, f: Vec3, m: Vec3, damp: (Vec3, Vec3)) -> (Real, Real, Vec3) {
     if list.is_empty() {
         return (0.0, Real::NAN, Vec3::ZERO);
     }
@@ -241,12 +272,61 @@ fn seam_beams(world: &World, list: &[u32], child: u32, centre: Vec3, f: Vec3, m:
         let c = world.compliance[k];
         1.0 / if c > 1e-15 { c } else { 1e-15 }
     };
-    // Elastic spread first; a beam the spread puts past its yield force is held at it (it
-    // yields, as the solver's beams do) and the rest is spread again over the others. At most a
-    // few rounds: each one caps at least one more beam or stops.
     let fys: Vec<Real> = list.iter().map(|&k| yield_force(world, k as usize)).collect();
+    let t_all = spread(list, &gvec, &stiff, &fys, f, m / l, true);
+    let t_damp = if damp.0 == Vec3::ZERO && damp.1 == Vec3::ZERO {
+        vec![0.0 as Real; list.len()]
+    } else {
+        spread(list, &gvec, &stiff, &fys, damp.0, damp.1 / l, false)
+    };
+    let mut worst: Real = 0.0;
+    let mut measured: Real = Real::NAN;
+    let mut measured_force = Vec3::ZERO;
+    for (i, &k) in list.iter().enumerate() {
+        let k = k as usize;
+        let t = t_all[i];
+        let fy = fys[i];
+        if fy > 0.0 {
+            let r = t.abs() / fy;
+            if r > worst {
+                worst = r;
+            }
+        }
+        // Both ends on one body: the beam is not solved, its λ means nothing.
+        let (a, b) = (world.beam_a[k] as usize, world.beam_b[k] as usize);
+        let nb = crate::body::NO_BODY;
+        let skipped = world.node_body[a] != nb && world.node_body[a] == world.node_body[b];
+        if !skipped {
+            let lam = beam_force(world, mean, k) + t_damp[i];
+            measured_force = measured_force - us[i] * lam;
+            if fy > 0.0 {
+                let r = lam.abs() / fy;
+                if measured.is_nan() || r > measured {
+                    measured = r;
+                }
+            } else if measured.is_nan() {
+                measured = 0.0;
+            }
+        }
+    }
+    (worst, measured, measured_force)
+}
+
+/// Per beam of `list`, the force `T` (λ's sign) that holds the child against `(f, ml)` (`ml` the
+/// moment over the seam's length scale) by the stiffness spread. Elastic first; with `cap`, a beam
+/// the spread puts past its yield force is held at it (it yields, as the solver's beams do) and the
+/// rest is spread again over the others, at most a few rounds: each one caps at least one more
+/// beam or stops.
+fn spread(
+    list: &[u32],
+    gvec: &dyn Fn(usize) -> [Real; 6],
+    stiff: &dyn Fn(usize) -> Real,
+    fys: &[Real],
+    f: Vec3,
+    ml: Vec3,
+    cap: bool,
+) -> Vec<Real> {
     let mut capped: Vec<Option<Real>> = vec![None; list.len()];
-    let ml = m / l;
     let mut t_all = vec![0.0 as Real; list.len()];
     for _round in 0..8 {
         let mut kk = [[0.0 as Real; 6]; 6];
@@ -288,7 +368,7 @@ fn seam_beams(world: &World, list: &[u32], child: u32, centre: Vec3, f: Vec3, m:
             let t = stiff(k as usize) * e;
             t_all[i] = t;
             let fy = fys[i];
-            if fy > 0.0 && t.abs() > fy {
+            if cap && fy > 0.0 && t.abs() > fy {
                 capped[i] = Some(if t > 0.0 { fy } else { -fy });
                 more = true;
             }
@@ -297,37 +377,17 @@ fn seam_beams(world: &World, list: &[u32], child: u32, centre: Vec3, f: Vec3, m:
             break;
         }
     }
-    let mut worst: Real = 0.0;
-    let mut measured: Real = Real::NAN;
-    let mut measured_force = Vec3::ZERO;
-    for (i, &k) in list.iter().enumerate() {
-        let k = k as usize;
-        let t = t_all[i];
-        let fy = fys[i];
-        if fy > 0.0 {
-            let r = t.abs() / fy;
-            if r > worst {
-                worst = r;
-            }
-        }
-        // Both ends on one body: the beam is not solved, its λ means nothing.
-        let (a, b) = (world.beam_a[k] as usize, world.beam_b[k] as usize);
-        let nb = crate::body::NO_BODY;
-        let skipped = world.node_body[a] != nb && world.node_body[a] == world.node_body[b];
-        if !skipped {
-            let lam = world.last_lambda[k];
-            measured_force = measured_force - us[i] * lam;
-            if fy > 0.0 {
-                let r = lam.abs() / fy;
-                if measured.is_nan() || r > measured {
-                    measured = r;
-                }
-            } else if measured.is_nan() {
-                measured = 0.0;
-            }
-        }
+    t_all
+}
+
+/// Beam `k`'s spring force over the step (13.6b): the mean over the substeps, as the cut is a
+/// step average; zero once broken (a beam that broke this step carries nothing from here on, as
+/// `last_lambda` says).
+fn beam_force(world: &World, mean: &[Real], k: usize) -> Real {
+    if world.beam_flags[k] & BEAM_BROKEN != 0 {
+        return 0.0;
     }
-    (worst, measured, measured_force)
+    mean.get(k).copied().unwrap_or(world.last_lambda[k])
 }
 
 /// Gaussian elimination with partial pivoting on a 6×6 system.

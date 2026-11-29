@@ -225,6 +225,13 @@ pub fn finish_step(world: &mut World, begun: Begun, outs: Vec<crate::task::Islan
             let i = isl.node_world[p] as usize;
             world.est.contact[i] = world.est.contact[i] + j;
         }
+        for (p, &dv) in isl.damp_dv.iter().enumerate() {
+            let i = isl.node_world[p] as usize;
+            world.est.damp_dv[i] = world.est.damp_dv[i] + dv;
+        }
+        for (p, &l) in isl.mean_lambda.iter().enumerate() {
+            world.est.mean_lambda[isl.beam_world[p] as usize] = l;
+        }
         stats.islands += 1;
         stats.max_substeps = stats.max_substeps.max(out.substeps);
         stats.beam_solves += out.substeps as u64 * isl.beam_a.len() as u64;

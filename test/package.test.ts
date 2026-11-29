@@ -1,7 +1,7 @@
 /**
  * Plan 012, phase 12.1: the installable package works from a tarball. The test packs the built
  * `pkg/`, installs the tarball into a scratch folder with no link back to this repo, replays the
- * plane circuit through the installed entry to the recorded hash (5999 steps, 0x9b58a080a3b9c2b2),
+ * plane circuit through the installed entry to the recorded hash (5999 steps, 0x1470922cd8285d73),
  * and type-checks a consumer file against the shipped declarations. It needs `pnpm build:package`
  * to have run (the `test` script does that), and skips with a message when `pkg/` is absent.
  */
@@ -38,7 +38,7 @@ const r = replayRecording(() => new World(core), rec);
 console.log(JSON.stringify({ ok: r.ok, steps: r.steps, hash: r.hash.toString(16) }));
 `);
     const out = JSON.parse(execFileSync(process.execPath, ["run.mjs"], { cwd: app, encoding: "utf8" }));
-    assert.deepEqual(out, { ok: true, steps: 5999, hash: "9b58a080a3b9c2b2" });
+    assert.deepEqual(out, { ok: true, steps: 5999, hash: "1470922cd8285d73" });
 
     // The worker files and wasm resolve as package subpaths, so a host can copy them out.
     for (const sub of ["ribcage/sim-worker.js", "ribcage/pool-worker.js", "ribcage/beam_core.wasm"]) {

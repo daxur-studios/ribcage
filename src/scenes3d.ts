@@ -148,7 +148,7 @@ export const TOWER_KNOCK_FORCE = 3e4;
 /** Seconds the knock lasts. */
 export const TOWER_KNOCK_SECONDS = 0.5;
 /** Newtons of roof load the overload reaches, spread over the four roof corners. */
-export const TOWER_OVERLOAD_FORCE = 2e6;
+export const TOWER_OVERLOAD_FORCE = 5e6;
 /** The overload grows to full in this many steps, is held for `OVERLOAD_HOLD_STEPS`, then goes. */
 export const OVERLOAD_RAMP_STEPS = 120;
 export const OVERLOAD_HOLD_STEPS = 180;
@@ -167,8 +167,9 @@ export function overloadShare(k: number): number {
  * the build); nothing happens before `ACTION_START_STEP`.
  *
  * - knock: a sideways push on the roof corners for a short time;
- * - removeColumn: the bottom storey's columns (and the diagonals on them) at two neighbouring
- *   corners are cut, so one side of the tower is left with no feet;
+ * - removeColumn: the columns (and the diagonals on them) of the two bottom storeys at two
+ *   neighbouring corners are cut, so one side of the tower is left with no feet (13.6b: one
+ *   storey no longer broke anything under the damping);
  * - overload: a roof load that ramps up past what the columns carry.
  */
 export function towerAction(batch: CommandBatch, layout: TowerLayout, kind: ActionKind, step: number): void {
@@ -179,7 +180,7 @@ export function towerAction(batch: CommandBatch, layout: TowerLayout, kind: Acti
     if (k < Math.round(TOWER_KNOCK_SECONDS * 60)) for (const n of roof) batch.addForce(n, TOWER_KNOCK_FORCE / 4, 0, 0);
   } else if (kind === 'removeColumn') {
     // Neighbouring corners share their face's diagonals: each beam is deleted once.
-    if (k === 0) for (const b of new Set([...layout.column(0, 0), ...layout.column(0, 1)])) batch.deleteBeam(b);
+    if (k === 0) for (const b of new Set([...layout.column(0, 0), ...layout.column(0, 1), ...layout.column(1, 0), ...layout.column(1, 1)])) batch.deleteBeam(b);
   } else {
     const share = overloadShare(k);
     if (share > 0) for (const n of roof) batch.addForce(n, 0, (-TOWER_OVERLOAD_FORCE * share) / 4, 0);
@@ -360,7 +361,9 @@ export function rollTruck3(
  * `ACTION_START_STEP` instead. `kind` null is the plain crossing.
  *
  * - knock: a sideways push on the middle of the deck;
- * - removeColumn: the middle bay is cut across the bottom (both chords and both deck diagonals);
+ * - removeColumn: the three middle bays are cut across the bottom (both chords and both deck
+ *   diagonals each) and the heavy truck rolls on, so the cut deck is loaded (13.6b: with the
+ *   damping pass, a cut under the light truck no longer breaks anything);
  * - overload: the heavy truck.
  */
 export function bridgeAction(
@@ -372,8 +375,9 @@ export function bridgeAction(
   rides?: BridgeRides,
   positions?: ArrayLike<number>,
 ): void {
-  if (kind === 'overload') {
+  if (kind === 'overload' || kind === 'removeColumn') {
     if (step >= ACTION_START_STEP) rollTruck3(batch, layout, HEAVY_TRUCK, step - ACTION_START_STEP, rides?.heavy, positions);
+    if (kind === 'removeColumn') bridgeCut(batch, layout, kind, step - ACTION_START_STEP);
     return;
   }
   rollTruck3(batch, layout, light, step, rides?.light, positions);
@@ -389,8 +393,10 @@ function bridgeCut(batch: CommandBatch, layout: BridgeLayout3, kind: ActionKind,
       for (let s = 0; s < 2; s++) batch.addForce(layout.deck(s, mid), 0, 0, BRIDGE_KNOCK_FORCE / 2);
     }
   } else if (kind === 'removeColumn' && k === 0) {
-    for (const b of layout.deckDiagonals(mid)) batch.deleteBeam(b);
-    for (let s = 0; s < 2; s++) batch.deleteBeam(layout.chord(s, mid));
+    for (const bay of [mid - 1, mid, mid + 1]) {
+      for (const b of layout.deckDiagonals(bay)) batch.deleteBeam(b);
+      for (let s = 0; s < 2; s++) batch.deleteBeam(layout.chord(s, bay));
+    }
   }
 }
 
@@ -438,8 +444,8 @@ export function liveTowerCommands(batch: CommandBatch, layout: TowerLayout, arme
 
 /**
  * The bridge's commands for step `step` of a live run: the light truck crosses from step 0; an
- * action acts from the step it was armed on. An overload brings the heavy truck on from there and
- * takes the light one off the deck.
+ * action acts from the step it was armed on. An overload or a cut brings the heavy truck on from
+ * there and takes the light one off the deck.
  */
 export function liveBridgeCommands(
   batch: CommandBatch,
@@ -451,8 +457,9 @@ export function liveBridgeCommands(
   positions?: ArrayLike<number>,
 ): void {
   const k = armed === null ? -1 : step - armed.start;
-  if (armed !== null && k >= 0 && armed.kind === 'overload') {
+  if (armed !== null && k >= 0 && (armed.kind === 'overload' || armed.kind === 'removeColumn')) {
     rollTruck3(batch, layout, HEAVY_TRUCK, k, rides?.heavy, positions);
+    if (armed.kind === 'removeColumn') bridgeCut(batch, layout, armed.kind, k);
     return;
   }
   rollTruck3(batch, layout, light, step, rides?.light, positions);

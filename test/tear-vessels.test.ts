@@ -209,6 +209,16 @@ interface Run {
   meanMs: number;
 }
 
+/**
+ * The host's wing cut (plan 013, 13.6b): at step CUT_STEP every beam across |x| = 0.65 m (the root seams of both
+ * wings and of the two parts beside them, 48 beams) is broken with `breakBeam`, which sends no break event, so the
+ * seam rule never sees those seams open and only the vessel rule can part their faces. Cuts inside a part were
+ * tried (|x| 1.5 to 4.75 m): they bite too, but a small cut-off piece then draws a few faces off its nodes or
+ * short (ER 013), a tear-layer limit outside this test.
+ */
+const CUT_STEP = 130;
+const CUT_X = 0.65;
+
 async function pull(withRig: boolean): Promise<Run> {
   const loaded = loadCraft(PLANE);
   const flight = preparePlaneFlight(PLANE, { speed: 180, trim: trimAt(loaded.craft, 180) });
@@ -229,6 +239,14 @@ async function pull(withRig: boolean): Promise<Run> {
     for (let s = 1; s <= STEPS; s++) {
       const batch = new CommandBatch();
       pilot.commands(batch, world, s);
+      if (s === CUT_STEP) {
+        const ends = world.snapshot().beams.ends;
+        const x = world.positions();
+        for (let i = 0; i < ends.length / 2; i++) {
+          const xa = x[3 * ends[2 * i]!]!, xb = x[3 * ends[2 * i + 1]!]!;
+          if ((xa - CUT_X) * (xb - CUT_X) < 0 || (xa + CUT_X) * (xb + CUT_X) < 0) batch.breakBeam(i);
+        }
+      }
       world.apply(batch);
       world.step();
       if (!rig) continue;
@@ -308,6 +326,10 @@ async function pull(withRig: boolean): Promise<Run> {
 }
 
 test("hard pull: once pieces separate, no triangle is bound across two vessels; before the split nothing changes; deterministic; hash unchanged", async () => {
+  // Plan 013 (13.6b): with break groups and the damping the pull tears the craft only along seams,
+  // so the seam cut alone already parts the faces (0 spanning at pulls from 160 to 240 m/s, and with
+  // the groups off) and the vessel rule has nothing to do. Every run below therefore also has the
+  // host's wing cut (CUT_X), a separation the seam rule cannot see.
   const off = await pull(false);
   const a = await pull(true);
   const b = await pull(true);
