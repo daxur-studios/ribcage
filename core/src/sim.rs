@@ -581,6 +581,16 @@ fn physics_hash_state(world: &World) -> u64 {
                 mix(&mut h, world.joint_broken[j] as u64);
             }
         }
+        // Sliders (ABI 28, phase 14.2), only once a slider has been added.
+        if world.joint_sliders_used {
+            for j in 0..world.joint_count() as usize {
+                mix(&mut h, world.joint_kind[j] as u64);
+                mix_real(&mut h, world.joint_slide_zero[j]);
+                mix_real(&mut h, world.joint_stiffness[j]);
+                mix_real(&mut h, world.joint_damping[j]);
+                mix_real(&mut h, world.joint_spring_rest[j]);
+            }
+        }
     }
     // Air (plan 006, phase 6.1), only once `CMD_SET_AIR` has run: a world that never sent it
     // hashes as before. Air pushes, so it is physics.

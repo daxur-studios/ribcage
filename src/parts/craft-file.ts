@@ -17,12 +17,16 @@
  * `hinge` field on a join ({min, max} in radians, either left out for the whole turn) that hinges
  * the child on an axle instead of welding it, and an `actions` list after `joins` (each {name,
  * targets}, each target {joint, mode, scale, rate, cap}, the joint named by the hinged part's id).
+ * A join may instead carry a `slider` field ({min, max, stiffness, damping, rest}, every key
+ * optional: limits in metres, left out for none, a spring in N/m, a damper in N·s/m and the
+ * spring's rest in metres; plan 014, phase 14.2) that places the child as a hinge does but slides
+ * it along the parent's axle; a servo target on it is metres.
  * A file is saved at the lowest version that says it, so a craft with no moving part is still
  * written as version 1, byte for byte as before.
  */
 
 import { JOINT_MODES, type CraftAction, type JointMode } from './actions.ts';
-import { AssemblyError, assemble, type Assembly, type AssemblyJoin, type Craft, type HingeLimits, type RootPlacement } from './assemble.ts';
+import { AssemblyError, assemble, type Assembly, type AssemblyJoin, type Craft, type HingeLimits, type RootPlacement, type SliderSpec } from './assemble.ts';
 import { chassis, type ChassisParams } from './chassis.ts';
 import { wheel, type WheelParams } from './wheel.ts';
 import { engine, type EngineParams } from './engine.ts';
@@ -217,7 +221,7 @@ function readFile(raw: unknown): CraftFile {
   if (!Array.isArray(top.joins)) throw new CraftFileError('shape', `joins must be a list, not ${describe(top.joins)}`);
   const joins = (top.joins as unknown[]).map((j, i): AssemblyJoin => {
     const where = `joins[${i}]`;
-    const o = exactKeys(j, v2 ? ['child', 'childPort', 'parent', 'parentPort', 'clock', 'hinge'] : ['child', 'childPort', 'parent', 'parentPort', 'clock'], ['hinge'], where);
+    const o = exactKeys(j, v2 ? ['child', 'childPort', 'parent', 'parentPort', 'clock', 'hinge', 'slider'] : ['child', 'childPort', 'parent', 'parentPort', 'clock'], ['hinge', 'slider'], where);
     const join: AssemblyJoin = {
       child: text(o.child, `${where}.child`),
       childPort: text(o.childPort, `${where}.childPort`),
@@ -231,6 +235,13 @@ function readFile(raw: unknown): CraftFile {
       if (h.min !== undefined) hinge.min = finite(h.min, `${where}.hinge.min`);
       if (h.max !== undefined) hinge.max = finite(h.max, `${where}.hinge.max`);
       join.hinge = hinge;
+    }
+    if (o.slider !== undefined) {
+      const keys = ['min', 'max', 'stiffness', 'damping', 'rest'] as const;
+      const h = exactKeys(o.slider, [...keys], [...keys], `${where}.slider`);
+      const slider: SliderSpec = {};
+      for (const k of keys) if (h[k] !== undefined) slider[k] = finite(h[k], `${where}.slider.${k}`);
+      join.slider = slider;
     }
     return join;
   });
@@ -278,9 +289,9 @@ export function saveCraft(file: CraftFile): string {
   return `${JSON.stringify(out, null, 2)}\n`;
 }
 
-/** The lowest version that says the file: 2 once it has a wheel, a chassis, a hinge or an action, else 1. */
+/** The lowest version that says the file: 2 once it has a wheel, a chassis, a hinge, a slider or an action, else 1. */
 export function craftVersion(file: CraftFile): number {
-  const moving = file.actions !== undefined || file.joins.some((j) => j.hinge !== undefined) || file.parts.some((p) => V2_TYPES.includes(p.type));
+  const moving = file.actions !== undefined || file.joins.some((j) => j.hinge !== undefined || j.slider !== undefined) || file.parts.some((p) => V2_TYPES.includes(p.type));
   return moving ? 2 : 1;
 }
 
@@ -315,7 +326,7 @@ export function buildAssembly(file: CraftFile): Assembly {
       throw e;
     }
   });
-  const assembly: Assembly = { parts, root: file.root, joins: file.joins.map((j) => (j.hinge === undefined ? { ...j } : { ...j, hinge: { ...j.hinge } })), place: { ...file.place } };
+  const assembly: Assembly = { parts, root: file.root, joins: file.joins.map((j) => ({ ...j, ...(j.hinge === undefined ? {} : { hinge: { ...j.hinge } }), ...(j.slider === undefined ? {} : { slider: { ...j.slider } }) })), place: { ...file.place } };
   if (file.actions !== undefined) assembly.actions = file.actions.map((a) => ({ name: a.name, targets: a.targets.map((t) => ({ ...t })) }));
   return assembly;
 }

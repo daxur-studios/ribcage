@@ -13,17 +13,18 @@ import type { Craft } from './assemble.ts';
 export type JointMode = 'free' | 'servo' | 'rotor';
 export const JOINT_MODES: readonly JointMode[] = ['free', 'servo', 'rotor'];
 
-/** One joint an action drives. The joint is named by the part hinged on it (the join's child). */
+/** One joint an action drives. The joint is named by the part hinged (or slid) on it (the join's child). */
 export interface ActionTarget {
   joint: string;
   mode: JointMode;
   /**
    * The action's value times `scale` is the target: an angle in radians for a servo, a speed in
-   * rad/s for a rotor (ignored for `free`). A negative scale turns the other way, as the far side's
+   * rad/s for a rotor (ignored for `free`). On a slider (14.2) a servo's target is metres and its
+   * rate m/s, its cap newtons, and a rotor is refused. A negative scale turns the other way, as the far side's
    * wheels do.
    */
   scale: number;
-  /** A servo's rate toward its target in rad/s (0 for the other modes). */
+  /** A servo's rate toward its target in rad/s, or m/s on a slider (0 for the other modes). */
   rate: number;
   /** Drive torque cap in newton-metres. */
   cap: number;

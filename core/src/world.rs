@@ -189,6 +189,17 @@ pub struct World {
     pub joint_broken: Vec<bool>,
     /// A lock command ran: the lock fields join the hash from then on (older hashes unchanged).
     pub joint_locks_used: bool,
+    /// Sliding joints (phase 14.2): the kind ([`crate::joint::JOINT_HINGE`] or
+    /// [`crate::joint::JOINT_SLIDER`]), the slide's build offset along the line (metres; the
+    /// slide position is zero there), and the spring rate (N/m), damper (N·s/m) and spring rest
+    /// position (metres from the build pose). A hinge keeps them at zero.
+    pub joint_kind: Vec<u32>,
+    pub joint_slide_zero: Vec<Real>,
+    pub joint_stiffness: Vec<Real>,
+    pub joint_damping: Vec<Real>,
+    pub joint_spring_rest: Vec<Real>,
+    /// A slider was added: the slider fields join the hash from then on (older hashes unchanged).
+    pub joint_sliders_used: bool,
     /// Per segment: a moving joint touched it in the last step (phase 5.8 reads it). Sized and
     /// cleared at the start of every step once a joint exists; empty before.
     pub seg_triggered: Vec<bool>,
@@ -311,6 +322,12 @@ impl Default for World {
             joint_lock_break: Vec::new(),
             joint_broken: Vec::new(),
             joint_locks_used: false,
+            joint_kind: Vec::new(),
+            joint_slide_zero: Vec::new(),
+            joint_stiffness: Vec::new(),
+            joint_damping: Vec::new(),
+            joint_spring_rest: Vec::new(),
+            joint_sliders_used: false,
             seg_triggered: Vec::new(),
             est: crate::estimate::Estimate::default(),
             sleep: crate::sleep::Sleep::default(),

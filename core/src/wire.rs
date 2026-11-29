@@ -177,6 +177,10 @@ impl Wire for JointSpec {
         self.locked.put(o);
         self.lock_angle.put(o);
         self.lock_break.put(o);
+        self.kind.put(o);
+        for v in [self.slide_zero, self.stiffness, self.damping, self.spring_rest] {
+            v.put(o);
+        }
     }
     fn get(i: &mut In) -> Result<JointSpec, WireError> {
         Ok(JointSpec {
@@ -190,6 +194,11 @@ impl Wire for JointSpec {
             locked: bool::get(i)?,
             lock_angle: Real::get(i)?,
             lock_break: Real::get(i)?,
+            kind: u32::get(i)?,
+            slide_zero: Real::get(i)?,
+            stiffness: Real::get(i)?,
+            damping: Real::get(i)?,
+            spring_rest: Real::get(i)?,
         })
     }
 }

@@ -206,6 +206,16 @@ pub const CMD_ADD_GROUP_BEAMS: u32 = 38;
 /// the joint has now. Rejected, and nothing changed, for an unknown joint, a break torque not
 /// above zero, or a joint whose nodes are not live. Result: 1.
 pub const CMD_SET_JOINT_LOCK: u32 = 39;
+/// Adds a slider (ABI 28, plan 014, phase 14.2; see [`crate::joint`]), encoded as
+/// [`CMD_ADD_JOINT`]: `a` = a0, `b` = b0, `f[0]` = a1, `f[1]` = b1, `f[2]` = A's reference node,
+/// `f[3]` = B's, `f[4]` and `f[5]` = the travel limits in metres from the current pose
+/// (`min ≤ 0 ≤ max`, infinite for none). Travel is along A's line `a0 → a1`; `b0` and `b1` must lie
+/// on it. Rejected, and nothing changed, as `World::add_slider` says. Result: the joint index.
+pub const CMD_ADD_SLIDER: u32 = 40;
+/// Sets a slider's spring (ABI 28, phase 14.2): `a` = joint, `f[0]` = rate N/m, `f[1]` = damper
+/// N·s/m, `f[2]` = rest position in metres from the build pose. Rejected, and nothing changed, for
+/// an unknown joint, a hinge, or a negative or non-finite number. Result: 1.
+pub const CMD_SET_SLIDER_SPRING: u32 = 41;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -393,6 +403,28 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 c.f[3] as u32,
             ];
             w.add_joint(nodes, c.f[4], c.f[5]).unwrap_or(REJECTED)
+        }
+        CMD_ADD_SLIDER => {
+            let whole = |x: Real| x >= 0.0 && x < 4_294_967_296.0 && x == (x as u32) as Real;
+            if !(whole(c.f[0]) && whole(c.f[1]) && whole(c.f[2]) && whole(c.f[3])) {
+                return REJECTED;
+            }
+            let nodes = [
+                c.a,
+                c.f[0] as u32,
+                c.f[2] as u32,
+                c.b,
+                c.f[1] as u32,
+                c.f[3] as u32,
+            ];
+            w.add_slider(nodes, c.f[4], c.f[5]).unwrap_or(REJECTED)
+        }
+        CMD_SET_SLIDER_SPRING => {
+            if w.set_slider_spring(c.a, c.f[0], c.f[1], c.f[2]) {
+                1
+            } else {
+                REJECTED
+            }
         }
         CMD_SET_JOINT_TARGET => {
             if w.set_joint_target(c.a, c.b, c.f[0], c.f[1], c.f[2]) {
