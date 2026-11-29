@@ -682,6 +682,42 @@ pub fn ground_friction_rec(
     contact_friction(s, m, Endpoint::Fixed, end, normal, dl_n, moved, mu)
 }
 
+/// One ground contact's friction step, found and not applied (plan 013): the slip `end` made
+/// since the substep's start, across `normal`, as a direction and the `dl` that takes back `1/n`
+/// of it, at most `mu * dl_n`. Zero when there was no push or no slip.
+#[allow(clippy::too_many_arguments)]
+#[inline]
+pub fn ground_friction_step(
+    s: &Pose,
+    start: &Pose,
+    m: &Mass,
+    end: Endpoint,
+    normal: Vec3,
+    dl_n: Real,
+    p0: Vec3,
+    mu: Real,
+    n: Real,
+) -> (Vec3, Real) {
+    if dl_n == 0.0 {
+        return (Vec3::ZERO, 0.0);
+    }
+    let p0 = if end.touches_body(m) {
+        end.place(m, start.pos, start.centre, start.rot)
+    } else {
+        p0
+    };
+    let moved = end.place(m, s.pos, s.centre, s.rot) - p0;
+    let slip = moved - normal * normal.dot(moved);
+    let sl = slip.length();
+    if sl == 0.0 {
+        return (Vec3::ZERO, 0.0);
+    }
+    let along = slip / sl;
+    let full = sl / (Endpoint::Fixed.weight(m, s.rot, along) + end.weight(m, s.rot, along)) / n;
+    let limit = mu * dl_n;
+    (along, if full <= limit { full } else { limit })
+}
+
 /// The one friction kernel, for the ground ([`ground_friction_rec`], `a` [`Endpoint::Fixed`]) and
 /// between craft ([`craft_friction`], phase 8.5): `moved` is how far `b` moved against `a` in
 /// this substep; its part across `normal` is the slip, taken back along the slip by at most
@@ -1147,6 +1183,10 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     // Scratch for [`patch_push`]: per body, then each contact's fresh overlap.
     let mut patch = vec![(0.0 as Real, Vec3::ZERO, Vec3::ZERO, 0.0 as Real, 0u32); bodies];
     let mut fresh = vec![0.0 as Real; isl.contact_node.len()];
+    // Scratch for the shared friction pass (plan 013): per body, its touching corners; then each
+    // contact's friction step, found before any is applied.
+    let mut touching = vec![0u32; bodies];
+    let mut stick = vec![(Vec3::ZERO, 0.0 as Real); isl.contact_node.len()];
     // The stress estimate (phase 5.7) asks for each node's contact impulse over the step by
     // sizing `contact_impulse`; empty, nothing is recorded. Read off only, never fed back.
     let record = !isl.contact_impulse.is_empty();
@@ -1347,18 +1387,48 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                     recovered[c] = rec;
                 }
             }
+            // Friction, every contact's step found from one pose and then applied (plan 013). Taken
+            // one corner after another, each corner's sticking turns the body and moves the
+            // others, and the order fed a ring of corners a steady wobble (ER 013). A corner of a
+            // body with `n` touching corners takes back `1/n` of its slip, up to its own full limit,
+            // so a body that sticks is held once, not `n` times, and one that slides still feels
+            // the whole `mu` of every corner. A free node has `n` one: what it did before.
+            if bodies > 0 {
+                touching.fill(0);
+                for c in 0..isl.contact_node.len() {
+                    if let Endpoint::Riding(b, _) = m.end(isl.contact_node[c]) {
+                        if pushes[c].0 != 0.0 {
+                            touching[b as usize] += 1;
+                        }
+                    }
+                }
+            }
             for c in 0..isl.contact_node.len() {
                 let (dl_n, p0) = pushes[c];
-                let fr = ground_friction_rec(
-                    &mut s,
+                let end = m.end(isl.contact_node[c]);
+                let n = match end {
+                    Endpoint::Riding(b, _) => touching[b as usize].max(1),
+                    _ => 1,
+                };
+                stick[c] = ground_friction_step(
+                    &s,
                     &start,
                     &m,
-                    m.end(isl.contact_node[c]),
+                    end,
                     isl.contact_normal[c],
                     dl_n,
                     p0,
                     isl.mat_friction[isl.contact_material[c] as usize],
+                    n as Real,
                 );
+            }
+            for c in 0..isl.contact_node.len() {
+                let (along, dl_t) = stick[c];
+                if dl_t != 0.0 {
+                    apply_correction(&mut s, &m, Endpoint::Fixed, m.end(isl.contact_node[c]), along, -dl_t);
+                }
+                let fr = along * -dl_t;
+                let dl_n = pushes[c].0;
                 if record {
                     let i = isl.contact_node[c] as usize;
                     let j = (isl.contact_normal[c] * (dl_n - recovered[c]) + fr) / h;
