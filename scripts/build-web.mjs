@@ -3,7 +3,7 @@
 // Value: the editor runs from static files, so any file server works and nothing is generated
 // that a person must keep in step.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -27,6 +27,8 @@ copyFileSync(join(root, 'web', 'terrain.html'), join(dist, 'web', 'terrain.html'
 copyFileSync(join(root, 'web', 'home.html'), join(dist, 'web', 'home.html'));
 // The shared stylesheet (web/nav.ts is compiled with the other web/*.ts) for every page (plan 011, phase 11.1).
 copyFileSync(join(root, 'web', 'site.css'), join(dist, 'web', 'site.css'));
+// The site root: a file server that gives `/` an index (the local-apps gateway does) lands on the home page.
+writeFileSync(join(dist, 'index.html'), '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=web/home.html"><a href="web/home.html">ribcage</a>\n');
 copyFileSync(wasm, join(dist, 'web', 'beam_core.wasm'));
 
 // Three.js, copied from node_modules (pinned to one exact version in package.json) so the page
