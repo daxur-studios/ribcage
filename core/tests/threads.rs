@@ -24,7 +24,7 @@ const HEADER_BYTES: usize = 40;
 
 /// The 16-hopper scene's hash after 600 steps, on any thread count, in any task order, natively
 /// and in WebAssembly.
-const HOPPERS_HASH: u64 = 0x4e99_db58_a2ca_e94e;
+const HOPPERS_HASH: u64 = 0xf7b1_e369_15a2_1ad6;
 const HOPPER_STEPS: usize = 600;
 
 /// Thread counts and orders every golden and the hopper scene are run with.
@@ -179,6 +179,7 @@ fn hopper_craft() -> (Vec<Command>, Command) {
 fn copy_hopper(out: &mut Vec<Command>, craft: &[Command], k: u32, x: Real, z: Real, lift: Real) {
     let count = |kind| craft.iter().filter(|c| c.kind == kind).count() as u32;
     let (nodes, segments, elements) = (count(1), count(11), count(20));
+    let (beams, groups) = (count(2), count(37));
     let node = |i: u32| if i == NONE { NONE } else { i + k * nodes };
     let seg = |i: u32| if i == NONE { NONE } else { i + k * segments };
     let el = |i: u32| i + k * elements;
@@ -214,6 +215,14 @@ fn copy_hopper(out: &mut Vec<Command>, craft: &[Command], k: u32, x: Real, z: Re
                 c.b = node(c.b);
                 for v in &mut c.f[0..3] {
                     *v = node_f(*v);
+                }
+            }
+            36 => c.a = node(c.a), // structural damping (13.4)
+            37 => {} // a break group (13.5b): the copy numbers its own
+            38 => {
+                c.a += k * groups;
+                for v in &mut c.f[0..c.b as usize] {
+                    *v += (k * beams) as Real;
                 }
             }
             other => panic!("the hopper craft has a command kind {other} this scene does not copy"),
@@ -290,9 +299,9 @@ const HOPPERS2_STEPS: usize = 600;
 const HOPPER2_AT: (Real, Real) = (4.48, 1.86);
 
 /// The two-rover scene's state hash and deform-grid hash, the same on every thread count and order.
-const ROVERS_HASH: (u64, u64) = (0xbe4b_c7a0_7b2a_e558, 0x257f_7e62_c502_cce4);
+const ROVERS_HASH: (u64, u64) = (0x7e25_b5a4_05a7_7890, 0x79c8_3475_4881_1e86);
 /// The two-hopper scene's state hash and deform-grid hash.
-const HOPPERS2_HASH: (u64, u64) = (0xa08a_fcc8_829a_b7c6, 0x7452_26df_8f6e_c1a2);
+const HOPPERS2_HASH: (u64, u64) = (0x48c9_4952_8cef_5cd6, 0x0b06_dc10_2a0d_7e48);
 
 fn rover_records() -> Vec<Command> {
     assert_eq!(ROVER.len() % COMMAND_BYTES, 0);
@@ -742,7 +751,7 @@ fn b3_layout_search_gives_one_pair_list_on_every_thread_count() {
 
 /// The join-and-separate scene's state hash after [`JOIN_STEPS`], on any thread count, in any task
 /// order, natively and in WebAssembly (`test/threads.test.ts`).
-const JOIN_HASH: u64 = 0x2e22_d08c_4d36_5da4;
+const JOIN_HASH: u64 = 0xe342_2d0a_1215_b7ae;
 const JOIN_STEPS: usize = 1200;
 const JOIN_SETTLE: usize = 120;
 /// The step the drives reverse: about 4 s after they start, so each pair has met and pushed.

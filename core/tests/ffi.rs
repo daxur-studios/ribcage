@@ -15,10 +15,10 @@ use beam_core::world::{BeamSpec, World};
 
 /// State hash of the small benchmark scene after 120 steps. The TypeScript test holds the same
 /// number; if the solver changes on purpose, both are re-recorded together.
-pub const SMALL_BENCH_120: u64 = 0x935259e4d2c6ff87;
+pub const SMALL_BENCH_120: u64 = 0x09f3_4bf1_ff96_ca97;
 
 /// State hash of the hand-built scene in `hand_built_scene_matches_direct_world` after 30 steps.
-pub const HAND_BUILT_30: u64 = 0xb62c7e7dd415f3a1;
+pub const HAND_BUILT_30: u64 = 0x10aa_cba8_afc0_6b41;
 
 /// The same scene built through plain function calls and through the boundary agrees.
 #[test]
@@ -151,7 +151,7 @@ fn terrain_through_the_boundary_matches_the_direct_world() {
 /// and recovery from overlap. The same records are built in `test/wasm.test.ts`.
 /// Re-recorded in phase 3.3, when the triangle's beams gained midpoint contacts (it was
 /// `0x05e2e896a698c2f5` with node contacts alone).
-pub const TERRAIN_SCENE_120: u64 = 0x2bde_f035_f12d_0c86;
+pub const TERRAIN_SCENE_120: u64 = 0xdbd0_d571_d44c_8bfe;
 
 fn terrain_scene_commands() -> Vec<Command> {
     let rec = |kind, a, b, f| Command { kind, a, b, reserved: 0, f };
@@ -205,7 +205,7 @@ fn terrain_scene_through_the_boundary_matches_the_direct_world() {
 /// (nothing to land on), two thrusters, and the throttles changed mid-run (thruster 0 full from the
 /// start, thruster 1 at 0.6 from step 20, thruster 0 down to 0.3 from step 70). The same
 /// records are built in `test/wasm.test.ts`.
-pub const THRUST_SCENE_120: u64 = 0x765d_0f44_7551_4944;
+pub const THRUST_SCENE_120: u64 = 0x719b_dc81_77b8_fe91;
 
 fn thrust_scene_setup() -> Vec<Command> {
     let rec = |kind, a, b, f| Command { kind, a, b, reserved: 0, f };
@@ -278,11 +278,11 @@ fn thrust_scene_through_the_boundary_matches_the_direct_world() {
 /// child of 0), one beam between them, and a thruster pushing a box corner along +x. Before step
 /// 10 the box is made rigid; before 40 the tetrahedron joins it; before 80 it is released; before
 /// 100 the box is released too. The same records are built in `test/wasm.test.ts`.
-pub const BODY_SCENE_120: u64 = 0x7227_22cf_ee93_54f3;
+pub const BODY_SCENE_120: u64 = 0x4745_167b_ca4a_3cd7;
 
 /// The same scene's state hash after step 60 (the 61st), while the body is alive: this one has the
 /// body sections in it.
-pub const BODY_SCENE_61: u64 = 0x0602_4ffa_c786_af7b;
+pub const BODY_SCENE_61: u64 = 0x18d0_a2fb_1955_8fec;
 
 fn body_scene_setup() -> Vec<Command> {
     let rec = |kind, a, b, f| Command { kind, a, b, reserved: 0, f };

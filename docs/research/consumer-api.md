@@ -48,4 +48,4 @@ The same commands give the same bytes and the same hash on every build and with 
 
 ## Reference scene for checks
 
-`test/fixtures/plane.craft.json` flown by the recorded circuit `test/fixtures/plane-circuit.rcrd`: 5999 steps, final hash `0x5e15eafd98b72994`. `test/index.test.ts` replays it through the entry alone.
+`test/fixtures/plane.craft.json` flown by the recorded circuit `test/fixtures/plane-circuit.rcrd`: 5999 steps, final hash `0x9b58a080a3b9c2b2` (re-recorded in phase 13.6: the assembler now sends structural damping at 2.0 per second by default, so a consumer sets nothing). `test/index.test.ts` replays it through the entry alone.

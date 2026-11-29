@@ -555,7 +555,8 @@ fn a_zero_rate_changes_no_bit() {
         if cfg!(debug_assertions) && name == "plane-circuit" {
             continue; // long; the release run covers it
         }
-        let lists = recording_lists(bytes);
+        // The recordings carry the assembler's default rate (13.5); the claim is about no rate against a zero one, so drop them.
+        let lists: Vec<Vec<Command>> = recording_lists(bytes).into_iter().map(|l| l.into_iter().filter(|c| c.kind != 36).collect()).collect();
         let (plain, zero) = (replay(&lists, false), replay(&lists, true));
         assert_eq!(plain, zero, "{name}: a zero rate moved a hash");
         println!("{name}: {} steps, the same hash at every step with a zero rate", plain.len());
@@ -570,7 +571,7 @@ fn a_zero_rate_changes_no_bit() {
     ];
     for (name, bytes) in PARTS {
         let mut c = rock();
-        c.extend(records(bytes));
+        c.extend(records(bytes).into_iter().filter(|c| c.kind != 36)); // the fixtures carry the default rate (13.5)
         let (mut a, mut b) = (world_of(&c), world_of(&c));
         let n = b.node_count();
         apply(&mut b, &[damp(0, n, 0.0)]);
@@ -585,7 +586,7 @@ fn a_zero_rate_changes_no_bit() {
 /// The damped scene `test/structural-damping.test.ts` rebuilds through the host: the rover driving
 /// on rock (its fixture as is) and a 4-bay truss dropped beside it, every node damped at 2.0 (two
 /// islands to share out), and its hash after 600 steps, pinned so WebAssembly must give the same.
-pub const DAMPED_ROVER_TRUSS_600: u64 = 0x335d_052f_3452_ef7b;
+pub const DAMPED_ROVER_TRUSS_600: u64 = 0xf14d_838a_db4f_3596;
 
 #[test]
 fn one_hash_on_every_thread_count() {

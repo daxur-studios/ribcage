@@ -566,7 +566,7 @@ fn elastic_only_scenes_keep_their_hash() {
         assert!(w.beam_flags.iter().all(|&f| f == BEAM_ALIVE), "{:?}", w.beam_flags);
         state_hash(&w)
     };
-    assert_eq!(run(0.01), 0x2a3b_78d7_9b64_9fc5, "elastic hash changed");
+    assert_eq!(run(0.01), 0x9651_c596_e98d_c0d2, "elastic hash changed");
     assert_eq!(run(0.01), run(1e9));
 }
 

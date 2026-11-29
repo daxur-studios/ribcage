@@ -23,8 +23,8 @@ const LIFT: Real = 0.22;
 /// Where tank B is spawned in the half-inside scene: 0.6 m off, half a diameter.
 const HALF: Real = 0.6;
 /// `test/dock.test.ts` builds both hash scenes from the same bytes.
-const SPAWN_HASH: u64 = 0x4a25_2bab_8b06_f1c9;
-const DOCK_HASH: u64 = 0x9619_474b_7c5e_99bb;
+const SPAWN_HASH: u64 = 0x8edb_5e91_ef1b_721d;
+const DOCK_HASH: u64 = 0xab63_6268_aef0_1d32;
 const SPAWN_HASH_STEPS: usize = 120;
 const DOCK_HASH_STEPS: usize = 60;
 const UPRIGHT: (Real, Real) = (1.0, 0.0);
@@ -61,6 +61,7 @@ struct Counts {
     segments: u32,
     compartments: u32,
     parts: u32,
+    groups: u32,
 }
 
 /// A part's commands placed in a scene: turned about +y by the angle whose cosine and sine are
@@ -117,6 +118,14 @@ fn place(out: &mut Vec<Command>, bytes: &[u8], before: &mut Counts, turn: (Real,
                 c.a = node(c.a);
                 c.b = node(c.b);
                 c.f[1] += c0.parts as Real;
+            }
+            36 => c.a = node(c.a), // structural damping (13.4): the node range moves with the part
+            37 => before.groups += 1, // break groups (13.5b): numbered after the scene's earlier groups
+            38 => {
+                c.a += c0.groups;
+                for v in &mut c.f[0..c.b as usize] {
+                    *v += c0.beams as Real;
+                }
             }
             other => panic!("the part has a command kind {other} this scene does not copy"),
         }

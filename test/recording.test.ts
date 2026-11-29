@@ -19,7 +19,7 @@ const WASM_PATH = new URL("../target/wasm32-unknown-unknown/release/beam_core.wa
 const FIXTURE = new URL("./fixtures/weak-bridge.rcrd", import.meta.url);
 
 /** The weak bridge after 600 steps with the truck on: the same hash the editor shows in a browser (ER 002, phase 2.3). */
-const WEAK_600 = 0xb580a6d8faa6610dn;
+const WEAK_600 = 0xc6938b1cc25befb6n;
 
 async function loadCore(): Promise<Core> {
   return Core.load(new Uint8Array(readFileSync(WASM_PATH)));

@@ -48,7 +48,7 @@ test("the page's scripted circuit ends on the committed circuit's hash, with the
   const dom = await pageDom("circuit", CIRCUIT_STEPS, "&arrows=1");
   const m = /hash (0x[0-9a-f]{16})/.exec(dom);
   assert.ok(m, `the page did not print a hash: ${dom.slice(0, 300)}`);
-  assert.equal(m![1], "0x33941ddf29ceb634", "the page's circuit is not the committed circuit");
+  assert.equal(m![1], "0x9b58a080a3b9c2b2", "the page's circuit is not the committed circuit");
   assert.equal(m![1], await nodeHash("circuit", CIRCUIT_STEPS));
   assert.match(dom, /airspeed \d+\.\d m\/s · angle of attack/);
   assert.match(dom, /dynamic pressure \d+ Pa · load [\d.]+ g · in flight/);
@@ -59,7 +59,7 @@ test("the page's hard pull ends on the wing-snap hash with the wing a vessel of 
   const dom = await pageDom("pull", PULL_STEPS);
   const m = /hash (0x[0-9a-f]{16})/.exec(dom);
   assert.ok(m, `the page did not print a hash: ${dom.slice(0, 300)}`);
-  assert.equal(m![1], "0x43fedd9b119de97d", "the page's hard pull is not the committed one");
+  assert.equal(m![1], "0xddc88c6abe37a1a7", "the page's hard pull is not the committed one");
   assert.equal(m![1], await nodeHash("pull", PULL_STEPS));
   assert.match(dom, /\d+ vessels/);
   // The visual layer runs on this page by default (the hash above is with it on); its mean cost is on the status line.

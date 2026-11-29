@@ -17,7 +17,7 @@ use beam_core::world::World;
 
 /// State hash of the cut scene (sleeping on, the seam beam cut before step 120) after 200 steps.
 /// `test/wasm.test.ts` holds the same number.
-pub const VESSEL_SCENE_200: u64 = 0x2235_baa7_f88d_26ad;
+pub const VESSEL_SCENE_200: u64 = 0xe1a1_9723_4342_6b6e;
 
 const STEPS: u32 = 200;
 /// The seam beam is cut before this step: both segments have slept by then (phase 5.8 test).

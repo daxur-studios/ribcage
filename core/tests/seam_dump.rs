@@ -114,13 +114,13 @@ fn hard_landing_seam_breaks_are_the_same_on_1_and_8_threads() {
     let d = on_every_config("hard-landing-rigid", include_bytes!("../../test/fixtures/hard-landing-rigid.rcrd"));
     // The numbers `test/seams.test.ts` pins for the page's tracker (a broken count per seam, none open).
     assert_eq!(d.beams, [24, 24, 24, 24, 40, 12, 12, 12, 12]);
-    assert_eq!(d.broken, [0, 0, 1, 0, 0, 3, 0, 0, 0]);
+    assert_eq!(d.broken, [0, 0, 2, 0, 0, 2, 0, 0, 0]);
     assert!(d.open.is_empty(), "the hopper's landing opens no whole seam: {:?}", d.open);
 }
 
 #[test]
 fn hopper_on_rover_seam_breaks_are_the_same_on_1_and_8_threads() {
     let d = on_every_config("collide-hopper", include_bytes!("../../test/fixtures/collide-hopper.rcrd"));
-    assert_eq!(d.broken, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 2]);
+    assert_eq!(d.broken, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 2]);
     assert!(d.open.is_empty(), "{:?}", d.open);
 }

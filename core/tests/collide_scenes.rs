@@ -206,7 +206,7 @@ fn on_frictionless_rock_the_head_on_pair_keeps_momentum() {
 
 /// FNV-1a over the craft pair read of every step of the hopper-on-rover recording (phase 8.12a).
 /// `test/collision-scenes.test.ts` holds the same number for the WebAssembly read.
-pub const HOPPER_PAIRS_DIGEST: u64 = 0xda0e_f939_ad10_26a8;
+pub const HOPPER_PAIRS_DIGEST: u64 = 0x19bd_cb5b_3d21_8370;
 
 /// Phase 8.12a: `rc_craft_pairs`, after every step of the hopper landing on the rover replayed
 /// through the boundary, is `World::craft_pairs()` in the same order and to the bit, and reading it

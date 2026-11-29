@@ -23,7 +23,7 @@ const WASM_PATH = new URL("../target/wasm32-unknown-unknown/release/beam_core.wa
 const FIXTURE = new URL("./fixtures/tower-collapse.rcrd", import.meta.url);
 
 /** The tower knocked at step 120 and run for 600 steps (10 s): the hash the page shows too. */
-const TOWER_COLLAPSE_600 = 0xa33aaf9bc3c996dan;
+const TOWER_COLLAPSE_600 = 0xe148721d68b50e6dn;
 
 async function loadCore(): Promise<Core> {
   return Core.load(new Uint8Array(readFileSync(WASM_PATH)));
@@ -141,5 +141,5 @@ test("recording the page's live run with the standard action start equals the he
   const live = recordLive(core, "tower", { kind: "knock", start: ACTION_START_STEP }, 300);
   const headless = recordTowerKnock(core, 300);
   assert.deepEqual(encodeRecording(live.rec), encodeRecording(headless.rec));
-  assert.equal(live.hash, 0x3e54ed9ad74469f3n);
+  assert.equal(live.hash, 0xcb3d51f096fa459en);
 });

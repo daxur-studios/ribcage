@@ -9,8 +9,8 @@ import { podFixture, tankFixture } from "../src/dock-scenes.ts";
 // tank spawned half inside another on rock, 120 steps; two tanks in free fall docked ring to ring
 // while drifting at 0.3 m/s, 60 steps after the dock) and pins their hashes on 1 and 8 threads;
 // WebAssembly must give the same.
-const SPAWN_HASH = 0x4a252bab8b06f1c9n;
-const DOCK_HASH = 0x9619474b7c5e99bbn;
+const SPAWN_HASH = 0x8edb5e91ef1b721dn;
+const DOCK_HASH = 0xab636268aef01d32n;
 const WASM_PATH = new URL("../target/wasm32-unknown-unknown/release/beam_core.wasm", import.meta.url);
 const TANK = new Uint8Array(readFileSync(new URL("./fixtures/tank.cmds", import.meta.url)));
 const POD = new Uint8Array(readFileSync(new URL("./fixtures/pod.cmds", import.meta.url)));
@@ -27,6 +27,7 @@ interface Counts {
   segments: number;
   compartments: number;
   parts: number;
+  groups: number;
 }
 
 /** `part`'s records appended to `out`, upright, moved by `at`, its indices after `n`; as dock.rs. */
@@ -88,6 +89,16 @@ function place(out: Uint8Array[], part: Uint8Array, n: Counts, at: [number, numb
         v.setUint32(8, node(b), true);
         set(1, g(1) + c0.parts);
         break;
+      case 36:
+        v.setUint32(4, node(a), true); // structural damping (13.4): the node range moves with the part
+        break;
+      case 37:
+        n.groups++; // break groups (13.5b)
+        break;
+      case 38:
+        v.setUint32(4, a + c0.groups, true);
+        for (let i = 0; i < b; i++) set(i, g(i) + c0.beams);
+        break;
       default:
         throw new Error(`the part has a command kind ${kind} this scene does not copy`);
     }
@@ -104,7 +115,7 @@ function joined(records: Uint8Array[]): CommandBatch {
 }
 
 function counts(): Counts {
-  return { nodes: 0, beams: 0, segments: 0, compartments: 0, parts: 0 };
+  return { nodes: 0, beams: 0, segments: 0, compartments: 0, parts: 0, groups: 0 };
 }
 
 /** A node's inverse mass from a part's records (its `index`-th add-node record). */

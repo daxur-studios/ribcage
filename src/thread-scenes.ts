@@ -29,7 +29,7 @@ export const HOPPERS_HASH = 0x0d1726fcfe7e357en;
 export const HOPPER_STEPS = 600;
 
 /** The join-and-separate scene's hash after 1,200 steps. */
-export const JOIN_HASH = 0x9f7bef1023f1adefn;
+export const JOIN_HASH = 0xe3422d0a1215b7aen;
 export const JOIN_STEPS = 1200;
 export const JOIN_SETTLE = 120;
 export const JOIN_BACK = 360;
@@ -38,7 +38,7 @@ const ROVER_DRIVE = 4;
 
 /** The craft pair read folded over every step of `collide-hopper.rcrd` (phase 8.12a), natively
  * (`HOPPER_PAIRS_DIGEST` in `core/tests/collide_scenes.rs`) and in WebAssembly. */
-export const HOPPER_PAIRS_DIGEST = 0xda0ef939ad1026a8n;
+export const HOPPER_PAIRS_DIGEST = 0x19bdcb5b3d218370n;
 
 /**
  * FNV-1a (64 bits) over craft pair reads, one `add` per step: the pair count as a little-endian u64,
@@ -114,6 +114,9 @@ interface Shift {
   segments: number;
   elements: number;
   joints: number;
+  /** Beam and break-group bases (kinds 37 and 38); 0 when left out. */
+  beams?: number;
+  groups?: number;
 }
 
 /** A craft record moved by `s`: positions offset, indices renumbered (the kinds the hopper and the
@@ -161,6 +164,12 @@ function shifted(src: Uint8Array, s: Shift): Uint8Array {
     case 36:
       v.setUint32(4, node(a), true);
       break;
+    case 37:
+      break;
+    case 38:
+      v.setUint32(4, a + (s.groups ?? 0), true);
+      for (let i = 0; i < b; i++) v.setFloat64(f(i), v.getFloat64(f(i), true) + (s.beams ?? 0), true);
+      break;
     case 21:
       v.setUint32(4, a + s.elements, true);
       v.setUint32(8, node(b), true);
@@ -202,10 +211,10 @@ function sandGround(): Uint8Array {
  * 1 m to 4.75 m, air, sleeping. `rigidLanding` is `test/fixtures/hard-landing-rigid.rcrd`. */
 export function hopperScene(rigidLanding: Uint8Array): Uint8Array {
   const { craft, air } = hopperCraft(rigidLanding);
-  const [nodes, segments, elements] = [count(craft, 1), count(craft, 11), count(craft, 20)];
+  const [nodes, segments, elements, beams, groups] = [count(craft, 1), count(craft, 11), count(craft, 20), count(craft, 2), count(craft, 37)];
   const parts: Uint8Array[] = [sandGround()];
   for (let k = 0; k < 16; k++) {
-    const s = { x: SPOTS[k % 4]!, y: 1 + 0.25 * k, z: SPOTS[Math.floor(k / 4)]!, nodes: k * nodes, segments: k * segments, elements: k * elements, joints: 0 };
+    const s = { x: SPOTS[k % 4]!, y: 1 + 0.25 * k, z: SPOTS[Math.floor(k / 4)]!, nodes: k * nodes, segments: k * segments, elements: k * elements, joints: 0, beams: k * beams, groups: k * groups };
     for (const r of craft) parts.push(shifted(r, s));
   }
   const tail = new CommandBatch();
@@ -218,12 +227,12 @@ export function hopperScene(rigidLanding: Uint8Array): Uint8Array {
  * records toward `+toward` and back. */
 function rovers(at: [number, number][], toward: number[], base: Shift): { setup: Uint8Array[]; go: Uint8Array[]; back: Uint8Array[]; nodes: number; beams: number } {
   const all = records(roverFixture());
-  const [nodes, segments, joints] = [count(all, 1), count(all, 11), count(all, 15)];
+  const [nodes, segments, joints, rbeams, rgroups] = [count(all, 1), count(all, 11), count(all, 15), count(all, 2), count(all, 37)];
   const setup: Uint8Array[] = [];
   const go: Uint8Array[] = [];
   const back: Uint8Array[] = [];
   at.forEach(([x, z], k) => {
-    const s = { x, y: 0, z, nodes: base.nodes + k * nodes, segments: base.segments + k * segments, elements: 0, joints: base.joints + k * joints };
+    const s = { x, y: 0, z, nodes: base.nodes + k * nodes, segments: base.segments + k * segments, elements: 0, joints: base.joints + k * joints, beams: (base.beams ?? 0) + k * rbeams, groups: (base.groups ?? 0) + k * rgroups };
     all.forEach((src, n) => {
       const r = shifted(src, s);
       if (n < all.length - ROVER_DRIVE) {
@@ -284,15 +293,15 @@ export function recordingThreadScene(name: string, bytes: Uint8Array): ThreadSce
  * beam flagged for craft contact. For timing the copy protocol; its hash is not pinned. */
 export function b3ThreadScene(rigidLanding: Uint8Array, steps = 240): ThreadScene {
   const { craft, air } = hopperCraft(rigidLanding);
-  const [nodes, segments, elements, beams] = [count(craft, 1), count(craft, 11), count(craft, 20), count(craft, 2)];
+  const [nodes, segments, elements, beams, groups] = [count(craft, 1), count(craft, 11), count(craft, 20), count(craft, 2), count(craft, 37)];
   const parts: Uint8Array[] = [sandGround()];
   for (let k = 0; k < 8; k++) {
-    const s = { x: SPOTS[k % 4]!, y: 1, z: -12 + 8 * Math.floor(k / 4), nodes: k * nodes, segments: k * segments, elements: k * elements, joints: 0 };
+    const s = { x: SPOTS[k % 4]!, y: 1, z: -12 + 8 * Math.floor(k / 4), nodes: k * nodes, segments: k * segments, elements: k * elements, joints: 0, beams: k * beams, groups: k * groups };
     for (const r of craft) parts.push(shifted(r, s));
   }
   const at: [number, number][] = [];
   for (let k = 0; k < 8; k++) at.push([SPOTS[k % 4]!, 4 + 8 * Math.floor(k / 4)]);
-  const r = rovers(at, [1, -1, 1, -1, 1, -1, 1, -1], { x: 0, y: 0, z: 0, nodes: 8 * nodes, segments: 8 * segments, elements: 0, joints: 0 });
+  const r = rovers(at, [1, -1, 1, -1, 1, -1, 1, -1], { x: 0, y: 0, z: 0, nodes: 8 * nodes, segments: 8 * segments, elements: 0, joints: 0, beams: 8 * beams, groups: 8 * groups });
   parts.push(...r.setup);
   let node = 8 * nodes + r.nodes;
   let beam = 8 * beams + r.beams;
@@ -351,7 +360,7 @@ function xExtent(rs: Uint8Array[]): [number, number] {
  * off: a row at rest would sleep and leave nothing to time. Its hash is not fixed: it is for timing. */
 export function b4ThreadScene(rigidLanding: Uint8Array, steps = 240): ThreadScene {
   const { craft, air } = hopperCraft(rigidLanding);
-  const [nodes, segments, elements, beams] = [count(craft, 1), count(craft, 11), count(craft, 20), count(craft, 2)];
+  const [nodes, segments, elements, beams, groups] = [count(craft, 1), count(craft, 11), count(craft, 20), count(craft, 2), count(craft, 37)];
   // Each craft's x extent (node centres plus radii), so neighbours are placed B4_GAP apart.
   const hopper = xExtent(craft);
   const rover = xExtent(records(roverFixture()));
@@ -369,10 +378,10 @@ export function b4ThreadScene(rigidLanding: Uint8Array, steps = 240): ThreadScen
     x += width(e);
   }
   hoppersAt.forEach((hx, k) => {
-    const s = { x: hx, y: 0, z: 0, nodes: k * nodes, segments: k * segments, elements: k * elements, joints: 0 };
+    const s = { x: hx, y: 0, z: 0, nodes: k * nodes, segments: k * segments, elements: k * elements, joints: 0, beams: k * beams, groups: k * groups };
     for (const r of craft) parts.push(shifted(r, s));
   });
-  const r = rovers(roversAt, new Array<number>(8).fill(0), { x: 0, y: 0, z: 0, nodes: 8 * nodes, segments: 8 * segments, elements: 0, joints: 0 });
+  const r = rovers(roversAt, new Array<number>(8).fill(0), { x: 0, y: 0, z: 0, nodes: 8 * nodes, segments: 8 * segments, elements: 0, joints: 0, beams: 8 * beams, groups: 8 * groups });
   parts.push(...r.setup);
   const tail = new CommandBatch();
   const roverNodes = r.nodes / 8;

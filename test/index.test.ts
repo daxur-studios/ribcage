@@ -2,7 +2,7 @@
  * Plan 012, phase 12.0: the package entry is enough for a host. Everything here is imported from
  * `src/index.ts` only: a Node script (this test) loads the wasm, builds the reference plane from its
  * craft file, and replays the plane circuit recording to the recorded hash (5999 steps, final hash
- * 0x5e15eafd98b72994). The same scene is stepped from an installed tarball in 12.1.
+ * 0x9b58a080a3b9c2b2). The same scene is stepped from an installed tarball in 12.1.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -31,5 +31,5 @@ test("the entry alone builds the plane and replays the circuit to the recorded h
   const result = ribcage.replayRecording(() => new ribcage.World(core), rec);
   assert.equal(result.ok, true);
   assert.equal(result.steps, 5999);
-  assert.equal(result.hash, 0x5e15eafd98b72994n);
+  assert.equal(result.hash, 0x9b58a080a3b9c2b2n);
 });

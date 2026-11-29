@@ -49,6 +49,7 @@ pub struct Counts {
     pub compartments: u32,
     pub parts: u32,
     pub joints: u32,
+    pub groups: u32,
 }
 
 /// A part's commands placed in a scene: turned about +y by the angle whose cosine and sine are
@@ -121,6 +122,14 @@ pub fn place_by(out: &mut Vec<Command>, bytes: &[u8], before: &mut Counts, m: [[
                 c.a = node(c.a);
                 c.b = node(c.b);
                 c.f[1] += c0.parts as Real;
+            }
+            36 => c.a = node(c.a), // structural damping (13.4): the node range moves with the part
+            37 => before.groups += 1, // break groups (13.5b): numbered after the scene's earlier groups
+            38 => {
+                c.a += c0.groups;
+                for v in &mut c.f[0..c.b as usize] {
+                    *v += c0.beams as Real;
+                }
             }
             other => panic!("the part has a command kind {other} this scene does not copy"),
         }

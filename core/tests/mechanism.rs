@@ -529,7 +529,8 @@ fn omega_max(w: &World) -> Real {
 }
 
 fn stack(k: &Knobs) -> Stack {
-    let mut w = world_of(&records(STACK));
+    // The experiments run with structural damping off (the mirror has no such pass), so drop the fixture's rate records.
+    let mut w = world_of(&records(STACK).into_iter().filter(|c| c.kind != 36).collect::<Vec<_>>());
     let n = w.node_count() as usize;
     let (mut lo, mut hi) = (Real::INFINITY, Real::NEG_INFINITY);
     for i in 0..n {

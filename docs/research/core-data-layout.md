@@ -142,7 +142,8 @@ Per 60 Hz step, per island, with `n` substeps of length `h = 1 / (60 n)`:
    3. Derive velocity from the change in position.
    4. Damp each live beam once, in order, through `damp_beam`.
    5. Apply the movement and velocity clamp, then check for bad numbers (freeze).
-2. After the last substep: decide break from each beam's total strain, emit the break and first-yield events. (`last_lambda` is stored per substep; yield itself happens inside the substeps.)
+2. After the last substep, once per step: the structural damping pass (phase 13.4, only when a rate was set with `CMD_SET_STRUCT_DAMP`). Each beam-connected piece's motion relative to its own rigid motion (or to rest, if a beam ties it to a pinned node) is divided by `1 + α dt`, α the piece's mass-weighted rate; momentum is kept, so a free body falls and spins as before. The assembler sends 2.0 per second by default.
+3. Then decide break from each beam's total strain, emit the break and first-yield events. (`last_lambda` is stored per substep; yield itself happens inside the substeps.)
 
 One solver pass per substep with many substeps converges better than many passes in one step. This is the "small steps" form of XPBD.
 

@@ -1,7 +1,7 @@
 /**
  * Plan 012, phase 12.1: the installable package works from a tarball. The test packs the built
  * `pkg/`, installs the tarball into a scratch folder with no link back to this repo, replays the
- * plane circuit through the installed entry to the recorded hash (5999 steps, 0x5e15eafd98b72994),
+ * plane circuit through the installed entry to the recorded hash (5999 steps, 0x9b58a080a3b9c2b2),
  * and type-checks a consumer file against the shipped declarations. It needs `pnpm build:package`
  * to have run (the `test` script does that), and skips with a message when `pkg/` is absent.
  */

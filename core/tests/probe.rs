@@ -30,8 +30,8 @@ const STANDOFF: Real = 1.5;
 /// Steps per shot: 2 s, long enough for the 5 m/s shot to arrive and rebound.
 const SHOT_STEPS: usize = 120;
 /// `test/probe.test.ts` replays these two shots in WebAssembly.
-const TANK_FACE_200_HASH: u64 = 0x50d6_08ec_c233_93d0;
-const WING_NODE_100_HASH: u64 = 0xaec8_aa55_8207_a9f2;
+const TANK_FACE_200_HASH: u64 = 0x812a_fe38_1412_75a8;
+const WING_NODE_100_HASH: u64 = 0x09d8_2b4d_34c9_583c;
 /// Those two shots' launches as f64 bits, the probe's start (x, y, z) then its launch force
 /// (x, y, z): `test/probe.test.ts` builds the shots from these.
 const TANK_FACE_200_LAUNCH: [u64; 6] =

@@ -7,8 +7,8 @@ import { Core } from "../src/core.ts";
 // Plan 008, phase 8.8. core/tests/stack.rs builds these two scenes from the same fixture bytes (a
 // tank resting on a tank on rock; the rover parked on the raft's deck in still water) and pins
 // their hashes after 300 steps on 1 and 8 threads; WebAssembly must give the same.
-const STACK_HASH = 0xba315489ed72f910n;
-const RAFT_HASH = 0xaf7e296087913f2bn;
+const STACK_HASH = 0x7c676696dd8a6b10n;
+const RAFT_HASH = 0xc39d6ae0cd8b254fn;
 // The raft's lift to the draft of raft and rover together, then the rover's place (x, y, z), as
 // f64 bits: stack.rs finds the draft natively and asserts these same bits.
 const RAFT_PLACING = [0xbfa0bf775724885cn, 0x3ffa8c71326221afn, 0x3feaeb118d6ade05n, 0x3fefa01b8e8a3da1n];
@@ -39,9 +39,10 @@ interface Counts {
   compartments: number;
   parts: number;
   joints: number;
+  groups: number;
 }
 
-const counts = (): Counts => ({ nodes: 0, beams: 0, segments: 0, compartments: 0, parts: 0, joints: 0 });
+const counts = (): Counts => ({ nodes: 0, beams: 0, segments: 0, compartments: 0, parts: 0, joints: 0, groups: 0 });
 
 /** `part`'s records appended to `out`, upright, moved by `at`, its indices after `n`; as support/parts.rs. */
 function place(out: Uint8Array[], part: Uint8Array, n: Counts, at: [number, number, number]): number[] {
@@ -110,6 +111,16 @@ function place(out: Uint8Array[], part: Uint8Array, n: Counts, at: [number, numb
         v.setUint32(4, node(a), true);
         v.setUint32(8, node(b), true);
         set(1, g(1) + c0.parts);
+        break;
+      case 36:
+        v.setUint32(4, node(a), true); // structural damping (13.4): the node range moves with the part
+        break;
+      case 37:
+        n.groups++; // break groups (13.5b)
+        break;
+      case 38:
+        v.setUint32(4, a + c0.groups, true);
+        for (let i = 0; i < b; i++) set(i, g(i) + c0.beams);
         break;
       default:
         throw new Error(`the part has a command kind ${kind} this scene does not copy`);

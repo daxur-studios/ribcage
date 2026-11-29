@@ -96,14 +96,14 @@ test("?scene=raft starts the raft and ends on the recorded breached hash", { ski
 test("?scene=circuit starts the scripted circuit and ends on the committed hash", { skip, timeout: 300_000 }, async () => {
   const q = `scene=circuit&steps=${CIRCUIT_STEPS}&stopat=${CIRCUIT_STEPS}&jump=1`;
   const got = assertStarted("circuit", q, await pageDom(q));
-  assert.equal(got.hash, "0x33941ddf29ceb634");
+  assert.equal(got.hash, "0x9b58a080a3b9c2b2");
 });
 
 for (const name of ["pull", "fx-pull"] as const) {
   test(`?scene=${name} starts the hard pull and ends on the wing-snap hash (the visual layer changes no hash)`, { skip, timeout: 300_000 }, async () => {
     const q = `scene=${name}&steps=${PULL_STEPS}&stopat=${PULL_STEPS}&jump=1`;
     const got = assertStarted(name, q, await pageDom(q));
-    assert.equal(got.hash, "0x43fedd9b119de97d");
+    assert.equal(got.hash, "0xddc88c6abe37a1a7");
   });
 }
 

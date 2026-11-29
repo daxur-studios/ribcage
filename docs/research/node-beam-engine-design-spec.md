@@ -172,7 +172,7 @@ Each known cause of a kraken has a specific guard, and a glitch that gets throug
 | Precision loss far from the origin | Local frame with a floating origin |
 | Parts spawned or docked overlapping | Weld only at rest, and push apart gently before enabling contacts |
 | Energy injected on a mode switch | Momentum-conserving switch, covered by tests |
-| Undamped ringing or flutter | A minimum damping on every beam |
+| Undamped ringing or flutter | A minimum damping on every beam, and structural damping on every piece |
 | A single bad value spreading | Velocity and per-step movement clamps, and any beam stretched past a hard limit breaks |
 | Invalid numbers | Detected each step. The island freezes and reports instead of spreading them. |
 

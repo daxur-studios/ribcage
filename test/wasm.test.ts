@@ -6,21 +6,21 @@ import { Core, EVENT_BREAK } from "../src/core.ts";
 
 // Same numbers as core/tests/ffi.rs, recorded from the native build. If the solver changes on
 // purpose, re-record both together. Equal hashes here are what show native and WebAssembly agree.
-const SMALL_BENCH_120 = 0x935259e4d2c6ff87n;
-const HAND_BUILT_30 = 0xb62c7e7dd415f3a1n;
+const SMALL_BENCH_120 = 0x09f34bf1ff96ca97n;
+const HAND_BUILT_30 = 0x10aacba8afc06b41n;
 /** A 5 by 4 terrain with heights `(k % 7) * 0.5`, one step (`TERRAIN_ONLY` in core/tests/ffi.rs). */
 const TERRAIN_ONLY = 0x424288d9b2e8abb4n;
 /** That terrain with a triangle and two lone nodes on it, after 120 steps (`TERRAIN_SCENE_120` in core/tests/ffi.rs). */
-const TERRAIN_SCENE_120 = 0x2bdef035f12d0c86n;
+const TERRAIN_SCENE_120 = 0xdbd0d571d44c8bfen;
 /** A three-node craft with two thrusters and mid-run throttle changes, after 120 steps (`THRUST_SCENE_120` in core/tests/ffi.rs). */
-const THRUST_SCENE_120 = 0x765d0f4475514944n;
+const THRUST_SCENE_120 = 0x719bdc8177b8fe91n;
 /** A box and a tetrahedron as two segments, made rigid, merged and released (`BODY_SCENE_61` and `BODY_SCENE_120` in core/tests/ffi.rs). */
-const BODY_SCENE_61 = 0x06024ffac786af7bn;
+const BODY_SCENE_61 = 0x18d0a2fb19558fecn;
 const BODY_SCENE_120 = 0x722722cfee9354f3n;
 /** The body scene with sleeping on and the thrust cut before step 150, after 200 steps (core/tests/sleep.rs). */
-const SLEEP_SCENE_200 = 0x5b2faa52304df2bbn;
+const SLEEP_SCENE_200 = 0x00d302242eead309n;
 /** The same scene with the seam beam cut before step 120, asleep, after 200 steps (core/tests/vessel.rs). */
-const VESSEL_SCENE_200 = 0x2235baa7f88d26adn;
+const VESSEL_SCENE_200 = 0xe1a1972343426b6en;
 /** End hash of the reported scene after 720 steps at the default rule (`cargo run --release -p beam-core --example bench`). */
 const STANDARD_BENCH_720 = 0x871092299f3cea56n;
 

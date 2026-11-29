@@ -7,7 +7,7 @@ import { Core } from "../src/core.ts";
 // Plan 013, phase 13.4. core/tests/structural_damping.rs builds this scene natively (the rover
 // driving on rock from its fixture, a 4-bay box truss dropped beside it, every node damped at 2.0)
 // and pins its hash after 600 steps on 1, 2 and 8 threads; WebAssembly must give the same.
-const DAMPED_ROVER_TRUSS_600 = 0x335d052f3452ef7bn;
+const DAMPED_ROVER_TRUSS_600 = 0xf14d838adb4f3596n;
 const WASM_PATH = new URL("../target/wasm32-unknown-unknown/release/beam_core.wasm", import.meta.url);
 const ROVER = new Uint8Array(readFileSync(new URL("./fixtures/rover.cmds", import.meta.url)));
 
