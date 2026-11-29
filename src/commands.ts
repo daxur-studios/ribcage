@@ -67,6 +67,10 @@ export const CMD_DOCK = 34;
 export const CMD_SET_CONTACT = 35;
 /** Sets structural damping on a node range. See `CommandBatch.setStructDamp`. */
 export const CMD_SET_STRUCT_DAMP = 36;
+/** Adds a break group. See `CommandBatch.addBreakGroup`. */
+export const CMD_ADD_BREAK_GROUP = 37;
+/** Adds beams to a break group. See `CommandBatch.addGroupBeams`. */
+export const CMD_ADD_GROUP_BEAMS = 38;
 /** Slots one `CMD_SET_COLLIDE` record carries (six numbers of 24 bits). */
 export const COLLIDE_SLOTS_PER_RECORD = 144;
 /** The compartment of a hull triangle that bounds none, an open shell (`hull::NO_COMPARTMENT`). */
@@ -446,6 +450,25 @@ export class CommandBatch {
    */
   setStructDamp(first: number, count: number, rate: number): number {
     return this.#push(CMD_SET_STRUCT_DAMP, first, count, [rate]);
+  }
+
+  /**
+   * Adds a break group (ABI 26, phase 13.5b) with release share `share` in (0, 1]. Once a step's
+   * breaks leave at least that share of its live members broken, the core breaks the rest in the
+   * same step, so a part that has lost most of its hold lets go instead of hanging on a strand.
+   * Result: the group's index (groups are numbered from 0 in the order they are added).
+   */
+  addBreakGroup(share: number): number {
+    return this.#push(CMD_ADD_BREAK_GROUP, 0, 0, [share]);
+  }
+
+  /**
+   * Adds one to six live beams, none already in a group, to break group `group` (ABI 26). A bad
+   * record changes nothing and is rejected. Result: 1.
+   */
+  addGroupBeams(group: number, beams: readonly number[]): number {
+    if (beams.length < 1 || beams.length > 6) throw new Error(`addGroupBeams: ${beams.length} beams; one to six per record`);
+    return this.#push(CMD_ADD_GROUP_BEAMS, group, beams.length, beams);
   }
 
   /** Adds a compartment of rest volume `volume` (m3, above zero). The result is its index. */

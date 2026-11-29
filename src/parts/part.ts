@@ -170,7 +170,27 @@ export interface Part {
   compartments: Compartment[];
   /** Faces of the skin of a part with no hull (planar, nodes in order round the quad): the gap rule checks them too (phase 8.3). */
   quads: SurfaceQuad[];
+  /** Beams that fail together (plan 013, phase 13.5b): sent as core break groups. None when absent. */
+  breakGroups?: BreakGroup[];
 }
+
+/**
+ * Beams that fail together (plan 013, phase 13.5b), by part beam index (craft beam index in a
+ * craft). Once `share` of its live beams have broken, the core breaks the rest: beams carry only
+ * stretch, so a part left on one or two nodes would otherwise swing free on a strand that nothing
+ * loads enough to break. A beam is in at most one group.
+ */
+export interface BreakGroup {
+  beams: number[];
+  share: number;
+}
+
+/**
+ * The share of a seam's beams (the beams of a part touching the nodes it was welded on by) that,
+ * once broken, lets the part go (13.5b). A half: in the hard pull the wing root had lost 9 of its
+ * 12 beams when it was left hanging on the other three (ER 013).
+ */
+export const SEAM_RELEASE_SHARE = 0.5;
 
 /** Four node indices round one face of a part's skin. */
 export type SurfaceQuad = readonly [number, number, number, number];

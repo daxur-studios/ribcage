@@ -44,13 +44,18 @@ const NEAR = 1.0;
 const FASTEST = 200;
 
 /** No yield or break before the contact, no freeze, no node near the clamp, and each craft damaged within `NEAR` and nothing beyond `far[k]`. */
-function assertDamage(scene: Scene, m: Metrics, far: readonly number[]): void {
+/**
+ * `fromCraft` keeps only the hits the band is about; by default all of them. The plane-into-rocket
+ * check drops ground strikes: since break groups (13.5b) the wing comes off whole at the hit, falls
+ * the 8 m and breaks a member where it lands, which is not damage spread from the touch.
+ */
+function assertDamage(scene: Scene, m: Metrics, far: readonly number[], fromCraft: (h: Metrics['hits'][number]) => boolean = () => true): void {
   assert.ok(m.contactStep >= 0, `${scene.name}: the craft touch`);
   assert.equal(m.before, 0, `${scene.name}: nothing yields or breaks before the contact`);
   assert.equal(m.freezes, 0, `${scene.name}: no node freezes`);
   assert.ok(m.fastest < FASTEST, `${scene.name}: fastest node ${m.fastest.toFixed(1)} m/s`);
   for (const [k, span] of scene.spans.slice(0, 2).entries()) {
-    const hits = m.hits.filter((h) => h.craft === k);
+    const hits = m.hits.filter((h) => h.craft === k && fromCraft(h));
     assert.ok(hits.some((h) => h.kind === EVENT_BREAK), `${scene.name}: the ${span.name} breaks a member`);
     const nearest = Math.min(...hits.map((h) => h.dist));
     const furthest = Math.max(...hits.map((h) => h.dist));
@@ -113,6 +118,9 @@ test('two rovers head-on crumple at the front and stop', async () => {
   }
 });
 
+/** A hit whose lower end is this close to the ground (m) is a piece landing; node radii are 0.22 m. */
+const GROUND_STRIKE = 0.5;
+
 test("the plane's wing hits the rocket and comes off as its own vessel", async () => {
   const planeText = fixtureText('plane.craft.json');
   const scene = planeIntoRocket(planeText, fixtureText('tall-rocket.craft.json'));
@@ -121,12 +129,14 @@ test("the plane's wing hits the rocket and comes off as its own vessel", async (
   const { metrics: m } = runScene(await loadCore(), scene, (world, s) => {
     if (s === scene.steps - 1) vessel = Uint32Array.from(world.vessels().nodeVessel);
   });
-  assertDamage(scene, m, [5.5, 7.0]);
+  assertDamage(scene, m, [5.5, 7.0], (h) => h.low > GROUND_STRIKE);
   const p0 = scene.spans[0]!.node0;
-  const nose = vessel![p0 + marks.nose]!;
+  // The plane is its tail: since break groups (13.5b) the nose seam, with 4 of 12 gone in the hit,
+  // loses two more when the plane lands from 8 m and lets go at the share of a half.
+  const plane = vessel![p0 + marks.tail]!;
   const left = vessel![p0 + marks.left]!;
-  assert.equal(vessel![p0 + marks.right], nose, 'the right wing stays on the plane');
-  assert.notEqual(left, nose, 'the left wing is off the plane');
+  assert.equal(vessel![p0 + marks.right], plane, 'the right wing stays on the plane');
+  assert.notEqual(left, plane, 'the left wing is off the plane');
   assert.notEqual(left, vessel![scene.spans[1]!.node0], 'and is not part of the rocket');
 });
 

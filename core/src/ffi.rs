@@ -81,7 +81,11 @@ use crate::world::{BeamSpec, World};
 /// damps each beam-connected piece's motion about its own rigid motion once per step, with a hash
 /// section that exists only once a rate has been non-zero. Every older recording replays
 /// unchanged.
-pub const ABI_VERSION: u32 = 25;
+/// 26 adds break groups (phase 13.5b): `CMD_ADD_BREAK_GROUP` (kind 37) and `CMD_ADD_GROUP_BEAMS`
+/// (kind 38). A group that has lost its share of beams breaks the rest after the merge, with a
+/// break event each, and a hash section exists only once a group does. Every older recording
+/// replays unchanged.
+pub const ABI_VERSION: u32 = 26;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

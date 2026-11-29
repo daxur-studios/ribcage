@@ -50,7 +50,7 @@ import {
 import { NO_SEGMENT, SEG_NEVER_LIVE, SEG_NEVER_SLEEP, type CommandBatch } from '../commands.ts';
 import { compileAero } from './aero.ts';
 import { compileHull, hullProblems, type Compartment, type HullTri } from './hull.ts';
-import { compilePart, STRUCT_DAMP_DEFAULT } from './part.ts';
+import { compilePart, SEAM_RELEASE_SHARE, STRUCT_DAMP_DEFAULT, type BreakGroup } from './part.ts';
 import { markSurface, unitCosSin } from './shared.ts';
 
 /** How far apart two nodes to be merged may be after the child is placed, in metres (Plan 004: 1 mm). */
@@ -338,6 +338,7 @@ export function assemble(assembly: Assembly): Craft {
   const compartments: Compartment[] = [];
   const quads: SurfaceQuad[] = [];
   const tree: TreeEntry[] = [];
+  const breakGroups: BreakGroup[] = [];
   const placedBy = new Map<string, Placed>();
   const used = new Map<string, Set<string>>();
   for (const id of byId.keys()) used.set(id, new Set<string>());
@@ -390,14 +391,18 @@ export function assemble(assembly: Assembly): Craft {
     const mergedNodes = new Set<number>(merge.values());
     let dropped = 0;
     const seamBeams: number[] = [];
+    // Part beam -> craft beam (-1 for a dropped ring beam), for the part's break groups.
+    const beamOf: number[] = [];
     for (const b of part.beams) {
       const ma = merge.has(b.a);
       const mb = merge.has(b.b);
       if (ma && mb && b.ring) {
         dropped++;
+        beamOf.push(-1);
         continue;
       }
       const touches = ma || mb;
+      beamOf.push(beams.length);
       if (touches) seamBeams.push(beams.length);
       const copy: CraftBeam = { a: nodeOf[b.a]!, b: nodeOf[b.b]!, material: b.material, area: b.area, zeta: b.zeta, ring: b.ring, surface: b.surface, seam: touches, part: entry };
       if (b.override !== undefined) copy.override = { ...b.override };
@@ -416,6 +421,15 @@ export function assemble(assembly: Assembly): Craft {
       hull.push({ nodes: [nodeOf[t.nodes[0]]!, nodeOf[t.nodes[1]]!, nodeOf[t.nodes[2]]!], compartment: t.compartment < 0 ? -1 : compartmentBase + t.compartment });
     }
     for (const s of part.seams) seams.push({ segmentA: segmentBase + s.segmentA, segmentB: segmentBase + s.segmentB, area: s.area, bending: s.bending });
+
+    // Break groups (13.5b): the join's seam beams let go together once half of them have broken, and
+    // the part's own groups follow. A beam is in one group at most; the seam's group takes it first.
+    const inSeam = new Set(seamBeams);
+    if (parent !== null && seamBeams.length > 0) breakGroups.push({ beams: [...seamBeams], share: SEAM_RELEASE_SHARE });
+    for (const g of part.breakGroups ?? []) {
+      const members = g.beams.map((k) => beamOf[k] ?? -1).filter((k) => k >= 0 && !inSeam.has(k));
+      if (members.length > 0) breakGroups.push({ beams: members, share: g.share });
+    }
 
     let seam: number | null = null;
     if (parent !== null && joinAxis !== null && merge.size > 0) {
@@ -591,7 +605,7 @@ export function assemble(assembly: Assembly): Craft {
     }
   }
 
-  const craft = { type: 'craft', nodes, beams, panels, rings, patches, seams, segments, capsule: null, thrusters, aero, hull, compartments, quads, tree } as Craft;
+  const craft = { type: 'craft', nodes, beams, panels, rings, patches, seams, segments, capsule: null, thrusters, aero, hull, compartments, quads, tree, breakGroups } as Craft;
   // A beam along a face of another part (a cap fan edge on a truss rib) is skin once the parts are welded.
   markSurface(craft, true);
   const hullProblemList = hullProblems(craft);
@@ -632,6 +646,12 @@ export interface CompileCraftOptions {
    * state hash has no damping section.
    */
   structDamp?: number;
+  /**
+   * Send the craft's break groups right after the damping (default true; plan 013, phase 13.5b):
+   * one `CMD_ADD_BREAK_GROUP` per group, then its beams six at a time. A craft with none sends no
+   * record, so its state hash has no groups section.
+   */
+  breakGroups?: boolean;
   /** Emit the segment commands after the craft's thrusters (default true; plan 005, phase 5.1). */
   segments?: boolean;
   /**
@@ -722,6 +742,17 @@ export function compileCollide(batch: CommandBatch, craft: Craft): void {
   for (const s of coarseShapes(craft)) batch.addCoarseShape(s.a, s.b, s.radius, s.part);
 }
 
+/** The craft's break groups as commands; the core numbers them from 0 in this order (13.5b). */
+export function compileBreakGroups(batch: CommandBatch, craft: Craft): void {
+  let id = 0;
+  for (const g of craft.breakGroups ?? []) {
+    if (g.beams.length === 0) continue;
+    batch.addBreakGroup(g.share);
+    for (let k = 0; k < g.beams.length; k += 6) batch.addGroupBeams(id, g.beams.slice(k, k + 6));
+    id++;
+  }
+}
+
 /**
  * Appends a craft to `batch`: `compilePart` (nodes, beams, thrusters), its structural damping rate, then, unless `segments` is
  * false, its segments, seams and tree as `CMD_ADD_SEGMENT` and `CMD_SET_NODE_SEGMENT` records, in
@@ -739,6 +770,7 @@ export function compileCraft(batch: CommandBatch, craft: Craft, options: Compile
   compilePart(batch, craft);
   const rate = options.structDamp ?? STRUCT_DAMP_DEFAULT;
   if (rate !== 0 && craft.nodes.length > 0) batch.setStructDamp(0, craft.nodes.length, rate);
+  if (options.breakGroups !== false) compileBreakGroups(batch, craft);
   if (options.segments === false) {
     if (options.rigid) throw new Error('compileCraft: rigid needs the segment commands');
     if (options.aero) compileAero(batch, craft);

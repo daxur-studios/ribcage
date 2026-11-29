@@ -40,9 +40,11 @@ export interface Counts {
   parts: number;
   joints: number;
   thrusters: number;
+  /** Break groups (13.5b). */
+  groups: number;
 }
 
-export const counts = (): Counts => ({ nodes: 0, beams: 0, segments: 0, compartments: 0, parts: 0, joints: 0, thrusters: 0 });
+export const counts = (): Counts => ({ nodes: 0, beams: 0, segments: 0, compartments: 0, parts: 0, joints: 0, thrusters: 0, groups: 0 });
 
 /** Which slots one craft took in the scene. */
 export interface Span {
@@ -122,6 +124,13 @@ export function append(out: Uint8Array[], part: Uint8Array, n: Counts, name: str
         break;
       case 36:
         v.setUint32(4, node(a), true);
+        break;
+      case 37:
+        n.groups++;
+        break;
+      case 38:
+        v.setUint32(4, a + c0.groups, true);
+        for (let i = 0; i < b; i++) set(i, g(i) + c0.beams);
         break;
       case 32:
         v.setUint32(8, b + (a === 0 ? c0.nodes : c0.beams), true);

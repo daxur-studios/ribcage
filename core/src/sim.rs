@@ -244,6 +244,9 @@ pub fn finish_step(world: &mut World, begun: Begun, outs: Vec<crate::task::Islan
             t.apply_stamps(&stamps);
         }
     }
+    // Break groups (phase 13.5b): a group that has lost its share breaks the rest, before the
+    // breaches, flooding and vessels read this step's breaks. No-op without groups.
+    crate::break_group::group_break_pass(world, done);
     // Breaches (plan 007, phase 7.8): after the break pass has copied its flags back, one event per
     // compartment that opened, in ascending order. No-op without edge beams.
     world.breach_pass(done);
@@ -648,6 +651,18 @@ fn physics_hash_state(world: &World) -> u64 {
         for &(a, b) in &world.collide.ghosts {
             mix(&mut h, a as u64);
             mix(&mut h, b as u64);
+        }
+    }
+    // Break groups (phase 13.5b), only once one exists: each group's share and live members.
+    if !world.group_share.is_empty() {
+        mix(&mut h, world.group_share.len() as u64);
+        for g in 0..world.group_share.len() {
+            mix_real(&mut h, world.group_share[g]);
+            for &k in &world.group_beams[g] {
+                if world.beam_group[k as usize] == g as u32 {
+                    mix(&mut h, k as u64);
+                }
+            }
         }
     }
     // Structural damping rates (phase 13.4), only once a rate has been non-zero.

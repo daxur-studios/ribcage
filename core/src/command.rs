@@ -191,6 +191,15 @@ pub const CMD_DOCK: u32 = 34;
 /// divided by `1 + α dt`, α the piece's mass-weighted rate; momentum is kept. Dead slots in the
 /// range are skipped. Rejected for an empty range or one past the end. Result: 1.
 pub const CMD_SET_STRUCT_DAMP: u32 = 36;
+/// Adds a break group (ABI 26, phase 13.5b; see [`crate::failure::group_break_pass`]): `f[0]` =
+/// the share of its beams (above 0, at most 1) that, once broken, breaks the rest. Result: the
+/// group's index. Its beams are added with `CMD_ADD_GROUP_BEAMS`.
+pub const CMD_ADD_BREAK_GROUP: u32 = 37;
+/// Adds beams to a break group (ABI 26): `a` = the group, `b` = how many (1 to 6), `f[0..b]` = the
+/// beam indices, whole numbers. Rejected, and nothing changed, when the group does not exist, a
+/// number is not a whole number, a beam is not a live unbroken slot or is already in a group, or
+/// a beam is listed twice. Result: 1.
+pub const CMD_ADD_GROUP_BEAMS: u32 = 38;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -639,6 +648,40 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             if rate != 0.0 {
                 w.struct_damp_on = true;
             }
+            1
+        }
+        CMD_ADD_BREAK_GROUP => {
+            let share = c.f[0];
+            if !(share.is_finite() && share > 0.0 && share <= 1.0) {
+                return REJECTED;
+            }
+            w.group_share.push(share);
+            w.group_beams.push(Vec::new());
+            w.group_share.len() as u32 - 1
+        }
+        CMD_ADD_GROUP_BEAMS => {
+            let g = c.a as usize;
+            let n = c.b as usize;
+            if g >= w.group_share.len() || n == 0 || n > 6 {
+                return REJECTED;
+            }
+            let mut ks = [0u32; 6];
+            for i in 0..n {
+                let x = c.f[i];
+                if !(x.is_finite() && x >= 0.0 && x.fract() == 0.0 && x < w.beam_count() as Real) {
+                    return REJECTED;
+                }
+                let k = x as u32;
+                if !w.beam_alive(k) || w.beam_group[k as usize] != crate::world::NO_GROUP || ks[..i].contains(&k) {
+                    return REJECTED;
+                }
+                ks[i] = k;
+            }
+            for &k in &ks[..n] {
+                w.beam_group[k as usize] = c.a;
+                w.group_beams[g].push(k);
+            }
+            w.group_beams[g].sort_unstable();
             1
         }
         CMD_ADD_COMPARTMENT => match w.add_compartment(c.f[0]) {

@@ -20,7 +20,7 @@
  */
 
 import { MATERIALS, member, type MaterialId } from './material.ts';
-import { ZETA_SPRUNG, ZETA_STRUCTURE, emptyPart, type BeamOverride, type Part, type PartBeam } from './part.ts';
+import { SEAM_RELEASE_SHARE, ZETA_SPRUNG, ZETA_STRUCTURE, emptyPart, type BeamOverride, type BreakGroup, type Part, type PartBeam } from './part.ts';
 import { fitSurfaceRadius } from './gap.ts';
 import { DEFAULT_NODE_RADIUS, distributeMass, markSurface, requirePositive, ringBracing } from './shared.ts';
 
@@ -72,6 +72,8 @@ const SPRUNG_YIELD_STROKES = 1.5;
 const SPRUNG_MARGIN = 1.1;
 /** The upper leg's longerons carry at least this multiple of the crush force. */
 const UPPER_MARGIN = 2;
+/** The crush bay lets go once only this many members are left (13.5b): the landing tests count a leg as lost below 3 (`LEG_LOST_BELOW`). */
+const CRUSH_RELEASE_LIVE = 2;
 
 type V = [number, number, number];
 
@@ -207,12 +209,19 @@ export function leg(p: LegParams): Part {
       `the upper leg's four longerons carry ${carried} N along the leg, under ${UPPER_MARGIN} times the crush force ${p.crushForce} N; give the members an area of at least ${need} m² (now ${p.memberArea} m²)`,
     );
   }
+  const groups: BreakGroup[] = [];
+  const bayGroup = (from: number, share: number): void => {
+    groups.push({ beams: Array.from({ length: part.beams.length - from }, (_, k) => from + k), share });
+  };
+  let from = part.beams.length;
   for (const [a, b] of upper.beams) push(a, b, ZETA_STRUCTURE, false);
+  bayGroup(from, SEAM_RELEASE_SHARE);
 
   // Bay 1, the crush bay. Every member yields at the same strain of the bay and breaks at the same
   // stroke; the longerons carry most of the force. A member's share of the force along the axis is
   // fixed, so its own yield force is that share over its cosine.
   const crush = axial(1);
+  from = part.beams.length;
   for (const [i, [a, b]] of crush.beams.entries()) {
     const g = crush.geometry[i]!;
     const share = i % 3 === 0 ? CRUSH_LONGERON_SHARE / 4 : (1 - CRUSH_LONGERON_SHARE) / 8;
@@ -220,11 +229,15 @@ export function leg(p: LegParams): Part {
     const yieldStrain = g.r * CRUSH_YIELD_STRAIN;
     push(a, b, ZETA_STRUCTURE, false, { ea: yieldForce / yieldStrain, yieldStrain, breakStrain: (g.r * p.crushStroke) / crush.span });
   }
+  // The crush bay is meant to lose members one by one, so it lets go only once fewer than
+  // `CRUSH_RELEASE_LIVE + 1` are left, the point the landing tests already count a leg as lost.
+  bayGroup(from, (crush.beams.length - CRUSH_RELEASE_LIVE) / crush.beams.length);
 
   // Bay 2, the sprung bay. Every member has the same spring constant along its own length, so the
   // bay as a whole is a spring of `sprungStiffness` along the axis. It yields at 1.5 strokes and
   // breaks at 3, and is damped to ζ = 0.6.
   const sprung = axial(2);
+  from = part.beams.length;
   let cos2 = 0;
   for (const g of sprung.geometry) cos2 += g.cos * g.cos;
   const kappa = p.sprungStiffness / cos2;
@@ -233,9 +246,13 @@ export function leg(p: LegParams): Part {
     const strain = (g.r * p.sprungStroke) / sprung.span;
     push(a, b, ZETA_SPRUNG, false, { ea: kappa * g.ell, yieldStrain: SPRUNG_YIELD_STROKES * strain, breakStrain: 2 * SPRUNG_YIELD_STROKES * strain });
   }
+  bayGroup(from, SEAM_RELEASE_SHARE);
 
   // Bay 3, the foot adapter: ordinary members, turning the square section into the foot's.
+  from = part.beams.length;
   for (const [a, b] of bayPairs(3)) push(a, b, ZETA_STRUCTURE, false);
+  bayGroup(from, SEAM_RELEASE_SHARE);
+  part.breakGroups = groups;
 
   // The skin: the four wall quads of each of the four bays (the stations are squares round the leg).
   for (let bay = 0; bay < 4; bay++) {

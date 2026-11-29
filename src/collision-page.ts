@@ -83,6 +83,9 @@ export function countsOf(setup: Uint8Array): Counts {
       case 31:
         n.compartments++;
         break;
+      case 37:
+        n.groups++;
+        break;
       case 33:
         maxPart = Math.max(maxPart, v.getFloat64(16 + 8, true));
         break;

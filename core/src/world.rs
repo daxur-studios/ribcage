@@ -28,6 +28,8 @@ pub const BEAM_ALIVE: u32 = 1;
 pub const BEAM_BROKEN: u32 = 2;
 /// Set the first time a beam yields (its `rest` has moved at least once).
 pub const BEAM_YIELDED: u32 = 4;
+/// `beam_group` value for a beam in no break group.
+pub const NO_GROUP: u32 = u32::MAX;
 
 /// Index plus generation. A stale handle (slot reused) is detected instead of aliasing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,6 +71,14 @@ pub struct World {
     pub break_strain: Vec<Real>,
     pub beam_flags: Vec<u32>,
     pub last_lambda: Vec<Real>,
+    /// Per beam: its break group (phase 13.5b, [`crate::failure::group_break_pass`]), or
+    /// [`NO_GROUP`]. A new or reused slot starts with none.
+    pub beam_group: Vec<u32>,
+    /// Per break group: the share of its beams that, once broken, breaks the rest.
+    pub group_share: Vec<Real>,
+    /// Per break group: its beams, ascending, as added. A member whose slot was deleted (or
+    /// reused) no longer has this group in `beam_group` and is skipped.
+    pub group_beams: Vec<Vec<u32>>,
     pub beam_gen: Vec<u32>,
     // Dead slots, handed out lowest index first (deterministic; no hash order).
     free_nodes: BinaryHeap<Reverse<u32>>,
@@ -227,6 +237,9 @@ impl Default for World {
             break_strain: Vec::new(),
             beam_flags: Vec::new(),
             last_lambda: Vec::new(),
+            beam_group: Vec::new(),
+            group_share: Vec::new(),
+            group_beams: Vec::new(),
             beam_gen: Vec::new(),
             free_nodes: BinaryHeap::new(),
             free_beams: BinaryHeap::new(),
@@ -410,6 +423,7 @@ impl World {
             self.break_strain[u] = spec.break_strain;
             self.beam_flags[u] = BEAM_ALIVE;
             self.last_lambda[u] = 0.0;
+            self.beam_group[u] = NO_GROUP;
             Handle {
                 index: i,
                 generation: self.beam_gen[u],
@@ -425,6 +439,7 @@ impl World {
             self.break_strain.push(spec.break_strain);
             self.beam_flags.push(BEAM_ALIVE);
             self.last_lambda.push(0.0);
+            self.beam_group.push(NO_GROUP);
             self.beam_gen.push(0);
             Handle {
                 index: self.beam_count() - 1,
@@ -473,6 +488,7 @@ impl World {
         }
         self.collide.clear_beam(i);
         self.beam_flags[i as usize] = 0;
+        self.beam_group[i as usize] = NO_GROUP;
         self.beam_gen[i as usize] = self.beam_gen[i as usize].wrapping_add(1);
         self.vessel_structure_changed();
         self.free_beams.push(Reverse(i));
