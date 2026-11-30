@@ -73,6 +73,11 @@ export interface FlightOptions {
    * flight sets up byte for byte as before; water scenes turn it on.
    */
   hull?: boolean;
+  /**
+   * Send the wheels (`compileCraft`'s `wheelContact`; plan 014, phase 14.3): each wheel meets the ground as a
+   * true circle. Default false, so every earlier flight sets up byte for byte as before. Needs `rigid`.
+   */
+  wheelContact?: boolean;
 }
 
 /** Loads a craft file and builds its setup on the landing field. Throws what `loadCraft` throws. */
@@ -82,7 +87,7 @@ export function prepareFlight(craftText: string, field: Terrain = landingField()
   compileTerrain(setup, field);
   const rigid = options.rigid ?? true;
   const segments = options.segments ?? rigid;
-  const segmentOf = compileCraft(setup, loaded.craft, { segments, rigid, aero: options.aero ?? rigid, hull: options.hull ?? false });
+  const segmentOf = compileCraft(setup, loaded.craft, { segments, rigid, aero: options.aero ?? rigid, hull: options.hull ?? false, wheelContact: options.wheelContact ?? false });
   if (segments && (options.sleeping ?? rigid)) setup.setSleeping(true);
   return { loaded, field, setup, thrusterCount: loaded.craft.thrusters.length, segmentOf };
 }

@@ -29,6 +29,7 @@ import { JOINT_MODES, type CraftAction, type JointMode } from './actions.ts';
 import { AssemblyError, assemble, type Assembly, type AssemblyJoin, type Craft, type HingeLimits, type RootPlacement, type SliderSpec } from './assemble.ts';
 import { chassis, type ChassisParams } from './chassis.ts';
 import { wheel, type WheelParams } from './wheel.ts';
+import { legBracket, legCarriage, legFoot, legStrut, type LegBracketParams, type LegCarriageParams, type LegFootParams, type LegStrutParams } from './gear.ts';
 import { engine, type EngineParams } from './engine.ts';
 import { leg, type LegParams } from './leg.ts';
 import { MATERIALS } from './material.ts';
@@ -71,10 +72,14 @@ export type CraftPartSpec =
   | { id: string; type: 'pod'; params: PodParams }
   | { id: string; type: 'wing'; params: WingParams }
   | { id: string; type: 'wheel'; params: WheelParams }
-  | { id: string; type: 'chassis'; params: ChassisParams };
+  | { id: string; type: 'chassis'; params: ChassisParams }
+  | { id: string; type: 'legbracket'; params: LegBracketParams }
+  | { id: string; type: 'legstrut'; params: LegStrutParams }
+  | { id: string; type: 'legfoot'; params: LegFootParams }
+  | { id: string; type: 'legcarriage'; params: LegCarriageParams };
 
 /** The part types a version 1 file may not use. */
-const V2_TYPES: readonly string[] = ['wheel', 'chassis'];
+const V2_TYPES: readonly string[] = ['wheel', 'chassis', 'legbracket', 'legstrut', 'legfoot', 'legcarriage'];
 
 export type CraftPartType = CraftPartSpec['type'];
 
@@ -123,6 +128,10 @@ const SCHEMAS: Readonly<Record<CraftPartType, readonly Field[]>> = {
   pod: [num('ringNodes'), num('bottomRadius'), num('topRadius'), num('height'), num('apexRise', true), material, num('memberArea'), num('mass'), num('nodeRadius', true), num('turn', true)],
   wheel: [num('rimNodes'), num('radius'), num('axleLength'), material, num('memberArea'), num('mass'), num('rimShare', true), num('nodeRadius', true), { key: 'halfTurn', kind: 'boolean', optional: true }],
   chassis: [num('length'), num('width'), num('height'), num('stub'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
+  legbracket: [num('mountWidth'), num('mountHeight'), num('offset'), num('lean'), num('hingeWidth', true), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
+  legstrut: [num('hingeWidth'), num('width'), num('start'), num('end'), num('shock'), material, num('memberArea'), num('mass'), num('crushForce', true), num('crushStroke', true), num('nodeRadius', true)],
+  legfoot: [num('end'), num('shock'), num('width'), num('reach'), num('pad'), num('lean'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
+  legcarriage: [num('end'), num('shock'), num('width'), num('reach'), num('track'), num('stub'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
   wing: [
     num('span'),
     num('chord'),
@@ -342,6 +351,14 @@ function buildPart(spec: CraftPartSpec): Part {
       return wheel(spec.params);
     case 'chassis':
       return chassis(spec.params);
+    case 'legbracket':
+      return legBracket(spec.params);
+    case 'legstrut':
+      return legStrut(spec.params);
+    case 'legfoot':
+      return legFoot(spec.params);
+    case 'legcarriage':
+      return legCarriage(spec.params);
   }
 }
 
