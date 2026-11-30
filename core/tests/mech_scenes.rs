@@ -13,11 +13,12 @@ use beam_core::sim::{state_hash, step};
 use beam_core::task::TaskOrder;
 use beam_core::world::World;
 
-const SCENES: [(&str, &[u8]); 4] = [
+const SCENES: [(&str, &[u8]); 5] = [
     ("unit rover", include_bytes!("../../test/fixtures/mech-unit.rcrd")),
     ("arm", include_bytes!("../../test/fixtures/mech-arm.rcrd")),
     ("hopper legs", include_bytes!("../../test/fixtures/mech-legs.rcrd")),
     ("plane gear", include_bytes!("../../test/fixtures/mech-gear.rcrd")),
+    ("catch tower", include_bytes!("../../test/fixtures/mech-catch.rcrd")),
 ];
 const HEADER_BYTES: usize = 40;
 

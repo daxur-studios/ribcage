@@ -308,4 +308,5 @@ export const MECH_RECORDINGS: readonly { file: string; steps: number; presses: r
   { file: 'mech-arm.rcrd', steps: 900, presses: [{ step: 120, id: 'reach' }, { step: 480, id: 'lock' }, { step: 700, id: 'lower' }] },
   { file: 'mech-legs.rcrd', steps: 700, presses: [{ step: 300, id: 'retract' }, { step: 450, id: 'deploy' }] },
   { file: 'mech-gear.rcrd', steps: 400, presses: [{ step: 60, id: 'retract' }, { step: 200, id: 'deploy' }] },
+  { file: 'mech-catch.rcrd', steps: 900, presses: [{ step: 60, id: 'drop' }, { step: 600, id: 'open' }] },
 ];

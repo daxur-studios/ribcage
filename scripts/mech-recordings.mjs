@@ -16,7 +16,7 @@ const { scenarioFor } = await src('craft-page.ts');
 
 const core = await Core.load(new Uint8Array(readFileSync(join(root, 'target', 'wasm32-unknown-unknown', 'release', 'beam_core.wasm'))));
 const text = (n) => readFileSync(join(root, 'test', 'fixtures', n), 'utf8');
-const kinds = { 'mech-unit.rcrd': 'unit', 'mech-arm.rcrd': 'arm', 'mech-legs.rcrd': 'legs', 'mech-gear.rcrd': 'gear' };
+const kinds = { 'mech-unit.rcrd': 'unit', 'mech-arm.rcrd': 'arm', 'mech-legs.rcrd': 'legs', 'mech-gear.rcrd': 'gear', 'mech-catch.rcrd': 'catch' };
 for (const { file, steps, presses } of MECH_RECORDINGS) {
   const scenario = scenarioFor(kinds[file], text('hopper.craft.json'), { hopperText: text('hopper.craft.json'), planeText: text('plane.craft.json') });
   const rec = recordMech(core, scenario, steps, presses);
