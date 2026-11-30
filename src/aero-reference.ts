@@ -31,6 +31,8 @@ export interface Controls {
   aileron: number;
   elevator: number;
   rudder: number;
+  /** A flap strip's deflection (absent is zero); the plane's flight controls never move it. */
+  flap?: number;
 }
 
 export const NO_CONTROLS: Controls = { aileron: 0, elevator: 0, rudder: 0 };
@@ -190,7 +192,7 @@ export function referenceWrench(craft: Part, u: Vec, controls: Controls = NO_CON
     let f: Vec;
     if (kind === AERO_STRIP) {
       const [t, l, r, o] = e.frame as [number, number, number, number];
-      const deflection = e.control === undefined ? 0 : controls[e.control];
+      const deflection = e.control === undefined ? 0 : (controls[e.control] ?? 0);
       f = stripForce(e.coef, sub(pos(l), pos(t)), sub(pos(o), pos(r)), u, rho, deflection);
     } else {
       let d = sub(pos(e.frame[1]!), pos(e.frame[0]!));

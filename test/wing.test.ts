@@ -73,7 +73,7 @@ test("a wing too light for its air is refused with the rate, and bad parameters 
   assert.throws(() => wing({ ...BASE, taper: 1.5 }), /taper/);
   assert.throws(() => wing({ ...BASE, taper: 0 }), /taper/);
   assert.throws(() => wing({ ...BASE, bays: 0 }), /bays/);
-  assert.throws(() => wing({ ...BASE, control: 4 }), /control/);
+  assert.throws(() => wing({ ...BASE, control: 5 }), /control/);
   assert.throws(() => wing({ ...BASE, control: 1, controlBays: 9 }), /control bays/);
   assert.throws(() => wing({ ...BASE, control: 1, controlTau: 0 }), /effectiveness/);
 });

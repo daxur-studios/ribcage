@@ -166,7 +166,7 @@ export const LIVE_TRIM_DEGREES = { alpha: 5.9517, elevator: -3.7779, throttle: 0
 export function controlStrips(craft: Part): ControlStrip[] {
   const out: ControlStrip[] = [];
   aeroElementsFor(craft).forEach((e, element) => {
-    if (e.control === undefined) return;
+    if (e.control === undefined || e.control === 'flap') return;
     let x = 0;
     let w = 0;
     for (const n of e.nodes) {

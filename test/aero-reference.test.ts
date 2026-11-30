@@ -42,7 +42,7 @@ function coreRig(core: Core): (alpha: number, speed: number, controls?: Controls
     if (wind !== null) {
       b.setAir(AIR_RHO0, AIR_SCALE_HEIGHT, wind, AIR_SOUND_SPEED);
       elements.forEach((e, k) => {
-        if (e.control !== undefined) b.setAeroDeflection(k, controls[e.control]);
+        if (e.control !== undefined) b.setAeroDeflection(k, (controls[e.control] ?? 0));
       });
     }
     assert.equal(world.apply(b).rejected, 0);

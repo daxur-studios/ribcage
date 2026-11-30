@@ -146,7 +146,7 @@ export interface AeroElement {
   /** Element kind in the core (`AERO_STATION` when absent). A strip's `coef` is `[S, A, C_D0, tau, C_f]`. */
   kind?: number;
   /** Set on a strip that is a control surface: its deflection is the control's input. */
-  control?: 'aileron' | 'elevator' | 'rudder';
+  control?: 'aileron' | 'elevator' | 'rudder' | 'flap';
 }
 
 export interface Part {
