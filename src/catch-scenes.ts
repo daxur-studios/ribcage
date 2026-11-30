@@ -12,6 +12,12 @@
  */
 
 import { CommandBatch } from './commands.ts';
+import { sizeOf, stubCraft } from './collision-page.ts';
+import type { Flight } from './flight.ts';
+import type { LoadedCraft } from './parts/craft-file.ts';
+import type { Mech } from './mech-scenes.ts';
+import type { Scenario } from './craft-page.ts';
+import { flatTerrain } from './terrain.ts';
 import { lockJoint, sendAction } from './parts/actions.ts';
 import { loadCraft, saveCraft, type CraftFile } from './parts/craft-file.ts';
 import { append, compiled, contactBytes, counts, finish, rockBytes, type Scene, type Span } from './collision-scenes.ts';
@@ -179,4 +185,80 @@ export function catchScene(s: CatchSpec, x = 0, steps = 600, closeAt = 1, lockAt
     return b.bytes.length === 0 ? undefined : b.bytes.slice();
   };
   return { scene: finish(s.name, steps, records, spans, script), towerText, boosterText, tower, booster, pinTips, base, closeAt, lockAt };
+}
+
+// ---- the craft page scene ---------------------------------------------------------------------
+
+/** Steps after a close the seat is sent, and after a seat the lock (the scene's own 18 and 41, relative). */
+export const SEAT_AFTER = 17;
+export const LOCK_AFTER_SEAT = 23;
+
+/**
+ * The page's catch tower: the booster hangs pinned above the arms (open) until Drop releases it
+ * and sends the scripted close; Open, Close and Seat are the tower's named actions (Seat also
+ * locks the arms once they are home). The booster's nodes are pinned in the setup and freed with
+ * their own inverse masses, so a press is only core commands in the next step's list.
+ */
+export function catchScenario(s: CatchSpec = STOCK): Scenario {
+  const cs = catchScene(s, 0, 600);
+  const { tower } = cs;
+  const booster = cs.scene.spans[1]!;
+  const arms = ['armL', 'armR'];
+  const invMass = (n: number): number => (cs.scene.mass[n]! > 0 ? 1 / cs.scene.mass[n]! : 0);
+  const setup = CommandBatch.fromBytes(cs.scene.setup);
+  for (let i = 0; i < booster.nodes; i++) setup.setInvMass(booster.node0 + i, 0);
+  const size = sizeOf(cs.scene.setup);
+  const flight: Flight = {
+    loaded: { craft: stubCraft(size.nodes, size.beams) } as unknown as LoadedCraft,
+    field: flatTerrain(65, 65, -16, -16, 0.5, 0.8),
+    setup,
+    thrusterCount: 0,
+    segmentOf: null,
+  };
+  let seatAt = -1;
+  let lockAt = -1;
+  const lock = (batch: CommandBatch, on: boolean): void => {
+    for (const id of arms) lockJoint(batch, tower, id, on, s.lockBreak);
+  };
+  const seat = (step: number): void => {
+    seatAt = step;
+    lockAt = step + LOCK_AFTER_SEAT;
+  };
+  const mech: Mech = {
+    controls: [
+      { id: 'drop', label: 'Drop', title: 'Let the booster go and close the arms under it (close, seat, lock)' },
+      { id: 'open', label: 'Open', title: 'Unlock the arms and swing them open (action open)' },
+      { id: 'close', label: 'Close', title: 'Swing the arms shut (action close), then seat and lock them' },
+      { id: 'seat', label: 'Seat', title: 'Ease the arms home (action seat), then lock them' },
+    ],
+    press(batch, id, step) {
+      if (id === 'drop') {
+        for (let i = 0; i < booster.nodes; i++) batch.setInvMass(booster.node0 + i, invMass(booster.node0 + i));
+        sendAction(batch, tower, 'close', 1);
+        seat(step + SEAT_AFTER);
+      } else if (id === 'open') {
+        seatAt = lockAt = -1;
+        lock(batch, false);
+        sendAction(batch, tower, 'open', 1);
+      } else if (id === 'close') {
+        sendAction(batch, tower, 'close', 1);
+        seat(step + SEAT_AFTER);
+      } else if (id === 'seat') {
+        sendAction(batch, tower, 'seat', 1);
+        seatAt = -1;
+        lockAt = step + LOCK_AFTER_SEAT;
+      }
+    },
+  };
+  const script = (batch: CommandBatch, step: number): void => {
+    if (step === seatAt) {
+      sendAction(batch, tower, 'seat', 1);
+      seatAt = -1;
+    }
+    if (step === lockAt) {
+      lock(batch, true);
+      lockAt = -1;
+    }
+  };
+  return { kind: 'catch', flight, script, steps: null, mech };
 }

@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { catchScene, STOCK } from "../src/catch-scenes.ts";
 import { CommandBatch } from "../src/commands.ts";
 import { Core } from "../src/core.ts";
 import { scenarioFor, type Scenario } from "../src/craft-page.ts";
@@ -20,7 +21,7 @@ const loadCore = async (): Promise<Core> => Core.load(new Uint8Array(readFileSyn
 const fixtureText = (n: string): string => readFileSync(new URL(`./fixtures/${n}`, import.meta.url), "utf8");
 const fixtureBytes = (n: string): Uint8Array => new Uint8Array(readFileSync(new URL(`./fixtures/${n}`, import.meta.url)));
 const OPTS = { hopperText: fixtureText("hopper.craft.json"), planeText: fixtureText("plane.craft.json") };
-const KINDS = { "mech-unit.rcrd": "unit", "mech-arm.rcrd": "arm", "mech-legs.rcrd": "legs", "mech-gear.rcrd": "gear" } as const;
+const KINDS = { "mech-unit.rcrd": "unit", "mech-arm.rcrd": "arm", "mech-legs.rcrd": "legs", "mech-gear.rcrd": "gear", "mech-catch.rcrd": "catch" } as const;
 
 /** A scene on a fresh world, stepped with its script and presses. */
 function play(core: Core, s: Scenario) {
@@ -138,6 +139,41 @@ test("the hopper's compact legs take the 3 m/s drop and kneel on Retract; Deploy
   assert.ok(swing(out, folded) > 2, "retract folds the struts in the air");
   assert.ok(swing(out, back) < 0.05, "deploy swings them back out in the air");
   air.world.free();
+});
+
+test("the catch tower holds the dropped booster upright after Drop, with the arms locked", async () => {
+  const core = await loadCore();
+  const r = play(core, scenarioFor("catch", OPTS.hopperText, OPTS));
+  const span = catchScene(STOCK).scene.spans[1]!;
+  const booster = (): { y: number; w: number; h: number; moved: number } => {
+    const p = r.world.positions();
+    const xs: number[] = [];
+    const ys: number[] = [];
+    for (let i = 0; i < span.nodes; i++) {
+      xs.push(p[3 * (span.node0 + i)]!);
+      ys.push(p[3 * (span.node0 + i) + 1]!);
+    }
+    return { y: ys.reduce((a, b) => a + b, 0) / ys.length, w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys), moved: 0 };
+  };
+  r.go(120);
+  const hanging = booster();
+  r.go(1, ["drop"]);
+  r.go(540);
+  const before = booster();
+  r.go(60);
+  const held = booster();
+  const angles = Array.from(r.world.joints().angle).slice(0, 2);
+  const hold = [...angles];
+  r.go(600);
+  const later = Array.from(r.world.joints().angle).slice(0, 2);
+  console.log(`catch scene: hangs at y ${hanging.y.toFixed(2)} m pinned; after Drop y ${held.y.toFixed(2)} m, ${held.w.toFixed(2)} m wide, ${held.h.toFixed(2)} m tall, moved ${Math.abs(held.y - before.y).toFixed(4)} m in the last second; arms ${angles.map((a) => a.toFixed(3)).join(", ")} rad`);
+  assert.ok(hanging.y - held.y > 1.5 && hanging.h > 11.5, `the booster hangs ${hanging.y - held.y} m above where Drop leaves it`);
+  assert.ok(held.y > 30 && held.y < 36, `the booster is held on the arms (mean y ${held.y})`);
+  assert.ok(held.h > 11.5 && held.w < 5, `the booster is upright (${held.w} wide, ${held.h} tall)`);
+  assert.ok(Math.abs(held.y - before.y) < 0.05, `the booster is at rest (${held.y - before.y} m in a second)`);
+  assert.ok(Math.abs(booster().y - held.y) < 0.05, "still held 10 s later");
+  for (const [i, a] of later.entries()) assert.ok(Math.abs(a - hold[i]!) < 0.02, `arm ${i} holds its angle`);
+  r.world.free();
 });
 
 test("the plane's gear retracts and extends in flight", async () => {

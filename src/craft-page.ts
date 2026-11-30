@@ -37,6 +37,7 @@ import {
 import { MUD } from './surface.ts';
 import { addSea, keelBeam, RECORDED_BREACH_TANK, SEA, seaWater } from './water-scenes.ts';
 import type { Water } from './water.ts';
+import { catchScenario } from './catch-scenes.ts';
 import { armScenario, gearPlaneText, legMech, legsScenario, PLANE_LOCK_BREAK, unitRoverScenario, type Mech } from './mech-scenes.ts';
 import { collisionScenario, type CollideExtras, type CollideKind } from './collision-page.ts';
 
@@ -179,8 +180,8 @@ export function craftCentre(craft: LoadedCraft['craft'], positions: ArrayLike<nu
 // ---- scenarios -----------------------------------------------------------------------------
 
 /** The mechanism scenes (plan 014, 14.7; `src/mech-scenes.ts`). */
-export type MechKind = 'unit' | 'arm' | 'legs' | 'gear';
-export const MECH_KINDS: readonly MechKind[] = ['unit', 'arm', 'legs', 'gear'];
+export type MechKind = 'unit' | 'arm' | 'legs' | 'gear' | 'catch';
+export const MECH_KINDS: readonly MechKind[] = ['unit', 'arm', 'legs', 'gear', 'catch'];
 
 export type ScenarioKind = 'fly' | 'hop' | 'drop' | 'part' | 'rocket' | 'rover' | 'plane' | 'circuit' | 'pull' | 'mud' | 'raft' | MechKind | CollideKind;
 
@@ -443,6 +444,8 @@ export function scenarioFor(kind: ScenarioKind, craftText: string, opts: Scenari
       return unitRoverScenario(opts.ground?.name);
     case 'arm':
       return armScenario();
+    case 'catch':
+      return catchScenario();
     case 'legs':
       return legsScenario(opts.hopperText ?? craftText, opts.speed ?? 3, sleeping);
     case 'gear': {

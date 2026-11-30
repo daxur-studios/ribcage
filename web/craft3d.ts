@@ -523,7 +523,7 @@ async function refresh(r: Run): Promise<void> {
 function resetView(): void {
   if (!run) return;
   const c = craftCentre(run.craft, run.snap.positions);
-  const o: [number, number, number] = run.kind === 'part' ? [5, 3, 7] : run.kind === 'headon' ? [0, 5, 20] : run.kind === 'dock' || run.kind === 'stack' ? [4, 2, 8] : run.kind === 'rocket' ? [20, 8, 26] : run.kind === 'rover' || run.kind === 'mud' ? [5, 2, 7] : run.kind === 'raft' ? [12, 6, 16] : run.kind === 'unit' ? [5, 3, 8] : run.kind === 'arm' ? [2.5, 1.5, 4] : run.kind === 'legs' ? [8, 3, 11] : run.scenario.plane ? [-16, 6, -24] : [10, 5, 13];
+  const o: [number, number, number] = run.kind === 'part' ? [5, 3, 7] : run.kind === 'headon' ? [0, 5, 20] : run.kind === 'dock' || run.kind === 'stack' ? [4, 2, 8] : run.kind === 'rocket' ? [20, 8, 26] : run.kind === 'rover' || run.kind === 'mud' ? [5, 2, 7] : run.kind === 'raft' ? [12, 6, 16] : run.kind === 'unit' ? [5, 3, 8] : run.kind === 'arm' ? [2.5, 1.5, 4] : run.kind === 'legs' ? [8, 3, 11] : run.kind === 'catch' ? [18, 8, 40] : run.scenario.plane ? [-16, 6, -24] : [10, 5, 13];
   stage.setView([c[0] + o[0], c[1] + o[1], c[2] + o[2]], c);
 }
 

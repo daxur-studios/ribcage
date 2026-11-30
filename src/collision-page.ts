@@ -135,7 +135,7 @@ function dockScene(): { scene: Scene; n: Counts } {
 }
 
 /** The recorded scene as the page's stand-in craft: the page reads node and beam counts off it and nothing else. */
-function stubCraft(nodes: number, beams: number): Craft {
+export function stubCraft(nodes: number, beams: number): Craft {
   return {
     nodes: Array.from({ length: nodes }, () => ({ x: 0, y: 0, z: 0, radius: 0.05 })),
     beams: Array.from({ length: beams }, () => ({})),
@@ -147,7 +147,7 @@ function stubCraft(nodes: number, beams: number): Craft {
 }
 
 /** Counts of nodes and beams in a setup. */
-function sizeOf(setup: Uint8Array): { nodes: number; beams: number } {
+export function sizeOf(setup: Uint8Array): { nodes: number; beams: number } {
   const n = countsOf(setup);
   return { nodes: n.nodes, beams: n.beams };
 }
