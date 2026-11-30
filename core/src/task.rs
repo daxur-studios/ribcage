@@ -146,6 +146,7 @@ pub fn stamp_requests(isl: &Island, terrain: &Terrain) -> Vec<Stamp> {
             stamps.push(s);
         }
     }
+    stamps.extend(crate::wheel::wheel_stamps(isl, terrain, &|k| isl.pos[k]));
     stamps
 }
 
@@ -170,7 +171,7 @@ pub fn island_weight(isl: &Island) -> usize {
     if isl.skipped {
         return 0;
     }
-    isl.beam_a.len() + isl.node_world.len() + 4 * isl.joint_world.len() + 2 * isl.craft_radius.len()
+    isl.beam_a.len() + isl.node_world.len() + 4 * isl.joint_world.len() + 2 * isl.wheel_world.len() + 2 * isl.craft_radius.len()
 }
 
 /// The order of the `n` island indices tasks are started in. `weight` is read only for

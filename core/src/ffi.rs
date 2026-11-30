@@ -92,7 +92,10 @@ use crate::world::{BeamSpec, World};
 /// (kind 41). A slider's `rc_joint_angle_ptr` entry is its position in metres and its torque entry
 /// a force in newtons. A hash section exists only once a slider has been added. Every older
 /// recording replays unchanged.
-pub const ABI_VERSION: u32 = 28;
+/// 29 adds wheels (plan 014, phase 14.3): `CMD_ADD_WHEEL` (kind 42) makes a hub-node pair into a
+/// wheel whose body meets the ground as a true circle. A hash section exists only once a wheel has
+/// been added. Every older recording replays unchanged.
+pub const ABI_VERSION: u32 = 29;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -1107,6 +1110,7 @@ pub unsafe extern "C" fn rc_island_weight(h: *mut Host, i: u32) -> u32 {
         + isl.beam_contact.len()
         + isl.craft_radius.len()
         + isl.joint_world.len()
+        + isl.wheel_world.len()
         + 1) as u32
 }
 

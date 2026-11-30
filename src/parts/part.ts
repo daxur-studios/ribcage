@@ -174,6 +174,15 @@ export interface Part {
   breakGroups?: BreakGroup[];
   /** Hinge ports (plan 014, phase 14.0): where another part may be hinged on, not welded. None when absent. */
   axles?: AxlePort[];
+  /** Wheels (plan 014, phase 14.3): a hub node pair and a rolling radius; the core makes each meet the ground as a true circle. None when absent. */
+  wheels?: WheelPort[];
+}
+
+/** A wheel (plan 014, phase 14.3): hub nodes `a` and `b` and the rolling radius, rim nodes included, in metres. */
+export interface WheelPort {
+  a: number;
+  b: number;
+  radius: number;
 }
 
 /**

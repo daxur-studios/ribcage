@@ -78,5 +78,6 @@ export function wheel(p: WheelParams): Part {
   beam(n, n + 1);
   // Hinged on by its hub (plan 014, phase 14.0): inboard axle node, outboard axle node, rim node 0.
   part.axles = [{ id: 'hub', a: n, b: n + 1, ref: 0 }];
+  part.wheels = [{ a: n, b: n + 1, radius: p.radius + nodeRadius }];
   return part;
 }

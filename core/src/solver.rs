@@ -1212,6 +1212,8 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     isl.contact_jn.resize(isl.contact_node.len(), 0.0);
     isl.beam_contact_jn.clear();
     isl.beam_contact_jn.resize(isl.beam_contact.len(), 0.0);
+    isl.wheel_jn.clear();
+    isl.wheel_jn.resize(isl.wheel_contact.len(), 0.0);
     let mut clamped = 0u32;
     // Joints (phase 5.5): their kernel ends, the angle at the step's start, and each substep's
     // start angle for the drives.
@@ -1517,6 +1519,25 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                     isl.contact_impulse[a] = isl.contact_impulse[a] + j * 0.5;
                     isl.contact_impulse[b] = isl.contact_impulse[b] + j * 0.5;
                 }
+            }
+            // Wheel contacts (phase 14.3), after the beam midpoints, in ascending wheel order: the
+            // circle's push, the tyre's friction and the rolling resistance.
+            for c in 0..isl.wheel_contact.len() {
+                let k = isl.wheel_contact[c] as usize;
+                let mat = isl.wheel_material[c];
+                isl.wheel_jn[c] += crate::wheel::solve_wheel_contact(
+                    &mut s,
+                    &mut start,
+                    &mut pred,
+                    &m,
+                    isl.wheel_ends[k],
+                    &isl.wheel_spec[k],
+                    isl.wheel_normal[c],
+                    isl.wheel_offset[c],
+                    soil_of(&isl.mat_stiffness, &isl.mat_damping, mat),
+                    isl.mat_friction[mat as usize],
+                    h,
+                );
             }
             // Craft contacts after the ground (phase 8.5), in the search's order: every push,
             // then every friction, as the node ground contacts are.

@@ -734,6 +734,7 @@ export function assemble(assembly: Assembly): Craft {
   const rings: AttachmentRing[] = [];
   const patches: Part['patches'] = [];
   const axles: NonNullable<Part['axles']> = [];
+  const wheels: NonNullable<Part['wheels']> = [];
   for (const entry of tree) {
     const placed = placedBy.get(entry.id)!;
     for (const r of placed.part.rings) {
@@ -745,6 +746,7 @@ export function assemble(assembly: Assembly): Craft {
       const [a, b, c, d] = p.nodes;
       patches.push({ id: `${entry.id}.${p.id}`, nodes: [entry.nodeOf[a]!, entry.nodeOf[b]!, entry.nodeOf[c]!, entry.nodeOf[d]!] });
     }
+    for (const w of placed.part.wheels ?? []) wheels.push({ a: entry.nodeOf[w.a]!, b: entry.nodeOf[w.b]!, radius: w.radius });
     for (const x of placed.part.axles ?? []) {
       if (placed.used.has(x.id)) continue;
       axles.push({ id: `${entry.id}.${x.id}`, a: entry.nodeOf[x.a]!, b: entry.nodeOf[x.b]!, ref: entry.nodeOf[x.ref]! });
@@ -753,6 +755,7 @@ export function assemble(assembly: Assembly): Craft {
 
   const craft = { type: 'craft', nodes, beams, panels, rings, patches, seams, segments, capsule: null, thrusters, aero, hull, compartments, quads, tree, breakGroups, joints, actions } as Craft;
   if (axles.length > 0) craft.axles = axles;
+  if (wheels.length > 0) craft.wheels = wheels;
   // A beam along a face of another part (a cap fan edge on a truss rib) is skin once the parts are welded.
   markSurface(craft, true);
   const hullProblemList = hullProblems(craft);
@@ -847,6 +850,11 @@ export interface CompileCraftOptions {
    * made rigid with it, so a chain of never-live segments is one body. Needs the segments.
    */
   rigid?: boolean;
+  /**
+   * Send `CMD_ADD_WHEEL` for every wheel part, so its body meets the ground as a true circle
+   * (default false; plan 014, phase 14.3). Needs `rigid`: the hubs must ride a body.
+   */
+  wheelContact?: boolean;
   /**
    * Send the air and the body stations (default false; plan 006, phase 6.3): `CMD_SET_AIR` with the
    * core's defaults, then every station the parts declare and one fallback per segment that
@@ -1050,6 +1058,12 @@ export function compileCraft(batch: CommandBatch, craft: Craft, options: Compile
       }
       batch.addSlider(j.a0, j.a1, j.refA, j.b0, j.b1, j.refB, j.min, j.max);
       if ((j.stiffness ?? 0) > 0 || (j.damping ?? 0) > 0) batch.setSliderSpring(k, j.stiffness ?? 0, j.damping ?? 0, j.rest ?? 0);
+    }
+  }
+  if (options.rigid && options.wheelContact) {
+    // A wheel needs its hub on a rigid body; it goes after the bodies and joints (14.3).
+    for (const w of craft.wheels ?? []) {
+      if (craft.segments[craft.nodes[w.a]!.segment]!.neverLive) batch.addWheel(w.a, w.b, w.radius, 0.12, 0.012);
     }
   }
   if (options.aero) compileAero(batch, craft);
