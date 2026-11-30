@@ -96,7 +96,7 @@ export function towerFile(s: CatchSpec): string {
     parts: [
       { id: 'tower', type: 'catchtower', params: { height: mid, width: s.towerWidth, armGap: s.armGap, hingeSpan: s.hingeSpan, headHalfWidth: s.armGap + s.armWidth + 0.1, bays: 8, material: 'steel', memberArea: s.towerArea, mass: s.towerMass } },
       { id: 'armL', type: 'catcharm', params: { length: s.armLength, width: s.armWidth, height: s.hingeSpan, trough: 0.2, bays: 3, railRadius: 0.2, material: 'steel', memberArea: s.armArea, mass: s.armMass } },
-      { id: 'armR', type: 'catcharm', params: { length: s.armLength, width: s.armWidth, height: s.hingeSpan, trough: 0.2, bays: 3, railRadius: 0.2, material: 'steel', memberArea: s.armArea, mass: s.armMass } },
+      { id: 'armR', type: 'catcharm', params: { inverted: 1, length: s.armLength, width: s.armWidth, height: s.hingeSpan, trough: 0.2, bays: 3, railRadius: 0.2, material: 'steel', memberArea: s.armArea, mass: s.armMass } },
     ],
     joins: [
       { child: 'armL', childPort: 'hinge', parent: 'tower', parentPort: 'hingeL', clock: s.openSteps, hinge },
