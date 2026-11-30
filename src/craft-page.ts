@@ -37,6 +37,7 @@ import {
 import { MUD } from './surface.ts';
 import { addSea, keelBeam, RECORDED_BREACH_TANK, SEA, seaWater } from './water-scenes.ts';
 import type { Water } from './water.ts';
+import { armScenario, gearPlaneText, legMech, legsScenario, PLANE_LOCK_BREAK, unitRoverScenario, type Mech } from './mech-scenes.ts';
 import { collisionScenario, type CollideExtras, type CollideKind } from './collision-page.ts';
 
 type V = [number, number, number];
@@ -177,7 +178,11 @@ export function craftCentre(craft: LoadedCraft['craft'], positions: ArrayLike<nu
 
 // ---- scenarios -----------------------------------------------------------------------------
 
-export type ScenarioKind = 'fly' | 'hop' | 'drop' | 'part' | 'rocket' | 'rover' | 'plane' | 'circuit' | 'pull' | 'mud' | 'raft' | CollideKind;
+/** The mechanism scenes (plan 014, 14.7; `src/mech-scenes.ts`). */
+export type MechKind = 'unit' | 'arm' | 'legs' | 'gear';
+export const MECH_KINDS: readonly MechKind[] = ['unit', 'arm', 'legs', 'gear'];
+
+export type ScenarioKind = 'fly' | 'hop' | 'drop' | 'part' | 'rocket' | 'rover' | 'plane' | 'circuit' | 'pull' | 'mud' | 'raft' | MechKind | CollideKind;
 
 /**
  * What the page starts: a flight, and the commands a script adds on each step (none for hand flying).
@@ -201,6 +206,8 @@ export interface Scenario {
   sea?: Water;
   /** Holes the raft's tank: appends the command that breaks a keel beam (the page's breach button, and `breachAt`). */
   breach?: (batch: CommandBatch) => void;
+  /** Named-action buttons of the mechanism scenes (plan 014, 14.7): a press adds joint commands to the next step. */
+  mech?: Mech;
   /** The collision scenes (plan 008, 8.12): raw scene bytes for each step, and the tank drop. */
   collide?: CollideExtras;
 }
@@ -432,6 +439,18 @@ export function scenarioFor(kind: ScenarioKind, craftText: string, opts: Scenari
     case 'circuit':
     case 'pull':
       return planeScenario(kind, opts.planeText ?? craftText, sleeping);
+    case 'unit':
+      return unitRoverScenario(opts.ground?.name);
+    case 'arm':
+      return armScenario();
+    case 'legs':
+      return legsScenario(opts.hopperText ?? craftText, opts.speed ?? 3, sleeping);
+    case 'gear': {
+      const s = planeScenario('plane', gearPlaneText(opts.planeText ?? craftText), sleeping);
+      const { mech, script } = legMech(s.flight.loaded.craft, PLANE_LOCK_BREAK);
+      const flown = s.script;
+      return { ...s, kind, mech, script: (batch, step) => (script(batch, step), flown?.(batch, step)) };
+    }
     case 'hop': {
       const hop = prepareHop(craftText, { sleeping });
       return { kind, flight: hop.flight, script: (batch, step) => hopCommands(batch, hop, step), steps: null };

@@ -15,6 +15,17 @@ What a game (or any host) may import from the package entry, `src/index.ts`. Any
 | Drawing helpers | `placeBeam`, `newPlacement`, `rotateBy`, `lerpPositions`, `pickNode`, `terrainTriangles` | Plain-number geometry for any renderer |
 | Workers | `SimClient`, `SimOptions`, `SimStats`, `PoolFailure` | Run the simulation on a worker with an optional pool |
 
+## Joints, actions and the mechanism parts
+
+Added in package 0.3.0 (Plan 014). Structure stays nodes and beams; a mechanism is a joint between two parts, and only a wheel has a contact of its own.
+
+- **Joints in the craft file.** A join welds its child by default; with `hinge` (`min`, `max` in radians) it turns on an axle, and with `slider` (`min`, `max`, `stiffness`, `damping`, `rest`) it slides along one. The compiled `Craft` lists them as `craft.joints` (`CraftJoint`: `kind` absent for a hinge or `slider`, `child`, `parent`); the core holds one record per joint and reports its angle or travel in `world.joints()`.
+- **Named actions.** A craft file has `actions`: a name and targets (`joint`, `mode` of `free`, `servo` or `rotor`, `scale`, `rate`, `cap`). `sendAction(batch, craft, name, value, jointBase = 0)` puts the value through each target and adds `CMD_SET_JOINT_TARGET` commands; `jointBase` is the number of joints already in the world when a craft is added to a busy one. A game binds its keys to names, never to joint numbers.
+- **Locks.** `lockJoint(batch, craft, id, locked, breakLoad)` adds `CMD_SET_JOINT_LOCK` for the joint that carries part `id`: a locked joint holds its angle until the load passes `breakLoad` (N or N·m), then lets go and raises `EVENT_JOINT_BROKEN`. Free the servo after locking, or it keeps pushing against the lock.
+- **Parts and fragments.** `unitRoverCraftFile` (a rover on four sprung, steered wheel units; actions `throttle`, `cruise`, `brake`, `steer`), `armCraftFile` with `armLink` and `rotorHub` (hinge arm; one action per `ArmSpec.names` entry), and `withCompactLegs` / `withGear` with `LegSpec` (strut on a servo hinge, slider shock, foot pad or wheel; actions `deploy` and `retract`). The `*Fragment` functions return the parts, joins and actions to merge into a craft you are already building.
+- **Examples.** `src/mech-scenes.ts` (not exported) holds the numbers the craft page uses for each: the unit rover on sand, the arm with Reach, Lock and Lower, the hopper on compact legs and the plane with gear, with their recordings in `test/fixtures/mech-*.rcrd`.
+- **Cost.** A joint is a record with its own passes, so a rover on wheel units costs about 3.3 times a plain rover per step (the 1.5 times target of Plan 014 is open; see its engineering record).
+
 ## Reading the world to draw it
 
 - `core.render(host)` returns a `Float32Array`, three numbers per node (x, y, z), positions relative to the floating origin, a fresh copy each call. Call it once per frame.

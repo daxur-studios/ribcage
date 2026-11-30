@@ -26,7 +26,10 @@ export { leg, type LegParams } from './parts/leg.ts';
 export { wheel, type WheelParams } from './parts/wheel.ts';
 export { rover, compileRover, driveRover, roverCraftFile, type RoverParams, type Rover } from './parts/rover.ts';
 export { chassis, type ChassisParams } from './parts/chassis.ts';
-export { sendAction, JOINT_MODES, type CraftAction, type ActionTarget, type JointMode } from './parts/actions.ts';
+export { sendAction, lockJoint, JOINT_MODES, type CraftAction, type ActionTarget, type JointMode } from './parts/actions.ts';
+export { unitRoverCraftFile, unitFragment, unitKnuckle, unitCarrier, type UnitRoverParams, type UnitSpec, type UnitFragment } from './parts/unit.ts';
+export { armCraftFile, armFragment, armLink, rotorHub, type ArmSpec, type ArmFragment, type ArmLinkParams, type RotorHubParams } from './parts/arm.ts';
+export { withCompactLegs, withGear, legFragment, swingActions, type LegSpec, type LegFragment } from './parts/legs.ts';
 export { assemble, compileCraft, AssemblyError, WELD_TOLERANCE, type CompileCraftOptions, type Assembly, type AssemblyPart, type AssemblyJoin, type Craft, type CraftJoint, type HingeLimits } from './parts/assemble.ts';
 export {
   parseCraft,

@@ -22,6 +22,7 @@ import {
   craftCentre,
   followStep,
   GALLERY_PARTS,
+  MECH_KINDS,
   galleryCraft,
   PULL_STEPS,
   readout,
@@ -99,6 +100,7 @@ const circuitBtn = $<HTMLButtonElement>('circuit');
 const pullBtn = $<HTMLButtonElement>('pull');
 const collideBtns = new Map<CollideKind, HTMLButtonElement>(COLLIDE_KINDS.map((k) => [k, $<HTMLButtonElement>(`c-${k}`)]));
 const dropTankBtn = $<HTMLButtonElement>('drop-tank');
+const mechEl = $<HTMLElement>('mech');
 const contactsBox = $<HTMLInputElement>('contacts');
 const arrowsBox = $<HTMLInputElement>('arrows');
 const fxBox = $<HTMLInputElement>('fx');
@@ -197,6 +199,8 @@ interface Run {
   sleeping: boolean | null;
   /** A change of the sleeping box, waiting to go out as a recorded `CMD_SET_SLEEPING` on the next step. */
   sleepAsk: boolean | null;
+  /** Mechanism buttons pressed since the last step (plan 014, 14.7): each adds its joint commands to the next step's list. */
+  mechAsk: string[];
   /** What the core says about segments, bodies and vessels, as of the last step (see `refreshState`). */
   seg: SegmentView | null;
   modes: SegmentMode[];
@@ -519,7 +523,7 @@ async function refresh(r: Run): Promise<void> {
 function resetView(): void {
   if (!run) return;
   const c = craftCentre(run.craft, run.snap.positions);
-  const o: [number, number, number] = run.kind === 'part' ? [5, 3, 7] : run.kind === 'headon' ? [0, 5, 20] : run.kind === 'dock' || run.kind === 'stack' ? [4, 2, 8] : run.kind === 'rocket' ? [20, 8, 26] : run.kind === 'rover' || run.kind === 'mud' ? [5, 2, 7] : run.kind === 'raft' ? [12, 6, 16] : run.scenario.plane ? [-16, 6, -24] : [10, 5, 13];
+  const o: [number, number, number] = run.kind === 'part' ? [5, 3, 7] : run.kind === 'headon' ? [0, 5, 20] : run.kind === 'dock' || run.kind === 'stack' ? [4, 2, 8] : run.kind === 'rocket' ? [20, 8, 26] : run.kind === 'rover' || run.kind === 'mud' ? [5, 2, 7] : run.kind === 'raft' ? [12, 6, 16] : run.kind === 'unit' ? [5, 3, 8] : run.kind === 'arm' ? [2.5, 1.5, 4] : run.kind === 'legs' ? [8, 3, 11] : run.scenario.plane ? [-16, 6, -24] : [10, 5, 13];
   stage.setView([c[0] + o[0], c[1] + o[1], c[2] + o[2]], c);
 }
 
@@ -634,6 +638,7 @@ async function openRun(kind: ScenarioKind, scenario: Scenario, recorder: ListRec
       coreSteps: 0,
       sleeping: player ? null : sleepBox.checked,
       sleepAsk: null,
+      mechAsk: [],
       seg: null,
       modes: [],
       bodies: null,
@@ -721,6 +726,7 @@ function commandLists(r: Run, k: number): Uint8Array[] {
       r.sleepAsk = null;
     }
     if (r.scenario.script) r.scenario.script(batch, r.step + i);
+    for (const id of r.mechAsk.splice(0)) r.scenario.mech?.press(batch, id, r.step + i);
     if (r.breachAsk) {
       r.breachAsk = false;
       r.scenario.breach?.(batch);
@@ -1006,6 +1012,7 @@ function syncScene(): void {
   if (first) first.textContent = run?.player ? 'Replaying a recording' : 'Pick a scene';
   const chosen = sceneSel.selectedOptions[0];
   sceneDescEl.textContent = value !== '' && chosen?.dataset.desc ? chosen.dataset.desc : run?.player ? `Replaying ${run.label}: a replay flies itself.` : 'Pick a scene and it starts.';
+  syncMech();
   breachBtn.hidden = breachBtn.disabled;
   dropTankBtn.hidden = dropTankBtn.disabled;
   spotLabel.hidden = !value.startsWith('drop');
@@ -1016,6 +1023,25 @@ function syncScene(): void {
   if (pauseBtn.disabled) why.push('Pause and Step: start a scene first.');
   else if (stepBtn.disabled) why.push(run && !run.playing ? 'Step: the replay has finished.' : 'Step: while paused.');
   sceneNoteEl.textContent = why.join(' ');
+}
+
+/** Shows the running mechanism scene's buttons (plan 014, 14.7); a press goes out with the next step. */
+function syncMech(): void {
+  const mech = run?.player === null ? run.scenario.mech : undefined;
+  mechEl.hidden = !mech;
+  const ids = (mech?.controls ?? []).map((c) => c.id).join();
+  if (mechEl.dataset.ids === ids) return;
+  mechEl.dataset.ids = ids;
+  mechEl.replaceChildren(
+    ...(mech?.controls ?? []).map((c) => {
+      const b = document.createElement('button');
+      b.textContent = c.label;
+      b.title = c.title;
+      b.dataset.mech = c.id;
+      b.addEventListener('click', () => run?.mechAsk.push(c.id));
+      return b;
+    }),
+  );
 }
 
 /** The scene list was changed: close the panel if it was open, then press the matching old button so the scene starts as it always did. */
@@ -1036,6 +1062,8 @@ function pickScene(value: string): void {
   } else if (value === 'fx-plane' || value === 'fx-pull') {
     fxBox.checked = true;
     (value === 'fx-plane' ? planeBtn : pullBtn).click();
+  } else if (MECH_KINDS.some((k) => k === value)) {
+    void startScenario(value as ScenarioKind);
   } else {
     const kind = COLLIDE_KINDS.find((k) => k === value);
     const button = kind ? collideBtns.get(kind) : document.getElementById(value);
@@ -1251,7 +1279,7 @@ async function main(): Promise<void> {
   const sceneParam = sceneAsked === 'fx-plane' ? 'plane' : sceneAsked === 'fx-pull' ? 'pull' : dropAsked ? 'drop' : sceneAsked;
   if (sceneAsked === 'fx-plane' || sceneAsked === 'fx-pull') fxPick = sceneAsked;
   const kind: ScenarioKind =
-    sceneParam === 'hop' || sceneParam === 'drop' || sceneParam === 'part' || sceneParam === 'rocket' || sceneParam === 'rover' || sceneParam === 'mud' || sceneParam === 'raft' || sceneParam === 'plane' || sceneParam === 'circuit' || sceneParam === 'pull' ? sceneParam : COLLIDE_KINDS.find((k) => k === sceneParam) ?? 'fly';
+    sceneParam === 'hop' || sceneParam === 'drop' || sceneParam === 'part' || sceneParam === 'rocket' || sceneParam === 'rover' || sceneParam === 'mud' || sceneParam === 'raft' || sceneParam === 'plane' || sceneParam === 'circuit' || sceneParam === 'pull' ? sceneParam : MECH_KINDS.find((k) => k === sceneParam) ?? COLLIDE_KINDS.find((k) => k === sceneParam) ?? 'fly';
   const rocketRes = await fetch('./tall-rocket.craft.json');
   if (rocketRes.ok) rocketText = await rocketRes.text();
   rocketBtn.disabled = rocketText === '';

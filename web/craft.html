@@ -93,6 +93,12 @@
           <option value="dock" data-desc="Two tanks dock end to end, then settle (4 s).">Docking</option>
           <option value="stack" data-desc="A tank on the rock: drop more on it and they stack (key D, or point and press Drop a tank).">Tank stack</option>
         </optgroup>
+        <optgroup label="Mechanisms">
+          <option value="unit" data-desc="The rover on four sprung, steered wheel units, on sand: Drive, Circle left or right, Brake.">Unit rover on sand</option>
+          <option value="arm" data-desc="A three-hinge arm lifting a 20 kg block: Reach, Lock holds it, Lower.">Arm</option>
+          <option value="legs" data-desc="The hopper on compact legs, dropped at 3 m/s: Retract kneels it, Deploy swings the struts out (in the air).">Hopper on compact legs</option>
+          <option value="gear" data-desc="The plane with retractable gear: fly it with the keys, Retract and Deploy the gear.">Plane with gear</option>
+        </optgroup>
         <optgroup label="Water">
           <option value="raft" data-desc="The raft afloat in the reference sea, riding the waves. Breach holes one of its tanks.">Raft</option>
         </optgroup>
@@ -114,9 +120,11 @@
       </select>
       <label id="spot-label" for="spot">falls at <select id="spot" title="Where on the field it falls"></select></label>
       <label id="part-label" for="part">part <select id="part" title="One default part on its own on the pad"></select></label>
+      <span id="mech" hidden></span>
       <button id="breach" hidden title="Hole one of the raft's tanks: it floods and the raft goes down by that corner">Breach</button>
       <button id="drop-tank" hidden title="Spawn a tank over whatever is under the cursor (key D)">Drop a tank</button>
-    <div class="group" id="menus">
+
+    <div class="group" id="menus">
       <details class="pop" name="menus"><summary>Recording</summary>
         <div class="pop-body">
           <button id="save" disabled title="Download the last flight as a file: its commands and hash checkpoints">Save</button>
