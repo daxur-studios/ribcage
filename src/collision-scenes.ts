@@ -191,7 +191,7 @@ function summary(setup: Uint8Array): { ends: Uint32Array; mass: Float64Array } {
   return { ends: new Uint32Array(ends), mass: new Float64Array(mass) };
 }
 
-function finish(name: string, steps: number, records: Uint8Array[], spans: Span[], script: (s: number) => Uint8Array | undefined): Scene {
+export function finish(name: string, steps: number, records: Uint8Array[], spans: Span[], script: (s: number) => Uint8Array | undefined): Scene {
   const setup = joinBytes(records);
   return { name, steps, setup, script, spans, ...summary(setup) };
 }

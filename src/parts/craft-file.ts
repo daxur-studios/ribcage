@@ -31,6 +31,7 @@ import { chassis, type ChassisParams } from './chassis.ts';
 import { wheel, type WheelParams } from './wheel.ts';
 import { armLink, rotorHub, type ArmLinkParams, type RotorHubParams } from './arm.ts';
 import { unitCarrier, unitKnuckle, type UnitCarrierParams, type UnitKnuckleParams } from './unit.ts';
+import { catchArm, catchPin, catchTower, type CatchArmParams, type CatchPinParams, type CatchTowerParams } from './catch.ts';
 import { legBracket, legCarriage, legFoot, legStrut, type LegBracketParams, type LegCarriageParams, type LegFootParams, type LegStrutParams } from './gear.ts';
 import { engine, type EngineParams } from './engine.ts';
 import { leg, type LegParams } from './leg.ts';
@@ -82,10 +83,13 @@ export type CraftPartSpec =
   | { id: string; type: 'unitknuckle'; params: UnitKnuckleParams }
   | { id: string; type: 'unitcarrier'; params: UnitCarrierParams }
   | { id: string; type: 'armlink'; params: ArmLinkParams }
-  | { id: string; type: 'rotorhub'; params: RotorHubParams };
+  | { id: string; type: 'rotorhub'; params: RotorHubParams }
+  | { id: string; type: 'catchtower'; params: CatchTowerParams }
+  | { id: string; type: 'catcharm'; params: CatchArmParams }
+  | { id: string; type: 'catchpin'; params: CatchPinParams };
 
 /** The part types a version 1 file may not use. */
-const V2_TYPES: readonly string[] = ['wheel', 'chassis', 'legbracket', 'legstrut', 'legfoot', 'legcarriage', 'unitknuckle', 'unitcarrier', 'armlink', 'rotorhub'];
+const V2_TYPES: readonly string[] = ['wheel', 'chassis', 'legbracket', 'legstrut', 'legfoot', 'legcarriage', 'unitknuckle', 'unitcarrier', 'armlink', 'rotorhub', 'catchtower', 'catcharm', 'catchpin'];
 
 export type CraftPartType = CraftPartSpec['type'];
 
@@ -142,6 +146,9 @@ const SCHEMAS: Readonly<Record<CraftPartType, readonly Field[]>> = {
   unitcarrier: [num('offset'), num('drop'), num('shock'), num('width'), num('reach'), num('stub'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
   armlink: [num('length'), num('width'), num('height'), num('rise', true), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
   rotorhub: [num('radius'), num('width'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
+  catchtower: [num('height'), num('width'), num('armGap'), num('hingeSpan'), num('headHalfWidth'), num('bays'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
+  catcharm: [num('length'), num('width'), num('height'), num('trough'), num('bays'), num('railRadius'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
+  catchpin: [num('mountWidth'), num('mountHeight'), num('offset'), num('tip'), num('tipRadius'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
   wing: [
     num('span'),
     num('chord'),
@@ -377,6 +384,12 @@ function buildPart(spec: CraftPartSpec): Part {
       return armLink(spec.params);
     case 'rotorhub':
       return rotorHub(spec.params);
+    case 'catchtower':
+      return catchTower(spec.params);
+    case 'catcharm':
+      return catchArm(spec.params);
+    case 'catchpin':
+      return catchPin(spec.params);
   }
 }
 
