@@ -50,3 +50,15 @@ export function sendAction(batch: CommandBatch, craft: Craft, name: string, valu
     batch.setJointTarget(jointBase + k, MODE_CODE[t.mode], t.mode === 'free' ? 0 : value * t.scale, t.rate, t.cap);
   }
 }
+
+/**
+ * Locks (or frees) the joint of the part `id` hinged or slid on its parent (plan 014, phase 14.5):
+ * the joint holds the angle or slide it has now and gives way past `breakLoad` (newton-metres on a
+ * hinge, newtons on a slider). The craft file names no lock: a lock is a host decision taken once a
+ * leg has swung home, so it is a plain `CMD_SET_JOINT_LOCK` and a recording replays it as one.
+ */
+export function lockJoint(batch: CommandBatch, craft: Craft, id: string, locked: boolean, breakLoad: number, jointBase = 0): void {
+  const k = craft.joints.findIndex((j) => craft.tree[j.child]!.id === id);
+  if (k < 0) throw new Error(`the craft has no joint on part ${JSON.stringify(id)}`);
+  batch.setJointLock(jointBase + k, locked, breakLoad);
+}
