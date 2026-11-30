@@ -140,6 +140,8 @@ export interface CatchArmParams {
   memberArea: number;
   mass: number;
   nodeRadius?: number;
+  /** 1 builds the arm upside down (width toward -x and the hinge axle written top to bottom, for the arm on `hingeR`, which is written top to bottom: a part is only turned, never mirrored, so the right arm needs its own mirrored build to land trough up). */
+  inverted?: number;
 }
 
 /**
@@ -165,7 +167,7 @@ export function catchArm(p: CatchArmParams): Part {
   for (let k = 0; k <= p.bays; k++) {
     const z = (p.length * k) / p.bays;
     const at = (x: number, y: number, rail: boolean): void => {
-      part.nodes.push({ x, y, z, mass: 0, radius: rail ? p.railRadius : radius, segment: 0, surface: rail });
+      part.nodes.push({ x: p.inverted ? -x : x, y, z, mass: 0, radius: rail ? p.railRadius : radius, segment: 0, surface: rail });
     };
     at(0, -hh, false);
     at(0, hh, true);
@@ -196,7 +198,7 @@ export function catchArm(p: CatchArmParams): Part {
       beam(id(k - 1, b), id(k, a));
     }
   }
-  part.axles = [{ id: 'hinge', a: 0, b: 1, ref: 3 }];
+  part.axles = [p.inverted ? { id: 'hinge', a: 1, b: 0, ref: 3 } : { id: 'hinge', a: 0, b: 1, ref: 3 }];
   distributeMass(part, p.mass);
   return part;
 }

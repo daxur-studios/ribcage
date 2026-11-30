@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ribcage explainer: the catch tower</title>
+<style>
+  /* Purpose: a 720x1280 explainer page for plan 014's catch tower (phase 14.8), recorded by
+     scripts/explainers/catch.demo.mjs. It replays the engine's own frames (front view, every node
+     and beam) from catch-frames.json, written by scripts/explainers/catch-frames.ts. */
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #0b0e14; overflow: hidden; }
+  canvas { display: block; width: 720px; height: 1280px; }
+</style>
+</head>
+<body>
+<canvas id="c" width="720" height="1280"></canvas>
+<script type="module">
+const g = document.getElementById('c').getContext('2d');
+const C = { bg: '#0b0e14', panel: '#121722', line: '#232c3c', fg: '#e8ecf3', dim: '#8b95a7', accent: '#59d2ff', good: '#5fe08a', bad: '#ff6b6b', tower: '#6f7d96', arm: '#ffb454', boost: '#59d2ff' };
+const data = await (await fetch('./catch-frames.json')).json();
+const X0 = -8, X1 = 10, Y0 = 24, Y1 = 40, TOP = 230;
+const sx = (x) => ((x - X0) / (X1 - X0)) * 720;
+const sy = (y) => TOP + (1 - (y - Y0) / (Y1 - Y0)) * 760;
+const T = (s, x, y, size = 24, color = C.fg, align = 'left') => { g.font = `600 ${size}px ui-monospace, Consolas, monospace`; g.textAlign = align; g.fillStyle = color; g.fillText(s, x, y); };
+const SCENES = [
+  { key: 'stock', title: 'Catching a booster', sub: 'two hinged arms, a pinned tower, no autopilot' },
+  { key: 'stock', title: 'Dropped, then closed under it', sub: 'close at step 1, locked at step 41' },
+  { key: 'stock', title: 'Held for 60 seconds', sub: '0 yields, 0 breaks, tower drift 0.10 m' },
+  { key: 'miss', title: 'A miss is a miss', sub: 'dropped 6 m to the side: not caught' },
+  { key: 'stock', title: 'Caught, locked, standing', sub: 'same hash on every run' },
+];
+let phase = 0, t0 = performance.now();
+window.showPhase = (i) => { phase = i; t0 = performance.now(); };
+
+function draw(d, f, tint) {
+  const fr = d.frames[f];
+  const line = (beams, off, col) => {
+    g.strokeStyle = col; g.lineWidth = 2; g.beginPath();
+    for (const [a, b] of beams) { g.moveTo(sx(fr[2 * (a + off)]), sy(fr[2 * (a + off) + 1])); g.lineTo(sx(fr[2 * (b + off)]), sy(fr[2 * (b + off) + 1])); }
+    g.stroke();
+  };
+  line(d.towerBeams, 0, C.tower);
+  line(d.boosterBeams, d.towerNodes, tint);
+}
+
+function frame(now) {
+  const s = SCENES[phase];
+  const d = data[s.key];
+  g.fillStyle = C.bg; g.fillRect(0, 0, 720, 1280);
+  T(s.title, 360, 90, 36, C.fg, 'center');
+  T(s.sub, 360, 140, 22, C.dim, 'center');
+  const n = d.frames.length;
+  const el = (now - t0) / 1000;
+  let f = 0;
+  if (phase === 1) f = Math.min(n - 1, Math.floor((el / 9) * n));
+  else if (phase === 2 || phase === 4) f = n - 1;
+  else if (phase === 3) f = Math.min(n - 1, Math.floor((el / 7) * n));
+  g.save(); g.beginPath(); g.rect(0, TOP, 720, 760); g.clip();
+  g.fillStyle = C.panel; g.fillRect(0, TOP, 720, 760);
+  draw(d, f, phase === 3 ? C.bad : C.boost);
+  g.restore();
+  g.strokeStyle = C.line; g.strokeRect(0, TOP, 720, 760);
+  T(`step ${f * d.every}   arm angle ${d.angle[f].toFixed(3)} rad`, 40, TOP + 740, 20, C.dim);
+  const rows = phase === 3 ? [['result', 'rejected', C.bad]] : [['booster', '1.5 t', C.fg], ['landing', '6.6 m/s', C.fg], ['arms', 'locked at -0.534 rad', C.good], ['held', phase >= 2 ? '60 s, nothing yielded' : '...', phase >= 2 ? C.good : C.dim]];
+  rows.forEach(([k, v, col], i) => { T(k, 60, 1060 + i * 44, 24, C.dim); T(v, 660, 1060 + i * 44, 24, col, 'right'); });
+  requestAnimationFrame(frame);
+}
+window.__explainerReady = true;
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

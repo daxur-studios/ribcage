@@ -27,6 +27,9 @@ interface Result {
   /** Booster nodes' mean y, and the fastest booster node speed, over the last second (m, m/s). */
   boosterY: number;
   boosterSpeed: number;
+  /** The booster's x and y extent at the end (m): upright is about 4.4 wide and 12 tall. */
+  boosterWidth: number;
+  boosterHeight: number;
   /** Largest tower node move from its start, m, and the pinned base's move. */
   towerDrift: number;
   baseDrift: number;
@@ -48,6 +51,8 @@ function run(x: number): Result {
   let baseDrift = 0;
   let boosterY = 0;
   let boosterSpeed = 0;
+  let boosterWidth = 0;
+  let boosterHeight = 0;
   let angles: number[] = [];
   let before: Float64Array | undefined;
   const r = runScene(core, cs.scene, (w, step) => {
@@ -72,10 +77,14 @@ function run(x: number): Result {
         boosterSpeed = Math.max(boosterSpeed, Math.hypot(p[3 * n]! - before![3 * n]!, p[3 * n + 1]! - before![3 * n + 1]!, p[3 * n + 2]! - before![3 * n + 2]!));
       }
       boosterY = sum / booster.nodes;
+      const xs = Array.from({ length: booster.nodes }, (_, i) => p[3 * (booster.node0 + i)]!);
+      const ys = Array.from({ length: booster.nodes }, (_, i) => p[3 * (booster.node0 + i) + 1]!);
+      boosterWidth = Math.max(...xs) - Math.min(...xs);
+      boosterHeight = Math.max(...ys) - Math.min(...ys);
       angles = Array.from(w.joints().angle).slice(0, 2);
     }
   });
-  return { cs, yields, breaks, jointBroken, hash: r.metrics.hash, boosterY, boosterSpeed, towerDrift, baseDrift, angles, contactStep: r.metrics.contactStep };
+  return { cs, yields, breaks, jointBroken, hash: r.metrics.hash, boosterY, boosterSpeed, boosterWidth, boosterHeight, towerDrift, baseDrift, angles, contactStep: r.metrics.contactStep };
 }
 
 test('the stock booster is caught by the closing arms and held for 60 s', () => {
@@ -87,10 +96,11 @@ test('the stock booster is caught by the closing arms and held for 60 s', () => 
   assert.equal(r.jointBroken, 0, 'neither arm lock gives way');
   for (const a of r.angles) assert.ok(Math.abs(a - closed) < 0.03, `an arm holds its angle (${a}) near closed (${closed})`);
   assert.ok(r.boosterY > 30 && r.boosterY < 36, `the booster hangs from the arms (mean y ${r.boosterY})`);
+  assert.ok(r.boosterHeight > 11.5 && r.boosterWidth < 5, `the booster hangs upright, not tipped over (${r.boosterWidth} m wide, ${r.boosterHeight} m tall)`);
   assert.ok(r.boosterSpeed < 0.05, `the booster is at rest over the last second (${r.boosterSpeed} m moved)`);
   assert.ok(r.baseDrift < 1e-9, 'the pinned base does not move');
   assert.ok(r.towerDrift < 0.15, `the tower stands (column and head moved ${r.towerDrift} m)`);
-  assert.equal(r.hash, 8391801880800954224n);
+  assert.equal(r.hash, 2634873910989643172n);
 });
 
 test('a booster dropped beyond the arms is rejected', () => {
@@ -98,5 +108,5 @@ test('a booster dropped beyond the arms is rejected', () => {
   assert.ok(r.boosterY < 5, `the booster is on the ground (mean y ${r.boosterY})`);
   assert.equal(r.jointBroken, 0);
   assert.ok(r.towerDrift < 0.15, `the tower stands (column and head moved ${r.towerDrift} m)`);
-  assert.equal(r.hash, 8014849054110637804n);
+  assert.equal(r.hash, 18181879690373331530n);
 });

@@ -37,6 +37,16 @@ const SHORTS = {
       ['close', 'Ninety-nine shots. None got in. No triangle tests were needed.'],
     ],
   },
+  catch: {
+    audio: 'catch',
+    segments: [
+      ['intro', 'A launch tower with two hinged arms. A one and a half tonne booster is about to be dropped between them.'],
+      ['drop', 'The arms are open. The booster falls, the arms close under its pins, and the joint locks hold them there.'],
+      ['hold', 'Sixty seconds later nothing has yielded, nothing has broken, and the tower has moved a tenth of a metre.'],
+      ['miss', 'Drop it six metres to the side and the arms never touch it. The miss is rejected.'],
+      ['close', 'Caught, locked, tower standing. No autopilot, only a close timed on the drop, and the same hash every run.'],
+    ],
+  },
 };
 
 const short = SHORTS[name];
