@@ -216,6 +216,12 @@ pub const CMD_ADD_SLIDER: u32 = 40;
 /// N·s/m, `f[2]` = rest position in metres from the build pose. Rejected, and nothing changed, for
 /// an unknown joint, a hinge, or a negative or non-finite number. Result: 1.
 pub const CMD_SET_SLIDER_SPRING: u32 = 41;
+/// Adds a wheel (ABI 29, plan 014, phase 14.3; see [`crate::wheel`]): `a` and `b` = the two hub
+/// nodes (the axle; both ride one rigid body), `f[0]` = rolling radius in metres (rim included),
+/// `f[1]` = footprint radius on soft ground in metres, `f[2]` = rolling resistance coefficient,
+/// `f[3]` and `f[4]` = grip along and across the rolling direction, each in `[0, 1]`. Rejected,
+/// and nothing changed, as `World::add_wheel` says. Result: the wheel index.
+pub const CMD_ADD_WHEEL: u32 = 42;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -419,6 +425,9 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             ];
             w.add_slider(nodes, c.f[4], c.f[5]).unwrap_or(REJECTED)
         }
+        CMD_ADD_WHEEL => w
+            .add_wheel(c.a, c.b, c.f[0], c.f[1], c.f[2], c.f[3], c.f[4])
+            .unwrap_or(REJECTED),
         CMD_SET_SLIDER_SPRING => {
             if w.set_slider_spring(c.a, c.f[0], c.f[1], c.f[2]) {
                 1

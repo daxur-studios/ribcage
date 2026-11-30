@@ -302,6 +302,7 @@ fn check_stamps_match_world(world: &World, islands: &[crate::island::Island], st
                 old.push(s);
             }
         }
+        old.extend(crate::wheel::wheel_stamps(isl, terrain, &|k| world.pos[isl.node_world[k] as usize]));
     }
     let bits = |s: &crate::terrain::Stamp| [s.x, s.z, s.radius, s.target, s.max_depth].map(Real::to_bits);
     assert_eq!(old.len(), stamps.len(), "the task made a different number of stamp requests");
@@ -590,6 +591,23 @@ fn physics_hash_state(world: &World) -> u64 {
                 mix_real(&mut h, world.joint_damping[j]);
                 mix_real(&mut h, world.joint_spring_rest[j]);
             }
+        }
+    }
+    // Wheels (plan 014, phase 14.3), only once one exists: a world that never made one hashes as
+    // before. Inputs only, in index order.
+    if world.wheel_count() > 0 {
+        mix(&mut h, world.wheel_count() as u64);
+        for w in 0..world.wheel_count() as usize {
+            for k in 0..2 {
+                mix(&mut h, world.wheel_nodes[w][k] as u64);
+                mix(&mut h, world.wheel_gen[w][k] as u64);
+            }
+            let s = &world.wheel_spec[w];
+            mix_real(&mut h, s.radius);
+            mix_real(&mut h, s.patch);
+            mix_real(&mut h, s.crr);
+            mix_real(&mut h, s.grip_long);
+            mix_real(&mut h, s.grip_lat);
         }
     }
     // Air (plan 006, phase 6.1), only once `CMD_SET_AIR` has run: a world that never sent it

@@ -9,6 +9,7 @@
 //! A pure function of the island buffer and the terrain, so it can run on a worker thread with
 //! the island's solve later.
 
+use crate::body::NO_BODY;
 use crate::island::Island;
 use crate::real::Real;
 use crate::sim::gravity_at;
@@ -44,9 +45,19 @@ pub fn find_contacts(isl: &mut Island, terrain: &Terrain) {
         isl.mat_friction[m] = terrain.material_friction(m as u8);
     }
     let dt = STEP_SECONDS;
+    // A body that carries a wheel (phase 14.3) meets the ground as the wheel's circle, not as
+    // its rim nodes: its riders get no node or beam-midpoint ground contact.
+    let wheeled = crate::wheel::wheel_bodies(isl);
+    let on_wheel = |isl: &Island, i: usize| {
+        let b = isl.node_body.get(i).copied().unwrap_or(NO_BODY);
+        b != NO_BODY && wheeled[b as usize]
+    };
     for i in 0..isl.pos.len() {
         // A rider (phase 5.3) gets its contact as a riding endpoint of its body.
         if isl.inv_mass[i] == 0.0 && !isl.rides(i) {
+            continue;
+        }
+        if on_wheel(isl, i) {
             continue;
         }
         let p = isl.pos[i];
@@ -69,6 +80,9 @@ pub fn find_contacts(isl: &mut Island, terrain: &Terrain) {
         if isl.inv_mass[a] == 0.0 && !isl.rides(a) && isl.inv_mass[b] == 0.0 && !isl.rides(b) {
             continue;
         }
+        if on_wheel(isl, a) && on_wheel(isl, b) {
+            continue;
+        }
         let p = (isl.pos[a] + isl.pos[b]) * 0.5;
         let v = (isl.vel[a] + isl.vel[b]) * 0.5;
         let radius = if isl.radius[a] < isl.radius[b] { isl.radius[a] } else { isl.radius[b] };
@@ -83,4 +97,5 @@ pub fn find_contacts(isl: &mut Island, terrain: &Terrain) {
             isl.beam_contact_material.push(surface.material);
         }
     }
+    crate::wheel::find_wheel_contacts(isl, terrain);
 }

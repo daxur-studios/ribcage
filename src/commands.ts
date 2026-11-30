@@ -77,6 +77,8 @@ export const CMD_SET_JOINT_LOCK = 39;
 export const CMD_ADD_SLIDER = 40;
 /** Sets a slider's spring and damper. See `CommandBatch.setSliderSpring`. */
 export const CMD_SET_SLIDER_SPRING = 41;
+/** Adds a wheel (plan 014, phase 14.3). See `CommandBatch.addWheel`. */
+export const CMD_ADD_WHEEL = 42;
 /** Slots one `CMD_SET_COLLIDE` record carries (six numbers of 24 bits). */
 export const COLLIDE_SLOTS_PER_RECORD = 144;
 /** The compartment of a hull triangle that bounds none, an open shell (`hull::NO_COMPARTMENT`). */
@@ -302,6 +304,18 @@ export class CommandBatch {
    */
   addSlider(a0: number, a1: number, refA: number, b0: number, b1: number, refB: number, min: number = -Infinity, max: number = Infinity): number {
     return this.#push(CMD_ADD_SLIDER, a0, b0, [a1, b1, refA, refB, min, max]);
+  }
+
+  /**
+   * Adds a wheel (plan 014, phase 14.3, ABI 29) on the two hub nodes `a` and `b` (the axle; both
+   * ride one rigid body). `radius` is the rolling radius in metres, rim nodes included; `patch` the
+   * footprint radius on soft ground; `crr` the rolling resistance coefficient; `gripLong` and
+   * `gripLat` the grip along and across the rolling direction, each in 0 to 1. The body meets the
+   * ground as a true circle in the wheel plane, and its rim nodes stop touching the ground (they
+   * still collide with other craft). Result: the wheel index, or rejected.
+   */
+  addWheel(a: number, b: number, radius: number, patch: number = 0, crr: number = 0, gripLong: number = 1, gripLat: number = 1): number {
+    return this.#push(CMD_ADD_WHEEL, a, b, [radius, patch, crr, gripLong, gripLat]);
   }
 
   /**

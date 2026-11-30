@@ -106,6 +106,19 @@ pub struct Island {
     pub joint_moved: Vec<bool>,
     /// The joint's lock reached its break torque in this step (phase 14.1).
     pub joint_broke: Vec<bool>,
+    // Per packed wheel (plan 014, phase 14.3), ascending world index. Ends are the two packed hub
+    // nodes.
+    pub wheel_world: Vec<u32>,
+    pub wheel_ends: Vec<[u32; 2]>,
+    pub wheel_spec: Vec<crate::wheel::WheelSpec>,
+    // Wheel ground contacts for this step ([`crate::wheel::find_wheel_contacts`]): packed wheel
+    // index in ascending order, and the plane and material under the wheel's lowest point.
+    pub wheel_contact: Vec<u32>,
+    pub wheel_normal: Vec<Vec3>,
+    pub wheel_offset: Vec<Real>,
+    pub wheel_material: Vec<u8>,
+    /// Normal impulse each wheel contact gave over the step, N s (output only, for the stamp).
+    pub wheel_jn: Vec<Real>,
     /// Per packed node, the step's summed contact impulse (normal and friction, without the part
     /// that only drained old overlap), in N·s. Sized by the caller to ask for it (the stress
     /// estimate, phase 5.7); left empty, the solver records nothing. Never read by the solve.
@@ -237,6 +250,12 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
             && ns.iter().any(|&i| movable(i as usize))
             && !ns.iter().all(|&i| inside(ns[0] as usize, i as usize))
     };
+    // A live wheel whose two hubs ride one body takes part (phase 14.3); the body's riders are in
+    // one island already, so it joins nothing.
+    let wheel_on = |w: usize| {
+        let [a, b] = world.wheel_nodes[w];
+        world.wheel_live(w) && movable(a as usize) && inside(a as usize, b as usize)
+    };
     for j in 0..world.joint_count() as usize {
         if joint_on(j) {
             let ns = world.joint_nodes[j];
@@ -313,6 +332,14 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
         }
     }
     let mut joints: Vec<Vec<u32>> = vec![Vec::new(); count as usize];
+    // Wheels (phase 14.3): to the island of their hub nodes, which one body already joined.
+    let mut wheels: Vec<Vec<u32>> = vec![Vec::new(); count as usize];
+    for w in 0..world.wheel_count() as usize {
+        if wheel_on(w) {
+            let id = island_of_root[find(&mut parent, world.wheel_nodes[w][0]) as usize] as usize;
+            wheels[id].push(w as u32);
+        }
+    }
     for j in 0..world.joint_count() as usize {
         if joint_on(j) {
             let ns = world.joint_nodes[j];
@@ -361,6 +388,7 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
             let ns = &nodes[id];
             let mut isl = pack(world, ns, &beams[id], roots[id]);
             pack_joints(world, &mut isl, &joints[id], ns);
+            pack_wheels(world, &mut isl, &wheels[id], ns);
             pack_crafts(world, &mut isl, &crafts[id], ns);
             isl
         } else {
@@ -574,6 +602,16 @@ fn pack_joints(world: &World, island: &mut Island, joints: &[u32], nodes: &[u32]
         island.joint_peak.push(0.0);
         island.joint_moved.push(false);
         island.joint_broke.push(false);
+    }
+}
+
+/// Adds the listed wheels (ascending) to a packed island, after its joints.
+fn pack_wheels(world: &World, island: &mut Island, wheels: &[u32], nodes: &[u32]) {
+    for &w in wheels {
+        let u = w as usize;
+        island.wheel_world.push(w);
+        island.wheel_ends.push(world.wheel_nodes[u].map(|i| local(nodes, i)));
+        island.wheel_spec.push(world.wheel_spec(u));
     }
 }
 

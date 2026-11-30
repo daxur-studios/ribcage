@@ -229,6 +229,34 @@ impl Wire for [u32; 6] {
     }
 }
 
+impl Wire for [u32; 2] {
+    fn put(&self, o: &mut Out) {
+        for v in self {
+            v.put(o);
+        }
+    }
+    fn get(i: &mut In) -> Result<[u32; 2], WireError> {
+        Ok([u32::get(i)?, u32::get(i)?])
+    }
+}
+
+impl Wire for crate::wheel::WheelSpec {
+    fn put(&self, o: &mut Out) {
+        for v in [self.radius, self.patch, self.crr, self.grip_long, self.grip_lat] {
+            v.put(o);
+        }
+    }
+    fn get(i: &mut In) -> Result<crate::wheel::WheelSpec, WireError> {
+        Ok(crate::wheel::WheelSpec {
+            radius: Real::get(i)?,
+            patch: Real::get(i)?,
+            crr: Real::get(i)?,
+            grip_long: Real::get(i)?,
+            grip_lat: Real::get(i)?,
+        })
+    }
+}
+
 impl<const N: usize> Wire for [Real; N] {
     fn put(&self, o: &mut Out) {
         for v in self {
@@ -297,7 +325,9 @@ macro_rules! island_fields {
             body_world, body_centre, body_rot, body_vel, body_omega, body_mass, body_inv_mass,
             body_inertia, body_inv_inertia, body_force, body_torque, body_pred_centre,
             body_pred_rot, spin_form, max_angular_speed, joint_world, joint_ends, joint_spec,
-            joint_angle, joint_torque, joint_peak, joint_moved, joint_broke, contact_impulse, damp_dv, mean_lambda, craft_a, craft_b,
+            joint_angle, joint_torque, joint_peak, joint_moved, joint_broke, wheel_world, wheel_ends,
+            wheel_spec, wheel_contact, wheel_normal, wheel_offset, wheel_material, wheel_jn,
+            contact_impulse, damp_dv, mean_lambda, craft_a, craft_b,
             craft_radius, craft_normal, craft_mu, craft_recovery, node_piece, body_piece, piece_rate,
             piece_anchored
         )
@@ -311,7 +341,8 @@ macro_rules! reply_fields {
         $m!(
             pos, vel, rest, beam_flags, last_lambda, contact_jn, beam_contact_jn, body_centre,
             body_rot, body_vel, body_omega, body_pred_centre, body_pred_rot, joint_angle,
-            joint_torque, joint_peak, joint_moved, joint_broke, contact_impulse, damp_dv, mean_lambda
+            joint_torque, joint_peak, joint_moved, joint_broke, wheel_jn, contact_impulse, damp_dv,
+            mean_lambda
         )
     };
 }
@@ -464,6 +495,7 @@ fn reply_fits(isl: &Island) -> bool {
         && [isl.rest.len(), isl.beam_flags.len(), isl.last_lambda.len()].iter().all(|&l| l == b)
         && isl.contact_jn.len() == isl.contact_node.len()
         && isl.beam_contact_jn.len() == isl.beam_contact.len()
+        && isl.wheel_jn.len() == isl.wheel_contact.len()
         && [isl.body_centre.len(), isl.body_rot.len(), isl.body_vel.len(), isl.body_omega.len()]
             .iter()
             .chain(&[isl.body_pred_centre.len(), isl.body_pred_rot.len()])

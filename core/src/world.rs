@@ -200,6 +200,12 @@ pub struct World {
     pub joint_spring_rest: Vec<Real>,
     /// A slider was added: the slider fields join the hash from then on (older hashes unchanged).
     pub joint_sliders_used: bool,
+    /// Wheels (plan 014, phase 14.3; see [`crate::wheel`]). Only ever added, so an index is
+    /// stable. The two hub nodes and their generations when the wheel was made (a wheel with a
+    /// dead or reused node does nothing) and its settings. In the hash only once a wheel exists.
+    pub wheel_nodes: Vec<[u32; 2]>,
+    pub wheel_gen: Vec<[u32; 2]>,
+    pub wheel_spec: Vec<crate::wheel::WheelSpec>,
     /// Per segment: a moving joint touched it in the last step (phase 5.8 reads it). Sized and
     /// cleared at the start of every step once a joint exists; empty before.
     pub seg_triggered: Vec<bool>,
@@ -328,6 +334,9 @@ impl Default for World {
             joint_damping: Vec::new(),
             joint_spring_rest: Vec::new(),
             joint_sliders_used: false,
+            wheel_nodes: Vec::new(),
+            wheel_gen: Vec::new(),
+            wheel_spec: Vec::new(),
             seg_triggered: Vec::new(),
             est: crate::estimate::Estimate::default(),
             sleep: crate::sleep::Sleep::default(),
