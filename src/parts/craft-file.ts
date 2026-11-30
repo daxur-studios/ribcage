@@ -29,6 +29,7 @@ import { JOINT_MODES, type CraftAction, type JointMode } from './actions.ts';
 import { AssemblyError, assemble, type Assembly, type AssemblyJoin, type Craft, type HingeLimits, type RootPlacement, type SliderSpec } from './assemble.ts';
 import { chassis, type ChassisParams } from './chassis.ts';
 import { wheel, type WheelParams } from './wheel.ts';
+import { catchArm, catchPin, catchTower, type CatchArmParams, type CatchPinParams, type CatchTowerParams } from './catch.ts';
 import { legBracket, legCarriage, legFoot, legStrut, type LegBracketParams, type LegCarriageParams, type LegFootParams, type LegStrutParams } from './gear.ts';
 import { engine, type EngineParams } from './engine.ts';
 import { leg, type LegParams } from './leg.ts';
@@ -76,10 +77,13 @@ export type CraftPartSpec =
   | { id: string; type: 'legbracket'; params: LegBracketParams }
   | { id: string; type: 'legstrut'; params: LegStrutParams }
   | { id: string; type: 'legfoot'; params: LegFootParams }
-  | { id: string; type: 'legcarriage'; params: LegCarriageParams };
+  | { id: string; type: 'legcarriage'; params: LegCarriageParams }
+  | { id: string; type: 'catchtower'; params: CatchTowerParams }
+  | { id: string; type: 'catcharm'; params: CatchArmParams }
+  | { id: string; type: 'catchpin'; params: CatchPinParams };
 
 /** The part types a version 1 file may not use. */
-const V2_TYPES: readonly string[] = ['wheel', 'chassis', 'legbracket', 'legstrut', 'legfoot', 'legcarriage'];
+const V2_TYPES: readonly string[] = ['wheel', 'chassis', 'legbracket', 'legstrut', 'legfoot', 'legcarriage', 'catchtower', 'catcharm', 'catchpin'];
 
 export type CraftPartType = CraftPartSpec['type'];
 
@@ -132,6 +136,9 @@ const SCHEMAS: Readonly<Record<CraftPartType, readonly Field[]>> = {
   legstrut: [num('hingeWidth'), num('width'), num('start'), num('end'), num('shock'), material, num('memberArea'), num('mass'), num('crushForce', true), num('crushStroke', true), num('nodeRadius', true)],
   legfoot: [num('end'), num('shock'), num('width'), num('reach'), num('pad'), num('lean'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
   legcarriage: [num('end'), num('shock'), num('width'), num('reach'), num('track'), num('stub'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
+  catchtower: [num('height'), num('width'), num('armGap'), num('hingeSpan'), num('headHalfWidth'), num('bays'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
+  catcharm: [num('length'), num('width'), num('height'), num('trough'), num('bays'), num('railRadius'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
+  catchpin: [num('mountWidth'), num('mountHeight'), num('offset'), num('tip'), num('tipRadius'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
   wing: [
     num('span'),
     num('chord'),
@@ -359,6 +366,12 @@ function buildPart(spec: CraftPartSpec): Part {
       return legFoot(spec.params);
     case 'legcarriage':
       return legCarriage(spec.params);
+    case 'catchtower':
+      return catchTower(spec.params);
+    case 'catcharm':
+      return catchArm(spec.params);
+    case 'catchpin':
+      return catchPin(spec.params);
   }
 }
 

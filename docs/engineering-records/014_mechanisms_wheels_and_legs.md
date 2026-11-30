@@ -77,3 +77,13 @@ tags: [joints, wheels, legs, landing-gear, wings, parts, craft-file]
 - **[finding]** Servo ride: on the hopper a swing rate of 1 rad/s stalls near 0.9 rad and rings for about 9 s; 1.5 rad/s retracts and deploys cleanly (tests use 1.5). Not tuned further.
 - **[finding]** Node count: the hopper is 123 nodes and 612 beams today; with four compact legs it is 151 nodes, 636 beams and 8 joints (+28 nodes, +24 beams). The plane with gear is 257 nodes and 2900 kg.
 - **[note]** Not measured: a retract and deploy of the plane under aero load; the leg parts on the craft page.
+
+## 2026-11-30 (phase 14.8)
+
+- **[action]** Catch tower scene (`src/catch-scenes.ts`, parts in `src/parts/catch.ts`: `catchtower`, `catcharm`, `catchpin`, registered in the craft file). Two hinged arms are craft-file hinge joins with named `open`, `seat` and `close` actions; the 14.1 joint lock holds them once home. The booster is a 1.5 t tank on its end with two pins. No core change, ABI stays 29, no pinned hash moved.
+- **[decision]** The tower is one rigid never-live part with its base ring pinned (inverse mass 0), not a live truss; a live truss was tried first and the rigid body stands without drift at less cost.
+- **[decision]** Close is a fast ramp (1.33 rad/s) then a slow seat (0.55 rad/s) and the lock at step 41: a single fast servo with a high cap overshoots about 0.065 rad and rings for about 70 steps, and a lock sent while the arm still moves breaks at once.
+- **[finding]** Stock scene: the booster is held 60 s with 0 yields, 0 member breaks and 0 joint breaks, arms locked near -0.534 rad, tower head drift at most about 0.10 m, booster hanging at y about 31.85 on the rail lips. A lateral miss (x = 6 m) is rejected. Hashes pinned in `test/catch-tower.test.ts`: stock 8391801880800954224, miss 8014849054110637804.
+- **[finding]** Differences from the brief: open angle is 30 degrees (two 15 degree steps), not 31.5; the landing speed is about 6.6 m/s from a 2.2 m drop (the arm swing takes 0.5 to 0.65 s, so the drop must be high enough); the pin span and sizes are scaled to the 1.5 t tank.
+- **[finding]** Full-scale (200 t) booster NOT met: it passes through the rails (72 yields and breaks on the ground); the variant was dropped.
+- **[note]** Not done: the scene on the craft page picker (needs a new scenario route), and the budget figures (substeps, node-mass ratio) were not logged separately; the tower is 88 nodes with arms, the booster 46.
