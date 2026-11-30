@@ -29,6 +29,8 @@ import { JOINT_MODES, type CraftAction, type JointMode } from './actions.ts';
 import { AssemblyError, assemble, type Assembly, type AssemblyJoin, type Craft, type HingeLimits, type RootPlacement, type SliderSpec } from './assemble.ts';
 import { chassis, type ChassisParams } from './chassis.ts';
 import { wheel, type WheelParams } from './wheel.ts';
+import { armLink, rotorHub, type ArmLinkParams, type RotorHubParams } from './arm.ts';
+import { unitCarrier, unitKnuckle, type UnitCarrierParams, type UnitKnuckleParams } from './unit.ts';
 import { legBracket, legCarriage, legFoot, legStrut, type LegBracketParams, type LegCarriageParams, type LegFootParams, type LegStrutParams } from './gear.ts';
 import { engine, type EngineParams } from './engine.ts';
 import { leg, type LegParams } from './leg.ts';
@@ -76,10 +78,14 @@ export type CraftPartSpec =
   | { id: string; type: 'legbracket'; params: LegBracketParams }
   | { id: string; type: 'legstrut'; params: LegStrutParams }
   | { id: string; type: 'legfoot'; params: LegFootParams }
-  | { id: string; type: 'legcarriage'; params: LegCarriageParams };
+  | { id: string; type: 'legcarriage'; params: LegCarriageParams }
+  | { id: string; type: 'unitknuckle'; params: UnitKnuckleParams }
+  | { id: string; type: 'unitcarrier'; params: UnitCarrierParams }
+  | { id: string; type: 'armlink'; params: ArmLinkParams }
+  | { id: string; type: 'rotorhub'; params: RotorHubParams };
 
 /** The part types a version 1 file may not use. */
-const V2_TYPES: readonly string[] = ['wheel', 'chassis', 'legbracket', 'legstrut', 'legfoot', 'legcarriage'];
+const V2_TYPES: readonly string[] = ['wheel', 'chassis', 'legbracket', 'legstrut', 'legfoot', 'legcarriage', 'unitknuckle', 'unitcarrier', 'armlink', 'rotorhub'];
 
 export type CraftPartType = CraftPartSpec['type'];
 
@@ -132,6 +138,10 @@ const SCHEMAS: Readonly<Record<CraftPartType, readonly Field[]>> = {
   legstrut: [num('hingeWidth'), num('width'), num('start'), num('end'), num('shock'), material, num('memberArea'), num('mass'), num('crushForce', true), num('crushStroke', true), num('nodeRadius', true)],
   legfoot: [num('end'), num('shock'), num('width'), num('reach'), num('pad'), num('lean'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
   legcarriage: [num('end'), num('shock'), num('width'), num('reach'), num('track'), num('stub'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
+  unitknuckle: [num('height'), num('offset'), num('drop'), num('shock'), num('width'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
+  unitcarrier: [num('offset'), num('drop'), num('shock'), num('width'), num('reach'), num('stub'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
+  armlink: [num('length'), num('width'), num('height'), num('rise', true), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
+  rotorhub: [num('radius'), num('width'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
   wing: [
     num('span'),
     num('chord'),
@@ -359,6 +369,14 @@ function buildPart(spec: CraftPartSpec): Part {
       return legFoot(spec.params);
     case 'legcarriage':
       return legCarriage(spec.params);
+    case 'unitknuckle':
+      return unitKnuckle(spec.params);
+    case 'unitcarrier':
+      return unitCarrier(spec.params);
+    case 'armlink':
+      return armLink(spec.params);
+    case 'rotorhub':
+      return rotorHub(spec.params);
   }
 }
 

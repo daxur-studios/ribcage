@@ -73,6 +73,10 @@ export function chassis(p: ChassisParams): Part {
     beam(8 + i, sameSide[i]!);
   }
   distributeMass(part, p.mass);
-  part.axles = [0, 1, 2, 3].map((i) => ({ id: `axle${i}`, a: i, b: 8 + i, ref: 4 + i }));
+  part.axles = [
+    ...[0, 1, 2, 3].map((i) => ({ id: `axle${i}`, a: i, b: 8 + i, ref: 4 + i })),
+    // The steering pins of each corner: bottom corner up to the top corner, the stub as the reference.
+    ...[0, 1, 2, 3].map((i) => ({ id: `steer${i}`, a: i, b: 4 + i, ref: 8 + i })),
+  ];
   return part;
 }
