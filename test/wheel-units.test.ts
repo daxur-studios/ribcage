@@ -164,12 +164,13 @@ test("the unit rover drives straight over sand and its brake stops it", async ()
   world.free();
 });
 
-test("J8 measured: the unit rover's cost per step against the plain rover's (target 1.5, not met)", async () => {
+test("J8 budget: the unit rover costs under 4 times the plain rover per step (the 1.5 target is open, phase 14.9)", async () => {
   const core = await loadCore();
   const plain = Math.min(runRover(core, ROCK_GROUND, undefined, { file: true }).ms, runRover(core, ROCK_GROUND, undefined, { file: true }).ms);
   const unit = Math.min(circleRun(core, ROCK_GROUND, 0, 2, 1000).ms, circleRun(core, ROCK_GROUND, 0, 2, 1000).ms);
   console.log(`J8: plain rover ${plain.toFixed(3)} ms per step, unit rover ${unit.toFixed(3)} ms per step, ratio ${(unit / plain).toFixed(2)}`);
   // The plan asks for under 1.5. Twelve joints (hinge, slider, hub per corner) against four cost about
   // three times as much, nearly all in the joint passes (ER 014, phase 14.6); this holds the measured ceiling.
+  // Even one joint pass leaves it near 1.9 times (ER 014, 2026-11-30), so 1.5 waits for one joint per corner (14.9).
   assert.ok(unit < 4 * plain, `${unit} ms against ${plain} ms`);
 });
