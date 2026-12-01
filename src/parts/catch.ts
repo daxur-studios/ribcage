@@ -34,13 +34,17 @@ export interface CatchTowerParams {
   /** Column bays (rings are `bays + 1`, the base one first). */
   bays: number;
   material: MaterialId;
+  /** Section area of the legs and the head frame, m^2 (the chords that carry the load). */
   memberArea: number;
+  /** Section area of the bracing (ring struts and diagonals), m^2; the chord area when left out. */
+  braceArea?: number;
   mass: number;
   nodeRadius?: number;
 }
 
 /**
- * The tower, one never-live rigid body. Nodes: the column rings 0 to `bays` (four corners each,
+ * The tower, live nodes and beams (plan 014, 14.8 reopened): nothing is rigid, so the legs stretch,
+ * the column bends, and any member can yield or break. Only the base ring is held, by the scene. Nodes: the column rings 0 to `bays` (four corners each,
  * the base ring `0..3` is what a scene pins), the head's eight corners, then the four axle nodes
  * and the two references. Ports: `hingeL` (axle on the +x side, running up) and `hingeR` (on the
  * -x side, written top to bottom, so an arm on it is the mirror).
@@ -60,13 +64,14 @@ export function catchTower(p: CatchTowerParams): Part {
   const hi = p.height + p.hingeSpan / 2;
   if (!(lo > 0)) throw new Error('a catch tower head stands above the ground');
   const part = emptyPart('catchtower');
-  part.segments.push({ neverLive: true });
+  part.segments.push({ neverLive: false });
   const node = (x: number, y: number, z: number): number => {
     part.nodes.push({ x, y, z, mass: 0, radius, segment: 0, surface: false });
     return part.nodes.length - 1;
   };
-  const beam = (a: number, b: number): void => {
-    part.beams.push({ a, b, material: p.material, area: p.memberArea, zeta: ZETA_STRUCTURE, ring: false, surface: false });
+  const braceArea = p.braceArea ?? p.memberArea;
+  const beam = (a: number, b: number, chord = false): void => {
+    part.beams.push({ a, b, material: p.material, area: chord ? p.memberArea : braceArea, zeta: ZETA_STRUCTURE, ring: false, surface: false });
   };
   const h = p.width / 2;
   const corners: [number, number][] = [[h, 0], [-h, 0], [-h, -p.width], [h, -p.width]];
@@ -83,7 +88,7 @@ export function catchTower(p: CatchTowerParams): Part {
     if (k === 0) continue;
     const q = ring[k - 1]!;
     for (let j = 0; j < 4; j++) {
-      beam(q[j]!, r[j]!);
+      beam(q[j]!, r[j]!, true);
       beam(q[j]!, r[(j + 1) % 4]!);
       beam(q[(j + 1) % 4]!, r[j]!);
     }
@@ -94,9 +99,9 @@ export function catchTower(p: CatchTowerParams): Part {
   const low = headCorners.map(([x, z]) => node(x, lo, z));
   const high = headCorners.map(([x, z]) => node(x, hi, z));
   for (let j = 0; j < 4; j++) {
-    beam(low[j]!, low[(j + 1) % 4]!);
-    beam(high[j]!, high[(j + 1) % 4]!);
-    beam(low[j]!, high[j]!);
+    beam(low[j]!, low[(j + 1) % 4]!, true);
+    beam(high[j]!, high[(j + 1) % 4]!, true);
+    beam(low[j]!, high[j]!, true);
     beam(low[j]!, high[(j + 1) % 4]!);
     beam(low[(j + 1) % 4]!, high[j]!);
   }
@@ -106,15 +111,18 @@ export function catchTower(p: CatchTowerParams): Part {
   beam(high[1]!, high[3]!);
   // The column's top ring is on the head's floor: tie it to the head's low corners.
   const top = ring[p.bays]!;
+  // The low ring alone lies in the top ring's plane, which gives the box no stiffness against tipping
+  // (a flat fan of ties); the same ties to the high ring lift the box out of that plane.
   for (let j = 0; j < 4; j++) {
-    for (const i of low) beam(top[j]!, i);
+    for (const i of low) beam(top[j]!, i, true);
+    for (const i of high) beam(top[j]!, i, true);
   }
   const axle = (x: number): [number, number] => [node(x, lo, 0), node(x, hi, 0)];
   const [la, lb] = axle(p.armGap);
   const [ra, rb] = axle(-p.armGap);
-  for (const n of [la, lb, ra, rb]) for (const i of [low[0]!, low[1]!, high[0]!, high[1]!]) beam(n, i);
-  beam(la, lb);
-  beam(ra, rb);
+  for (const n of [la, lb, ra, rb]) for (const i of [...low, ...high]) beam(n, i, true);
+  beam(la, lb, true);
+  beam(ra, rb, true);
   part.axles = [
     { id: 'hingeL', a: la, b: lb, ref: low[0]! },
     { id: 'hingeR', a: rb, b: ra, ref: low[1]! },
@@ -137,7 +145,10 @@ export interface CatchArmParams {
   /** Collision radius of the rail's three lines in metres. */
   railRadius: number;
   material: MaterialId;
+  /** Section area of the chords (the lips, the floor line and the hinge edge), m^2. */
   memberArea: number;
+  /** Section area of the webs (stations' struts and faces' diagonals), m^2; the chord area when left out. */
+  webArea?: number;
   mass: number;
   nodeRadius?: number;
   /** 1 builds the arm upside down (width toward -x and the hinge axle written top to bottom, for the arm on `hingeR`, which is written top to bottom: a part is only turned, never mirrored, so the right arm needs its own mirrored build to land trough up). */
@@ -145,7 +156,7 @@ export interface CatchArmParams {
 }
 
 /**
- * A catch arm, one never-live rigid body. Each station (`bays + 1` of them, 0 at the hinge) has five
+ * A catch arm, live nodes and beams (14.8 reopened): it carries the booster as a truss and can bend or yield. Each station (`bays + 1` of them, 0 at the hinge) has five
  * nodes: 0 bottom inboard, 1 top inboard (a rail lip), 2 bottom outboard, 3 top outboard (the other
  * lip), 4 the trough floor between the lips and `trough` below them. The three top lines are surface
  * rails of radius `railRadius`. Port `hinge`: nodes 0 to 1 (up the inboard edge), reference 3.
@@ -162,7 +173,7 @@ export function catchArm(p: CatchArmParams): Part {
   const radius = p.nodeRadius ?? DEFAULT_NODE_RADIUS;
   requirePositive('a catch arm node radius', radius);
   const part = emptyPart('catcharm');
-  part.segments.push({ neverLive: true });
+  part.segments.push({ neverLive: false });
   const hh = p.height / 2;
   for (let k = 0; k <= p.bays; k++) {
     const z = (p.length * k) / p.bays;
@@ -176,11 +187,12 @@ export function catchArm(p: CatchArmParams): Part {
     at(p.width / 2, hh - p.trough, true);
   }
   const id = (k: number, j: number): number => 5 * k + j;
-  const beam = (a: number, b: number, surface = false): void => {
-    part.beams.push({ a, b, material: p.material, area: p.memberArea, zeta: ZETA_STRUCTURE, ring: false, surface });
+  const webArea = p.webArea ?? p.memberArea;
+  const beam = (a: number, b: number, surface = false, chord = false): void => {
+    part.beams.push({ a, b, material: p.material, area: chord ? p.memberArea : webArea, zeta: ZETA_STRUCTURE, ring: false, surface });
   };
   for (let k = 0; k <= p.bays; k++) {
-    beam(id(k, 0), id(k, 1));
+    beam(id(k, 0), id(k, 1), false, true);
     beam(id(k, 2), id(k, 3));
     beam(id(k, 0), id(k, 2));
     beam(id(k, 1), id(k, 3));
@@ -191,7 +203,7 @@ export function catchArm(p: CatchArmParams): Part {
     beam(id(k, 4), id(k, 0));
     beam(id(k, 4), id(k, 2));
     if (k === 0) continue;
-    for (let j = 0; j < 5; j++) beam(id(k - 1, j), id(k, j), j === 1 || j === 3 || j === 4);
+    for (let j = 0; j < 5; j++) beam(id(k - 1, j), id(k, j), j === 1 || j === 3 || j === 4, true);
     // Faces: inboard, outboard, bottom and top, crossed once each way.
     for (const [a, b] of [[0, 1], [2, 3], [0, 2], [1, 3]] as const) {
       beam(id(k - 1, a), id(k, b));
@@ -220,7 +232,7 @@ export interface CatchPinParams {
 }
 
 /**
- * A pin, one never-live rigid body. Nodes: the patch corners 0 to 3 (low-low, low-high, high-high,
+ * A pin, live nodes and beams: a stub truss on the booster's wall that can bend, yield or tear off. Nodes: the patch corners 0 to 3 (low-low, low-high, high-high,
  * high-low; first sign along y, second along z), the tip nodes 4 (z low) and 5 (z high) at `offset`.
  * Port: the patch `mount`.
  */
@@ -235,7 +247,7 @@ export function catchPin(p: CatchPinParams): Part {
   const radius = p.nodeRadius ?? DEFAULT_NODE_RADIUS;
   requirePositive('a catch pin node radius', radius);
   const part = emptyPart('catchpin');
-  part.segments.push({ neverLive: true });
+  part.segments.push({ neverLive: false });
   for (const [first, second] of [[-1, -1], [-1, 1], [1, 1], [1, -1]] as const) {
     part.nodes.push({ x: 0, y: (first * p.mountHeight) / 2, z: (second * p.mountWidth) / 2, mass: 0, radius, segment: 0, surface: false });
   }
