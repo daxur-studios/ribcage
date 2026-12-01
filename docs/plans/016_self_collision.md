@@ -83,7 +83,7 @@ Numbers marked **[assumption]** are first guesses; the phase named measures or f
 ## Acceptance, decided now
 
 - **L1. Leg.** A hopper leg cut to one beam at a hard landing does not pass through the belly. The deepest self penetration is under 0.5 node radius, at 30 Hz and at 240 Hz.
-- **L2. Wing.** A plane crash that breaks one wing root spar under load folds the wing against the fuselage, not through it. The same depth bound holds at 30 Hz and at 240 Hz.
+- **L2. Wing.** A plane soft crash landing that breaks one wing root spar under load, wing still attached, folds the wing against the fuselage, not through it. The same depth bound holds at 30 Hz and at 240 Hz.
 - **L3. Seams at rest.** Every catalogue craft with every part forced active stands 10 s on rock:
   - no self-contact impulse above a stated ε;
   - energy drift no worse than with the feature off;
@@ -100,9 +100,10 @@ Each phase names its builder. **Opus** builds the core numerics, filters and sol
 ## Phases
 
 - [ ] **16.0 Reproduce both failures** (weight 10, **Sonnet**).
+  - Owner note (2026-12-01): the broken leg can already be reproduced on the existing craft page scenes, so start there and only add a headless scene if the page does not give a repeatable recording. The wing fold was seen by the owner in another app using the library, in a **soft crash landing**. Our existing tests do violent air break-up (the wing comes off whole), which is not the case that matters here. The wing scene must therefore be a slow, soft landing where the root is damaged but the wing stays attached by one beam, seam or hinge.
   - Headless scenes in `test/` with recordings:
-    - the hopper with one compact leg cut to one beam, landing at 3 m/s and at 6 m/s;
-    - the plane with one root spar weakened, hard pull and belly landing;
+    - the hopper with one compact leg cut to one beam, landing at 3 m/s and at 6 m/s (reuse the page scene if it already reproduces this);
+    - the plane in a soft crash landing, a slow belly or wing-tip touchdown that damages one wing root without tearing the wing off, also at 3 m/s and 6 m/s sink rate. The hard-pull break-up is a different case and is not the reproduction;
     - the two-block seam fixture (L4).
   - Each reports the deepest self penetration per step, measured by a host-side brute-force check over same-vessel, cross-part feature pairs.
   - No core change.
