@@ -1,0 +1,32 @@
+---
+type: EngineeringRecord
+title: Scale, far scenes and teleport
+description: Evidence for Plan 015 (milestone 12) - scaling curves and budgets with custom parts, floating point from 1 km to 10,000 km and the floating-origin decision, and a deterministic recorded whole-vessel teleport.
+timestamp: 2026-12-01T12:00:00.000Z
+plans: [/docs/plans/015_scale_far_scenes_and_teleport.md]
+tags: [milestone-12, performance, benchmark, scaling, floating-point, floating-origin, teleport, determinism]
+---
+
+# ER 015: Scale, far scenes and teleport
+
+Append-only. Newest section last.
+
+## 2026-12-01 (planning)
+
+- **[action]** Plan 015 written as roadmap milestone 12 (weight 8): measure scaling (15.0, 15.1), measure far from the origin (15.2), design teleport and its checker (15.3), decide (15.4), then change the core only where the numbers demand (15.5 far-scene fixes, 15.6 render origin, 15.7 teleport command, 15.8 teleport tests, 15.9 core origin shift if needed), then pages (15.10) and a narrated wrap (15.11). Phase weights total 100. No code changed.
+- **[action]** Roadmap weights rebalanced so they still total 100 with milestone 12 at 8: the eleven earlier milestones scaled to 92 by largest remainder (0:2, 1:10, 2:7, 3:9, 4:10, 5:12, 6:8, 7:8, 8:8, 9:6, 10:3, 11:9). All earlier milestones stay at 100%, so overall progress reads **92%**, milestone 12 at 0%.
+- **[finding]** `Real` is `f64` (`core/src/real.rs`); the render buffer `rc_write_render` writes `f32` positions relative to the world origin, and `core/src/ffi.rs` already marks this as an assumption that holds "until a scene is large enough to need" a floating origin. The host has further f32 copies: contact-pair drawing, skinned panels, effects and the water shader's copy.
+- **[finding]** The core's own sine and cosine (`core/src/maths.rs`) return NaN for `|x| > 1e6`. The water phase uses the absolute position (`k (d · x) − ψ` in `core/src/water.rs`), so a 50 m wave fails past about 8,000 km and a 10 m wave past about 1,600 km; shorter waves earlier. The time part of the phase is already exact (step modulo the period).
+- **[finding]** Contact search cell keys clamp at `±(2^20 − 1)` cells (`core/src/collide.rs`, 1 m default cell): beyond about ±1,048 km features share edge cells. Results stay correct; the cost can grow toward all pairs. A cost cliff, not a wrong answer.
+- **[finding]** Terrain is one grid of at most 257 points a side, flat (edge height) outside it; a scene tens of kilometres across needs a cell of 160 m or more. The deform grid moves only by whole cells (`CMD_MOVE_DEFORM_GRID`).
+- **[finding]** No command moves a vessel. Commands are 16 bytes plus six `Real`s, kinds run to 45, `ABI_VERSION` is 30; the next free kinds are 46 and 47. Vessel ids exist only after the first vessel check and change with splits.
+- **[finding]** Earlier plans deferred the floating origin on the grounds that scenes stay within a few hundred metres (Plans 003, 004, 005). The consuming game's KSP-like scale breaks that ground, so milestone 12 decides it with numbers.
+- **[finding]** B3 sits on its line: 4.56 ms native and 5.6 to 5.8 ms in the browser only on a quiet machine through the test queue; 5.07 to 6.88 ms and 7.13 to 10.29 ms on a busy one (ER 008). Custom-part costs known from ER 014: plain rover 0.37 to 0.42 ms, wheel-unit rover 1.03 to 1.07 times it (one pass), stock catch tower with booster about 2.6 ms, full scale 3.7 to 4.1 ms, one thread.
+- **[decision]** Budgets are judged by the **median of 5** through `daxur queue run`, with the fastest and the machine load reported beside it. B3 keeps 6.0 ms native and 8.3 ms browser and is not tightened; headroom work (serial share, colouring inside an island, sleeping in flight) goes to Later.
+- **[assumption]** Extended budget, fixed or changed in 15.4: 32 craft within 16.6 ms (30 Hz); 16 wheel-unit rovers within 6.0 ms native and 8.3 ms browser; 64 sleeping legged hoppers within 1.0 ms native; 4 stock catch towers with boosters within 8.3 ms native; time per node, joint and wheel within 25% from the smallest to the largest point; contact search at most 25% of the step on a 400-piece pile. 64 craft and single islands above 5,000 nodes are stated, not promised.
+- **[assumption]** Predicted spacing: f64 1.1e-13 m at 1 km to 1.9e-9 m at 10,000 km; f32 6.1e-5 m at 1 km, 9.8e-4 at 10 km, 7.8e-3 at 100 km, 6.3e-2 at 1,000 km. Prediction to test in 15.2: the f64 core holds every distance to 1,000 km, the f32 render path fails first, then the sine limit, then the key clamp.
+- **[decision]** Far runs are compared to the origin run with the offset removed and judged against a control spread (eight one-ulp perturbations at the origin), because a far run cannot be bit-equal and chaotic scenes would blame distance for chaos. Each far scene must still have one hash across 1, 2 and 8 threads and WebAssembly at its distance.
+- **[decision]** The floating origin is split into a render origin (host origin subtracted in f64 before the f32 cast; no core state change) and a core origin shift (moves the world; built only if 15.2 shows f64 itself fails within the needed range, and only after teleport, reusing its inventory).
+- **[decision]** Teleport design, open to change in 15.3: `CMD_SET_MOVE` (46) stages translation and a rotation vector; `CMD_MOVE_VESSEL` (47) applies it to the vessel holding node `a` about a pivot, `b` choosing velocities rotated, zeroed or kept. A group moves together by several moves in one step. Pinned nodes and riding bodies move; part-relative state is unchanged; world-frame caches are moved or cleared; terrain, deform grid, water and other vessels stay. Refused with nothing changed if a live link crosses the moved set. An overlap at the destination is left to the 8.7 recovery, and tested. Internal energy (strain plus kinetic in the vessel frame) must not rise past a stated rounding bound; `m g Δy` is reported apart. Only worlds that send a move force the vessel check, so old recordings keep their hashes.
+- **[decision]** Each core phase bumps `ABI_VERSION` by one in landing order, the decoder keeps every earlier ABI, and moved hashes are listed old to new with recordings re-recorded once.
+- **[note]** Open for the owner, with defaults 15.4 uses if unanswered: the consuming game's largest scene (default 1,000 km from the origin, 50 km across) and whether the render origin is always on (default yes, moved in power-of-two steps).
