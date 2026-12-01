@@ -26,11 +26,10 @@
  */
 
 import { JOINT_MODES, type CraftAction, type JointMode } from './actions.ts';
-import { AssemblyError, assemble, type Assembly, type AssemblyJoin, type Craft, type HingeLimits, type RootPlacement, type SliderSpec } from './assemble.ts';
+import { AssemblyError, assemble, type Assembly, type AssemblyJoin, type Craft, type HingeLimits, type RootPlacement, type SliderSpec, type UnitJoinSpec } from './assemble.ts';
 import { chassis, type ChassisParams } from './chassis.ts';
 import { wheel, type WheelParams } from './wheel.ts';
 import { armLink, rotorHub, type ArmLinkParams, type RotorHubParams } from './arm.ts';
-import { unitCarrier, unitKnuckle, type UnitCarrierParams, type UnitKnuckleParams } from './unit.ts';
 import { catchArm, catchPin, catchTower, type CatchArmParams, type CatchPinParams, type CatchTowerParams } from './catch.ts';
 import { legBracket, legCarriage, legFoot, legStrut, type LegBracketParams, type LegCarriageParams, type LegFootParams, type LegStrutParams } from './gear.ts';
 import { engine, type EngineParams } from './engine.ts';
@@ -80,8 +79,6 @@ export type CraftPartSpec =
   | { id: string; type: 'legstrut'; params: LegStrutParams }
   | { id: string; type: 'legfoot'; params: LegFootParams }
   | { id: string; type: 'legcarriage'; params: LegCarriageParams }
-  | { id: string; type: 'unitknuckle'; params: UnitKnuckleParams }
-  | { id: string; type: 'unitcarrier'; params: UnitCarrierParams }
   | { id: string; type: 'armlink'; params: ArmLinkParams }
   | { id: string; type: 'rotorhub'; params: RotorHubParams }
   | { id: string; type: 'catchtower'; params: CatchTowerParams }
@@ -89,7 +86,7 @@ export type CraftPartSpec =
   | { id: string; type: 'catchpin'; params: CatchPinParams };
 
 /** The part types a version 1 file may not use. */
-const V2_TYPES: readonly string[] = ['wheel', 'chassis', 'legbracket', 'legstrut', 'legfoot', 'legcarriage', 'unitknuckle', 'unitcarrier', 'armlink', 'rotorhub', 'catchtower', 'catcharm', 'catchpin'];
+const V2_TYPES: readonly string[] = ['wheel', 'chassis', 'legbracket', 'legstrut', 'legfoot', 'legcarriage', 'armlink', 'rotorhub', 'catchtower', 'catcharm', 'catchpin'];
 
 export type CraftPartType = CraftPartSpec['type'];
 
@@ -137,13 +134,11 @@ const SCHEMAS: Readonly<Record<CraftPartType, readonly Field[]>> = {
   engine: [num('ringNodes'), num('topRadius'), num('nozzleRadius'), num('height'), material, num('memberArea'), num('mass'), num('maxThrust'), num('nodeRadius', true)],
   pod: [num('ringNodes'), num('bottomRadius'), num('topRadius'), num('height'), num('apexRise', true), material, num('memberArea'), num('mass'), num('nodeRadius', true), num('turn', true)],
   wheel: [num('rimNodes'), num('radius'), num('axleLength'), material, num('memberArea'), num('mass'), num('rimShare', true), num('nodeRadius', true), { key: 'halfTurn', kind: 'boolean', optional: true }],
-  chassis: [num('length'), num('width'), num('height'), num('stub'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
+  chassis: [num('length'), num('width'), num('height'), num('stub'), material, num('memberArea'), num('mass'), num('nodeRadius', true), num('strutDrop', true)],
   legbracket: [num('mountWidth'), num('mountHeight'), num('offset'), num('lean'), num('hingeWidth', true), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
   legstrut: [num('hingeWidth'), num('width'), num('start'), num('end'), num('shock'), material, num('memberArea'), num('mass'), num('crushForce', true), num('crushStroke', true), num('nodeRadius', true)],
   legfoot: [num('end'), num('shock'), num('width'), num('reach'), num('pad'), num('lean'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
   legcarriage: [num('end'), num('shock'), num('width'), num('reach'), num('track'), num('stub'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
-  unitknuckle: [num('height'), num('offset'), num('drop'), num('shock'), num('width'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
-  unitcarrier: [num('offset'), num('drop'), num('shock'), num('width'), num('reach'), num('stub'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
   armlink: [num('length'), num('width'), num('height'), num('rise', true), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
   rotorhub: [num('radius'), num('width'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
   catchtower: [num('height'), num('width'), num('armGap'), num('hingeSpan'), num('headHalfWidth'), num('bays'), material, num('memberArea'), num('braceArea', true), num('mass'), num('nodeRadius', true)],
@@ -276,7 +271,7 @@ function readFile(raw: unknown): CraftFile {
   if (!Array.isArray(top.joins)) throw new CraftFileError('shape', `joins must be a list, not ${describe(top.joins)}`);
   const joins = (top.joins as unknown[]).map((j, i): AssemblyJoin => {
     const where = `joins[${i}]`;
-    const o = exactKeys(j, v2 ? ['child', 'childPort', 'parent', 'parentPort', 'clock', 'hinge', 'slider'] : ['child', 'childPort', 'parent', 'parentPort', 'clock'], ['hinge', 'slider'], where);
+    const o = exactKeys(j, v2 ? ['child', 'childPort', 'parent', 'parentPort', 'clock', 'hinge', 'slider', 'unit'] : ['child', 'childPort', 'parent', 'parentPort', 'clock'], ['hinge', 'slider', 'unit'], where);
     const join: AssemblyJoin = {
       child: text(o.child, `${where}.child`),
       childPort: text(o.childPort, `${where}.childPort`),
@@ -297,6 +292,13 @@ function readFile(raw: unknown): CraftFile {
       const slider: SliderSpec = {};
       for (const k of keys) if (h[k] !== undefined) slider[k] = finite(h[k], `${where}.slider.${k}`);
       join.slider = slider;
+    }
+    if (o.unit !== undefined) {
+      const keys = ['min', 'max', 'stiffness', 'damping', 'rest', 'steerMin', 'steerMax', 'breakLoad'] as const;
+      const h = exactKeys(o.unit, [...keys], [...keys], `${where}.unit`);
+      const unit: UnitJoinSpec = {};
+      for (const k of keys) if (h[k] !== undefined) unit[k] = finite(h[k], `${where}.unit.${k}`);
+      join.unit = unit;
     }
     return join;
   });
@@ -346,7 +348,7 @@ export function saveCraft(file: CraftFile): string {
 
 /** The lowest version that says the file: 2 once it has a wheel, a chassis, a hinge, a slider or an action, else 1. */
 export function craftVersion(file: CraftFile): number {
-  const moving = file.actions !== undefined || file.joins.some((j) => j.hinge !== undefined || j.slider !== undefined) || file.parts.some((p) => V2_TYPES.includes(p.type));
+  const moving = file.actions !== undefined || file.joins.some((j) => j.hinge !== undefined || j.slider !== undefined || j.unit !== undefined) || file.parts.some((p) => V2_TYPES.includes(p.type));
   return moving ? 2 : 1;
 }
 
@@ -376,10 +378,6 @@ function buildPart(spec: CraftPartSpec): Part {
       return legFoot(spec.params);
     case 'legcarriage':
       return legCarriage(spec.params);
-    case 'unitknuckle':
-      return unitKnuckle(spec.params);
-    case 'unitcarrier':
-      return unitCarrier(spec.params);
     case 'armlink':
       return armLink(spec.params);
     case 'rotorhub':
@@ -403,7 +401,7 @@ export function buildAssembly(file: CraftFile): Assembly {
       throw e;
     }
   });
-  const assembly: Assembly = { parts, root: file.root, joins: file.joins.map((j) => ({ ...j, ...(j.hinge === undefined ? {} : { hinge: { ...j.hinge } }), ...(j.slider === undefined ? {} : { slider: { ...j.slider } }) })), place: { ...file.place } };
+  const assembly: Assembly = { parts, root: file.root, joins: file.joins.map((j) => ({ ...j, ...(j.hinge === undefined ? {} : { hinge: { ...j.hinge } }), ...(j.slider === undefined ? {} : { slider: { ...j.slider } }), ...(j.unit === undefined ? {} : { unit: { ...j.unit } }) })), place: { ...file.place } };
   if (file.actions !== undefined) assembly.actions = file.actions.map((a) => ({ name: a.name, targets: a.targets.map((t) => ({ ...t })) }));
   return assembly;
 }

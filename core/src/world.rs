@@ -200,6 +200,18 @@ pub struct World {
     pub joint_spring_rest: Vec<Real>,
     /// A slider was added: the slider fields join the hash from then on (older hashes unchanged).
     pub joint_sliders_used: bool,
+    /// Wheel units (ABI 30, plan 014, phase 14.9; see [`crate::joint`]): the slide travel limits
+    /// (metres from the build pose), the spin drive's target speed (rad/s) and torque cap (N·m),
+    /// the hub load that breaks the unit (N), and whether it broke (a dead unit pushes nothing).
+    /// A hinge or slider keeps them at their defaults.
+    pub joint_slide_min: Vec<Real>,
+    pub joint_slide_max: Vec<Real>,
+    pub joint_spin_target: Vec<Real>,
+    pub joint_spin_cap: Vec<Real>,
+    pub joint_unit_break: Vec<Real>,
+    pub joint_dead: Vec<bool>,
+    /// A wheel unit was added: the unit fields join the hash from then on (older hashes unchanged).
+    pub joint_units_used: bool,
     /// Wheels (plan 014, phase 14.3; see [`crate::wheel`]). Only ever added, so an index is
     /// stable. The two hub nodes and their generations when the wheel was made (a wheel with a
     /// dead or reused node does nothing) and its settings. In the hash only once a wheel exists.
@@ -334,6 +346,13 @@ impl Default for World {
             joint_damping: Vec::new(),
             joint_spring_rest: Vec::new(),
             joint_sliders_used: false,
+            joint_slide_min: Vec::new(),
+            joint_slide_max: Vec::new(),
+            joint_spin_target: Vec::new(),
+            joint_spin_cap: Vec::new(),
+            joint_unit_break: Vec::new(),
+            joint_dead: Vec::new(),
+            joint_units_used: false,
             wheel_nodes: Vec::new(),
             wheel_gen: Vec::new(),
             wheel_spec: Vec::new(),

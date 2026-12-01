@@ -93,6 +93,10 @@ pub const JOINT_HINGE: u32 = 0;
 /// Joint kind: a slider (one travel along A's axis, phase 14.2).
 pub const JOINT_SLIDER: u32 = 1;
 
+/// Joint kind: a wheel unit (plan 014, phase 14.9): a wheel hung on a suspension line with a
+/// steering servo, one body and one joint per corner.
+pub const JOINT_UNIT: u32 = 2;
+
 /// A slider's `b0` and `b1` must lie within this distance of A's line when it is added, metres.
 pub const SLIDER_LINE_EPS: Real = 1.0e-6;
 
@@ -190,7 +194,7 @@ fn turn_joint(
 /// square to the line and the couple turns about the line alone.
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
-fn turn_pair(
+pub(crate) fn turn_pair(
     s: &mut Pose,
     m: &Mass,
     ends: [Endpoint; 4],
@@ -242,6 +246,15 @@ pub struct JointSpec {
     pub stiffness: Real,
     pub damping: Real,
     pub spring_rest: Real,
+    /// A wheel unit's (phase 14.9; default for the rest): suspension travel limits in metres, spin
+    /// target in rad/s and torque cap in N·m, the hub load in newtons that breaks it, and whether
+    /// it already has (a dead unit pushes nothing).
+    pub slide_min: Real,
+    pub slide_max: Real,
+    pub spin_target: Real,
+    pub spin_cap: Real,
+    pub unit_break: Real,
+    pub dead: bool,
 }
 
 /// What [`solve_joint`] did in one substep.
@@ -399,7 +412,7 @@ fn twist_pivots(s: &Pose, m: &Mass, packed: &[u32; 6], e: &[Endpoint; 6]) -> Opt
 /// clamp bound.
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
-fn slide_push(
+pub(crate) fn slide_push(
     s: &mut Pose,
     m: &Mass,
     a0: Endpoint,
@@ -535,6 +548,222 @@ pub fn solve_slider(
     }
 }
 
+/// Passes over a wheel unit per substep (phase 14.9). A unit is one body on one joint, so it
+/// settles in fewer passes than a chain of three hinges and sliders did; the count is the cost
+/// lever for J8 and is set from the measured step time (ER 014).
+pub const UNIT_PASSES: u32 = 1;
+
+/// A wheel unit's axle: the spin about `b0 → b1` of `rb` against `a0 → a1`, raw (no build zero).
+/// `None` when the axle or an arm has no length.
+fn spin_geometry(p: [Vec3; 6]) -> Option<JointGeom> {
+    let axle = p[4] - p[3];
+    let bl = axle.length();
+    if !(bl > 0.0) {
+        return None;
+    }
+    let w = axle / bl;
+    let da = p[1] - p[0];
+    let pa = da - w * w.dot(da);
+    let db = p[5] - p[3];
+    let pb = db - w * w.dot(db);
+    let (la, lb) = (pa.length(), pb.length());
+    if !(la > 0.0 && lb > 0.0) {
+        return None;
+    }
+    Some(JointGeom {
+        angle: atan2(w.dot(pa.cross(pb)), pa.dot(pb)),
+        tan_a: w.cross(pa) / la,
+        tan_b: w.cross(pb) / lb,
+        lever_a: la,
+        lever_b: lb,
+    })
+}
+
+/// A wheel unit's three readings from six positions: steering angle (from the build pose), slide
+/// position of the hub (the axle's midpoint) along the strut line, and spin angle. NaN for one that
+/// cannot be measured.
+pub fn unit_measure(p: [Vec3; 6], zero: Real, slide_zero: Real) -> [Real; 3] {
+    let steer = measure([p[0], p[1], p[2], p[3], p[4], p[4]], zero).map_or(Real::NAN, |g| g.angle);
+    let hub = (p[3] + p[4]) * 0.5;
+    let slide = slide_position([p[0], p[1], p[2], hub, p[4], p[5]], slide_zero).unwrap_or(Real::NAN);
+    let spin = spin_geometry(p).map_or(Real::NAN, |g| g.angle);
+    [steer, slide, spin]
+}
+
+/// The hub's foot on the strut line as a kernel end, the line's direction, and the hub's distance
+/// along it from `a0`. `None` when the strut has no length.
+#[inline(always)]
+fn hub_foot(s: &Pose, m: &Mass, packed: &[u32; 6], e: &[Endpoint; 6], hub: Endpoint) -> Option<(Endpoint, Vec3, Real)> {
+    let a0 = e[0].place(m, s.pos, s.centre, s.rot);
+    let axis = e[1].place(m, s.pos, s.centre, s.rot) - a0;
+    let al = axis.length();
+    if !(al > 0.0) {
+        return None;
+    }
+    let u = axis / al;
+    let along = u.dot(hub.place(m, s.pos, s.centre, s.rot) - a0);
+    Some((craft_end(m, (packed[0], packed[1], along / al)), u, along))
+}
+
+/// Solves one wheel unit in a substep (phase 14.9). The wheel body hangs on the chassis' strut
+/// line `a0 → a1` by its hub, the midpoint of the axle `b0 → b1`: the hub is held on the line, the
+/// axle square to it, the hub's travel sprung, damped and limited, the steering angle (the axle
+/// about the line against `ra`) driven by a servo, and the spin about the axle driven or braked.
+/// `x0 = [steer, slide, spin]` at the substep's start (NaN: that drive is off). Returns the
+/// steering torque and whether the hub's load (the push holding it on the line and at its stops,
+/// summed over the passes) reached the break load `j.unit_break` newtons.
+pub fn solve_unit(
+    s: &mut Pose,
+    m: &Mass,
+    packed: &[u32; 6],
+    e: &[Endpoint; 6],
+    j: &JointSpec,
+    x0: [Real; 3],
+    h: Real,
+) -> JointOut {
+    let (inf, ninf) = (Real::INFINITY, Real::NEG_INFINITY);
+    let [steer0, slide0, spin0] = x0;
+    let hub = craft_end(m, (packed[3], packed[4], 0.5));
+    let steer_ends = [e[0], e[1], e[2], e[3], e[4], e[4]];
+    let driven = j.mode != JOINT_FREE && j.cap > 0.0 && steer0.is_finite();
+    let aim = if !driven {
+        0.0
+    } else {
+        let step = j.rate * h;
+        let mut d = wrap(j.target - steer0);
+        if d > step {
+            d = step;
+        } else if d < -step {
+            d = -step;
+        }
+        steer0 + d
+    };
+    let limited = j.min > -PI || j.max < PI;
+    let cap = j.cap * (h * h);
+    let spring = j.stiffness > 0.0;
+    let alpha = if spring { 1.0 / (j.stiffness * (h * h)) } else { 0.0 };
+    let damped = j.damping > 0.0 && slide0.is_finite();
+    let alpha_d = if damped { 1.0 / (j.damping * h) } else { 0.0 };
+    let stops = j.slide_min > ninf || j.slide_max < inf;
+    let spinning = j.spin_cap > 0.0 && spin0.is_finite();
+    let spin_aim = spin0 + j.spin_target * h;
+    let spin_cap = j.spin_cap * (h * h);
+    let (mut total, mut spin_total, mut load) = (0.0 as Real, 0.0 as Real, 0.0 as Real);
+    let brk = j.unit_break * (h * h);
+    let mut broke = false;
+    let (mut lambda, mut lambda_d) = (0.0 as Real, 0.0 as Real);
+    for _ in 0..UNIT_PASSES {
+        // The hub on the line.
+        let Some((q, u, along)) = hub_foot(s, m, packed, e, hub) else {
+            break;
+        };
+        // Pulled in no further than the break load allows: past it the unit lets go at once, with
+        // what it gave in this substep (no more than its rating) kept.
+        let d = hub.place(m, s.pos, s.centre, s.rot) - q.place(m, s.pos, s.centre, s.rot);
+        let len = d.length();
+        if len > 0.0 {
+            let w = q.weight(m, s.rot, d / len) + hub.weight(m, s.rot, d / len);
+            if w > 0.0 {
+                let mut dl = -len / w;
+                let room = brk - load;
+                if -dl > room {
+                    dl = -room;
+                    broke = true;
+                }
+                apply_correction(s, m, q, hub, d / len, dl);
+                load -= dl;
+            }
+        }
+        if broke {
+            break;
+        }
+        // The axle square to the line: a couple on the two axes' cosine.
+        {
+            let p = [e[0], e[1], e[3], e[4]].map(|x| x.place(m, s.pos, s.centre, s.rot));
+            let (ua, wb) = (p[1] - p[0], p[3] - p[2]);
+            let (al, bl) = (ua.length(), wb.length());
+            if al > 0.0 && bl > 0.0 {
+                let (ua, wb) = (ua / al, wb / bl);
+                let c = ua.dot(wb);
+                let na = wb - ua * c;
+                let nb = ua - wb * c;
+                let (nal, nbl) = (na.length(), nb.length());
+                if nal > 0.0 && nbl > 0.0 {
+                    let g = JointGeom {
+                        angle: c,
+                        tan_a: na / -nal,
+                        tan_b: nb / nbl,
+                        lever_a: al,
+                        lever_b: bl,
+                    };
+                    turn_pair(s, m, [e[0], e[1], e[3], e[4]], &g, c, ninf, inf);
+                }
+            }
+        }
+        // The suspension.
+        if spring {
+            let c = along - j.slide_zero - j.spring_rest;
+            let (dl, _) = slide_push(s, m, e[0], e[1], q, hub, u, c, alpha, lambda, ninf, inf);
+            lambda += dl;
+        }
+        if damped {
+            let c = along - j.slide_zero - slide0;
+            let (dl, _) = slide_push(s, m, e[0], e[1], q, hub, u, c, alpha_d, lambda_d, ninf, inf);
+            lambda_d += dl;
+        }
+        if stops {
+            let x = along - j.slide_zero;
+            let (lo, hi) = (j.slide_min, j.slide_max);
+            if x < lo {
+                let (dl, _) = slide_push(s, m, e[0], e[1], q, hub, u, x - lo, 0.0, 0.0, ninf, inf);
+                load += if dl < 0.0 { -dl } else { dl };
+            } else if x > hi {
+                let (dl, _) = slide_push(s, m, e[0], e[1], q, hub, u, x - hi, 0.0, 0.0, ninf, inf);
+                load += if dl < 0.0 { -dl } else { dl };
+            }
+        }
+        // The steering servo and its limits.
+        if driven || limited {
+            if let Some(g) = geometry(m, s.pos, s.centre, s.rot, &steer_ends, j.zero) {
+                let ends = [e[0], e[2], e[3], e[4]];
+                if driven {
+                    let (dl, _) = turn_pair(s, m, ends, &g, wrap(g.angle - aim), -cap - total, cap - total);
+                    total += dl;
+                }
+                if limited {
+                    if let Some(g) = geometry(m, s.pos, s.centre, s.rot, &steer_ends, j.zero) {
+                        if g.angle < j.min {
+                            turn_pair(s, m, ends, &g, g.angle - j.min, ninf, inf);
+                        } else if g.angle > j.max {
+                            turn_pair(s, m, ends, &g, g.angle - j.max, ninf, inf);
+                        }
+                    }
+                }
+            }
+        }
+        // The spin: a rotor or a brake.
+        if spinning {
+            let p = e.map(|x| x.place(m, s.pos, s.centre, s.rot));
+            if let Some(g) = spin_geometry(p) {
+                let (dl, _) = turn_pair(
+                    s,
+                    m,
+                    [e[0], e[1], e[3], e[5]],
+                    &g,
+                    wrap(g.angle - spin_aim),
+                    -spin_cap - spin_total,
+                    spin_cap - spin_total,
+                );
+                spin_total += dl;
+            }
+        }
+    }
+    JointOut {
+        torque: total / (h * h),
+        broke: broke || load > brk,
+    }
+}
+
 impl World {
     pub fn joint_count(&self) -> u32 {
         self.joint_mode.len() as u32
@@ -596,6 +825,12 @@ impl World {
         self.joint_stiffness.push(0.0);
         self.joint_damping.push(0.0);
         self.joint_spring_rest.push(0.0);
+        self.joint_slide_min.push(Real::NEG_INFINITY);
+        self.joint_slide_max.push(Real::INFINITY);
+        self.joint_spin_target.push(0.0);
+        self.joint_spin_cap.push(0.0);
+        self.joint_unit_break.push(Real::INFINITY);
+        self.joint_dead.push(false);
         Some(self.joint_count() - 1)
     }
 
@@ -673,7 +908,7 @@ impl World {
             return false;
         }
         let slider = self.joint_kind[j as usize] == JOINT_SLIDER;
-        if slider && mode == JOINT_ROTOR {
+        if (slider || self.joint_kind[j as usize] == JOINT_UNIT) && mode == JOINT_ROTOR {
             return false;
         }
         if !slider && mode == JOINT_SERVO && !(-PI..=PI).contains(&target) {
@@ -705,6 +940,12 @@ impl World {
             stiffness: self.joint_stiffness[j],
             damping: self.joint_damping[j],
             spring_rest: self.joint_spring_rest[j],
+            slide_min: self.joint_slide_min[j],
+            slide_max: self.joint_slide_max[j],
+            spin_target: self.joint_spin_target[j],
+            spin_cap: self.joint_spin_cap[j],
+            unit_break: self.joint_unit_break[j],
+            dead: self.joint_dead[j],
         }
     }
 
@@ -719,6 +960,9 @@ impl World {
             return false;
         }
         let u = j as usize;
+        if self.joint_kind[u] == JOINT_UNIT {
+            return false;
+        }
         if !lock {
             self.joint_locks_used = true;
             self.joint_locked[u] = false;
@@ -748,6 +992,10 @@ impl World {
     /// A lock that reached its break torque in the last step lets go: unlocked, drive free (limits
     /// kept), flagged broken.
     pub(crate) fn joint_lock_broke(&mut self, j: usize) {
+        if self.joint_kind[j] == JOINT_UNIT {
+            self.joint_dead[j] = true;
+            return;
+        }
         self.joint_locked[j] = false;
         self.joint_broken[j] = true;
         self.joint_mode[j] = JOINT_FREE;
@@ -765,6 +1013,86 @@ impl World {
         for t in self.joint_peak.iter_mut() {
             *t = 0.0;
         }
+    }
+
+    /// Adds a wheel unit (plan 014, phase 14.9) on `nodes = [a0, a1, ra, b0, b1, rb]`: `a0 → a1` is
+    /// the strut line on the chassis, `ra` its steering reference, `b0 → b1` the wheel's axle and
+    /// `rb` a rim node. The axle's midpoint (the hub) must lie on the strut line and the axle be
+    /// square to it, both within [`SLIDER_LINE_EPS`]. Suspension travel limits `min ≤ 0 ≤ max` are
+    /// metres from the current pose. Returns its index, or `None` and changes nothing when
+    /// [`World::add_joint`] would refuse the nodes or a condition fails.
+    pub fn add_wheel_unit(&mut self, nodes: [u32; 6], min: Real, max: Real) -> Option<u32> {
+        if !(min <= 0.0 && max >= 0.0) {
+            return None;
+        }
+        let n = self.node_count();
+        if nodes.iter().any(|&i| i >= n || !self.node_alive(i)) {
+            return None;
+        }
+        let p = nodes.map(|i| self.pos[i as usize]);
+        let axis = p[1] - p[0];
+        let al = axis.length();
+        let axle = p[4] - p[3];
+        let bl = axle.length();
+        if !(al > 0.0) || !(bl > 0.0) {
+            return None;
+        }
+        let u = axis / al;
+        let hub = (p[3] + p[4]) * 0.5;
+        let d = hub - p[0];
+        if !((d - u * u.dot(d)).length() <= SLIDER_LINE_EPS) || !(u.dot(axle / bl).abs() <= SLIDER_LINE_EPS) {
+            return None;
+        }
+        let zero = measure([p[0], p[1], p[2], p[3], p[4], p[4]], 0.0)?.angle;
+        spin_geometry(p)?;
+        let j = self.add_joint(nodes, -PI, PI)? as usize;
+        self.joint_zero[j] = zero;
+        self.joint_kind[j] = JOINT_UNIT;
+        self.joint_slide_zero[j] = u.dot(d);
+        self.joint_slide_min[j] = min;
+        self.joint_slide_max[j] = max;
+        self.joint_units_used = true;
+        Some(j as u32)
+    }
+
+    /// Sets a wheel unit's suspension spring `k` (N/m), damper `c` (N·s/m) and rest position `rest`
+    /// (metres from the build pose), its break load in newtons (above zero, infinite for none) and
+    /// its steering limits (`−π ≤ steer_min ≤ 0 ≤ steer_max ≤ π`). Returns `false` and changes
+    /// nothing for an unknown joint or one that is not a unit, or a bad number.
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_unit(&mut self, j: u32, k: Real, c: Real, rest: Real, load: Real, steer_min: Real, steer_max: Real) -> bool {
+        if j >= self.joint_count() || self.joint_kind[j as usize] != JOINT_UNIT {
+            return false;
+        }
+        if !(k.is_finite() && c.is_finite() && rest.is_finite()) || k < 0.0 || c < 0.0 {
+            return false;
+        }
+        if !(load > 0.0) || !(steer_min >= -PI && steer_min <= 0.0 && steer_max >= 0.0 && steer_max <= PI) {
+            return false;
+        }
+        let u = j as usize;
+        self.joint_stiffness[u] = k;
+        self.joint_damping[u] = c;
+        self.joint_spring_rest[u] = rest;
+        self.joint_unit_break[u] = load;
+        self.joint_min[u] = steer_min;
+        self.joint_max[u] = steer_max;
+        true
+    }
+
+    /// Sets a wheel unit's spin drive: target speed in rad/s about the axle against the strut, torque
+    /// cap in newton-metres (zero: the wheel spins free). Returns `false` and changes nothing for an
+    /// unknown joint, one that is not a unit, a non-finite speed or a negative or non-finite cap.
+    pub fn set_unit_spin(&mut self, j: u32, speed: Real, cap: Real) -> bool {
+        if j >= self.joint_count() || self.joint_kind[j as usize] != JOINT_UNIT {
+            return false;
+        }
+        if !speed.is_finite() || !cap.is_finite() || cap < 0.0 {
+            return false;
+        }
+        self.joint_spin_target[j as usize] = speed;
+        self.joint_spin_cap[j as usize] = cap;
+        true
     }
 
     /// Marks the segments of a moving joint's two first axis nodes as triggered.
