@@ -26,6 +26,12 @@ export interface ChassisParams {
   /** Stated mass in kilograms. */
   mass: number;
   nodeRadius?: number;
+  /**
+   * When set, each corner also gets a strut line for a wheel unit (plan 014, phase 14.9): a vertical
+   * line through the middle of the axle stub from a node `strutDrop` metres below the bottom corner
+   * up to a node at the top corner's height. Left out, the chassis is the plain rover's.
+   */
+  strutDrop?: number;
 }
 
 /**
@@ -72,11 +78,27 @@ export function chassis(p: ChassisParams): Part {
     beam(8 + i, 4 + i);
     beam(8 + i, sameSide[i]!);
   }
+  if (p.strutDrop !== undefined) {
+    requirePositive('a chassis strut drop', p.strutDrop);
+    // Nodes 12 to 15: the strut's low end (where the hub starts), 16 to 19: its high end.
+    for (const [x, z] of corners) part.nodes.push({ x, y: -p.strutDrop, z: z > 0 ? z + p.stub / 2 : z - p.stub / 2, mass: 1, radius, segment: 0, surface: false });
+    for (const [x, z] of corners) part.nodes.push({ x, y: p.height, z: z > 0 ? z + p.stub / 2 : z - p.stub / 2, mass: 1, radius, segment: 0, surface: false });
+    for (let i = 0; i < 4; i++) {
+      // No brace is shorter than the stub's half: a short stiff member costs substeps.
+      for (const other of [i, 8 + i, 16 + i]) beam(12 + i, other);
+      for (const other of [i, 8 + i]) beam(16 + i, other);
+      // Long braces to the far end (same side) take the strut nodes out of the plane they share with their anchors.
+      beam(12 + i, sameSide[i]!);
+      beam(16 + i, 4 + sameSide[i]!);
+    }
+  }
   distributeMass(part, p.mass);
   part.axles = [
     ...[0, 1, 2, 3].map((i) => ({ id: `axle${i}`, a: i, b: 8 + i, ref: 4 + i })),
     // The steering pins of each corner: bottom corner up to the top corner, the stub as the reference.
     ...[0, 1, 2, 3].map((i) => ({ id: `steer${i}`, a: i, b: 4 + i, ref: 8 + i })),
+    // The wheel units' strut lines (14.9): low node up to high node, the stub as the outboard reference.
+    ...(p.strutDrop === undefined ? [] : [0, 1, 2, 3].map((i) => ({ id: `strut${i}`, a: 12 + i, b: 16 + i, ref: 8 + i }))),
   ];
   return part;
 }

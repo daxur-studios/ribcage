@@ -95,7 +95,12 @@ use crate::world::{BeamSpec, World};
 /// 29 adds wheels (plan 014, phase 14.3): `CMD_ADD_WHEEL` (kind 42) makes a hub-node pair into a
 /// wheel whose body meets the ground as a true circle. A hash section exists only once a wheel has
 /// been added. Every older recording replays unchanged.
-pub const ABI_VERSION: u32 = 29;
+/// 30 adds wheel units (plan 014, phase 14.9): `CMD_ADD_WHEEL_UNIT` (kind 43), `CMD_SET_UNIT` (44)
+/// and `CMD_SET_UNIT_SPIN` (45). One joint holds a wheel body on the chassis' strut line (spring,
+/// damper, stops, break load) with a steering servo and a spin drive. A unit's `rc_joint_angle_ptr`
+/// entry is its steering angle. A hash section exists only once a unit has been added. Every older
+/// recording replays unchanged.
+pub const ABI_VERSION: u32 = 30;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

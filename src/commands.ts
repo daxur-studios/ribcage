@@ -79,6 +79,12 @@ export const CMD_ADD_SLIDER = 40;
 export const CMD_SET_SLIDER_SPRING = 41;
 /** Adds a wheel (plan 014, phase 14.3). See `CommandBatch.addWheel`. */
 export const CMD_ADD_WHEEL = 42;
+/** Adds a wheel unit (plan 014, phase 14.9). See `CommandBatch.addWheelUnit`. */
+export const CMD_ADD_WHEEL_UNIT = 43;
+/** Sets a wheel unit's suspension, steering stops and break load. See `CommandBatch.setUnit`. */
+export const CMD_SET_UNIT = 44;
+/** Sets a wheel unit's spin drive. See `CommandBatch.setUnitSpin`. */
+export const CMD_SET_UNIT_SPIN = 45;
 /** Slots one `CMD_SET_COLLIDE` record carries (six numbers of 24 bits). */
 export const COLLIDE_SLOTS_PER_RECORD = 144;
 /** The compartment of a hull triangle that bounds none, an open shell (`hull::NO_COMPARTMENT`). */
@@ -325,6 +331,37 @@ export class CommandBatch {
    */
   setSliderSpring(joint: number, rate: number, damping: number, rest = 0): number {
     return this.#push(CMD_SET_SLIDER_SPRING, joint, 0, [rate, damping, rest]);
+  }
+
+  /**
+   * Adds a wheel unit (plan 014, phase 14.9, ABI 30): one wheel body hung on the chassis by one joint.
+   * `a0 → a1` is the strut line on the chassis and `refA` its steering reference; `b0 → b1` is the
+   * wheel's axle (the hub is its midpoint, which must lie on the strut line, the axle square to it)
+   * and `refB` a rim node. Suspension travel along `a0 → a1` is limited to `min <= 0 <= max` metres
+   * from the current pose (infinite for none). Steering is the usual joint servo
+   * (`setJointTarget`); the spin drive is `setUnitSpin`. Result: the joint's index, or rejected.
+   */
+  addWheelUnit(a0: number, a1: number, refA: number, b0: number, b1: number, refB: number, min: number = -Infinity, max: number = Infinity): number {
+    return this.#push(CMD_ADD_WHEEL_UNIT, a0, b0, [a1, b1, refA, refB, min, max]);
+  }
+
+  /**
+   * Sets a wheel unit's spring `rate` N/m toward `rest` metres from the build pose, its `damping`
+   * N·s/m, the hub `load` in newtons that breaks the unit (above zero, `Infinity` never), and its
+   * steering limits in radians from the build pose (`-pi <= steerMin <= 0 <= steerMax <= pi`).
+   * Result: 1, or rejected for a joint that is not a wheel unit or a bad number.
+   */
+  setUnit(joint: number, rate: number, damping: number, rest: number, load: number, steerMin: number, steerMax: number): number {
+    return this.#push(CMD_SET_UNIT, joint, 0, [rate, damping, rest, load, steerMin, steerMax]);
+  }
+
+  /**
+   * Sets a wheel unit's spin drive: target speed `speed` rad/s about the axle, torque capped at
+   * `cap` newton-metres (zero: the wheel spins free; speed zero with a cap is a brake). Result: 1,
+   * or rejected for a joint that is not a wheel unit.
+   */
+  setUnitSpin(joint: number, speed: number, cap: number): number {
+    return this.#push(CMD_SET_UNIT_SPIN, joint, 0, [speed, cap]);
   }
 
   /**

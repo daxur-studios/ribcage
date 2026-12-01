@@ -15,8 +15,8 @@ use crate::event::{Event, EVENT_FREEZE, EVENT_JOINT_BROKEN};
 use crate::failure::check_failure;
 use crate::island::{Island, NO_PIECE};
 use crate::joint::{
-    geometry, slide_position, solve_joint, solve_slider, wrap, JOINT_MOVE_EPS,
-    JOINT_SLIDER,
+    geometry, slide_position, solve_joint, solve_slider, solve_unit, unit_measure, wrap,
+    JOINT_MOVE_EPS, JOINT_SLIDER, JOINT_UNIT,
 };
 use crate::maths::{Quat, Sym3, PI};
 use crate::real::{Real, Vec3};
@@ -1222,8 +1222,16 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
         let m = mass!(isl);
         isl.joint_ends.iter().map(|e| e.map(|i| m.end(i))).collect()
     };
+    let unit_at = |isl: &Island, j: usize| -> [Real; 3] {
+        let m = mass!(isl);
+        let p = joint_ends[j].map(|x| x.place(&m, &isl.pos, &isl.body_centre, &isl.body_rot));
+        unit_measure(p, isl.joint_spec[j].zero, isl.joint_spec[j].slide_zero)
+    };
     let joint_angle_at = |isl: &Island, j: usize| -> Real {
         let m = mass!(isl);
+        if isl.joint_spec[j].kind == JOINT_UNIT {
+            return unit_at(isl, j)[0];
+        }
         if isl.joint_spec[j].kind == JOINT_SLIDER {
             let p = joint_ends[j].map(|x| x.place(&m, &isl.pos, &isl.body_centre, &isl.body_rot));
             return slide_position(p, isl.joint_spec[j].slide_zero).unwrap_or(Real::NAN);
@@ -1248,6 +1256,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     let mut craft_ends = vec![(Endpoint::Fixed, Endpoint::Fixed); crafts];
     let mut craft_push = vec![(0.0 as Real, Vec3::ZERO, 0.0 as Real); crafts];
     let mut phi0 = joint_start.clone();
+    let mut unit0 = vec![[Real::NAN; 3]; joints];
     let mut joint_torque = vec![0.0 as Real; joints];
     let mut joint_peak = vec![0.0 as Real; joints];
     // Locks (phase 14.1): held until one breaks, then off for the rest of the step.
@@ -1257,6 +1266,12 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
         if substep > 1 {
             for j in 0..joints {
                 phi0[j] = joint_angle_at(isl, j);
+            }
+        }
+        for j in 0..joints {
+            if isl.joint_spec[j].kind == JOINT_UNIT && !isl.joint_spec[j].dead {
+                unit0[j] = unit_at(isl, j);
+                phi0[j] = unit0[j][0];
             }
         }
         for i in 0..nodes {
@@ -1353,7 +1368,20 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             }
             // Joints after the beams, before the ground, in ascending joint order (phase 5.5).
             for j in 0..joints {
-                let out = if isl.joint_spec[j].kind == JOINT_SLIDER {
+                let out = if isl.joint_spec[j].kind == JOINT_UNIT {
+                    if isl.joint_spec[j].dead || joint_broke[j] {
+                        continue;
+                    }
+                    solve_unit(
+                        &mut s,
+                        &m,
+                        &isl.joint_ends[j],
+                        &joint_ends[j],
+                        &isl.joint_spec[j],
+                        unit0[j],
+                        h,
+                    )
+                } else if isl.joint_spec[j].kind == JOINT_SLIDER {
                     solve_slider(
                         &mut s,
                         &m,
@@ -1727,7 +1755,11 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                 kind: EVENT_JOINT_BROKEN,
                 index: isl.joint_world[j],
                 step: 0,
-                value: isl.joint_spec[j].lock_break,
+                value: if isl.joint_spec[j].kind == JOINT_UNIT {
+                    isl.joint_spec[j].unit_break
+                } else {
+                    isl.joint_spec[j].lock_break
+                },
             });
         }
     }

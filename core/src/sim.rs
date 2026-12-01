@@ -592,6 +592,22 @@ fn physics_hash_state(world: &World) -> u64 {
                 mix_real(&mut h, world.joint_spring_rest[j]);
             }
         }
+        // Wheel units (ABI 30, phase 14.9), only once one has been added.
+        if world.joint_units_used {
+            for j in 0..world.joint_count() as usize {
+                mix(&mut h, world.joint_kind[j] as u64);
+                mix_real(&mut h, world.joint_slide_zero[j]);
+                mix_real(&mut h, world.joint_stiffness[j]);
+                mix_real(&mut h, world.joint_damping[j]);
+                mix_real(&mut h, world.joint_spring_rest[j]);
+                mix_real(&mut h, world.joint_slide_min[j]);
+                mix_real(&mut h, world.joint_slide_max[j]);
+                mix_real(&mut h, world.joint_spin_target[j]);
+                mix_real(&mut h, world.joint_spin_cap[j]);
+                mix_real(&mut h, world.joint_unit_break[j]);
+                mix(&mut h, world.joint_dead[j] as u64);
+            }
+        }
     }
     // Wheels (plan 014, phase 14.3), only once one exists: a world that never made one hashes as
     // before. Inputs only, in index order.

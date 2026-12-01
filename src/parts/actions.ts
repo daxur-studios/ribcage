@@ -47,6 +47,11 @@ export function sendAction(batch: CommandBatch, craft: Craft, name: string, valu
   if (action === undefined) throw new Error(`the craft has no action ${JSON.stringify(name)}; it has ${craft.actions.map((a) => a.name).join(', ') || 'none'}`);
   for (const t of action.targets) {
     const k = craft.joints.findIndex((j) => craft.tree[j.child]!.id === t.joint);
+    // A wheel unit's rotor is its spin drive, apart from its steering servo (14.9).
+    if (craft.joints[k]?.kind === 'unit' && t.mode === 'rotor') {
+      batch.setUnitSpin(jointBase + k, value * t.scale, t.cap);
+      continue;
+    }
     batch.setJointTarget(jointBase + k, MODE_CODE[t.mode], t.mode === 'free' ? 0 : value * t.scale, t.rate, t.cap);
   }
 }

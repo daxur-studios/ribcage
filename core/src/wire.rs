@@ -181,6 +181,10 @@ impl Wire for JointSpec {
         for v in [self.slide_zero, self.stiffness, self.damping, self.spring_rest] {
             v.put(o);
         }
+        for v in [self.slide_min, self.slide_max, self.spin_target, self.spin_cap, self.unit_break] {
+            v.put(o);
+        }
+        self.dead.put(o);
     }
     fn get(i: &mut In) -> Result<JointSpec, WireError> {
         Ok(JointSpec {
@@ -199,6 +203,12 @@ impl Wire for JointSpec {
             stiffness: Real::get(i)?,
             damping: Real::get(i)?,
             spring_rest: Real::get(i)?,
+            slide_min: Real::get(i)?,
+            slide_max: Real::get(i)?,
+            spin_target: Real::get(i)?,
+            spin_cap: Real::get(i)?,
+            unit_break: Real::get(i)?,
+            dead: bool::get(i)?,
         })
     }
 }

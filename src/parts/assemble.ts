@@ -133,6 +133,32 @@ export interface AssemblyJoin {
    * position is zero in the built pose, in metres.
    */
   slider?: SliderSpec;
+  /**
+   * Present for a wheel-unit join (plan 014, phase 14.9), in place of `hinge` and `slider`: the
+   * child is a wheel hung on the parent's strut port (a line, then a steering reference outboard)
+   * by its `hub` axle, the hub on the line's first node and the axle square to the line, and the core
+   * gets one joint: suspension along the line, a steering angle and the wheel's spin.
+   */
+  unit?: UnitJoinSpec;
+}
+
+/**
+ * A wheel unit's numbers. Travel is metres from the built pose along the strut line, `min <= 0 <= max`
+ * (the strut runs up from the hub, so compression is positive); the spring and damper act on it.
+ */
+export interface UnitJoinSpec {
+  min?: number;
+  max?: number;
+  /** Spring rate in N/m and damper in N·s/m (default 0). */
+  stiffness?: number;
+  damping?: number;
+  /** Where the spring rests, in metres from the built pose (default 0). */
+  rest?: number;
+  /** Steering limits in radians, `-pi <= steerMin <= 0 <= steerMax <= pi` (default 0: not steered). */
+  steerMin?: number;
+  steerMax?: number;
+  /** The hub load in newtons that breaks the unit (default: never). */
+  breakLoad?: number;
 }
 
 export interface HingeLimits {
@@ -154,12 +180,16 @@ export interface SliderSpec {
 
 /** A hinge or slider of the craft, in craft node numbers: parent side `a0, a1, refA`, child side `b0, b1, refB`. */
 export interface CraftJoint {
-  /** Absent for a hinge (14.0); `slider` for a slider (14.2), whose limits are metres. */
-  kind?: 'slider';
-  /** A slider's spring (absent for a hinge or a slider with no spring). */
+  /** Absent for a hinge (14.0); `slider` for a slider (14.2), whose limits are metres; `unit` for a wheel unit (14.9), whose `min` and `max` are travel in metres. */
+  kind?: 'slider' | 'unit';
+  /** A slider's or unit's spring (absent for a hinge or a slider with no spring). */
   stiffness?: number;
   damping?: number;
   rest?: number;
+  /** A unit's steering limits in radians and break load in newtons. */
+  steerMin?: number;
+  steerMax?: number;
+  breakLoad?: number;
   /** Tree entries of the two parts. */
   parent: number;
   child: number;
@@ -557,7 +587,63 @@ export function assemble(assembly: Assembly): Craft {
     const parent = placedBy.get(join.parent)!;
     const text = `${join.child} ${join.childPort} on ${join.parent} ${join.parentPort}`;
 
-    if (join.hinge !== undefined && join.slider !== undefined) throw new AssemblyError('bad-limit', `a join is a hinge or a slider, not both; ${text}`);
+    if ([join.hinge, join.slider, join.unit].filter((x) => x !== undefined).length > 1) throw new AssemblyError('bad-limit', `a join is a hinge or a slider, not both (a unit is neither); ${text}`);
+    if (join.unit !== undefined) {
+      // A wheel unit (14.9): the child's hub axle on the parent's strut line, its axle square to the line.
+      const u = join.unit;
+      const cAxle = (child.axles ?? []).find((x) => x.id === join.childPort);
+      const pAxle = (parent.part.axles ?? []).find((x) => x.id === join.parentPort);
+      if (cAxle === undefined) throw new AssemblyError('unknown-port', `${join.child} has no axle ${join.childPort} to hang on; ${text}`);
+      if (pAxle === undefined) throw new AssemblyError('unknown-port', `${join.parent} has no strut ${join.parentPort} to hang on; ${text}`);
+      const min = u.min ?? -Infinity;
+      const max = u.max ?? Infinity;
+      if (!(min <= 0 && 0 <= max) || Number.isNaN(min) || Number.isNaN(max)) {
+        throw new AssemblyError('bad-limit', `a unit's travel limits must satisfy min <= 0 <= max, not [${min}, ${max}]; ${text}`);
+      }
+      for (const [key, v] of [['stiffness', u.stiffness], ['damping', u.damping]] as const) {
+        if (v !== undefined && !(v >= 0 && Number.isFinite(v))) throw new AssemblyError('bad-limit', `a unit's ${key} must be 0 or more, not ${v}; ${text}`);
+      }
+      if (u.rest !== undefined && !Number.isFinite(u.rest)) throw new AssemblyError('bad-limit', `a unit's rest must be finite, not ${u.rest}; ${text}`);
+      const sMin = u.steerMin ?? 0;
+      const sMax = u.steerMax ?? 0;
+      if (!(-Math.PI <= sMin && sMin <= 0 && 0 <= sMax && sMax <= Math.PI)) throw new AssemblyError('bad-limit', `a unit's steering limits must satisfy -pi <= min <= 0 <= max <= pi, not [${sMin}, ${sMax}]; ${text}`);
+      if (u.breakLoad !== undefined && !(u.breakLoad > 0)) throw new AssemblyError('bad-limit', `a unit's break load must be above 0, not ${u.breakLoad}; ${text}`);
+      claim(join.parent, parent.part, join.parentPort, text);
+      claim(join.child, child, join.childPort, text);
+      const ca = pos(child.nodes[cAxle.a]!);
+      const cb = pos(child.nodes[cAxle.b]!);
+      const mid = scale(add(ca, cb), 0.5);
+      const e1 = unit(sub(cb, ca), `${join.child} ${join.childPort}'s axle`, 'axle-shape');
+      const e2 = unit(removeAlong(sub(pos(child.nodes[cAxle.ref]!), ca), e1), `${join.child} ${join.childPort}'s reference`, 'axle-shape');
+      const pa = parent.at[pAxle.a]!;
+      const line = unit(sub(parent.at[pAxle.b]!, pa), `${join.parent} ${join.parentPort}'s line`, 'axle-shape');
+      const out = unit(removeAlong(sub(parent.at[pAxle.ref]!, pa), line), `${join.parent} ${join.parentPort}'s reference`, 'axle-shape');
+      // The wheel's axle goes outboard, its rim reference up the line, its hub on the line's first node.
+      const unitMove = frameMove([e1, e2, cross(e1, e2)], mid, [out, line, cross(out, line)], pa);
+      const at = child.nodes.map((n) => unitMove.point(pos(n)));
+      addPart(join.child, child, at, unitMove, parent, new Map(), join, null);
+      const mine = tree[tree.length - 1]!.nodeOf;
+      joints.push({
+        kind: 'unit',
+        parent: parent.entry,
+        child: tree.length - 1,
+        a0: parent.nodeOf[pAxle.a]!,
+        a1: parent.nodeOf[pAxle.b]!,
+        refA: parent.nodeOf[pAxle.ref]!,
+        b0: mine[cAxle.a]!,
+        b1: mine[cAxle.b]!,
+        refB: mine[cAxle.ref]!,
+        min,
+        max,
+        stiffness: u.stiffness ?? 0,
+        damping: u.damping ?? 0,
+        rest: u.rest ?? 0,
+        steerMin: sMin,
+        steerMax: sMax,
+        ...(u.breakLoad === undefined ? {} : { breakLoad: u.breakLoad }),
+      });
+      continue;
+    }
     if (join.hinge !== undefined || join.slider !== undefined) {
       // A hinge (14.0) or a slider (14.2): axle on axle, nothing merged. The child's frame (its axle, then its reference
       // node off the axle) goes onto the parent's, the parent's reference turned by the clock.
@@ -766,7 +852,7 @@ export function assemble(assembly: Assembly): Craft {
     // node-mass ratio is a rule for each welded group, not for the craft (14.0). With no hinge the
     // craft is one group and the number is the craft's, as before.
     const group: number[] = [];
-    for (const [i, t] of tree.entries()) group.push(t.parent === null || t.join?.hinge !== undefined || t.join?.slider !== undefined ? i : group[t.parent]!);
+    for (const [i, t] of tree.entries()) group.push(t.parent === null || t.join?.hinge !== undefined || t.join?.slider !== undefined || t.join?.unit !== undefined ? i : group[t.parent]!);
     let worst = 0;
     for (const g of new Set(group)) {
       const members = new Set<number>();
@@ -1052,6 +1138,11 @@ export function compileCraft(batch: CommandBatch, craft: Craft, options: Compile
     // In join order, so the core numbers hinges and sliders as `Craft.joints` does. The craft's
     // nodes are the world's first, and so are its joints: joint `k` is core joint `k`.
     for (const [k, j] of joints.entries()) {
+      if (j.kind === 'unit') {
+        batch.addWheelUnit(j.a0, j.a1, j.refA, j.b0, j.b1, j.refB, j.min, j.max);
+        batch.setUnit(k, j.stiffness ?? 0, j.damping ?? 0, j.rest ?? 0, j.breakLoad ?? Infinity, j.steerMin ?? 0, j.steerMax ?? 0);
+        continue;
+      }
       if (j.kind !== 'slider') {
         batch.addJoint(j.a0, j.a1, j.refA, j.b0, j.b1, j.refB, j.min, j.max);
         continue;

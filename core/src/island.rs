@@ -247,6 +247,7 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
     let joint_on = |j: usize| {
         let ns = world.joint_nodes[j];
         world.joint_nodes_live(j)
+            && !world.joint_dead[j]
             && ns.iter().any(|&i| movable(i as usize))
             && !ns.iter().all(|&i| inside(ns[0] as usize, i as usize))
     };

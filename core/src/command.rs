@@ -222,6 +222,26 @@ pub const CMD_SET_SLIDER_SPRING: u32 = 41;
 /// `f[3]` and `f[4]` = grip along and across the rolling direction, each in `[0, 1]`. Rejected,
 /// and nothing changed, as `World::add_wheel` says. Result: the wheel index.
 pub const CMD_ADD_WHEEL: u32 = 42;
+/// Adds a wheel unit (ABI 30, plan 014, phase 14.9; see [`crate::joint`]), encoded as
+/// [`CMD_ADD_SLIDER`]: `a` = a0, `b` = b0 (the wheel's first hub node), `f[0]` = a1, `f[1]` = b1
+/// (the wheel's second hub node), `f[2]` = A's steering reference node, `f[3]` = the wheel's spin
+/// reference node (off the axle), `f[4]` and `f[5]` = the suspension travel limits in metres from
+/// the current pose (`min ≤ 0 ≤ max`, infinite for none). The wheel hangs on A's line `a0 → a1`
+/// by its hub (the hubs' midpoint lies on the line, the axle square to it). Rejected, and nothing
+/// changed, as `World::add_wheel_unit` says. Result: the joint index.
+pub const CMD_ADD_WHEEL_UNIT: u32 = 43;
+/// Sets a wheel unit's suspension and steering stops (ABI 30): `a` = joint, `f[0]` = spring rate
+/// N/m, `f[1]` = damper N·s/m, `f[2]` = spring rest position in metres from the build pose,
+/// `f[3]` = the hub load that breaks the unit in newtons (above zero, infinite for never),
+/// `f[4]` and `f[5]` = steering limits in radians from the build pose (`-π ≤ min ≤ 0 ≤ max ≤ π`).
+/// Rejected, and nothing changed, for an unknown joint, one that is not a wheel unit, or a bad
+/// number. Result: 1.
+pub const CMD_SET_UNIT: u32 = 44;
+/// Sets a wheel unit's spin drive (ABI 30): `a` = joint, `f[0]` = target speed in rad/s about the
+/// axle `b0 → b1`, `f[1]` = torque cap in newton-metres (zero: the wheel spins free; a target of
+/// zero with a cap is a brake). Steering uses [`CMD_SET_JOINT_TARGET`]. Rejected for an unknown
+/// joint, a joint that is not a wheel unit, a negative cap, or a non-finite number. Result: 1.
+pub const CMD_SET_UNIT_SPIN: u32 = 45;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -428,6 +448,35 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
         CMD_ADD_WHEEL => w
             .add_wheel(c.a, c.b, c.f[0], c.f[1], c.f[2], c.f[3], c.f[4])
             .unwrap_or(REJECTED),
+        CMD_ADD_WHEEL_UNIT => {
+            let whole = |x: Real| x >= 0.0 && x < 4_294_967_296.0 && x == (x as u32) as Real;
+            if !(whole(c.f[0]) && whole(c.f[1]) && whole(c.f[2]) && whole(c.f[3])) {
+                return REJECTED;
+            }
+            let nodes = [
+                c.a,
+                c.f[0] as u32,
+                c.f[2] as u32,
+                c.b,
+                c.f[1] as u32,
+                c.f[3] as u32,
+            ];
+            w.add_wheel_unit(nodes, c.f[4], c.f[5]).unwrap_or(REJECTED)
+        }
+        CMD_SET_UNIT => {
+            if w.set_unit(c.a, c.f[0], c.f[1], c.f[2], c.f[3], c.f[4], c.f[5]) {
+                1
+            } else {
+                REJECTED
+            }
+        }
+        CMD_SET_UNIT_SPIN => {
+            if w.set_unit_spin(c.a, c.f[0], c.f[1]) {
+                1
+            } else {
+                REJECTED
+            }
+        }
         CMD_SET_SLIDER_SPRING => {
             if w.set_slider_spring(c.a, c.f[0], c.f[1], c.f[2]) {
                 1
