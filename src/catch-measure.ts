@@ -9,7 +9,7 @@ import { catchScene, type CatchScene } from './catch-scenes.ts';
 import { runScene } from './collision-scenes.ts';
 import { Core, EVENT_BREAK, EVENT_JOINT_BROKEN, EVENT_YIELD } from './core.ts';
 
-export type Part = 'tower' | 'armL' | 'armR' | 'booster';
+export type Part = 'tower' | 'armL' | 'armR' | 'booster' | 'rammer';
 
 export interface Measure {
   yields: number;
@@ -30,6 +30,11 @@ export interface Measure {
   towerDrift: number;
   baseDrift: number;
   angles: number[];
+  /** Tower head (nodes above 30 m at set-up): mean x and mean y change from the set-up to the end (m); a fall shows as a large drop. */
+  headShift: number;
+  headDrop: number;
+  /** Rammer runs only: the step it first lost 10% of its top speed, its top and its 0.5 s later speed toward -x (m/s), and its extent along x, y, z at the end (m). */
+  ram: { impactStep: number; speedBefore: number; speedAfter: number; lengthZ: number; lengthY: number; lengthX: number } | null;
   contactStep: number;
   hash: bigint;
   ms: number;
@@ -38,7 +43,10 @@ export interface Measure {
 /** The part a node of the scene belongs to (tower nodes, then the left arm, the right arm, the booster). */
 export function partOf(cs: CatchScene, node: number): Part {
   const tower = cs.scene.spans[0]!;
-  if (node >= cs.scene.spans[1]!.node0) return 'booster';
+  const rammer = cs.scene.spans.find((x) => x.name === 'rammer');
+  if (rammer && node >= rammer.node0) return 'rammer';
+  const b = cs.scene.spans.find((x) => x.name === 'booster');
+  if (b && node >= b.node0) return 'booster';
   const local = node - tower.node0;
   for (const id of ['armL', 'armR'] as const) {
     const e = cs.tower.tree.find((t) => t.id === id)!;
@@ -50,7 +58,11 @@ export function partOf(cs: CatchScene, node: number): Part {
 export function measureCatch(core: Core, cs: CatchScene): Measure {
   const steps = cs.scene.steps;
   const tower = cs.scene.spans[0]!;
-  const booster = cs.scene.spans[1]!;
+  const booster = cs.scene.spans.find((x) => x.name === 'booster') ?? { node0: 0, nodes: 0 };
+  const rammer = cs.scene.spans.find((x) => x.name === 'rammer');
+  const head: number[] = [];
+  const vx: number[] = [];
+  let prevX = 0;
   const ends = cs.scene.ends;
   const part = new Map<number, Part>();
   const partOfNode = (n: number): Part => {
@@ -59,9 +71,9 @@ export function measureCatch(core: Core, cs: CatchScene): Measure {
     return p;
   };
   const m: Measure = {
-    yields: 0, breaks: 0, by: { tower: { yields: 0, breaks: 0 }, armL: { yields: 0, breaks: 0 }, armR: { yields: 0, breaks: 0 }, booster: { yields: 0, breaks: 0 } }, jointBroken: 0, first: null,
-    maxStrain: { tower: 0, armL: 0, armR: 0, booster: 0 },
-    boosterY: 0, boosterSpeed: 0, boosterWidth: 0, boosterHeight: 0, towerDrift: 0, baseDrift: 0, angles: [], contactStep: -1, hash: 0n, ms: 0,
+    yields: 0, breaks: 0, by: { tower: { yields: 0, breaks: 0 }, armL: { yields: 0, breaks: 0 }, armR: { yields: 0, breaks: 0 }, booster: { yields: 0, breaks: 0 }, rammer: { yields: 0, breaks: 0 } }, jointBroken: 0, first: null,
+    maxStrain: { tower: 0, armL: 0, armR: 0, booster: 0, rammer: 0 },
+    boosterY: 0, boosterSpeed: 0, boosterWidth: 0, boosterHeight: 0, towerDrift: 0, baseDrift: 0, angles: [], headShift: 0, headDrop: 0, ram: null, contactStep: -1, hash: 0n, ms: 0,
   };
   let start: Float64Array | undefined;
   let rest: Float64Array | undefined;
@@ -94,6 +106,14 @@ export function measureCatch(core: Core, cs: CatchScene): Measure {
         if (strain <= 0.1) m.maxStrain[k] = Math.max(m.maxStrain[k], strain);
       }
     }
+    if (start !== undefined && step === 0) for (let i = 0; i < tower.nodes; i++) if (start[3 * (tower.node0 + i) + 1]! > 30 && partOfNode(tower.node0 + i) === 'tower') head.push(tower.node0 + i);
+    if (rammer) {
+      let sx = 0;
+      for (let i = 0; i < rammer.nodes; i++) sx += p[3 * (rammer.node0 + i)]!;
+      sx /= rammer.nodes;
+      vx.push(step === 0 ? 0 : (sx - prevX) * 60);
+      prevX = sx;
+    }
     for (let i = 0; i < tower.nodes; i++) {
       const n = tower.node0 + i;
       const d = Math.hypot(p[3 * n]! - start[3 * n]!, p[3 * n + 1]! - start[3 * n + 1]!, p[3 * n + 2]! - start[3 * n + 2]!);
@@ -102,6 +122,30 @@ export function measureCatch(core: Core, cs: CatchScene): Measure {
     }
     if (step === steps - 61) before = Float64Array.from(p);
     if (step === steps - 1) {
+      if (head.length > 0) {
+        for (const n of head) {
+          m.headShift += (p[3 * n]! - start[3 * n]!) / head.length;
+          m.headDrop += (start[3 * n + 1]! - p[3 * n + 1]!) / head.length;
+        }
+      }
+      if (rammer) {
+        const fastest = Math.min(...vx);
+        const speed = -fastest;
+        const top = vx.indexOf(fastest);
+        let peak = -1;
+        for (let k = top; k < vx.length; k++) if (vx[k]! > 0.9 * fastest) { peak = k; break; }
+        const ext = (d: number): number => {
+          let lo = Infinity;
+          let hi = -Infinity;
+          for (let i = 0; i < rammer.nodes; i++) {
+            const v = p[3 * (rammer.node0 + i) + d]!;
+            lo = Math.min(lo, v);
+            hi = Math.max(hi, v);
+          }
+          return hi - lo;
+        };
+        m.ram = { impactStep: peak, speedBefore: speed, speedAfter: peak < 0 ? speed : -vx[Math.min(vx.length - 1, peak + 30)]!, lengthX: ext(0), lengthY: ext(1), lengthZ: ext(2) };
+      }
       let sum = 0;
       const xs: number[] = [];
       const ys: number[] = [];
@@ -112,9 +156,11 @@ export function measureCatch(core: Core, cs: CatchScene): Measure {
         ys.push(p[3 * n + 1]!);
         if (before) m.boosterSpeed = Math.max(m.boosterSpeed, Math.hypot(p[3 * n]! - before[3 * n]!, p[3 * n + 1]! - before[3 * n + 1]!, p[3 * n + 2]! - before[3 * n + 2]!));
       }
-      m.boosterY = sum / booster.nodes;
-      m.boosterWidth = Math.max(...xs) - Math.min(...xs);
-      m.boosterHeight = Math.max(...ys) - Math.min(...ys);
+      m.boosterY = booster.nodes > 0 ? sum / booster.nodes : 0;
+      if (booster.nodes > 0) {
+        m.boosterWidth = Math.max(...xs) - Math.min(...xs);
+        m.boosterHeight = Math.max(...ys) - Math.min(...ys);
+      }
       m.angles = Array.from(w.joints().angle).slice(0, 2);
     }
   });
