@@ -834,46 +834,113 @@ Next: Run the two damage fixtures and intact-mount control against the existing 
 
 ## Round 2
 
+### carbon (answer pasted by the developer, condensed here) — 2026-12-01
+
+Carbon is not one of the approved `ae consensus` models. The developer ran it outside the tool on the same brief, with a summary of the other five answers appended, and pasted the answer back. What follows is a condensed record of it, not the verbatim text.
+
+**Recommendation.** Lazy self-collision for active parts only, reusing the existing grid and narrow phase inside the owning vessel's island. Carbon proposes three corrections to the earlier consensus:
+
+1. **Do not make parts top-level pseudo-vessels.** Keep one box per vessel, plus a per-vessel `active_self_parts` list. Only active parts are tested, first against the same vessel's part capsules, and only parts that pass that test put features into the grid. Promoting all parts would mean about 200 boxes and about 19,900 box checks on the benchmark, with intact neighbours overlapping all the time.
+2. **Replace the yes/no rest exclusion with two rules.**
+   - A live 1-hop exclusion: drop a pair if the two features share a node or are joined by an intact beam, seam or joint. Where a seam beam snaps, the exclusion clears only at that spot.
+   - A rest-penetration margin `m_0`, stored per feature pair at spawn (and at sampled hinge and slider poses). Contacts push only on the excess, `max(0, p - m_0)`, and `m_0` drops to zero once the pair separates.
+
+   Carbon's reasoning: lifting a yes/no exclusion when one of six seam beams breaks makes the five intact beams fight the contacts. Keeping the exclusion until the pair separates misses a mount that is crushed deeper without ever separating. The margin covers both cases.
+3. **Hinge limits for a part's own socket stop; self-collision for sweeps across parts.** Keep a 1-substep `prev_pos` record of which side of a hull triangle a node was on, so a thin skin cannot flip the push direction at 30 Hz.
+
+**Other points.**
+- Surface node against triangle alone misses a leg strut whose beam crosses a hull edge while neither end node touches a face. Include the existing beam-against-beam features.
+- Possible cause of the leg bug: the last link snaps after the leg has already swung inside the skin, or the vessel split runs at a step boundary. Check when the split happens.
+- Activate a part on a seam break, or on a fold of more than about 10 degrees, not on minor yield. Deactivate it when its segment sleeps or splits off, never on a timer.
+
+**Cost (estimates).** Intact craft cost under 0.01 ms per step. Typical damage (three of 16 craft crashing) costs about 0.10 to 0.30 ms. A 16-ship break-up costs about 0.5 to 1.2 ms. Always-on self-collision with no cheats would cost 3 to 8 ms.
+
+**Tests.**
+- Partial seam break with spawn overlap: kinetic energy stays near zero.
+- Compression through a broken mount without separation.
+- Broken wing at 30 Hz and at 240 Hz stays outside the hull.
+- Hinge held at its stops for 1,000 steps: the segment sleeps and the hash is equal on 1, 2 and 8 threads.
+- Broken leg sliding down a tessellated wall without snagging on triangle edges.
+
+**Strongest alternative.** Capsule-against-capsule contacts per part, for self-collision only. This is about 5 to 10× cheaper, but it fails on hollow or concave parts.
+
+**Confidence.** 85% in the architecture. 65% that curved hulls will not need triangle-edge smoothing.
+
+**Falsifying spike.** A fuselage, wing and leg craft with `{wing, leg}` forced active, run at 30 Hz and at 240 Hz. Any one of these fails the design:
+- intact root beams break from contact fighting;
+- the craft costs more than 0.5 ms per step while crashing;
+- the wing flips inside the hull or snags.
+
 <!-- tri:consensus-round round="2" -->
 <!-- /tri:consensus-round -->
 
 ## Outcome
 
-Six models answered: hydrogen, luna, haiku and deepseek-flash (simple panel), and Opus 5.5 and Astra (named run, high effort). A model called "carbon" was requested but is not one of the six approved models, so it did not run.
+Seven models answered:
+- **Simple panel:** hydrogen, luna, haiku and deepseek-flash.
+- **Named run, high effort:** Opus 5.5 and Astra.
+- **Carbon:** run by the developer outside `ae consensus` and pasted back. It saw a summary of the other five answers, so its answer is not independent.
 
-### Common ground (all six)
+### Common ground (all seven)
 
-- Do not ship always-on self-collision. It costs roughly 7 to 20% of the step budget on the 16-craft benchmark (Opus estimate, unmeasured) and fights seams.
-- Gate it lazily: only a part that has broken, yielded past a threshold, or is a moving mechanism collides with the rest of its own craft. Intact craft pay about nothing.
-- Do not exclude whole tree-adjacent parts. Leg and mount, wing and fuselage are exactly the pairs that failed.
-- Exclude per feature: surface features that overlap at rest (seams, mounts, hinge sockets) and features sharing nodes or one hop. Lift the exclusion when the mount breaks.
-- Reuse the different-vessel pipeline (grid, surface node against skin triangle, push-only contacts with friction) for finding pairs, but keep solver ownership with the real vessel. Self-contacts stay in the vessel's island; wake any sleeping segment they touch.
-- Determinism: apply activation at substep boundaries, sort contacts by stable part and feature ids, merge worker buffers into one canonical order.
-- Last N steps after a break is wrong (a dangling leg needs collision for minutes). Named hazard pairs are too brittle for player-built craft. Per-part convex hulls and global swept collision are not first-slice material.
+- **No always-on self-collision.** It costs roughly 7 to 20% of the step budget on the 16-craft benchmark (estimated, not measured) and fights seams.
+- **Lazy gating.** Only a part that has broken, folded or yielded past a threshold, or is a moving mechanism, collides with the rest of its own craft. Intact craft pay about nothing.
+- **No whole-part exclusion between neighbouring parts.** Leg and mount, wing and fuselage are exactly the pairs that failed.
+- **Exclusion per feature:** features sharing nodes or joined by one intact hop, plus handling for overlap at rest at seams, mounts and hinge sockets.
+- **Reuse the existing pipeline.** Use the grid and narrow phase keyed by `(vessel, part)`, with push-only contacts and friction. Keep solver ownership with the real vessel; self-contacts stay in its island, and any sleeping segment they touch wakes.
+- **Determinism.** Apply activation at substep boundaries, sort contacts by stable part and feature ids, and merge worker buffers into one canonical order.
+- **Rejected:** a window of the last N steps after a break, named hazard pairs, per-part convex hulls as the narrow phase, and global swept collision.
 
 ### Meaningful disagreements
 
-- Activation rule: Opus and Astra latch a part "loose" on break or yield and keep it. Hydrogen splits pseudo-vessels at the compromised seam. Haiku and luna arm a pair on separation or event. Deployable gear: Opus says use hinge limits instead of collision; Astra says always-on pairs for named mechanisms.
-- Rest exclusion: Astra warns that a permanent "close at spawn" rule can hide a failed mount that never separates, so exclusions must be tied to an attachment and retired on break. Opus accepts the stale-data risk in slice 1.
-- Thin skins and tunnelling at 30 Hz: Opus rates wrong-side push-out as the biggest correctness risk; others defer swept tests to a later slice.
+- **Overlap at rest.** Opus keeps a table of what touches at rest; Astra ties exclusions to an attachment and retires them on break. Carbon argues both forms of yes/no exclusion fail: lifting it fights the surviving seam beams, and keeping it hides a mount crushed deeper without separating. Its fix is a rest-penetration margin `m_0`, pushing only on penetration beyond the rest overlap. This settles the earlier disagreement and is adopted in the recommendation below.
+- **Deactivation.** Carbon deactivates a part when its segment sleeps. Astra says sleeping may pause the work but must not erase the part's eligibility, because a wing can rest and fall in later. Prefer Astra's version: pause while asleep, keep the flag.
+- **Deployable gear.** Opus says use hinge limits. Astra wants collision for named mechanisms. Carbon says use hinge limits for a part's own socket stop and self-collision for sweeps across parts.
+- **Thin skins at 30 Hz.** Opus and Carbon rate a push in the wrong direction through a thin skin as the top correctness risk. Carbon puts a cheap `prev_pos` side record in slice 1; the others defer swept tests.
+- **Pseudo-vessels.** Carbon warns against promoting every part to a top-level box: keep vessel boxes and add an intra-vessel stage for active parts only. Nobody objected, but most answers described this less precisely.
 
 ### Evidence
 
-None measured. All cost numbers are estimates. Astra and Opus both say a spike is needed before any millisecond promise. Nobody has checked that the existing contact path tolerates same-vessel pairs (islands, sleeping, contact caches).
+Nothing has been measured; all cost numbers are estimates. Nobody has checked these points in the code:
+- whether the contact path tolerates same-vessel pairs (islands, sleeping, contact caches);
+- whether the existing narrow phase includes beam-against-beam features;
+- when a vessel split runs relative to substeps.
+
+Carbon notes that the leg bug may come partly from split timing.
 
 ### Open questions
 
-- Does the contact pipeline assume pairs come from different vessels (islands, caches)? Needs a code read.
-- Is the yield/break signal per part available, and what threshold marks "wing root yielded"?
-- Do deployable legs and gear need collision, or are hinge limits enough?
+- Does the contact pipeline assume that a pair always comes from different vessels?
+- Is a per-part break or fold signal available, and what threshold marks a yielded wing root?
+- Does a vessel split happen mid-step or at the step boundary?
 
 ### Recommendation (not a decision)
 
-Smallest first slice, agreed by Opus, Astra, haiku and luna: per-feature rest-pose exclusion tagged to the attachment, a loose flag set by break or yield and kept, the existing grid and narrow phase keyed by part, contacts solved inside the vessel's island, an ignore-until-separated list at activation. Test with a leg held by one beam, a wing with a broken root spar, an all-parts-loose idle test, the 16-craft benchmark with and without breaks, and equal hashes on 1, 2 and 8 threads and WASM. Spike target: under 1% extra on intact craft, under 10% with one loose part per craft.
+First slice:
+- tag surface features with `(vessel, part)`;
+- keep a per-vessel list of active parts, set on a beam or seam break and kept while the part exists (paused while asleep);
+- test active part boxes against same-vessel part boxes, then run the existing grid and narrow phase;
+- exclude pairs that share a node or are joined by one intact hop;
+- store a rest-penetration margin `m_0` per feature pair at spawn, and zero it on separation;
+- add a 1-substep `prev_pos` side record on hull triangles;
+- solve the contacts inside the vessel's island.
+
+Test cases:
+- a leg held by one beam;
+- a wing with a broken root spar, at 30 Hz and at 240 Hz;
+- a partial seam break with overlap at spawn;
+- a compression through a broken mount;
+- an all-parts-active idle test;
+- the 16-craft benchmark with and without breaks;
+- equal hashes on 1, 2 and 8 threads and in WebAssembly.
+
+Spike targets: under 1% extra time on intact craft, and under 10% with one active part per craft.
 
 Developer decision: pending.
 
 ## Panel execution
+
+- carbon: pasted by the developer (outside the tool)
 
 - agy:gemini-4-hydrogen: recorded
 - codex:gpt-6-luna: recorded
