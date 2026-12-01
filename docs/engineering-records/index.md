@@ -23,4 +23,5 @@ description: Append-only decisions, findings, and verification evidence.
 | [Installable package](/docs/engineering-records/012_installable_package.md) | [/docs/plans/012_installable_package.md] | Findings and decisions for making ribcage installable by a consuming game. |
 | [Damping and stability](/docs/engineering-records/013_damping_and_stability.md) | [/docs/plans/013_damping_and_stability.md] | Findings and decisions for the long-ringing wing and growing tower wobble work. |
 | [Mechanisms, wheels and legs](/docs/engineering-records/014_mechanisms_wheels_and_legs.md) | [/docs/plans/014_mechanisms_wheels_and_legs.md] | Findings and decisions for joints in the craft file, the sliding joint, the wheel contact, wing thickness and deployable parts. |
+| [Scale, far scenes and teleport](/docs/engineering-records/015_scale_far_scenes_and_teleport.md) | [/docs/plans/015_scale_far_scenes_and_teleport.md] | Measurements and decisions for scaling, far-from-origin floating point, the floating origin and whole-vessel teleport. |
 <!-- ae-managed:end -->
