@@ -20,6 +20,7 @@ import type { Scenario } from './craft-page.ts';
 import { flatTerrain } from './terrain.ts';
 import { lockJoint, sendAction } from './parts/actions.ts';
 import { loadCraft, saveCraft, type CraftFile } from './parts/craft-file.ts';
+import { DT } from './plane-flight.ts';
 import { append, compiled, contactBytes, counts, finish, rockBytes, type Scene, type Span } from './collision-scenes.ts';
 import type { Craft } from './parts/assemble.ts';
 
@@ -151,7 +152,7 @@ export function closeAngle(s: CatchSpec): number {
 }
 
 /** The tower craft file: the tower, its two arms, the `open` and `close` actions. */
-export function towerFile(s: CatchSpec): string {
+export function towerFile(s: CatchSpec, skin = false): string {
   const mid = s.railTop - s.hingeSpan / 2;
   const angle = closeAngle(s);
   const hinge = { min: Math.round((angle - 0.1) * 1e6) / 1e6, max: 0.02 };
@@ -159,7 +160,7 @@ export function towerFile(s: CatchSpec): string {
     root: 'tower',
     place: { x: 0, y: 0, z: 0, yaw: 0 },
     parts: [
-      { id: 'tower', type: 'catchtower', params: { height: mid, width: s.towerWidth, armGap: s.armGap, hingeSpan: s.hingeSpan, headHalfWidth: s.armGap + s.armWidth + 0.1, bays: 8, material: 'steel', memberArea: s.towerArea, braceArea: s.towerBrace, mass: s.towerMass } },
+      { id: 'tower', type: 'catchtower', params: { height: mid, width: s.towerWidth, armGap: s.armGap, hingeSpan: s.hingeSpan, headHalfWidth: s.armGap + s.armWidth + 0.1, bays: 8, material: 'steel', memberArea: s.towerArea, braceArea: s.towerBrace, mass: s.towerMass, ...(skin ? { skin: 1 } : {}) } },
       { id: 'armL', type: 'catcharm', params: { length: s.armLength, width: s.armWidth, height: s.hingeSpan, trough: 0.2, bays: 3, railRadius: 0.2, material: 'steel', memberArea: s.armArea, webArea: s.armWeb, mass: s.armMass } },
       { id: 'armR', type: 'catcharm', params: { inverted: 1, length: s.armLength, width: s.armWidth, height: s.hingeSpan, trough: 0.2, bays: 3, railRadius: 0.2, material: 'steel', memberArea: s.armArea, webArea: s.armWeb, mass: s.armMass } },
     ],
@@ -203,6 +204,58 @@ export function boosterFile(s: CatchSpec, x = 0): string {
   return saveCraft(file);
 }
 
+/**
+ * A second booster flung sideways at the tower (all live beams, the same tank as the caught one,
+ * lying with its axis along z so it meets the tower broadside from the +x side). It hangs pinned
+ * until step `at`, then is released with `speed` m/s toward -x and, so that it arrives level at
+ * `height` (its axis' height, m), an upward speed of g * flight time. The only shortcut is that
+ * launch impulse; the flight and the impact are the core's own.
+ */
+export interface Ram {
+  at: number;
+  speed: number;
+  height: number;
+  /** No caught booster in the scene: the tower and the rammer alone (the spans are then tower, rammer). */
+  alone?: boolean;
+  /** Mass of the rammer's tank (kg); the spec's booster mass less its pins if omitted. */
+  mass?: number;
+  /** Clear distance from the tower face to the rammer's near wall at release (m); `min(12, 0.8 s * speed)` if omitted. */
+  gap?: number;
+}
+
+const GRAVITY = 9.81;
+
+/** The rammer's craft file at x, y, z (its axis along z); the tank is the caught booster's, with its pins left off. */
+export function rammerFile(s: CatchSpec, ram: Ram, x = 0, y = 0, z = 0): string {
+  const file: CraftFile = {
+    root: 'tank',
+    place: { x, y, z, yaw: 0, pitch: 1 },
+    parts: [{ id: 'tank', type: 'tank', params: { radius: s.boosterRadius, length: s.boosterLength, ringNodes: 8, rings: s.rings, material: 'aluminium', wallArea: s.wallArea, mass: ram.mass ?? s.boosterMass - 2 * s.pinMass, turn: 3 } }],
+    joins: [],
+  };
+  return saveCraft(file);
+}
+
+/** Where the rammer is placed and its launch: the file, the flight time and the launch velocity. */
+function rammerPlan(s: CatchSpec, ram: Ram, tower: Craft): { text: string; velocity: [number, number, number] } {
+  const gap = ram.gap ?? Math.min(12, 0.8 * ram.speed);
+  const flight = gap / ram.speed;
+  const near = tower.nodes.filter((n) => Math.abs(n.y - ram.height) < 5);
+  const face = Math.max(...near.map((n) => n.x + n.radius));
+  const zMid = (Math.max(...near.map((n) => n.z)) + Math.min(...near.map((n) => n.z))) / 2;
+  const probe = loadCraft(rammerFile(s, ram)).craft;
+  const lo = Math.min(...probe.nodes.map((n) => n.x - n.radius));
+  const y0 = Math.min(...probe.nodes.map((n) => n.y));
+  const y1 = Math.max(...probe.nodes.map((n) => n.y));
+  const z0 = Math.min(...probe.nodes.map((n) => n.z));
+  const z1 = Math.max(...probe.nodes.map((n) => n.z));
+  const rise = 0.5 * GRAVITY * flight * flight;
+  return {
+    text: rammerFile(s, ram, face + gap - lo, ram.height - rise - (y0 + y1) / 2, zMid - (z0 + z1) / 2),
+    velocity: [-ram.speed, GRAVITY * flight, 0],
+  };
+}
+
 /** A test shove: `force` (N, in total) spread over the tower column and head (not the arms) above `above` m, for `steps` steps from `at`. */
 export interface Hit {
   at: number;
@@ -236,16 +289,19 @@ export interface CatchScene {
   /** The step the close is sent and the step the lock is sent. */
   closeAt: number;
   lockAt: number;
+  rammer?: Craft;
+  rammerText?: string;
 }
 
 /**
  * The scene: rock, the tower with its base ring pinned, the booster at `x` sideways of the arms'
  * centre line. The close is sent at step `closeAt`, the joint locks at `lockAt`.
  */
-export function catchScene(s: CatchSpec, x = 0, steps = 600, over: Partial<Pick<CatchSpec, 'closeAt' | 'seatAt' | 'lockAt' | 'releaseAt'>> & { hit?: Hit } = {}): CatchScene {
+export function catchScene(s: CatchSpec, x = 0, steps = 600, over: Partial<Pick<CatchSpec, 'closeAt' | 'seatAt' | 'lockAt' | 'releaseAt'>> & { hit?: Hit; ram?: Ram } = {}): CatchScene {
   const { closeAt, seatAt, lockAt, releaseAt } = { ...s, ...over };
   const hit = over.hit;
-  const towerText = towerFile(s);
+  const ram = over.ram;
+  const towerText = towerFile(s, over.ram !== undefined);
   const boosterText = boosterFile(s, x);
   const tower = loadCraft(towerText).craft;
   const booster = loadCraft(boosterText).craft;
@@ -257,17 +313,35 @@ export function catchScene(s: CatchSpec, x = 0, steps = 600, over: Partial<Pick<
   const pins = new CommandBatch();
   for (const b of base) pins.setInvMass(b, 0);
   records.push(pins.bytes.slice());
-  spans.push(append(records, compiled(boosterText), n, 'booster'));
+  if (!over.ram?.alone) spans.push(append(records, compiled(boosterText), n, 'booster'));
+  const bs = spans.find((x) => x.name === 'booster');
   // With a `releaseAt`, the booster hangs pinned (infinite mass) until that step, then falls.
   const hold = new CommandBatch();
-  if (releaseAt > 0) for (let i = 0; i < spans[1]!.nodes; i++) hold.setInvMass(spans[1]!.node0 + i, 0);
-  if (releaseAt > 0) records.push(hold.bytes.slice());
+  if (bs && releaseAt > 0) for (let i = 0; i < bs.nodes; i++) hold.setInvMass(bs.node0 + i, 0);
+  if (bs && releaseAt > 0) records.push(hold.bytes.slice());
+  const plan = ram ? rammerPlan(s, ram, tower) : undefined;
+  const rammer = plan ? loadCraft(plan.text).craft : undefined;
+  if (plan) {
+    spans.push(append(records, compiled(plan.text), n, 'rammer'));
+    const pin = new CommandBatch();
+    const rs = spans[spans.length - 1]!;
+    for (let i = 0; i < rs.nodes; i++) pin.setInvMass(rs.node0 + i, 0);
+    records.push(pin.bytes.slice());
+  }
   let built: Scene | undefined;
   const armNodes = new Set(tower.tree.filter((e) => e.id === 'armL' || e.id === 'armR').flatMap((e) => Array.from(e.nodeOf)));
-  const pinTips = ['pinR', 'pinL'].flatMap((id) => [booster.tree.find((t) => t.id === id)!.nodeOf[4]! + spans[1]!.node0, booster.tree.find((t) => t.id === id)!.nodeOf[5]! + spans[1]!.node0]);
+  const pinTips = bs ? ['pinR', 'pinL'].flatMap((id) => [booster.tree.find((t) => t.id === id)!.nodeOf[4]! + bs.node0, booster.tree.find((t) => t.id === id)!.nodeOf[5]! + bs.node0]) : [];
   const script = (step: number): Uint8Array | undefined => {
     const b = new CommandBatch();
-    if (releaseAt > 0 && step === releaseAt) for (let i = 0; i < spans[1]!.nodes; i++) { const m = built!.mass[spans[1]!.node0 + i]!; b.setInvMass(spans[1]!.node0 + i, m > 0 ? 1 / m : 0); }
+    if (bs && releaseAt > 0 && step === releaseAt) for (let i = 0; i < bs.nodes; i++) { const m = built!.mass[bs.node0 + i]!; b.setInvMass(bs.node0 + i, m > 0 ? 1 / m : 0); }
+    if (ram && plan && step === ram.at) {
+      const r = spans.find((x) => x.name === 'rammer')!;
+      for (let i = 0; i < r.nodes; i++) {
+        const m = built!.mass[r.node0 + i]!;
+        b.setInvMass(r.node0 + i, 1 / m);
+        b.addForce(r.node0 + i, (m * plan.velocity[0]) / DT, (m * plan.velocity[1]) / DT, (m * plan.velocity[2]) / DT);
+      }
+    }
     if (hit && step >= hit.at && step < hit.at + hit.steps) {
       const head = nodesAbove(built!.setup, spans[0]!, hit.above).filter((n) => !armNodes.has(n - spans[0]!.node0));
       for (const n of head) b.addForce(n, hit.force[0] / head.length, hit.force[1] / head.length, hit.force[2] / head.length);
@@ -278,7 +352,7 @@ export function catchScene(s: CatchSpec, x = 0, steps = 600, over: Partial<Pick<
     return b.bytes.length === 0 ? undefined : b.bytes.slice();
   };
   built = finish(s.name, steps, records, spans, script);
-  return { scene: built, towerText, boosterText, tower, booster, pinTips, base, closeAt, lockAt };
+  return { scene: built, towerText, boosterText, tower, booster, pinTips, base, closeAt, lockAt, rammer, rammerText: plan?.text };
 }
 
 // ---- the craft page scene ---------------------------------------------------------------------
@@ -364,3 +438,10 @@ export function catchScenario(s: CatchSpec = STOCK): Scenario {
   };
   return { kind: 'catch', flight, script, steps: null, mech };
 }
+
+/** The ram scenes `scripts/catch-ram-recordings.mjs` writes to `test/fixtures/` and the tests replay. */
+export const CATCH_RAM_RECORDINGS: { file: string; spec: CatchSpec; steps: number; ram: Ram }[] = [
+  { file: 'catch-ram-bump.rcrd', spec: FULL, steps: 180, ram: { at: 30, speed: 5, height: 20, alone: true } },
+  { file: 'catch-ram-crush.rcrd', spec: STOCK, steps: 200, ram: { at: 30, speed: 60, height: 18, alone: true } },
+  { file: 'catch-ram-break.rcrd', spec: FULL, steps: 300, ram: { at: 30, speed: 30, height: 20, alone: true } },
+];

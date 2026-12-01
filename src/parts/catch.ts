@@ -40,6 +40,8 @@ export interface CatchTowerParams {
   braceArea?: number;
   mass: number;
   nodeRadius?: number;
+  /** 1 makes every node and member a skin one, so other craft hit the lattice (default 0: the tower does not collide with other craft). */
+  skin?: number;
 }
 
 /**
@@ -63,15 +65,16 @@ export function catchTower(p: CatchTowerParams): Part {
   const lo = p.height - p.hingeSpan / 2;
   const hi = p.height + p.hingeSpan / 2;
   if (!(lo > 0)) throw new Error('a catch tower head stands above the ground');
+  const skin = p.skin === 1;
   const part = emptyPart('catchtower');
   part.segments.push({ neverLive: false });
   const node = (x: number, y: number, z: number): number => {
-    part.nodes.push({ x, y, z, mass: 0, radius, segment: 0, surface: false });
+    part.nodes.push({ x, y, z, mass: 0, radius, segment: 0, surface: skin });
     return part.nodes.length - 1;
   };
   const braceArea = p.braceArea ?? p.memberArea;
   const beam = (a: number, b: number, chord = false): void => {
-    part.beams.push({ a, b, material: p.material, area: chord ? p.memberArea : braceArea, zeta: ZETA_STRUCTURE, ring: false, surface: false });
+    part.beams.push({ a, b, material: p.material, area: chord ? p.memberArea : braceArea, zeta: ZETA_STRUCTURE, ring: false, surface: skin });
   };
   const h = p.width / 2;
   const corners: [number, number][] = [[h, 0], [-h, 0], [-h, -p.width], [h, -p.width]];

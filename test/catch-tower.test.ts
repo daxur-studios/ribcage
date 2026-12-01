@@ -4,7 +4,9 @@
  * torque, the booster is a thin-walled tank. A 1.5 t booster and a 200 t one are dropped onto the
  * open arms, which close under them and lock. The tests hold what survives (nothing yields, the
  * tower stands) and what must not (an overloaded drop crushes the tank, a shove buckles the tower,
- * an overweight booster yields the arms). The final hashes are pinned.
+ * an overweight booster yields the arms), and a second live booster flung at the tower (14.8, the
+ * ram: a slow bump holds, a fast hit breaks tower members or crushes the rammer, and a booster
+ * already on the arms survives or not by size). The final hashes are pinned.
  * Value: the demo scene is a regression test with measured numbers, and "stands" and "holds" are
  * results of the solver, not of rigid parts.
  */
@@ -12,9 +14,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { catchScene, closeAngle, FULL, STOCK, type CatchSpec, type Hit } from '../src/catch-scenes.ts';
+import { catchScene, closeAngle, FULL, STOCK, type CatchSpec, type Hit, type Ram, CATCH_RAM_RECORDINGS } from '../src/catch-scenes.ts';
 import { measureCatch, type Measure } from '../src/catch-measure.ts';
 import { Core } from '../src/core.ts';
+import { runScene } from '../src/collision-scenes.ts';
+import { encodeRecording } from '../src/recording.ts';
 
 const core = await Core.load(new Uint8Array(readFileSync(new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url))));
 
@@ -91,4 +95,90 @@ test('a hard shove buckles the tower', () => {
   assert.ok(r.towerDrift > 5, `the tower bends over (moved ${r.towerDrift} m)`);
   assert.ok(r.baseDrift < 1e-9, 'the pinned base does not move');
   assert.equal(r.hash, 17011107137074115688n);
+});
+
+// ---- a second booster rams the tower (live beams on both sides, craft-against-craft contact) -------
+
+/** Rams `spec`'s tower with a booster of the same size flying at `speed` m/s toward -x, its axis at `height`. */
+function ram(spec: CatchSpec, steps: number, over: Ram): Measure {
+  return measureCatch(core, catchScene(spec, 0, steps, { ram: over }));
+}
+const alone = (speed: number, height: number): Ram => ({ at: 30, speed, height, alone: true });
+const caught = (speed: number, height: number): Ram => ({ at: 420, speed, height });
+
+test('ram: a 200 t booster at 5 m/s bounces off the full-scale tower and nothing yields', () => {
+  const r = ram(FULL, 180, alone(5, 20));
+  assert.equal(r.yields + r.breaks, 0, 'no member of either craft yields');
+  assert.ok(r.ram!.impactStep > 60 && r.ram!.impactStep < 100, `it arrives at step ${r.ram!.impactStep}`);
+  assert.ok(r.ram!.speedAfter < 0, `it rebounds (${-r.ram!.speedAfter} m/s back)`);
+  assert.ok(r.towerDrift > 0.2 && r.towerDrift < 1, `the tower flexes (${r.towerDrift} m) and stands (head down ${r.headDrop} m)`);
+  assert.ok(r.headDrop < 0.1 && r.baseDrift < 1e-9);
+  assert.equal(r.hash, 12745974645702053588n);
+});
+
+test('ram: a 1.5 t booster at 5 m/s bounces off the stock tower, both undamaged', () => {
+  const r = ram(STOCK, 180, alone(5, 18));
+  assert.equal(r.yields + r.breaks, 0);
+  assert.ok(r.ram!.speedAfter < 0 && r.towerDrift < 0.1);
+  assert.equal(r.hash, 7005738430810884951n);
+});
+
+test('ram: a 1.5 t booster at 60 m/s is crushed against the stock tower, which does not yield', () => {
+  const r = ram(STOCK, 200, alone(60, 18));
+  assert.equal(r.first?.part, 'rammer', 'the rammer gives first');
+  assert.ok(r.by.rammer.yields >= 30 && r.by.rammer.breaks >= 20, `the rammer's tank crushes (${r.by.rammer.yields} yields, ${r.by.rammer.breaks} breaks)`);
+  assert.equal(r.by.tower.yields + r.by.tower.breaks + r.by.armL.yields + r.by.armR.yields, 0, 'the 400 t steel tower takes it without a yield');
+  assert.ok(r.towerDrift < 0.15, `the tower stands (${r.towerDrift} m)`);
+  assert.equal(r.hash, 15995196279004365454n);
+});
+
+test('ram: a 200 t booster at 30 m/s breaks tower members and leans the head over', () => {
+  const r = ram(FULL, 300, alone(30, 20));
+  assert.equal(r.first?.part, 'tower', 'a tower member is the first to give');
+  assert.ok(r.by.tower.yields >= 20 && r.by.tower.breaks >= 2, `tower members yield and break (${r.by.tower.yields} yields, ${r.by.tower.breaks} breaks)`);
+  assert.equal(r.by.rammer.breaks, 0, 'the rammer tank does not break');
+  assert.ok(r.headDrop > 2 && r.headDrop < 10 && r.headShift < -2, `the head leans away (${r.headShift} m in x, ${r.headDrop} m down)`);
+  assert.ok(r.baseDrift < 1e-9);
+  assert.equal(r.hash, 12326068670744157937n);
+});
+
+test('ram: a 200 t booster at 60 m/s brings the full-scale tower down', () => {
+  const r = ram(FULL, 600, alone(60, 20));
+  assert.equal(r.first?.part, 'tower');
+  assert.ok(r.by.tower.breaks >= 10 && r.by.tower.yields >= 40, `the tower's members break (${r.by.tower.yields} yields, ${r.by.tower.breaks} breaks)`);
+  assert.ok(r.by.armL.yields + r.by.armR.yields > 0, 'the arms are dragged into it and yield');
+  assert.ok(r.headDrop > 15, `the head comes down (${r.headDrop} m)`);
+  assert.equal(r.hash, 9658570639671518042n);
+});
+
+test('ram: a 1.5 t booster at 30 m/s against the stock tower mid-height leaves the caught booster hanging', () => {
+  const r = ram(STOCK, 570, caught(30, 18));
+  assert.ok(r.by.rammer.yields >= 30 && r.by.rammer.breaks >= 5, `the rammer crushes (${r.by.rammer.yields} yields, ${r.by.rammer.breaks} breaks)`);
+  assert.equal(r.by.tower.yields + r.by.armL.yields + r.by.armR.yields + r.by.booster.yields, 0, 'tower, arms and caught booster are untouched');
+  assert.ok(r.boosterY > 30 && r.boosterHeight > 11.5 && r.boosterSpeed < 0.2, `the booster hangs on (y ${r.boosterY}, ${r.boosterHeight} m tall)`);
+  assert.equal(r.hash, 5802307694854635539n);
+});
+
+test('ram: the same hit at the head (booster height) shakes the caught booster but it holds', () => {
+  const r = ram(STOCK, 570, caught(30, 34));
+  assert.ok(r.by.rammer.yields >= 5, `the rammer yields (${r.by.rammer.yields} yields, ${r.by.rammer.breaks} breaks)`);
+  assert.equal(r.by.tower.yields + r.by.armL.yields + r.by.armR.yields, 0, 'tower and arms hold');
+  assert.ok(r.by.booster.yields <= 3 && r.boosterY > 30 && r.boosterHeight > 11.5, `the booster stays on the arms (${r.by.booster.yields} yields, y ${r.boosterY}, ${r.boosterHeight} m tall)`);
+  assert.equal(r.hash, 11022065579776189968n);
+});
+
+test('ram: a 200 t booster at 30 m/s into the full-scale tower with a 200 t booster on the arms drops it', () => {
+  const r = ram(FULL, 1020, caught(30, 20));
+  assert.ok(r.by.tower.yields >= 20, `the tower yields (${r.by.tower.yields})`);
+  assert.ok(r.by.armL.yields > 0 && r.by.armR.yields > 0, 'both arms yield');
+  assert.ok(r.boosterY < 10, `the caught booster ends on the ground (mean y ${r.boosterY})`);
+  assert.equal(r.hash, 7673902372509787695n);
+});
+
+test('ram: the recorded fixtures are what this build records (native replay: cargo test --test mech_scenes)', () => {
+  for (const f of CATCH_RAM_RECORDINGS) {
+    const fixture = new Uint8Array(readFileSync(new URL(`./fixtures/${f.file}`, import.meta.url)));
+    const { recording } = runScene(core, catchScene(f.spec, 0, f.steps, { ram: f.ram }).scene);
+    assert.deepEqual(encodeRecording(recording), fixture, `${f.file} is what this build records (run scripts/catch-ram-recordings.mjs after a change)`);
+  }
 });
