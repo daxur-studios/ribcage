@@ -13,8 +13,8 @@ try {
 }
 
 const A = '../../artifacts/videos/explainers/catch/audio/';
-const HOLD = [6000, 10500, 7500, 8500, 6000];
-const IDS = ['intro', 'drop', 'hold', 'miss', 'close'];
+const HOLD = [11000, 14000, 14000, 14000, 12000, 9000];
+const IDS = ['intro', 'stock', 'full', 'over', 'shove', 'close'];
 
 export default defineVideo({
   baseURL: 'http://127.0.0.1:5184',
