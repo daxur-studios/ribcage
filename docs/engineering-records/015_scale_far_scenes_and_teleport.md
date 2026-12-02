@@ -194,3 +194,29 @@ One core change, no ABI change, no committed fixture hash moved.
 - **[measure] Deform grid, hopper crater on sand** (origin controls 6.9e-5 m, grid about 1e-10): 100 km 0.29 to 0.70 m and grid 2.0 to 3.6e-4 against controls there 0.20 to 0.30 and 2 to 2.8e-4, events equal, inside three times the spread. **[finding]** 1,000 km: 0.5 to 2.0 m, grid 5.1e-2 (diagonal 8.9e-3), sleep 13 against 15 and wake 9 against 11 (one yield fewer on the diagonal); the controls at 1,000 km show the same event change and grid 5.1e-2, so it is the distance, not the shift. Holds in the promised 100 km; at the stated 1,000 km the crater differs by about 5 cm and the sleep timing moves. No fix.
 - **[decision] Altitude.** Plane circuit against 8 controls (1.3 to 3.8e-5 m): 10 km 1.2e-4 m, 25 km 2.1e-3, 50 km 1.2e-2, events equal. The 1 mm line is crossed between 10 and 25 km, so the promised altitude stays 10 km.
 - **[verify]** Through the queue: `cargo test --release` all ok; `pnpm typecheck` clean; `pnpm test` 678 passed, 0 failed, 4 skipped. Native threads: the p155 recordings (origin and far raft breach, raft waves, rover mud, hop sand) hash equal on 1, 2 and 8 threads (`m12_scale`, 8 of 8 each).
+
+## 2026-12-02 (15.6 render origin)
+
+- **[change] ABI 31: `rc_write_render(h, ox, oy, oz)`** subtracts an f64 origin before the f32 cast; the state and its hash never see it (`core/tests/ffi.rs`, `test/render-origin.test.ts`). `Core.render(h, origin)`, `World.snapshot(origin)`, and `SimHost` reads `['snapshot', origin]` across the worker. Recordings read ABI 2 to 31; the 12 fixtures recorded at ABI 30 were re-recorded by their scripts, and only the ABI byte moved (every final hash unchanged).
+- **[change] The rule in `src/render-origin.ts`:** `renderOriginFor` gives zero while the target is within 1,024 m on every axis, else the target rounded to 1,024 m. `RenderOrigin.update` takes the target in render space and returns the exact shift, which the craft page takes off its camera, look-at point and held 32-bit pictures until the next read replaces them.
+- **[change] Drawn relative to the origin:**
+  - the terrain and deform meshes, with local vertices and the mesh placed at corner minus origin;
+  - effect records (gaps, debris, balls, dust), cast from f64 relative positions;
+  - contact lines, through `contactLines(pairs, max, origin)`;
+  - skinned panels, through the snapshot.
+- **[change] Water:** `packSea(water, step, origin)` packs each wave's phase as `ωt − mod2π(k (dx ox + dz oz))`, reduced in f64, and the level as `level − oy`. It uses the existing phase slot, so the shader is unchanged. At origin zero the pack is bitwise the old one.
+- **[measure] K5 with the origin** (`scripts/far-runs.mjs … k5o`; pinned and falling nodes at 0 to 25,000 m from the origin in 7 directions, 60 steps, scene at 1, 10, 100 and 1,000 km along +x, the diagonal and −x):
+
+| | 1 km (origin 0) | 10 km | 100 km | 1,000 km |
+| --- | --- | --- | --- | --- |
+| nodes under 2,048 m | 6.0e-5 | 6.0e-5 | 6.0e-5 | 6.0e-5 |
+| nodes to 25 km | 9.8e-4 | 9.8e-4 | 9.8e-4 | 9.8e-4 |
+| plain cast, under 2,048 m | 6.0e-5 | 4.9e-4 | 3.9e-3 | 3.1e-2 |
+| water, under 2,048 m / to 25 km | 4.3e-5 / 6.0e-4 at worst, no NaN | | | |
+| effects, worst per distance | 1.1e-4 | 2.7e-5 | 2.7e-5 | 2.7e-5 |
+| skin, worst per distance | 1.1e-4 | 3.0e-5 | 5.2e-5 | 5.1e-5 |
+
+  Pinned nodes show no jitter at any distance, and the state hash is kept against a twin stepped without reads. All 17 recordings end on their hash with a far render read after every step.
+- **[finding] Effects and skin at 1 km read 1.1e-4 m, just over 0.1 mm.** The origin is still zero there by the rule, and their kernels do several f32 operations at about 1,000 m, so they land at about twice the cast's half-step. Node positions, contact lines and water meet K5 everywhere. Roadmap check 3 stays open on this and on the by-eye check at 10 km (15.10). A snap of 512 m would cure it; that is left to 15.11 to decide against the 15.4 rule.
+- **[limit] Effect debug lines keep the plain world cast** (debug only). When the origin moves, the held pictures shift in f32 for at most one frame.
+- **[result] Suites:** `cargo test` all ok, `pnpm typecheck` clean, `pnpm test` 682 passed and 0 failed of 686.

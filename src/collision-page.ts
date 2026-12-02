@@ -227,7 +227,11 @@ export const TICK = 0.12;
  * measured the gap between, to the f32), and a tick up from their middle. `count` is the number of
  * segments, two per pair, capped at `max`.
  */
-export function contactLines(pairs: CraftPairView, max = 4096): ContactLines {
+export function contactLines(
+  pairs: CraftPairView,
+  max = 4096,
+  origin: readonly [number, number, number] = [0, 0, 0],
+): ContactLines {
   const pairsDrawn = Math.min(pairs.kind.length, Math.floor(max / 2));
   const positions = new Float32Array(pairsDrawn * 12);
   const colours = new Float32Array(pairsDrawn * 12);
@@ -235,10 +239,13 @@ export function contactLines(pairs: CraftPairView, max = 4096): ContactLines {
     const [r, g, b] = pairs.gap[i]! <= 0 ? TOUCH_RGB : NEAR_RGB;
     const o = 12 * i;
     for (let k = 0; k < 3; k++) {
-      positions[o + k] = pairs.pa[3 * i + k]!;
-      positions[o + 3 + k] = pairs.pb[3 * i + k]!;
-      positions[o + 6 + k] = (pairs.pa[3 * i + k]! + pairs.pb[3 * i + k]!) / 2;
-      positions[o + 9 + k] = (pairs.pa[3 * i + k]! + pairs.pb[3 * i + k]!) / 2 + (k === 1 ? TICK : 0);
+      // Relative to the render origin in 64 bits before the 32-bit store (plan 015, phase 15.6).
+      const a = pairs.pa[3 * i + k]! - origin[k]!;
+      const b = pairs.pb[3 * i + k]! - origin[k]!;
+      positions[o + k] = a;
+      positions[o + 3 + k] = b;
+      positions[o + 6 + k] = (a + b) / 2;
+      positions[o + 9 + k] = (a + b) / 2 + (k === 1 ? TICK : 0);
     }
     for (let v = 0; v < 4; v++) colours.set([r, g, b], o + 3 * v);
   }

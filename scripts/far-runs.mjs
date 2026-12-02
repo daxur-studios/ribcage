@@ -8,7 +8,9 @@
 // Phase 15.5 adds `p155`: the raft scenes in an x-sea at 100 to 10,000 km (the water phase fix), the
 // deform grid (rover ruts on mud, a hopper's crater on sand) at 100 and 1,000 km, and the plane in
 // flight at 25 and 50 km altitude.
-// Usage: node --experimental-strip-types scripts/far-runs.mjs <out> <k3|alt|k5|k6|p155|all> [scene,...]
+// Phase 15.6 adds `k5o`: K5 again with the render origin (ABI 31) at 1, 10, 100 and 1,000 km, and every
+// fixture recording replayed with an origin-taking render read each step, ending on its hash.
+// Usage: node --experimental-strip-types scripts/far-runs.mjs <out> <k3|alt|k5|k5o|k6|p155|all> [scene,...]
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -18,12 +20,14 @@ const imp = (p) => import(pathToFileURL(join(root, ...p.split('/'))).href);
 const { Core } = await imp('src/core.ts');
 const { World } = await imp('src/world.ts');
 const { CommandBatch, NO_SEGMENT, JOINT_SERVO, JOINT_ROTOR } = await imp('src/commands.ts');
-const { decodeRecording, encodeRecording } = await imp('src/recording.ts');
+const { decodeRecording, encodeRecording, replayRecording } = await imp('src/recording.ts');
 const far = await imp('src/far-scenes.ts');
 const { recordMech, unitRoverScenario, armScenario } = await imp('src/mech-scenes.ts');
 const { catchScenario } = await imp('src/catch-scenes.ts');
 const { seaWater } = await imp('src/water-scenes.ts');
 const { packSea, surfaceF32 } = await imp('src/water-f32.ts');
+const { renderOriginFor } = await imp('src/render-origin.ts');
+const { readdirSync } = await import('node:fs');
 const { debrisAt, debrisAtF32 } = await imp('src/effects/debris.ts');
 const { dustAt, dustAtF32 } = await imp('src/effects/dust.ts');
 const skin = await imp('src/skin.ts');
@@ -251,6 +255,125 @@ function skinAt(d) {
   return { position: dp, normal: dn };
 }
 
+// ---- K5 with the render origin (15.6) ---------------------------------------------------------
+
+const K5O_DIST = [1e3, 1e4, 1e5, 1e6];
+/** Distances from the render origin the drawn points sit at, m: the lines are under 2,048 m (0.1 mm) and 25 km (1 mm). */
+const K5O_RADII = [0, 0.7, 10, 100, 1000, 2000, 5000, 10000, 25000];
+const K5O_DIRS = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [Math.SQRT1_2, 0, Math.SQRT1_2], [0.6, 0.0, -0.8], [0, 1, 0]];
+
+/**
+ * K5 as reworded in 15.4, read through the origin-taking render read. Per scene distance and direction:
+ * pinned and falling nodes at each radius from the render origin the camera rule gives for the scene
+ * centre, read for 60 steps with the origin, against the f64 positions less the origin (the error of
+ * what is drawn, and the frame-to-frame jitter of the pinned ones); the water shader's f32 copy packed for
+ * the origin against the core at the world point; the debris and dust records relative to the origin;
+ * the skinned cube at the scene centre relative to the origin.
+ */
+function runK5o() {
+  const rows = [];
+  const { w: sw, sea } = seaWorld(false);
+  for (const dist of K5O_DIST) for (const dir of ['+x', 'diag', '-x']) {
+    const d = far.farShift(dist, dir);
+    // The camera target a few metres off the scene centre, as the follow camera leaves it.
+    const o = renderOriginFor([d[0] + 3.7, d[1] + 1.9, d[2] - 2.3]);
+    const w = new World(core);
+    const b = new CommandBatch();
+    const radiusOf = [];
+    for (const r of K5O_RADII) for (const u of K5O_DIRS) for (const inv of [0, 1]) {
+      const f = 0.1234567 + 0.0101 * radiusOf.length;
+      b.addNode(o[0] + u[0] * r + f, o[1] + u[1] * r + 2 * f, o[2] + u[2] * r - f, inv, 0.05);
+      radiusOf.push({ r, pinned: inv === 0 });
+    }
+    if (w.apply(b).rejected) throw new Error('k5o nodes refused');
+    const hash0 = w.stateHash;
+    const near = { err: 0, jitter: 0 };
+    const wide = { err: 0, jitter: 0 };
+    let plainNear = 0;
+    let prev = null;
+    let prevP = null;
+    for (let s = 0; s < 60; s++) {
+      const p = w.positions();
+      const at = core.render(w.host, o).slice();
+      const plain = core.render(w.host).slice();
+      for (let i = 0; i < p.length; i++) {
+        const n = radiusOf[Math.floor(i / 3)];
+        const bucket = n.r < 2048 ? near : wide;
+        const want = p[i] - o[i % 3];
+        bucket.err = Math.max(bucket.err, Math.abs(at[i] - want));
+        if (n.r < 2048) plainNear = Math.max(plainNear, Math.abs(plain[i] - p[i]));
+        if (prev && n.pinned) bucket.jitter = Math.max(bucket.jitter, Math.abs(at[i] - prev[i] - (p[i] - prevP[i])));
+      }
+      prev = at;
+      prevP = p;
+      w.step();
+    }
+    // The read leaves the state alone: the same nodes stepped without it end on the same hash.
+    const w2 = new World(core);
+    w2.apply(b);
+    for (let s = 0; s < 60; s++) w2.step();
+    const hashKept = w.stateHash === w2.stateHash && hash0 !== 0n;
+    w.free();
+    w2.free();
+    // Water: the f32 copy packed for the origin, at points near and far from it.
+    const waterNear = { err: 0, nan: 0 };
+    const waterWide = { err: 0, nan: 0 };
+    for (const step of [0]) {
+      const packed = packSea(sea, step, o);
+      for (const r of [0, 3.3, 50, 700, 2000, 10000, 25000]) for (const u of K5O_DIRS.slice(0, 6)) {
+        const x = o[0] + u[0] * r + 0.37;
+        const z = o[2] + u[2] * r + 0.19;
+        const c = sw.waterSample(x, z);
+        const bucket = r < 2048 ? waterNear : waterWide;
+        if (!Number.isFinite(c.height)) bucket.nan++;
+        else bucket.err = Math.max(bucket.err, Math.abs(surfaceF32(packed, x - o[0], z - o[2]).height + o[1] - c.height));
+      }
+    }
+    // Effects: records taken off the origin in f64 before the f32 path, as the stage uploads them.
+    let debris = 0;
+    let dust = 0;
+    const o64 = new Float64Array(4);
+    const o32 = new Float64Array(4);
+    for (let k = 0; k < 50; k++) {
+      const p0 = [d[0] + 3.1 + k * 0.7, d[1] + 2.3, d[2] - 1.7 + k * 0.3];
+      const rel = [p0[0] - o[0], p0[1] - o[1], p0[2] - o[2]];
+      const v0 = [1.3 - k * 0.05, 4.2, -0.8 + k * 0.03];
+      for (let age = 0; age < 3; age += 0.05) {
+        debrisAt(p0, v0, age, 2.5, o64);
+        debrisAtF32(rel, v0, age, 2.5, o32);
+        for (let q = 0; q < 3; q++) debris = Math.max(debris, Math.abs(o32[q] - (o64[q] - o[q])));
+        if (dustAt({ p0, v0, end: 1.4 }, age, o64) && dustAtF32({ p0: rel, v0, end: 1.4 }, age, o32)) {
+          for (let q = 0; q < 3; q++) dust = Math.max(dust, Math.abs(o32[q] - (o64[q] - o[q])));
+        }
+      }
+    }
+    const skinRel = skinAt([d[0] - o[0], d[1] - o[1], d[2] - o[2]]);
+    rows.push({ dist, dir, d, origin: o, near, wide, plainNear, hashKept, waterNear, waterWide, debris, dust, skin: skinRel });
+    log('k5o', dist, dir, `near ${near.err.toExponential(2)} wide ${wide.err.toExponential(2)} plain ${plainNear.toExponential(2)}`);
+  }
+  sw.free();
+  // Every fixture recording, replayed with the origin-taking read after each step, ends on its hash.
+  const replays = [];
+  const files = readdirSync(join(root, 'test', 'fixtures')).filter((f) => f.endsWith('.rcrd')).sort();
+  for (const file of files) {
+    const rec = decodeRecording(fixture(file));
+    const origin = [1048576, -2048, -3072];
+    const res = replayRecording(() => {
+      const w = new World(core);
+      const step = w.step.bind(w);
+      w.step = () => {
+        const r = step();
+        core.render(w.host, origin);
+        return r;
+      };
+      return w;
+    }, rec);
+    replays.push({ file, steps: res.steps, ends: res.ok && res.hash === rec.finalHash });
+  }
+  writeFileSync(join(out, 'k5o.json'), JSON.stringify({ rows, replays }, null, 1));
+  log('k5o done', `${replays.filter((r) => r.ends).length} of ${replays.length} recordings end on their hash`);
+}
+
 // ---- K6: the wide scene ------------------------------------------------------------------------
 
 /**
@@ -391,5 +514,6 @@ function run155() {
 if (part === 'k3' || part === 'all') runK3();
 if (part === 'alt' || part === 'all') runAltitude();
 if (part === 'k5' || part === 'all') runK5();
+if (part === 'k5o' || part === 'all') runK5o();
 if (part === 'k6' || part === 'all') runK6();
 if (part === 'p155') run155();

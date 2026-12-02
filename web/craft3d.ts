@@ -64,6 +64,7 @@ import { WorldView, type ViewData } from '../src/world-view.ts';
 import { createBuilder } from './assemble3d.ts';
 import { Stage } from './stage3d.ts';
 import { FxRig } from '../src/fx-rig.ts';
+import { RenderOrigin } from '../src/render-origin.ts';
 
 let MAX_STEPS_PER_FRAME = 8;
 /** The rover on mud runs its settle, drive and rest (`runRover`), then stops. */
@@ -239,6 +240,40 @@ let simQuiet = '';
 /** Bumped by every start, so a start that was overtaken by a later one gives up. */
 let startGen = 0;
 let run: Run | null = null;
+
+/**
+ * The render origin (plan 015, phase 15.6): the page draws everything relative to it, so a craft far from
+ * the world origin keeps sub-millimetre detail in 32 bits. It follows the camera target in steps of 1,024 m
+ * (`src/render-origin.ts`); node positions come from the core already relative to it, and the camera,
+ * look-at point and the pictures held are moved by each shift so nothing on screen jumps.
+ */
+const renderOrigin = new RenderOrigin();
+
+/** The snapshot read, relative to the render origin now. */
+function snapshotSpec(): ReadSpec {
+  return ['snapshot', [...renderOrigin.origin]];
+}
+
+/** Moves the render origin onto the camera target when the rule says so, and everything drawn with it. */
+function keepRenderOrigin(r: Run | null): void {
+  const t = controls.target;
+  const shift = renderOrigin.update([t.x, t.y, t.z]);
+  if (!shift) return;
+  const [sx, sy, sz] = shift;
+  t.set(t.x - sx, t.y - sy, t.z - sz);
+  camera.position.set(camera.position.x - sx, camera.position.y - sy, camera.position.z - sz);
+  stage.setRenderOrigin(renderOrigin.origin);
+  if (!r) return;
+  // The pictures held until the next read: moved in 32 bits (the next read replaces them at full precision).
+  for (const p of new Set([r.snap.positions, r.prev, r.drawn])) {
+    for (let i = 0; i + 2 < p.length; i += 3) {
+      p[i] = p[i]! - sx;
+      p[i + 1] = p[i + 1]! - sy;
+      p[i + 2] = p[i + 2]! - sz;
+    }
+  }
+  if (r.pairs) r.lines = contactLines(r.pairs, undefined, renderOrigin.origin);
+}
 let message = '';
 let rendererName = '';
 /** The craft that Fly, Scripted hop and Drop use, as a craft file's text, and its file name. */
@@ -383,7 +418,7 @@ function drawRun(r: Run): void {
   }
   if (r.scenario.sea) {
     const at = r.playing && r.alpha < 1 ? Math.max(0, r.step - 1 + r.alpha) : r.step;
-    stage.drawWater(packSea(r.scenario.sea, at));
+    stage.drawWater(packSea(r.scenario.sea, at, renderOrigin.origin));
   }
   if (state && r.bodies && r.vessels) {
     stage.drawBoxes('body', bodyBoxes(r.bodies, positions).boxes);
@@ -398,7 +433,7 @@ function drawRun(r: Run): void {
  * grid on soft ground, and the flooded fractions at sea. `keys` name each answer for `absorb`.
  */
 function wants(r: Run): { specs: ReadSpec[]; keys: string[] } {
-  const specs: ReadSpec[] = [['snapshot'], ['positions']];
+  const specs: ReadSpec[] = [snapshotSpec(), ['positions']];
   const keys = ['snap', 'pos'];
   const add = (k: string, spec: ReadSpec): void => {
     keys.push(k);
@@ -466,7 +501,7 @@ function absorb(r: Run, keys: string[], vals: unknown[]): void {
         break;
       case 'pairs':
         r.pairs = v as CraftPairView;
-        r.lines = contactLines(r.pairs);
+        r.lines = contactLines(r.pairs, undefined, renderOrigin.origin);
         break;
       case 'flood':
         flooded.push(v as number);
@@ -569,7 +604,7 @@ async function openRun(kind: ScenarioKind, scenario: Scenario, recorder: ListRec
     }
     const view = new WorldView();
     scenario.bind?.(view);
-    const first = (await sim.reads([['nodeCount'], ['beamCount'], ['stateHash'], ['snapshot'], ['positions'], ...(scenario.ground ? [['deformGrid'] as ReadSpec] : [])])) as unknown[];
+    const first = (await sim.reads([['nodeCount'], ['beamCount'], ['stateHash'], snapshotSpec(), ['positions'], ...(scenario.ground ? [['deformGrid'] as ReadSpec] : [])])) as unknown[];
     if (g !== startGen) return false;
     const nodeCount = first[0] as number;
     const beamCount = first[1] as number;
@@ -757,7 +792,9 @@ function tankSpot(r: Run): { x: number; bottom: number; z: number } | null {
   const o = camera.position;
   const d: [number, number, number] = [far.x - o.x, far.y - o.y, far.z - o.z];
   const len = Math.hypot(d[0], d[1], d[2]);
-  return dropSpot([o.x, o.y, o.z], [d[0] / len, d[1] / len, d[2] / len], r.snap.positions);
+  // In world coordinates: the camera's point plus the render origin, against the core's own positions.
+  const [ox, oy, oz] = renderOrigin.origin;
+  return dropSpot([o.x + ox, o.y + oy, o.z + oz], [d[0] / len, d[1] / len, d[2] / len], r.pos);
 }
 
 /** The drop-a-tank button: asks for a tank over what is under the cursor; it spawns with the next step's list. */
@@ -793,7 +830,7 @@ async function sendFrame(r: Run, k: number): Promise<void> {
     lists,
     start: r.step,
     every: r.recorder?.interval ?? r.player!.interval,
-    before: blend ? [['snapshot'], ['positions']] : undefined,
+    before: blend ? [snapshotSpec(), ['positions']] : undefined,
     after: specs,
     events: true,
   });
@@ -1222,6 +1259,7 @@ function frame(now: number): void {
     drawRun(run);
     followCraft(run, dt);
   }
+  keepRenderOrigin(run);
   controls.update();
   stage.render();
   updateText();

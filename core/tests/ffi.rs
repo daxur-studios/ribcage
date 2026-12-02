@@ -81,9 +81,30 @@ fn render_buffer_is_positions_as_f32() {
         let h = rc_host_new();
         rc_add_node(h, 0.1, 2.5, 0.0, 0.0, 0.1);
         rc_add_node(h, -3.0, 4.25, 1.0, 1.0, 0.1);
-        let p = rc_write_render(h);
+        let p = rc_write_render(h, 0.0, 0.0, 0.0);
         let v = std::slice::from_raw_parts(p, 6);
         assert_eq!(v, &[0.1f64 as f32, 2.5, 0.0, -3.0, 4.25, 1.0]);
+        rc_host_free(h);
+    }
+}
+
+/// The render origin (ABI 31, phase 15.6) is subtracted in `f64` before the `f32` cast: a node
+/// 1,000 km out is drawn to its full `f64` offset from an origin beside it, where a plain cast would
+/// round it to 6 cm; the world's state and hash do not see the origin.
+#[test]
+fn render_origin_is_subtracted_before_the_cast() {
+    unsafe {
+        let h = rc_host_new();
+        let far = 1.0e6 + 0.123_456_7;
+        rc_add_node(h, far, 2.5, -far, 1.0, 0.1);
+        let before = rc_state_hash(h);
+        let o = 1_000_448.0; // the target snapped to 1,024 m
+        let v = std::slice::from_raw_parts(rc_write_render(h, o, 0.0, -o), 3).to_vec();
+        assert_eq!(v, vec![(far - o) as f32, 2.5, (o - far) as f32]);
+        assert!((v[0] as f64 - (far - o)).abs() < 1e-4, "within 0.1 mm (K5)");
+        let plain = std::slice::from_raw_parts(rc_write_render(h, 0.0, 0.0, 0.0), 3)[0] as f64;
+        assert!((plain - far).abs() > 1e-3, "a plain cast at 1,000 km loses millimetres");
+        assert_eq!(rc_state_hash(h), before);
         rc_host_free(h);
     }
 }
