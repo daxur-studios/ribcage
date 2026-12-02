@@ -413,7 +413,8 @@ pub const PATCH_CORNERS: u32 = 3;
 /// `α = 1 / (k · h²)`, `γ = c / (k · h)`, and with `d` and `d0` the overlaps now and at the
 /// substep's start, `Δλ_n = (d + γ · (d − d0)) / ((1 + γ) · w + α)`, pushed only when it is above
 /// zero. There is no recovery: a soft contact sinks to where its spring holds it, and a node at
-/// rest sits `m g / k` below the surface. With stiffness zero (rock) the hard branch above runs,
+/// rest sits `m g / k` below the surface. The push moves the end out by at most
+/// `RECOVERY_SPEED · h` past its place at the substep's start (phase 15.13). With stiffness zero (rock) the hard branch above runs,
 /// its arithmetic unchanged.
 ///
 /// No push means no normal force and so no friction. Returns `Δλ_n` (zero when it did not push).
@@ -479,6 +480,38 @@ pub fn push_ground_contact_rec(
     soil: Soil,
     h: Real,
 ) -> (Real, Vec3, Real) {
+    push_ground_contact_from(s, start, pred, m, end, radius, normal, offset, soil, h, None)
+}
+
+/// The overlap of a contact at the end's place in `start`: what [`push_ground_contact_from`]
+/// takes as `base` when it is read before any contact of the substep has drained.
+#[inline]
+pub fn start_overlap(start: &Pose, m: &Mass, end: Endpoint, radius: Real, normal: Vec3, offset: Real) -> Real {
+    radius - (normal.dot(end.place(m, start.pos, start.centre, start.rot)) - offset)
+}
+
+/// [`push_ground_contact_rec`] with the overlap the contact had at the substep's start, read
+/// before any contact drained (phase 15.13). The cap then holds per end, not per contact: the
+/// overlap allowed to remain is `max(0, base − RECOVERY_SPEED · h)`, so a node whose own contact
+/// already drained it this substep is not drained again by the beam midpoints beside it (a tank
+/// moved 0.05 m into rock, its 8 bottom nodes under 20 beam contacts, left at 5.2 m/s before).
+/// The split between recovery and push still reads the start pose as it is now. `None`: the
+/// overlap in `start` now, the arithmetic of [`push_ground_contact_rec`] exactly.
+#[allow(clippy::too_many_arguments)]
+#[inline]
+pub fn push_ground_contact_from(
+    s: &mut Pose,
+    start: &mut Pose,
+    pred: &mut Pose,
+    m: &Mass,
+    end: Endpoint,
+    radius: Real,
+    normal: Vec3,
+    offset: Real,
+    soil: Soil,
+    h: Real,
+    base: Option<Real>,
+) -> (Real, Vec3, Real) {
     let ground = Endpoint::Fixed;
     let w = ground.weight(m, s.rot, normal) + end.weight(m, s.rot, normal);
     if w == 0.0 {
@@ -498,7 +531,16 @@ pub fn push_ground_contact_rec(
         let area = PI * r * r;
         let alpha = 1.0 / (soil.stiffness * area * h * h);
         let gamma = soil.damping / (soil.stiffness * h);
-        let dl_n = (d + gamma * (d - d0)) / ((1.0 + gamma) * w + alpha);
+        let mut dl_n = (d + gamma * (d - d0)) / ((1.0 + gamma) * w + alpha);
+        // Phase 15.13: the spring may move the end out of the ground by at most
+        // `RECOVERY_SPEED · h` this substep, counted from its place in `start` (`d0 − d` is how
+        // far it is out already, so a node's own contact and the beam midpoints beside it share
+        // one allowance). Mud is plastic, not a trampoline: a deep overlap made by a move comes
+        // out at the cap instead of being thrown (a tank 0.3 m into mud left at 19 m/s before).
+        let room = RECOVERY_SPEED * h - (d0 - d);
+        if dl_n * w > room {
+            dl_n = room / w;
+        }
         #[allow(clippy::neg_cmp_op_on_partial_ord)]
         if !(dl_n > 0.0) {
             // Ground only pushes: a damper pulling on a rebounding end is dropped.
@@ -508,7 +550,11 @@ pub fn push_ground_contact_rec(
         return (dl_n, p0, 0.0);
     }
     let cap = RECOVERY_SPEED * h;
-    let allowed = if d0 > cap { d0 - cap } else { 0.0 };
+    let b = match base {
+        Some(b) => b,
+        None => d0,
+    };
+    let allowed = if b > cap { b - cap } else { 0.0 };
     #[allow(clippy::neg_cmp_op_on_partial_ord)] // also true for NaN: a bad number is not pushed
     if !(d > allowed) {
         return (0.0, p0, 0.0);
@@ -1198,6 +1244,10 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     // Scratch for [`patch_push`]: per body, then each contact's fresh overlap.
     let mut patch = vec![(0.0 as Real, Vec3::ZERO, Vec3::ZERO, 0.0 as Real, 0u32); bodies];
     let mut fresh = vec![0.0 as Real; isl.contact_node.len()];
+    // Each node and beam contact's overlap at the substep's start, read before any contact
+    // drains (phase 15.13): the recovery cap holds per end, not once per contact touching it.
+    let mut base = vec![0.0 as Real; isl.contact_node.len()];
+    let mut beam_base = vec![0.0 as Real; isl.beam_contact.len()];
     // Scratch for the shared friction pass (plan 013): per body, its touching corners; then each
     // contact's friction step, found before any is applied.
     let mut touching = vec![0u32; bodies];
@@ -1436,6 +1486,17 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             // body onto the others and the load lands by order, which kept a resting rigid body
             // rocking at centimetres per second and walking millimetres per second. The
             // per-corner pass below then takes whatever overlap the shared push left.
+            for c in 0..isl.contact_node.len() {
+                let i = isl.contact_node[c];
+                base[c] = start_overlap(&start, &m, m.end(i), isl.radius[i as usize], isl.contact_normal[c], isl.contact_offset[c]);
+            }
+            for c in 0..isl.beam_contact.len() {
+                let k = isl.beam_contact[c] as usize;
+                let (a, b) = (isl.beam_a[k], isl.beam_b[k]);
+                let (ra, rb) = (isl.radius[a as usize], isl.radius[b as usize]);
+                let r = if ra < rb { ra } else { rb };
+                beam_base[c] = start_overlap(&start, &m, Endpoint::Point(a, b, 0.5), r, isl.beam_contact_normal[c], isl.beam_contact_offset[c]);
+            }
             if bodies > 0 {
                 let ground = Ground {
                     node: &isl.contact_node,
@@ -1449,7 +1510,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             }
             for c in 0..isl.contact_node.len() {
                 let i = isl.contact_node[c];
-                let (dl_n, p0, rec) = push_ground_contact_rec(
+                let (dl_n, p0, rec) = push_ground_contact_from(
                     &mut s,
                     &mut start,
                     &mut pred,
@@ -1460,6 +1521,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                     isl.contact_offset[c],
                     soil_of(&isl.mat_stiffness, &isl.mat_damping, isl.contact_material[c]),
                     h,
+                    Some(base[c]),
                 );
                 // The corner's share of its body's shared push counts as its own push: in its
                 // friction limit, its normal impulse and its stress.
@@ -1526,7 +1588,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                 let end = Endpoint::Point(a, b, 0.5);
                 let normal = isl.beam_contact_normal[c];
                 let mat = isl.beam_contact_material[c];
-                let (dl_n, p0, rec) = push_ground_contact_rec(
+                let (dl_n, p0, rec) = push_ground_contact_from(
                     &mut s,
                     &mut start,
                     &mut pred,
@@ -1537,6 +1599,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                     isl.beam_contact_offset[c],
                     soil_of(&isl.mat_stiffness, &isl.mat_damping, mat),
                     h,
+                    Some(beam_base[c]),
                 );
                 isl.beam_contact_jn[c] += (dl_n - rec) / h;
                 let mu = isl.mat_friction[mat as usize];

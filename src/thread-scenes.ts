@@ -24,8 +24,8 @@ export interface ThreadScene {
   before(s: number): Uint8Array[];
 }
 
-/** The 16-hopper scene's hash after 600 steps, natively on any thread count and in WebAssembly. */
-export const HOPPERS_HASH = 0xf7b1e36915a21ad6n;
+/** The 16-hopper scene's hash after 600 steps, natively on any thread count and in WebAssembly (moved in 15.13 by the soft-ground cap). */
+export const HOPPERS_HASH = 0xd41584c1b2b2ab2fn;
 export const HOPPER_STEPS = 600;
 
 /** The join-and-separate scene's hash after 1,200 steps. */
@@ -38,7 +38,7 @@ const ROVER_DRIVE = 4;
 
 /** The craft pair read folded over every step of `collide-hopper.rcrd` (phase 8.12a), natively
  * (`HOPPER_PAIRS_DIGEST` in `core/tests/collide_scenes.rs`) and in WebAssembly. */
-export const HOPPER_PAIRS_DIGEST = 0x19bdcb5b3d218370n;
+export const HOPPER_PAIRS_DIGEST = 0xd0423f42dcb41882n; // moved in 15.13 with the recording
 
 /**
  * FNV-1a (64 bits) over craft pair reads, one `add` per step: the pair count as a little-endian u64,

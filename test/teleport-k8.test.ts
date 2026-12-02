@@ -208,15 +208,16 @@ function stackScene(): Scene {
   return { setup: s.flight.setup.bytes.slice(), at: (step) => s.collide!.stepBytes(step) };
 }
 
-/** The fastest node speed (by difference) over a run's probe, m/s; and the steps it was seen at. */
-function fastest(): { probe: (step: number, t: RunResult["t"]) => void; worst: { v: number; step: number } } {
+/** The fastest node speed (by difference) over a run's probe, m/s; and the steps it was seen at.
+ * `nodes` limits it to those nodes (all live nodes when left out). */
+function fastest(nodes?: readonly number[]): { probe: (step: number, t: RunResult["t"]) => void; worst: { v: number; step: number } } {
   const worst = { v: 0, step: -1 };
   return {
     worst,
     probe: (step, t) => {
       if (!t.prev) return;
       const p = t.world.positions();
-      for (const i of liveNodes(t.world)) {
+      for (const i of nodes ?? liveNodes(t.world)) {
         const v = Math.hypot(p[3 * i]! - t.prev[3 * i]!, p[3 * i + 1]! - t.prev[3 * i + 1]!, p[3 * i + 2]! - t.prev[3 * i + 2]!) / STEP_DT;
         if (v > worst.v) [worst.v, worst.step] = [v, step];
       }
@@ -264,12 +265,20 @@ test("K8 overlap: a tank moved 0.9 m into the one below separates at the recover
 });
 
 /**
- * Found by 15.8, not fixed: overlap with the ground made by a move is not drained at the recovery
- * cap. A tank moved into the rock leaves it at a speed growing with the depth, and a stack moved in
- * launches its top tank. The criterion stays asserted, as a known failure (todo), with the numbers
- * logged; the recording holds the run as it is.
+ * Found by 15.8, fixed by 15.13: overlap with the ground made by a move was drained once per contact
+ * touching a node (the node's own and each beam midpoint beside it), so a tank moved into the rock
+ * left it at 2.3 to 11 m/s and a stack moved in launched its top tank. Each contact's drain now
+ * reads its overlap at the substep's start, so the cap holds per end. A tank alone moved down is
+ * logged (tank b falls onto it, so it is not judged); the stack moved together is judged.
  */
-test("K8 overlap: the stack moved 0.3 m into the rock comes out at the recovery cap, no explosion", { todo: "ground overlap from a move is not held to the recovery cap (core finding, 15.8)" }, () => {
+const GROUND_MARGIN = 1.5;
+/** A craft struck by the one coming out (tank b, on top) may leave at up to (1 + e) times the
+ * striking speed for a restitution e of at most 1; the elastic tanks measure e about 0.6. */
+const STRUCK_MARGIN = 2;
+/** Tank a's bottom after 300 steps may sit this far from where it sits at home, m. */
+const HOME_TOLERANCE = 0.01;
+
+test("K8 overlap: the stack moved 0.3 m into the rock comes out at the recovery cap, no explosion", () => {
   for (const depth of [0.02, 0.05, 0.3]) {
     const g = fastest();
     const a = run(stackScene(), [{ at: OVERLAP_AT, m: { ...STILL, shift: [0, -depth, 0] }, mode: MOVE_ZERO, only: [0] }], [OVERLAP_AT + 120], { probe: (s, t) => s > OVERLAP_AT && g.probe(s, t) });
@@ -278,12 +287,14 @@ test("K8 overlap: the stack moved 0.3 m into the rock comes out at the recovery 
   }
   const home = free(run(stackScene(), [], [OVERLAP_AT + 300]));
   const f = fastest();
+  const fa = fastest(TANK_A);
   let top = -Infinity;
   const m: Move = { ...STILL, shift: [0, -0.3, 0] };
   const r = run(stackScene(), [{ at: OVERLAP_AT, m, mode: MOVE_ZERO, only: [0, TANK_B] }], [OVERLAP_AT, OVERLAP_AT + 300], {
     probe: (s, t) => {
       if (s <= OVERLAP_AT) return;
       f.probe(s, t);
+      fa.probe(s, t);
       const p = t.world.positions();
       for (const i of TANK_B_NODES) top = Math.max(top, p[3 * i + 1]!);
     },
@@ -292,9 +303,11 @@ test("K8 overlap: the stack moved 0.3 m into the rock comes out at the recovery 
     assert.equal(r.instants[0]!.vessels, 2);
     checkRecording("teleport-k8-overlap-ground.rcrd", r.t);
     const [a, b] = [lowest(r.states.get(OVERLAP_AT + 300)!, TANK_A), lowest(home.states.get(OVERLAP_AT + 300)!, TANK_A)];
-    console.log(`overlap ground, the stack 0.3 m in: fastest node ${f.worst.v.toFixed(3)} m/s at step ${f.worst.step}; tank b's highest node ${top.toFixed(2)} m; after 300 steps tank a's bottom at ${a.toFixed(4)} m (home ${b.toFixed(4)}); ${damage(r, OVERLAP_AT)} yields or breaks`);
-    assert.ok(f.worst.v < 1.5 * RECOVERY, `no explosion: fastest node ${f.worst.v} m/s`);
+    console.log(`overlap ground, the stack 0.3 m in: fastest node ${f.worst.v.toFixed(3)} m/s at step ${f.worst.step}, tank a's ${fa.worst.v.toFixed(3)} m/s at step ${fa.worst.step}; tank b's highest node ${top.toFixed(2)} m; after 300 steps tank a's bottom at ${a.toFixed(4)} m (home ${b.toFixed(4)}); ${damage(r, OVERLAP_AT)} yields or breaks`);
+    assert.ok(fa.worst.v < GROUND_MARGIN * RECOVERY, `tank a out at the cap: fastest node ${fa.worst.v} m/s against ${GROUND_MARGIN} x the ${RECOVERY} m/s cap`);
+    assert.ok(f.worst.v < STRUCK_MARGIN * RECOVERY, `no explosion: fastest node ${f.worst.v} m/s against ${STRUCK_MARGIN} x the ${RECOVERY} m/s cap`);
     assert.equal(damage(r, OVERLAP_AT), 0, "no yield or break");
+    assert.ok(Math.abs(a - b) < HOME_TOLERANCE, `tank a's bottom ${a} m after 300 steps, home ${b} m`);
   } finally {
     r.t.world.free();
   }
