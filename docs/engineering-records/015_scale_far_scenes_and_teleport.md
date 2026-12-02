@@ -265,3 +265,36 @@ One core change, no ABI change, no committed fixture hash moved.
 - **[limit] The test hopper does not sleep**, so the `near` recompute after the shift is checked by the order of the commands, not by a sleeping craft.
 - **[fixtures]** 13 fixtures were re-recorded at ABI 33, with only byte 8 changed (32 → 33): catch-ram-break, catch-ram-bump, catch-ram-crush, collide-head-on-free, collide-head-on, collide-hopper, mech-arm, mech-catch, mech-gear, mech-legs, mech-unit, raft-breach and teleport-legs. `rebase-landed.rcrd` is new. Plan 016's first ABI bump becomes 34.
 - **[verify]** Through the machine's test queue: `cargo test --release` 383 passed, 0 failed; `pnpm typecheck` clean; `pnpm test` 696 passed of 701, with one failure (the effects timing budget, which also failed under load in 15.7). It was re-run alone and passed (1 of 1), so it was load, not a real failure.
+
+## 2026-12-02 (15.8 teleport tests)
+
+- **[measure] K7 nearby** (`test/teleport-k7-near.test.ts`, shared code in `test/teleport-k7.ts` and `test/teleport-lib.ts`): the arm (hinges, lock), slider, unit rover, leg hopper, plane on gear, rotor rover, catch tower and docked pair, all on live destructible beams, moved 10 m and turned 90° where the ground allows (the unit rover and leg hopper shift only). In rotate, zero and keep mode, every part passes everything: the instant check within the rounding bound, no yield, break or lock lost, and the joint, lock, slider, servo, sleep and flooding states equal. It stays within ten times the largest control spread at every checkpoint (worst node 1.3e-13 to 8.6e-9 m, the leg hopper 1.0e-2 m inside its chaotic spread). Keep equals rotate by hash under a shift; under a turn keep is a different run by design and adds no damage. There and back: 0.50 to 0.97 ulps of the destination's spacing for a shift; for a turn at most 2.1e-14 m (the gear), inside twice the rounding bound.
+- **[measure] K7 far** (`test/teleport-k7-far.test.ts`): the same eight parts moved 1,000 km (a pure shift), judged against the scene built at the destination from step 0 with one-ulp nudges at that distance, seed against seed. Every hard criterion holds on all eight: the instant check, no yield or break, keep equal to rotate by hash, there and back 0.35 to 0.50 ulp (spacing 1.16e-10 m). The gear, rotor, catch and docked pair also stay inside ten times the destination's spread.
+- **[finding] Four part types drift beyond ten times the destination's control spread 1,000 km away.**
+  - Arm, zero mode, step 600: body velocity 3.2e-3 against 3.8e-5 (86x).
+  - Slider, rotate mode, step 300: node position 3.4e-7 m against 1.1e-7 (3.2x).
+  - Unit rover, rotate mode, step 400: internal kinetic energy 8.6e-5 against 6.2e-5 (1.4x); 4x at its wheel touch (step 479).
+  - Leg hopper, rotate mode, step 301: body velocity 3.8e-5 against 2.5e-5 (1.5x). In zero mode at step 600 one segment is awake that sleeps in the reference.
+  - Every one is small in metres (at most 0.53 m on the chaotic hopper, 4.4e-6 m elsewhere). Each is asserted as a known result (a `todo` test that runs and prints its ratio), not widened. Inside the promised 100 km this check is not run.
+- **[decision] Far controls for every part are the scene built at the destination with one-ulp nudges, compared seed against seed.** 15.4 set this rule for the far hopper; it is used for all eight parts, because nudges of the rounding bound at the origin do not show the spread a craft has 1,000 km away.
+- **[measure] K8 caught booster** (`test/teleport-k8.test.ts`). The tower moved alone (88 nodes) drops the booster, which falls 30.8 m. Tower and booster moved together as a group stay caught for 60 s; the hang is within 1.6e-11 m of home nearby and 2.0e-8 m at 1,000 km.
+- **[measure] K8 docked pair and split craft.**
+  - Docked, the pair moves as one vessel (32 nodes).
+  - Undocked, moving one craft moves its 16 nodes and leaves the other 16 bit-exact.
+  - The lander cut in two by a hard landing: moving one piece moves 12 nodes and leaves 111 bit-exact.
+- **[measure] K8 sleeping craft.** The leg hopper (3 segments asleep) and the lander (2) stay asleep in zero mode and as they were in keep mode, with the same counts after the move and after steps.
+- **[measure] K8 contact after the move.** A tank moved beside another begins contact 28 steps after the move, as in a fresh scene built there, with the same vessel count (2).
+- **[measure] K8 move into a craft.** A tank moved 0.9 m into the one below clears it: the fastest node in the 15 steps after the move is 2.6 m/s, against the 2 m/s craft recovery cap. There are no yields or breaks. It then slides off the lower tank's round top and falls to the ground (5.1 m/s from the fall, not the recovery), so only the clearing window is judged.
+- **[finding] A craft moved into rock is thrown out faster than the recovery cap.** This is a core finding and is not fixed.
+  - Tank a alone, moved down: 0.02 m into rock gives 2.3 m/s, 0.05 m gives 6.5 m/s, and 0.3 m gives 11.0 m/s, with no damage.
+  - The two-tank stack at 0.3 m: 20.1 m/s, the top tank thrown to 24 m, 2 yields or breaks, and tank a ends 0.41 m up against 0.215 m at home.
+  - The same overlap set at step 0 does the same, so the move is not the cause. The ground contact pushes a fresh deep overlap out at full stiffness instead of draining it at `RECOVERY_SPEED`.
+  - The case is a `todo` test that records and prints these numbers. A teleport with a ground clearance check on the host avoids it.
+- **[oracle-candidate] Should ground contact drain a deep fresh overlap at the recovery cap, as the craft–craft contact does (8.7), and would that change the hash of any resting or landing recording?**
+- **[decision] The beamless rigid-body edge case (15.7) was not fixed.** No K7 or K8 case needs it, since every part is on live beams.
+- **[fixtures] 17 new recordings at ABI 33.**
+  - `teleport-k7-<part>.rcrd` for the eight parts: the near move in rotate mode, then a far there and back in keep mode and another in zero mode, then 90 steps.
+  - `teleport-k8-*.rcrd` for the catch alone, group and far, dock split, landing split, sleeping legs, contact, overlap with a craft and overlap with the ground.
+  - All are replayed in `core/tests/teleport_matrix.rs` on 1, 2 and 8 threads in forward, reverse and permuted order (MOVE_VESSEL present with result 1, every checkpoint, the final hash, and the booster's hang for the catch), and in WebAssembly by the test that wrote them.
+  - No existing recording changed.
+- **[verify]** Through the machine's test queue: `cargo test --release` 386 passed, 0 failed; `pnpm typecheck` clean; `pnpm test` 744 tests, 734 passed, 5 todo (the four far spread results and the ground overlap), with one failure (the effects timing budget, which also failed under load in 15.7 and 15.9). It was re-run alone and passed (1 of 1), so it was load, not a real failure.
