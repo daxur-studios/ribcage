@@ -18,6 +18,17 @@ export const DEFAULT_DENSITY = 1025;
 export const MIN_PERIOD = 2;
 export const MAX_PERIOD = 1 << 24;
 const TAU = 2 * Math.PI;
+/** A wave phase above this many radians is reduced by `wrapPhase` (`water::WRAP_FROM`, plan 015, phase 15.5). */
+export const WRAP_FROM = 1e5;
+const TAU_HI = 6.283184051513672;
+const TAU_LO = 1.2556659146019252e-6;
+
+/** `water::wrap_phase`: a whole-cycle remainder of `theta` past `WRAP_FROM` rad, `theta` itself at or below it. */
+export function wrapPhase(theta: number): number {
+  if (!(Math.abs(theta) > WRAP_FROM) || !Number.isFinite(theta)) return theta;
+  const n = Math.trunc(theta / TAU + (theta < 0 ? -0.5 : 0.5));
+  return theta - n * TAU_HI - n * TAU_LO;
+}
 
 export interface Wave {
   dx: number;
@@ -88,7 +99,7 @@ export class Water {
       let b = 0;
       let c = 0;
       this.waves.forEach((w, i) => {
-        const th = w.k * (w.dx * x0 + w.dz * z0) - psi[i]!;
+        const th = wrapPhase(w.k * (w.dx * x0 + w.dz * z0) - psi[i]!);
         const s = Math.sin(th);
         const co = Math.cos(th);
         const qa = w.q * w.amp;
@@ -126,7 +137,7 @@ export class Water {
     let vy = 0;
     let vz = 0;
     this.waves.forEach((w, i) => {
-      const th = w.k * (w.dx * x0 + w.dz * z0) - psi[i]!;
+      const th = wrapPhase(w.k * (w.dx * x0 + w.dz * z0) - psi[i]!);
       const s = Math.sin(th);
       const co = Math.cos(th);
       height += w.amp * co;

@@ -5,7 +5,10 @@
 // wide scene (K6). One JSON file per part goes to <out>; the shifted recordings of the farthest runs
 // go to <out>/rcrd for the native thread checks (`m12_scale --threads N`).
 // Value: the numbers of ER 015's 15.2 tables; nothing here changes the core.
-// Usage: node --experimental-strip-types scripts/far-runs.mjs <out> <k3|alt|k5|k6|all> [scene,...]
+// Phase 15.5 adds `p155`: the raft scenes in an x-sea at 100 to 10,000 km (the water phase fix), the
+// deform grid (rover ruts on mud, a hopper's crater on sand) at 100 and 1,000 km, and the plane in
+// flight at 25 and 50 km altitude.
+// Usage: node --experimental-strip-types scripts/far-runs.mjs <out> <k3|alt|k5|k6|p155|all> [scene,...]
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -26,7 +29,9 @@ const { dustAt, dustAtF32 } = await imp('src/effects/dust.ts');
 const skin = await imp('src/skin.ts');
 const { counts, append, joinBytes, contactBytes, flagsAll } = await imp('src/collision-scenes.ts');
 const { compileRover, driveRover, rover } = await imp('src/parts/rover.ts');
-const { ROVER_CAP, ROVER_PARAMS } = await imp('src/ground-scenes.ts');
+const { ROVER_CAP, ROVER_PARAMS, ROVER_SETTLE_STEPS, ROVER_DRIVE_STEPS, ROVER_REST_STEPS, ROVER_ROTOR, roverField, placeGround, GROUNDS } = await imp('src/ground-scenes.ts');
+const { prepareHop, hopCommands, HOP_STEPS } = await imp('src/landing.ts');
+const { placeSurface } = await imp('src/ground-scenes.ts');
 
 const out = process.argv[2];
 const part = process.argv[3] ?? 'all';
@@ -315,7 +320,76 @@ function runK6() {
   log('k6 done', JSON.stringify(rows));
 }
 
+// ---- Phase 15.5 ------------------------------------------------------------------------------
+
+/** The rover of the 7.3 scenes on mud with its deform grid: settle, drive 25 s, rest 10 s, as lists. */
+function roverMudScene() {
+  const mud = GROUNDS.find((g) => g.name === 'mud');
+  const r = rover(ROVER_PARAMS);
+  const setup = new CommandBatch();
+  placeGround(setup, roverField(), mud);
+  compileRover(setup, r);
+  const steps = ROVER_SETTLE_STEPS + ROVER_DRIVE_STEPS + ROVER_REST_STEPS;
+  const lists = [setup.bytes.slice()];
+  for (let s = 0; s < steps; s++) {
+    const b = new CommandBatch();
+    if (s === ROVER_SETTLE_STEPS) driveRover(b, r, ROVER_ROTOR, ROVER_CAP);
+    if (s === ROVER_SETTLE_STEPS + ROVER_DRIVE_STEPS) driveRover(b, r, 0, ROVER_CAP);
+    lists.push(b.bytes.slice());
+  }
+  return { lists, steps };
+}
+
+/** The 4.8 hop landing on sand (its crater), as lists. */
+function hopSandScene() {
+  const sand = GROUNDS.find((g) => g.name === 'sand');
+  const hop = prepareHop(readFileSync(join(root, 'test', 'fixtures', 'hopper.craft.json'), 'utf8'));
+  placeSurface(hop.flight.setup, hop.flight.field, sand);
+  const lists = [hop.flight.setup.bytes.slice()];
+  for (let s = 0; s < HOP_STEPS; s++) {
+    const b = new CommandBatch();
+    hopCommands(b, hop, s);
+    lists.push(b.bytes.slice());
+  }
+  return { lists, steps: HOP_STEPS };
+}
+
+/** A control at distance: the scene moved by `d`, then its setup's nodes one ulp off. */
+const farControl = (name, d, seed, opts = {}) => ({ name, d, list: (b, k) => (k === 0 ? far.perturbList(far.shiftList(b, d, opts), seed) : far.shiftList(b, d, opts)) });
+
+function run155() {
+  const jobs = [
+    { name: 'raft-breach', sc: SCENES['raft-breach'], dists: [1e5, 1e6, 3e6, 4e6, 1e7], ctl: [] },
+    { name: 'raft-waves', sc: SCENES['raft-waves'], dists: [1e5, 1e6, 3e6, 4e6, 1e7], ctl: [] },
+    { name: 'rover-mud', sc: { make: roverMudScene }, dists: [1e5, 1e6], ctl: [0, 1e5, 1e6] },
+    { name: 'hop-sand', sc: { make: hopSandScene }, dists: [1e5, 1e6], ctl: [0, 1e5, 1e6] },
+  ];
+  for (const j of jobs) {
+    if (only && !only.includes(j.name)) continue;
+    const t0 = performance.now();
+    const { lists, steps } = j.sc.make();
+    const opts = { xSea: !!j.sc.xSea };
+    const cands = [];
+    for (const dist of j.dists) for (const dir of far.FAR_DIRECTIONS) cands.push(far.shifted(`${dir}@${dist / 1000}km`, far.farShift(dist, dir, j.sc.snap ?? 1), opts));
+    for (const dist of j.ctl) for (let seed = 1; seed <= 4; seed++) cands.push(farControl(`ulp-${seed}@${dist / 1000}km`, dist ? far.farShift(dist, '+x') : [0, 0, 0], seed, opts));
+    const refLists = j.sc.xSea ? lists.map((l) => far.shiftList(l, [0, 0, 0], opts)) : lists;
+    const rows = far.runLockstep(core, refLists, cands, { steps, pairs: false });
+    writeFileSync(join(out, `p155-${j.name}.json`), JSON.stringify({ scene: j.name, steps, xSea: opts.xSea, rows }, null, 1));
+    for (const r of rows) if (r.name === '+x@10000km' || r.name === '+x@4000km' || r.name === 'origin') writeShifted(`${j.name}.p155.${r.name.replace(/[@+]/g, '_')}`, refLists, steps, r.d, {}, r.hash);
+    log(`p155 ${j.name}: ${steps} steps, ${rows.length} worlds, ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+  }
+  if (!only || only.includes('alt')) {
+    const { lists, steps } = recLists('plane-circuit.rcrd');
+    const cands = [1e4, 2.5e4, 5e4].map((h) => far.shifted(`alt@${h / 1000}km`, [0, h, 0]));
+    for (let seed = 1; seed <= 8; seed++) cands.push(far.control(seed));
+    const rows = far.runLockstep(core, lists, cands, { steps });
+    writeFileSync(join(out, 'p155-alt-plane-circuit.json'), JSON.stringify({ scene: 'plane-circuit', steps, rows }, null, 1));
+    log(`p155 alt plane-circuit: ${steps} steps`);
+  }
+}
+
 if (part === 'k3' || part === 'all') runK3();
 if (part === 'alt' || part === 'all') runAltitude();
 if (part === 'k5' || part === 'all') runK5();
 if (part === 'k6' || part === 'all') runK6();
+if (part === 'p155') run155();
