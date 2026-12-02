@@ -89,6 +89,8 @@ export const CMD_SET_UNIT_SPIN = 45;
 export const CMD_SET_MOVE = 46;
 /** Moves the vessel holding a node by the staged move. See `CommandBatch.moveVessel`. */
 export const CMD_MOVE_VESSEL = 47;
+/** Shifts the whole ground, keeping every stored height (plan 015, phase 15.9). See `CommandBatch.shiftGround`. */
+export const CMD_SHIFT_GROUND = 48;
 /** Velocity modes of `moveVessel`: turned with the craft, zeroed, or kept in the world frame. */
 export const MOVE_ROTATE = 0;
 export const MOVE_ZERO = 1;
@@ -608,13 +610,35 @@ export class CommandBatch {
   /**
    * A teleport in one call: stages `shift` and `rot` and moves each vessel in `vessels` by it, all
    * in this batch, so a group (a tower with its caught booster) moves together and a recording
-   * replays it. The game's rebase is `sendMove([-dx, -dy, -dz], [0, 0, 0], craft.map((node) =>
-   * ({ node, mode: MOVE_KEEP })))`, with the terrain and grid corners re-sent in the same batch.
+   * replays it. The game's rebase is `sendRebase` (the ground shifted too, its dents kept).
    * Returns the indices of the commands (the staging first).
    */
   sendMove(shift: readonly [number, number, number], rot: readonly [number, number, number], vessels: readonly VesselMove[]): number[] {
     const out = [this.setMove(shift, rot)];
     for (const v of vessels) out.push(this.moveVessel(v.node, v.pivot ?? [0, 0, 0], v.mode ?? MOVE_ROTATE));
+    return out;
+  }
+
+  /**
+   * Shifts the whole ground by `shift` in metres (plan 015, phase 15.9, ABI 33): the terrain's and
+   * the deform grid's corners by `x` and `z`, every height of both by `y`, every stored height kept,
+   * so the dents move with the ground (`moveDeformGrid` keeps them at their world place). `x` and
+   * `z` must be whole multiples of 0.25 m, each part finite and below 1e9 m. Water and air are not
+   * moved. Result: 1, or rejected with nothing changed (also when there is no terrain).
+   */
+  shiftGround(shift: readonly [number, number, number]): number {
+    return this.#push(CMD_SHIFT_GROUND, 0, 0, [shift[0], shift[1], shift[2]]);
+  }
+
+  /**
+   * The game's rebase in one batch: the ground shifted by `shift` (`shiftGround`), then the same
+   * shift staged and every vessel in `vesselNodes` (one live node of each) moved by it with world
+   * velocities kept (`MOVE_KEEP`). The ground goes first, so the moves read the shifted ground.
+   * To rebase the origin to a point `p`, the shift is `-p`. Returns the indices of the commands.
+   */
+  sendRebase(shift: readonly [number, number, number], vesselNodes: readonly number[]): number[] {
+    const out = [this.shiftGround(shift)];
+    out.push(...this.sendMove(shift, [0, 0, 0], vesselNodes.map((node) => ({ node, mode: MOVE_KEEP }))));
     return out;
   }
 

@@ -107,7 +107,11 @@ use crate::world::{BeamSpec, World};
 /// 32 adds the teleport (plan 015, phase 15.7): `CMD_SET_MOVE` (kind 46) stages a shift and a
 /// rotation for the step, `CMD_MOVE_VESSEL` (kind 47) moves the vessel holding a node by it. A hash
 /// section exists only once one has run. Every older recording replays unchanged.
-pub const ABI_VERSION: u32 = 32;
+/// 33 adds the ground shift (plan 015, phase 15.9): `CMD_SHIFT_GROUND` (kind 48) moves the terrain
+/// and deform grid corners and heights by a shift and keeps every stored height, so a rebase keeps
+/// the dents. No new hash section: the ground's corners and heights are hashed already. Every older
+/// recording replays unchanged.
+pub const ABI_VERSION: u32 = 33;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

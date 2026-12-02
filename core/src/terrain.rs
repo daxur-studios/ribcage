@@ -47,6 +47,9 @@ pub const GRID_N: usize = 128;
 /// Spacing of the deformable grid's vertices, metres: 32 m square for 128 vertices. A power of two
 /// fraction, so every position the grid works out is exact. **[assumption]**
 pub const GRID_CELL: Real = 0.25;
+/// Each part of a `CMD_SHIFT_GROUND` shift must be below this in size, metres (plan 015, 15.9):
+/// 1e9 m keeps a whole number of `GRID_CELL` exact in f64 with a wide margin.
+pub const MAX_GROUND_SHIFT: Real = 1.0e9;
 /// Most one grid vertex may be lowered in one step, metres: stops a single bad impulse from
 /// digging a well (plan 007, "Settled"). **[assumption]**
 pub const MAX_SINK_PER_STEP: Real = 0.05;
@@ -349,6 +352,47 @@ impl Terrain {
             }
         }
         self.grid = Some(grid);
+    }
+
+    /// Whether `CMD_SHIFT_GROUND` takes the shift `(dx, dy, dz)`: every part finite and below
+    /// [`MAX_GROUND_SHIFT`] in size, `dx` and `dz` whole multiples of `GRID_CELL` (plan 015, 15.9).
+    pub fn ground_shift_ok(dx: Real, dy: Real, dz: Real) -> bool {
+        let small = |v: Real| v.is_finite() && v.abs() < MAX_GROUND_SHIFT;
+        let whole_cells = |v: Real| {
+            let q = v / GRID_CELL;
+            q == q.floor()
+        };
+        small(dx) && small(dy) && small(dz) && whole_cells(dx) && whole_cells(dz)
+    }
+
+    /// Shifts the whole ground by `(dx, dy, dz)` and keeps every stored height (plan 015, phase
+    /// 15.9, the rebase): the terrain's and the deform grid's corners move by `(dx, dz)` and every
+    /// height of both by `dy`. Grid vertex `(i, j)` keeps its height, so a dent moves with the
+    /// ground. A zero part leaves its values untouched bit for bit (no `-0 + 0`). Material ids,
+    /// the surface table and the stamp scratch are relative to the cells and do not change. Caller
+    /// has checked [`Terrain::ground_shift_ok`].
+    pub fn shift(&mut self, dx: Real, dy: Real, dz: Real) {
+        let add = |v: &mut Real, d: Real| {
+            if d != 0.0 {
+                *v += d;
+            }
+        };
+        add(&mut self.x0, dx);
+        add(&mut self.z0, dz);
+        if dy != 0.0 {
+            for h in &mut self.heights {
+                *h += dy;
+            }
+        }
+        if let Some(g) = self.grid.as_mut() {
+            add(&mut g.x0, dx);
+            add(&mut g.z0, dz);
+            if dy != 0.0 {
+                for h in &mut g.heights {
+                    *h += dy;
+                }
+            }
+        }
     }
 
     /// The stamp one soft contact asks for, or none (plan 007, phase 7.2). `jn` is the contact's
