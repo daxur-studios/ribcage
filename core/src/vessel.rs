@@ -163,7 +163,7 @@ impl World {
     }
 
     /// The union-find and what follows it (module docs).
-    fn vessel_check(&mut self, step: u64) {
+    pub(crate) fn vessel_check(&mut self, step: u64) {
         let n = self.pos.len();
         let segs = self.seg_parent.len();
         // The union-find over nodes; a group's root is its lowest node.

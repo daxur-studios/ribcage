@@ -657,9 +657,15 @@ export function checkMove(before: MoveState, after: MoveState, m: Move, tol: Tol
     dc = Math.max(dc, dist(after.centre, b, want, 0));
     const old = [before.rot[4 * b]!, before.rot[4 * b + 1]!, before.rot[4 * b + 2]!, before.rot[4 * b + 3]!];
     const wq = options.frame === 'rebuilt' ? qmul(qmul(q, old), [q[0], -q[1], -q[2], -q[3]]) : qmul(q, old);
+    // The angle between the two rotations from the chord of their unit quaternions (q and -q are
+    // one rotation): 4 asin(|a - b| / 2). Unlike 2 acos(|a . b|), it resolves angles near zero
+    // (acos of a dot one rounding below 1 is already 2e-8).
     let dot = 0;
     for (let k = 0; k < 4; k++) dot += wq[k]! * after.rot[4 * b + k]!;
-    dq = Math.max(dq, 2 * Math.acos(Math.min(1, Math.abs(dot))));
+    const sg = dot < 0 ? -1 : 1;
+    let chord = 0;
+    for (let k = 0; k < 4; k++) chord += (wq[k]! - sg * after.rot[4 * b + k]!) ** 2;
+    dq = Math.max(dq, 4 * Math.asin(Math.min(1, Math.sqrt(chord) / 2)));
     const vel = turn([before.bodyVel[3 * b]!, before.bodyVel[3 * b + 1]!, before.bodyVel[3 * b + 2]!]);
     const om = turn([before.omega[3 * b]!, before.omega[3 * b + 1]!, before.omega[3 * b + 2]!]);
     dv = Math.max(dv, dist(after.bodyVel, b, vel, 0), dist(after.omega, b, om, 0));

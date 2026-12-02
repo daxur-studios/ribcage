@@ -136,6 +136,8 @@ pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
     let mut sw = crate::clock::Stopwatch::start();
     let mut profile = Profile::default();
     world.events.clear();
+    // Events a teleport's forced vessel check raised at command time (phase 15.7).
+    world.events.append(&mut world.teleport.events);
     world.clamped_nodes = 0;
     world.aero_mach_clamped = 0;
     world.water_drag_capped = 0;
@@ -270,6 +272,9 @@ pub fn finish_step(world: &mut World, begun: Begun, outs: Vec<crate::task::Islan
     for f in world.env_force.iter_mut() {
         *f = Vec3::ZERO;
     }
+    // A staged move applies to this step only (phase 15.7).
+    world.teleport.staged = None;
+    world.teleport.moved.clear();
     world.step_count += 1;
     profile.after = sw.lap();
     stats.profile = profile;
@@ -449,6 +454,24 @@ pub fn state_hash(world: &World) -> u64 {
         mix(&mut h, world.pos.len() as u64);
         for i in 0..world.pos.len() as u32 {
             mix(&mut h, world.node_vessel(i) as u64);
+        }
+    }
+    // The teleport (phase 15.7), only once a teleport command has run: the staged transform and
+    // the vessels moved under it (both empty between steps).
+    if world.teleport.ever {
+        let tp = &world.teleport;
+        mix(&mut h, tp.staged.is_some() as u64);
+        if let Some(st) = &tp.staged {
+            mix_vec(&mut h, st.shift);
+            mix_vec(&mut h, st.rot);
+            mix_real(&mut h, st.q.w);
+            mix_real(&mut h, st.q.x);
+            mix_real(&mut h, st.q.y);
+            mix_real(&mut h, st.q.z);
+        }
+        mix(&mut h, tp.moved.len() as u64);
+        for &v in &tp.moved {
+            mix(&mut h, v as u64);
         }
     }
     // Which segments a moving joint triggered in the last step, only once a joint exists.

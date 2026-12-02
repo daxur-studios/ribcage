@@ -104,7 +104,10 @@ use crate::world::{BeamSpec, World};
 /// subtracts from every position in `f64` before the `f32` cast, so what is drawn keeps its
 /// precision far from the world origin. No command, record or hash changes; an origin of zero
 /// writes what 30 wrote.
-pub const ABI_VERSION: u32 = 31;
+/// 32 adds the teleport (plan 015, phase 15.7): `CMD_SET_MOVE` (kind 46) stages a shift and a
+/// rotation for the step, `CMD_MOVE_VESSEL` (kind 47) moves the vessel holding a node by it. A hash
+/// section exists only once one has run. Every older recording replays unchanged.
+pub const ABI_VERSION: u32 = 32;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

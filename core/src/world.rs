@@ -251,6 +251,8 @@ pub struct World {
     /// per element, zero with no water. Written by the air pass, read by the water drag pass; in no
     /// hash.
     pub water_wet: Vec<Real>,
+    /// The teleport commands' state (plan 015, phase 15.7). In the state hash once one has run.
+    pub teleport: crate::teleport::Teleport,
 }
 
 impl Default for World {
@@ -365,6 +367,7 @@ impl Default for World {
             hull: crate::hull::Hull::default(),
             aero_el: crate::aero::Elements::default(),
             collide: crate::collide::Collide::default(),
+            teleport: crate::teleport::Teleport::default(),
             aero_force: Vec::new(),
             aero_flow: Vec::new(),
             water_wet: Vec::new(),

@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 31;
+export const ABI_VERSION = 32;
 
 /** The render origin of a plain cast (the world origin). */
 const ZERO_ORIGIN = [0, 0, 0] as const;
