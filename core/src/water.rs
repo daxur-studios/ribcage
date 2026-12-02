@@ -37,6 +37,11 @@
 //! `(Q A ω d_x cos θ, A ω sin θ, Q A ω d_z cos θ)`; at depth `δ` below the surface the wave's
 //! share is scaled by `exp(−k δ)`. Depth is below the local surface; a point above it uses zero.
 //!
+//! **Far phases.** The core's sine is NaN past `|θ| > 1e6` rad, which a 20 m wave reaches about
+//! 3,180 km along its axis (ER 015, 15.2). So a phase past [`WRAP_FROM`] (1e5 rad) is first reduced
+//! in f64 to a whole-cycle remainder by [`wrap_phase`], with `2π` in two parts; a phase at or below
+//! it is not touched, so every scene nearer the origin keeps its bits (plan 015, phase 15.5).
+//!
 //! Only add, subtract, multiply, divide, square root and the core's own `sin_cos` and `exp`
 //! (`maths.rs`), so native and WebAssembly agree on the bits. `src/water.ts` mirrors all of it.
 
@@ -57,6 +62,25 @@ pub const DEFAULT_DENSITY: Real = 1025.0;
 pub const MIN_PERIOD: u32 = 2;
 /// Longest period, in steps.
 pub const MAX_PERIOD: u32 = 1 << 24;
+/// A wave phase whose magnitude is above this many radians is reduced by [`wrap_phase`].
+pub const WRAP_FROM: Real = 1.0e5;
+/// `2π` in two parts: the high part has 21 significant bits, so `n · TAU_HI` is exact for every
+/// `|n| < 2^32` (phases to about 2.7e10 rad); the low part is the rest of `2π` rounded to f64.
+const TAU_HI: Real = 6.283_184_051_513_672;
+const TAU_LO: Real = 1.255_665_914_601_925_2e-6;
+
+/// A wave phase reduced to a whole-cycle remainder in about `[-π, π]` once `|θ| > WRAP_FROM`, and
+/// returned unchanged (same bits) at or below it, or when it is not finite. `n = round(θ / 2π)`;
+/// `θ − n · TAU_HI` is exact (both terms exact and within a factor two of each other), and the
+/// rounding left is that of `n · TAU_LO`, under 1e-13 rad to `|θ|` of 1e9.
+pub fn wrap_phase(theta: Real) -> Real {
+    if !(theta.abs() > WRAP_FROM) || !theta.is_finite() {
+        return theta;
+    }
+    let t = theta / TAU;
+    let n = (t + if t < 0.0 { -0.5 } else { 0.5 }) as i64 as Real;
+    (theta - n * TAU_HI) - n * TAU_LO
+}
 
 /// One Gerstner wave, as set by `CMD_ADD_WAVE`.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
@@ -183,7 +207,7 @@ impl Water {
             let (mut a, mut b, mut c) = (0.0, 0.0, 0.0);
             for i in 0..count {
                 let w = &self.waves[i];
-                let (s, co) = sin_cos(w.k * (w.dx * x0 + w.dz * z0) - psi[i]);
+                let (s, co) = sin_cos(wrap_phase(w.k * (w.dx * x0 + w.dz * z0) - psi[i]));
                 let qa = w.q * w.amp;
                 px -= qa * w.dx * s;
                 pz -= qa * w.dz * s;
@@ -215,7 +239,7 @@ impl Water {
         let mut vel = Vec3::ZERO;
         for i in 0..self.count as usize {
             let w = &self.waves[i];
-            let (s, co) = sin_cos(w.k * (w.dx * x0 + w.dz * z0) - psi[i]);
+            let (s, co) = sin_cos(wrap_phase(w.k * (w.dx * x0 + w.dz * z0) - psi[i]));
             height += w.amp * co;
             let g = w.q * w.k * w.amp * co;
             a += g * w.dx * w.dx;

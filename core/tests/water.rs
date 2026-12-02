@@ -262,3 +262,50 @@ fn water_enters_the_hashes_only_once_set() {
     assert_eq!(state_hash(&a), state_hash(&b));
     assert_eq!(physics_hash(&a), physics_hash(&b));
 }
+
+/// Phase 15.5: a phase at or below `WRAP_FROM` keeps its bits; above it the reduced phase gives the
+/// sine and cosine of the unreduced one (the library's, which reduces exactly) to 1e-12.
+#[test]
+fn far_phases_reduce_to_the_same_sine() {
+    use beam_core::maths::sin_cos;
+    use beam_core::water::{wrap_phase, WRAP_FROM};
+    for t in [0.0, -0.0, 1.0, -3.5, 12_345.678, WRAP_FROM, -WRAP_FROM] {
+        assert_eq!(wrap_phase(t).to_bits(), (t as Real).to_bits());
+    }
+    assert!(wrap_phase(Real::NAN).is_nan());
+    assert_eq!(wrap_phase(Real::INFINITY), Real::INFINITY);
+    let mut worst: Real = 0.0;
+    let mut t: Real = WRAP_FROM * 1.000_001;
+    while t < 3e10 {
+        for th in [t, -t, t + 0.25, t * 1.37] {
+            let r = wrap_phase(th);
+            assert!(r.abs() <= 3.15, "{th} -> {r}");
+            let (s, c) = sin_cos(r);
+            worst = worst.max((s - th.sin()).abs()).max((c - th.cos()).abs());
+        }
+        t *= 1.7;
+    }
+    println!("far phases 1e5 to 3e10 rad: worst |sin, cos error| {worst:e}");
+    assert!(worst < 1e-12, "{worst}");
+}
+
+/// Phase 15.5: the core's height at 1e7 m and 1e9 m (past the old NaN at about 3,180 km) agrees
+/// with the brute-force search that uses the library's sine on the unreduced phase.
+#[test]
+fn the_sea_is_defined_and_exact_far_from_the_origin() {
+    let w = reference(0.0, 0.9);
+    let mut worst: Real = 0.0;
+    for d in [1e7, -1e7, 1e9, -1e9] {
+        for step in [0u64, 211, 12345] {
+            for (u, v) in [(0.31, -0.17), (13.7, 11.3), (-40.0, 25.0)] {
+                for (x, z) in [(d + u, v), (u, d + v), (d + u, d + v)] {
+                    let s = w.water.sample(x, z, 1.0, step);
+                    assert!(s.height.is_finite() && s.normal.y.is_finite() && s.velocity.y.is_finite());
+                    worst = worst.max((s.height - brute(&w.water, x, z, step)).abs());
+                }
+            }
+        }
+    }
+    println!("far sea at 1e7 and 1e9 m: worst height error against brute force {worst:e} m");
+    assert!(worst < 1e-3, "{worst} m");
+}

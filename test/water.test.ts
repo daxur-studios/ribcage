@@ -72,6 +72,23 @@ test('the core and the TypeScript mirror agree on the surface', async () => {
   }
 });
 
+test('far from the origin the core and the mirror agree and stay finite (phase 15.5)', async () => {
+  const core = await loadCore();
+  const { batch, mirror } = build(0, refWaves(0.9));
+  const world = new World(core);
+  assert.equal(world.apply(batch).rejected, 0);
+  for (let s = 0; s < 37; s++) world.step();
+  for (const d of [4e6, 1e7, -1e7, 1e9]) {
+    for (const [x, z] of [[d + 0.31, -0.17], [13.7, d], [d, d]] as const) {
+      const c = world.waterSample(x, z, 1);
+      const t = mirror.sample(x, z, 1, 37);
+      assert.ok(Number.isFinite(c.height), `core height at ${x}, ${z}`);
+      assert.ok(Math.abs(c.height - t.height) < 1e-12, `height ${c.height} vs ${t.height} at ${x}, ${z}`);
+    }
+  }
+  world.free();
+});
+
 test('the mirror refuses what the core refuses', async () => {
   const core = await loadCore();
   const k = (2 * Math.PI) / 30;
