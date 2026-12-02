@@ -7,6 +7,10 @@
  * Value: the hashes compared here are the native ones, so a pass means the copy protocol and the
  * merge are bit for bit the single-threaded step in a real browser with real threads.
  * Query: `?only=<scene name part>` runs one scene; `?b3=<steps>` sets the B3 timing run (0 skips it);
+ * `?scale=<name,name|all>&runs=5&pool=4` (plan 015, 15.0/15.1) replays the scale recordings in
+ * `./scale/` (copied there by hand from artifacts/scale/rcrd; local, not built) with the simulation in
+ * a worker and `pool` pool workers: median and fastest of `runs` for the timed window, the hash
+ * against the recording's, and, with `&share=<name,...>`, the copy share of that scene.
  * `?start=1` (or `?report=1`, which the headless test sends) starts at once instead of waiting for the button.
  */
 
@@ -14,6 +18,7 @@ import { PoolFailure, type CopyShare } from '../src/sim-host.ts';
 import { SimClient, type SimOptions } from '../src/sim-client.ts';
 import { b3ThreadScene, HOPPER_PAIRS_DIGEST, hopperThreadScene, joinThreadScene, PairDigest, recordingThreadScene, type ThreadScene } from '../src/thread-scenes.ts';
 import type { CraftPairView } from '../src/core.ts';
+import { decodeRecording } from '../src/recording.ts';
 
 const out = document.getElementById('out')!;
 const summary = document.getElementById('summary')!;
@@ -124,7 +129,82 @@ async function failing(module: WebAssembly.Module, setup: Uint8Array, harm: (sim
   }
 }
 
+
+interface ScaleEntry {
+  name: string;
+  status: string;
+  from: number;
+  limit: number;
+  nodes: number;
+  hash: string;
+}
+
+/** Plan 015: the scale recordings in a worker with a pool; one row per recording. */
+async function scaleMain(): Promise<boolean> {
+  try {
+    return await scaleRun();
+  } catch (e) {
+    if (params.get('report') === '1') await fetch('/result', { method: 'POST', body: JSON.stringify({ error: String(e), ok: false }) });
+    throw e;
+  }
+}
+
+async function scaleRun(): Promise<boolean> {
+  const module = await WebAssembly.compile(await bytes('beam_core.wasm'));
+  const index = ((await (await fetch('./scale/index.json')).json()) as ScaleEntry[]).filter((e) => e.status === 'ok');
+  const pick = params.get('scale')!;
+  const names = pick === 'all' ? index.map((e) => e.name) : pick.split(',');
+  const runs = Number(params.get('runs') ?? '5');
+  const pool = Number(params.get('pool') ?? '4');
+  const share = (params.get('share') ?? '').split(',');
+  const rows: unknown[] = [];
+  for (const name of names) {
+    const e = index.find((x) => x.name === name);
+    if (!e) continue;
+    const rec = decodeRecording(await bytes(`scale/${name}.rcrd`));
+    const times: number[] = [];
+    let ok = true;
+    let copy: CopyShare | null = null;
+    for (let r = 0; r < runs; r++) {
+      const sim = await SimClient.start({ wasm: module, pool, simUrl: SIM_URL, poolUrl: POOL_URL });
+      try {
+        await sim.apply(rec.lists[0]!);
+        const lists = rec.lists.slice(1);
+        await sim.steps(lists.slice(0, e.from));
+        const t = performance.now();
+        await sim.steps(lists.slice(e.from, e.limit));
+        times.push((performance.now() - t) / Math.max(e.limit - e.from, 1));
+        await sim.steps(lists.slice(e.limit));
+        ok = ok && (await sim.stateHash()) === rec.finalHash;
+      } finally {
+        sim.close();
+      }
+    }
+    if (share.includes(name)) {
+      // The copy share needs a pool of 0 (the simulation worker alone), so it gets its own run.
+      const solo = await SimClient.start({ wasm: module, pool: 0, simUrl: SIM_URL, poolUrl: POOL_URL });
+      try {
+        await solo.apply(rec.lists[0]!);
+        await solo.steps(rec.lists.slice(1, 1 + e.from));
+        copy = await solo.call<CopyShare>('copyShare', 60);
+      } finally {
+        solo.close();
+      }
+    }
+    times.sort((a, b) => a - b);
+    const row = { name, target: 'browser', pool, nodes: e.nodes, median_ms: times[Math.floor(times.length / 2)], fastest_ms: times[0], runs_ms: times, hash_equal: ok, ...(copy ? { copy_share: copy.share } : {}) };
+    rows.push(row);
+    log(JSON.stringify(row));
+    if (params.get('report') === '1') await fetch('/row', { method: 'POST', body: JSON.stringify(row) });
+  }
+  document.documentElement.dataset['done'] = 'pass';
+  summary.textContent = 'Scale sweep done.';
+  if (params.get('report') === '1') await fetch('/result', { method: 'POST', body: JSON.stringify({ ok: true, rows, hardware: navigator.hardwareConcurrency }) });
+  return true;
+}
+
 async function main(): Promise<boolean> {
+  if (params.get('scale') !== null) return scaleMain();
   const module = await WebAssembly.compile(await bytes('beam_core.wasm'));
   const rigid = await bytes('hard-landing-rigid.rcrd');
   const only = params.get('only');
