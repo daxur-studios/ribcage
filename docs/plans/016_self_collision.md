@@ -99,7 +99,7 @@ Each phase names its builder. **Opus** builds the core numerics, filters and sol
 
 ## Phases
 
-- [ ] **16.0 Reproduce both failures** (weight 10, **Sonnet**).
+- [x] **16.0 Reproduce both failures** (weight 10, **Sonnet**).
   - Owner note (2026-12-01): the broken leg can already be reproduced on the existing craft page scenes, so start there and only add a headless scene if the page does not give a repeatable recording. The wing fold was seen by the owner in another app using the library, in a **soft crash landing**. Our existing tests do violent air break-up (the wing comes off whole), which is not the case that matters here. The wing scene must therefore be a slow, soft landing where the root is damaged but the wing stays attached by one beam, seam or hinge.
   - Headless scenes in `test/` with recordings:
     - the hopper with one compact leg cut to one beam, landing at 3 m/s and at 6 m/s (reuse the page scene if it already reproduces this);
