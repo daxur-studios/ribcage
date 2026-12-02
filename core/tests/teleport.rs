@@ -235,7 +235,7 @@ const TELEPORT_LEGS: &[u8] = include_bytes!("../../test/fixtures/teleport-legs.r
 #[test]
 fn the_teleport_recording_replays_on_every_thread_count_and_order() {
     let rec = read_recording(TELEPORT_LEGS);
-    assert_eq!(rec.abi, ABI_32);
+    assert_eq!(rec.abi, ABI_33);
     assert!(rec.lists.iter().flatten().any(|c| c.kind == CMD_MOVE_VESSEL), "the recording moves a craft");
     let configs = [
         (1, TaskOrder::Forward),
@@ -265,7 +265,8 @@ fn the_teleport_recording_replays_on_every_thread_count_and_order() {
     }
 }
 
-const ABI_32: u32 = 32;
+/// Re-recorded at ABI 33 (phase 15.9), only the ABI byte moved.
+const ABI_33: u32 = 33;
 
 // ---- the rebase recipe ---------------------------------------------------------------------------
 
@@ -312,7 +313,8 @@ fn a_rebase_in_flight_tells_the_same_story() {
 
 #[test]
 fn a_rebase_after_landing_loses_the_dents() {
-    // The finding for phase 15.9: re-sending the ground resets the deform grid, so a rebase while
+    // The finding for phase 15.9 (answered by CMD_SHIFT_GROUND, core/tests/ground_shift.rs):
+    // re-sending the ground resets the deform grid, so a rebase while
     // a craft rests in its dents loses them (no command writes grid heights or moves the ground
     // origin; CMD_MOVE_DEFORM_GRID keeps a dent at its world place, which is the opposite).
     let mut w = hopper_world();

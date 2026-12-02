@@ -255,6 +255,16 @@ pub const CMD_SET_MOVE: u32 = 46;
 /// (no staged transform, `a` dead or out of range, mode above 2, a pivot not finite, the vessel
 /// already moved under this transform, a live beam or joint across the moved set).
 pub const CMD_MOVE_VESSEL: u32 = 47;
+/// Shifts the whole ground and keeps what it holds (plan 015, phase 15.9; ABI 33; the rebase):
+/// `f[0..3]` = shift in metres. The terrain's corner and the deform grid's corner move by
+/// `(f[0], f[2])` and every height of both by `f[1]`; every stored height is kept, so the dents
+/// move with the ground (unlike [`CMD_MOVE_DEFORM_GRID`], which keeps them at their world place).
+/// With a staged shift and [`CMD_MOVE_VESSEL`] in mode 2 for every craft, the same shift moves the
+/// whole scene; send it before the moves, which recompute their sleep caches against the ground.
+/// Water and air are not moved. Rejected, and nothing changed, when there is no terrain, a part is
+/// not finite or not below 1e9 m in size, or `f[0]` or `f[2]` is not a whole multiple of the grid
+/// cell (0.25 m), which keeps the corners exact. Result: 1.
+pub const CMD_SHIFT_GROUND: u32 = 48;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -809,6 +819,17 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             w.set_move(shift, rot) as u32
         }
         CMD_MOVE_VESSEL => w.move_vessel(c.a, Vec3::new(c.f[0], c.f[1], c.f[2]), c.b) as u32,
+        CMD_SHIFT_GROUND => {
+            let Some(t) = w.terrain.as_mut() else {
+                return REJECTED;
+            };
+            let [dx, dy, dz, ..] = c.f;
+            if !Terrain::ground_shift_ok(dx, dy, dz) {
+                return REJECTED;
+            }
+            t.shift(dx, dy, dz);
+            1
+        }
         CMD_ADD_COMPARTMENT => match w.add_compartment(c.f[0]) {
             Some(i) => i,
             None => REJECTED,
