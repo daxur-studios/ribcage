@@ -142,10 +142,14 @@ export class World {
     return this.#core.positions(this.#h);
   }
 
-  /** One frame's worth of render data. Call per rendered frame, not per step. */
-  snapshot(): Snapshot {
+  /**
+   * One frame's worth of render data. Call per rendered frame, not per step. `origin` is the render
+   * origin (ABI 31, `src/render-origin.ts`): the positions are relative to it, subtracted at full
+   * precision before the 32-bit cast. Zero, the default, is the world origin.
+   */
+  snapshot(origin?: readonly [number, number, number]): Snapshot {
     return {
-      positions: this.#core.render(this.#h),
+      positions: this.#core.render(this.#h, origin),
       beams: this.#core.beams(this.#h),
       nodeFlags: this.#core.nodeFlags(this.#h),
     };

@@ -14,7 +14,10 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 30;
+export const ABI_VERSION = 31;
+
+/** The render origin of a plain cast (the world origin). */
+const ZERO_ORIGIN = [0, 0, 0] as const;
 
 /** A host pointer inside the core (an integer to JavaScript). */
 export type HostPtr = number;
@@ -46,7 +49,7 @@ interface Exports {
   rc_pos_ptr(h: number): number;
   rc_event_count(h: number): number;
   rc_events_ptr(h: number): number;
-  rc_write_render(h: number): number;
+  rc_write_render(h: number, ox: number, oy: number, oz: number): number;
   rc_command_bytes(): number;
   rc_commands_reserve(h: number, count: number): number;
   rc_apply_commands(h: number): number;
@@ -456,10 +459,14 @@ export class Core {
     return new Float64Array(this.#x.memory.buffer, ptr, n).slice();
   }
 
-  /** A copy of the render buffer: positions as 32-bit floats, three per node. Call once per frame. */
-  render(h: HostPtr): Float32Array {
+  /**
+   * A copy of the render buffer: positions relative to the render origin `origin` (ABI 31), taken in
+   * 64 bits and then rounded to 32-bit floats, three per node. Call once per frame. The origin is the
+   * host's (`renderOriginFor` in `src/render-origin.ts`); zero, the default, is the plain cast.
+   */
+  render(h: HostPtr, origin: readonly [number, number, number] = ZERO_ORIGIN): Float32Array {
     const n = this.#x.rc_node_count(h) * 3;
-    const ptr = this.#x.rc_write_render(h);
+    const ptr = this.#x.rc_write_render(h, origin[0], origin[1], origin[2]);
     return new Float32Array(this.#x.memory.buffer, ptr, n).slice();
   }
 

@@ -100,7 +100,11 @@ use crate::world::{BeamSpec, World};
 /// damper, stops, break load) with a steering servo and a spin drive. A unit's `rc_joint_angle_ptr`
 /// entry is its steering angle. A hash section exists only once a unit has been added. Every older
 /// recording replays unchanged.
-pub const ABI_VERSION: u32 = 30;
+/// 31 gives `rc_write_render` a render origin (plan 015, phase 15.6): three `f64` the host
+/// subtracts from every position in `f64` before the `f32` cast, so what is drawn keeps its
+/// precision far from the world origin. No command, record or hash changes; an origin of zero
+/// writes what 30 wrote.
+pub const ABI_VERSION: u32 = 31;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -443,19 +447,28 @@ pub unsafe extern "C" fn rc_beam_ratio_ptr(h: *const Host) -> *const f32 {
     (*h).beam_ratio.as_ptr()
 }
 
-/// Fills the render buffer with node positions as `f32` triples (one per node slot) and returns
-/// a pointer to it. Call once per rendered frame, not per step.
+/// Fills the render buffer with node positions relative to the render origin `(ox, oy, oz)` as
+/// `f32` triples (one per node slot) and returns a pointer to it. Call once per rendered frame,
+/// not per step.
+///
+/// The contract (ABI 31, plan 015 phase 15.6): each coordinate is `(p - o)` taken in `f64` and
+/// only then rounded to `f32`, so a node within 2,048 m of the origin is drawn within half an
+/// `f32` step there (1.2e-4 m) however far both are from the world origin. The host picks the
+/// origin (the camera target snapped to 1,024 m; zero near the world origin, where this writes
+/// exactly the positions cast to `f32`). Nothing in the world is read differently or changed: the
+/// origin lives only in this call, so state and hashes do not depend on it. A non-finite origin
+/// is the host's error and is written through as non-finite positions.
 ///
 /// # Safety
 /// `h` is a live host pointer.
 #[no_mangle]
-pub unsafe extern "C" fn rc_write_render(h: *mut Host) -> *const f32 {
+pub unsafe extern "C" fn rc_write_render(h: *mut Host, ox: Real, oy: Real, oz: Real) -> *const f32 {
     let host = &mut *h;
     host.render.clear();
     for p in &host.world.pos {
-        host.render.push(p.x as f32);
-        host.render.push(p.y as f32);
-        host.render.push(p.z as f32);
+        host.render.push((p.x - ox) as f32);
+        host.render.push((p.y - oy) as f32);
+        host.render.push((p.z - oz) as f32);
     }
     host.render.as_ptr()
 }

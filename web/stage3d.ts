@@ -187,7 +187,7 @@ export class Stage {
     const mesh = this.gapMesh;
     if (!mesh) return;
     const a = mesh.geometry;
-    (a.getAttribute('gapP0') as BufferAttribute).array.set(fx.p0);
+    this.#setRelative(a.getAttribute('gapP0') as BufferAttribute, fx.p0);
     (a.getAttribute('gapV0') as BufferAttribute).array.set(fx.v0);
     const born = (a.getAttribute('gapBorn') as BufferAttribute).array as Float32Array;
     for (let i = 0; i < fx.pool; i++) born[i] = fx.seam[i]! < 0 ? -1e9 : fx.born[i]!;
@@ -226,7 +226,7 @@ export class Stage {
     const mesh = this.debrisMesh;
     if (!mesh) return;
     const a = mesh.geometry;
-    (a.getAttribute('debP0') as BufferAttribute).array.set(fx.p0);
+    this.#setRelative(a.getAttribute('debP0') as BufferAttribute, fx.p0);
     (a.getAttribute('debV0') as BufferAttribute).array.set(fx.v0);
     const born = (a.getAttribute('debBorn') as BufferAttribute).array as Float32Array;
     const land = (a.getAttribute('debLand') as BufferAttribute).array as Float32Array;
@@ -275,7 +275,7 @@ export class Stage {
     const mesh = this.ballMesh;
     if (!mesh) return;
     const a = mesh.geometry;
-    (a.getAttribute('balP0') as BufferAttribute).array.set(fx.p0);
+    this.#setRelative(a.getAttribute('balP0') as BufferAttribute, fx.p0);
     (a.getAttribute('balV0') as BufferAttribute).array.set(fx.v0);
     const born = (a.getAttribute('balBorn') as BufferAttribute).array as Float32Array;
     const life = (a.getAttribute('balLife') as BufferAttribute).array as Float32Array;
@@ -321,7 +321,7 @@ export class Stage {
     const mesh = this.dustMesh;
     if (!mesh) return;
     const a = mesh.geometry;
-    (a.getAttribute('dusP0') as BufferAttribute).array.set(fx.p0);
+    this.#setRelative(a.getAttribute('dusP0') as BufferAttribute, fx.p0);
     (a.getAttribute('dusV0') as BufferAttribute).array.set(fx.v0);
     const born = (a.getAttribute('dusBorn') as BufferAttribute).array as Float32Array;
     const end = (a.getAttribute('dusEnd') as BufferAttribute).array as Float32Array;
@@ -331,6 +331,49 @@ export class Stage {
     }
     for (const n of ['dusP0', 'dusV0', 'dusBorn', 'dusEnd']) (a.getAttribute(n) as BufferAttribute).needsUpdate = true;
     this.#dustStep.value = step;
+  }
+
+  /**
+   * The render origin (plan 015, phase 15.6): everything on the stage is drawn relative to it. Effect
+   * records are taken off it in 64 bits before their 32-bit upload; the ground meshes keep their vertices
+   * and move by it; the page draws node positions already relative to it (`rc_write_render`).
+   */
+  #origin: readonly [number, number, number] = [0, 0, 0];
+
+  get renderOrigin(): readonly [number, number, number] {
+    return this.#origin;
+  }
+
+  /** Moves the stage to a new render origin; the page shifts its camera by the same amount. */
+  setRenderOrigin(origin: readonly [number, number, number]): void {
+    this.#origin = [origin[0], origin[1], origin[2]];
+    this.#placeGround();
+  }
+
+  #placeGround(): void {
+    const [ox, oy, oz] = this.#origin;
+    const t = this.terrainMesh;
+    if (t) {
+      const corner = t.userData['corner'] as [number, number];
+      t.position.set(corner[0] - ox, -oy, corner[1] - oz);
+    }
+    const d = this.deformMesh;
+    if (d) {
+      const corner = d.userData['corner'] as [number, number];
+      d.position.set(corner[0] - ox, -oy, corner[1] - oz);
+    }
+  }
+
+  /** World positions (64-bit, three per record) into a 32-bit attribute, relative to the render origin. */
+  #setRelative(attr: BufferAttribute, world: ArrayLike<number>): void {
+    const out = attr.array as Float32Array;
+    const [ox, oy, oz] = this.#origin;
+    const n = Math.min(out.length, world.length);
+    for (let i = 0; i + 2 < n; i += 3) {
+      out[i] = world[i]! - ox;
+      out[i + 1] = world[i + 1]! - oy;
+      out[i + 2] = world[i + 2]! - oz;
+    }
   }
 
   #dispose(m: Mesh | null): void {
@@ -343,6 +386,15 @@ export class Stage {
   showTerrain(t: Terrain): void {
     this.#dispose(this.terrainMesh);
     const { positions, indices } = terrainTriangles(t);
+    // Local to the field's corner (the core's triangles, moved): the mesh sits at the corner less the
+    // render origin, so the field keeps its cell spacing in 32 bits wherever it is (plan 015, 15.6).
+    for (let j = 0; j < t.nz; j++) {
+      for (let i = 0; i < t.nx; i++) {
+        const k = (i + j * t.nx) * 3;
+        positions[k] = i * t.cell;
+        positions[k + 2] = j * t.cell;
+      }
+    }
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(positions, 3));
     g.setIndex(new BufferAttribute(indices, 1));
@@ -358,6 +410,8 @@ export class Stage {
     g.setAttribute('color', new BufferAttribute(colours, 3));
     g.computeVertexNormals();
     this.terrainMesh = new Mesh(g, new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1, metalness: 0 }));
+    this.terrainMesh.userData['corner'] = [t.x0, t.z0];
+    this.#placeGround();
     this.scene.add(this.terrainMesh);
   }
 
@@ -369,8 +423,10 @@ export class Stage {
     for (let j = 0; j < n; j++) {
       for (let i = 0; i < n; i++) {
         const o = (i + j * n) * 3;
-        pos[o] = x0 + i * cell;
-        pos[o + 2] = z0 + j * cell;
+        // Local to the grid's corner; the mesh sits at the corner less the render origin, so the cells
+        // keep their spacing in 32 bits wherever the grid is.
+        pos[o] = i * cell;
+        pos[o + 2] = j * cell;
       }
     }
     const idx = new Uint32Array((n - 1) * (n - 1) * 6);
@@ -388,6 +444,8 @@ export class Stage {
     this.deformMesh = new Mesh(g, new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1, metalness: 0 }));
     this.deformMesh.frustumCulled = false;
     this.deformMesh.userData['rgb'] = rgb;
+    this.deformMesh.userData['corner'] = [x0, z0];
+    this.#placeGround();
     this.#deformRef = Number.NaN;
     if (this.terrainMesh) this.terrainMesh.visible = false;
     this.scene.add(this.deformMesh);
@@ -489,7 +547,10 @@ export class Stage {
     this.scene.add(this.waterMesh);
   }
 
-  /** Sets the sea for this frame (`packSea` at the drawn step) and keeps the grid under the camera target, snapped to its spacing. */
+  /**
+   * Sets the sea for this frame (`packSea` at the drawn step, packed for the stage's render origin) and keeps
+   * the grid under the camera target, snapped to its spacing.
+   */
   drawWater(sea: PackedSea): void {
     if (!this.waterMesh) return;
     const t = this.controls.target;
@@ -664,6 +725,9 @@ export class Stage {
       this.scene.add(l);
       this.fxLines = l;
     }
+    // The debug lines are in world coordinates (a debug view, cast to 32 bits as they come): the mesh
+    // sits at minus the render origin.
+    l.position.set(-this.#origin[0], -this.#origin[1], -this.#origin[2]);
     const n = lines === null ? 0 : Math.min(FX_DEBUG_SEGMENTS, lines.positions.length / 6);
     if (lines !== null && n > 0) {
       const p = l.geometry.getAttribute('position') as BufferAttribute;

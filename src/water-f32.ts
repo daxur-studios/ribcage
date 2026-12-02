@@ -31,8 +31,14 @@ export interface PackedSea {
 /**
  * Packs `water` for `step` (fractional steps give the smooth in-between picture; an integer step is exactly
  * the core's phase). Unused slots hold a wave of no height and no steepness, which adds nothing.
+ *
+ * `origin` is the render origin (`src/render-origin.ts`, plan 015 phase 15.6): the packed sea then describes
+ * the surface in coordinates relative to it. A wave's phase at world `x` is `k·(d·x) - ωt`; with
+ * `x = r + origin` that is `k·(d·r) - (ωt - k·(d·origin))`, so the origin's own phase `k·(d·origin)` is reduced
+ * modulo 2π in 64 bits and taken off the packed phase, and the still level drops by the origin's height. At
+ * the world origin both terms are zero and the packed sea is what it always was.
  */
-export function packSea(water: Water, step: number): PackedSea {
+export function packSea(water: Water, step: number, origin: readonly [number, number, number] = [0, 0, 0]): PackedSea {
   const waves = new Float32Array(MAX_WAVES * WAVE_FLOATS);
   for (let i = 0; i < MAX_WAVES; i++) {
     const w = water.waves[i];
@@ -47,9 +53,18 @@ export function packSea(water: Water, step: number): PackedSea {
     waves[o + 2] = w.k;
     waves[o + 3] = w.amp;
     waves[o + 4] = w.q;
-    waves[o + 5] = w.omega * ((step % w.period) * STEP_SECONDS);
+    const shift = w.k * (w.dx * origin[0] + w.dz * origin[2]);
+    waves[o + 5] = w.omega * ((step % w.period) * STEP_SECONDS) - (shift === 0 ? 0 : mod2Pi(shift));
   }
-  return { level: f(water.level), waves };
+  return { level: f(water.level - origin[1]), waves };
+}
+
+const TAU = 2 * Math.PI;
+
+/** `v` reduced to [0, 2π) in 64 bits. */
+function mod2Pi(v: number): number {
+  const r = v % TAU;
+  return r < 0 ? r + TAU : r;
 }
 
 export interface SurfaceF32 {

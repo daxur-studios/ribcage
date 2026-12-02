@@ -195,7 +195,10 @@ export function measureCopyShare(world: World, steps: number, before: (s: number
   return out;
 }
 
-/** The world reads the page may ask for: no-argument getters and methods with plain arguments. */
+/**
+ * The world reads the page may ask for: no-argument getters and methods with plain arguments.
+ * `['snapshot', origin]` takes the render origin (ABI 31, `src/render-origin.ts`) as three numbers.
+ */
 const READS = new Set([
   'events', 'stateHash', 'physicsHash', 'stepCount', 'segments', 'bodies', 'joints', 'aero', 'estimate', 'sleep', 'vessels',
   'waterSample', 'vesselProps', 'segmentProps', 'nodeCount', 'beamCount', 'compartmentFlooded', 'waterDragCapped', 'positions',
