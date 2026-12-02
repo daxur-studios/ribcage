@@ -220,3 +220,33 @@ One core change, no ABI change, no committed fixture hash moved.
 - **[finding] Effects and skin at 1 km read 1.1e-4 m, just over 0.1 mm.** The origin is still zero there by the rule, and their kernels do several f32 operations at about 1,000 m, so they land at about twice the cast's half-step. Node positions, contact lines and water meet K5 everywhere. Roadmap check 3 stays open on this and on the by-eye check at 10 km (15.10). A snap of 512 m would cure it; that is left to 15.11 to decide against the 15.4 rule.
 - **[limit] Effect debug lines keep the plain world cast** (debug only). When the origin moves, the held pictures shift in f32 for at most one frame.
 - **[result] Suites:** `cargo test` all ok, `pnpm typecheck` clean, `pnpm test` 682 passed and 0 failed of 686.
+
+## 2026-12-02 (15.7 teleport command)
+
+- **[change] ABI 32: `CMD_SET_MOVE` (46) and `CMD_MOVE_VESSEL` (47)**, as frozen in 15.4 (`core/src/teleport.rs`). The move is `x' = R(x − p) + p + shift`; with no rotation it is `x + shift` exactly, and the pivot is not used. Bodies get `q_m·q` on their rotation and previous rotation, and their centres move as points. The velocity modes are 0 rotate, 1 zero and 2 keep. The staged transform is cleared in `finish_step`. Host: `setMove`, `moveVessel` and `sendMove` (one staging, then one move per vessel) in `src/commands.ts`. Recordings read ABI 2 to 32.
+- **[decision] A refusal returns 0** (the command result), with nothing changed. The cases are: no staging, a dead node or one out of range, a mode above 2, a value that is not finite, a rotation of π or more, and a second move of the same vessel under one staging. The last case keeps a group move from applying twice.
+- **[decision] The vessel check is forced on every move.** It catches nodes added or cut earlier in the batch. Its split events are buffered in `teleport.events` and appended in `begin_step`, because the step clears the event list first.
+- **[decision] A body shared by the moved vessel and another one is divided first**, with the vessel check's own release and make-rigid. Craft pairs inside the moved set move with it. Pairs across it are dropped, and vessel pairs touching across it are forgotten. The sleep cache `near` is recomputed at the destination, and `pushed` is turned by `R`.
+- **[decision] Hash.** The staged transform and the moved vessels go in the state hash only once a teleport command has run. Every earlier recording keeps its hash.
+- **[change] Checker angle measure.** The body-rotation measure was `2·acos(|dot|)`, which has a floor of about 4e-8 rad from acos near 1. It is now the chord form `4·asin(|a − s·b|/2)`, which reads 0 to about 1e-15 for equal rotations.
+- **[measure] The checker on every K7 part type nearby** (`test/teleport.test.ts`). Each scene was moved mid-run and compared with the same run left at home. The moves were "turned" (rot [0, π/2, 0], shift [10, 0, −7]) or a shift where the ground is mixed:
+
+| Scene | Move | Instant error (m) |
+| --- | --- | --- |
+| arm and hinge | turned | 1.8e-15 |
+| slider | turned | 0 |
+| unit rover | shift | 0 |
+| leg hopper | shift | 0 |
+| plane on gear | turned | 3e-14 |
+| rotor rover | turned | 4e-15 |
+| catch tower (2 vessels) | turned | 4e-15 |
+| docked pair | turned | 1.8e-15 |
+
+  Later checkpoints stay inside the spread of the jitter controls, 2 seeds at home and 2 at the destination. For the arm they read about 1e-11 to 1e-10 m, against a control spread of about 1e-4 to 1e-3 m. There were no joint breaks and no energy gain beyond the controls.
+- **[finding] A beamless rigid body splits at the forced vessel check.** The check (`vessel.rs`) unions nodes only through live beams and joints, not through a shared body. The first slider scene had a carriage held only by its body, so it became one vessel per node. The test scene now gives the carriage beams. This is an engine edge case to fix later: the vessel check should union the nodes that ride one body.
+- **[measure] K9** (`core/tests/teleport.rs`). Recording `test/fixtures/teleport-legs.rcrd`: the leg hopper moved nearby at step 200 of 450, with a shift because its ground is mixed. It has the same hash on 1, 2 and 8 threads, in forward, reverse and permuted order, natively. In WebAssembly it replays from its recording to the same bytes.
+- **[measure] The game's rebase recipe** (soft-snow terrain plus a deform grid, the hopper). One shift-only staging, one move per craft in mode 2, and the terrain and grid corners re-sent in the same step: every command was accepted. Rebasing in flight at step 5 by [−40, 0, 30] and running 600 steps tells the same story as the run without a rebase: nodes and grid agree within 1e-6 m. The frame velocity was added with `CMD_ADD_FORCE`, F = m·dv/dt on each node for one step, on the hopper in free fall. It gives exactly dv (error 1.9e-12 m/s).
+- **[finding, 15.9 question] A rebase after landing loses the dents.** Re-sending `SET_TERRAIN` and `SET_DEFORM_GRID` resets the grid, and no command writes grid heights. `CMD_MOVE_DEFORM_GRID` keeps the dents at their world place, which is the opposite of what a rebase needs. So the recipe holds in flight, but not on the ground once the grid has been dented. This reopens 15.9 for a decision; it is not decided here.
+- **[risk, 15.8]** A group move of a caught booster (a catch pair across two vessels) is not yet measured. The test covers 2 vessels in the catch tower scene only.
+- **[fixtures]** 12 fixtures were re-recorded at ABI 32, with only byte 8 changed (31 → 32): catch-ram-break, catch-ram-bump, catch-ram-crush, collide-head-on-free, collide-head-on, collide-hopper, mech-arm, mech-catch, mech-gear, mech-legs, mech-unit and raft-breach. `teleport-legs.rcrd` is new.
+- **[verify]** Through the queue: `cargo test --release` 379 passed, 0 failed; `pnpm typecheck` clean; `pnpm test` 692 passed of 698. The 2 failures (a browser profile EBUSY lock in `craft-scenes` and the effects timing budget) were re-run alone and both passed (9 of 9 and 1 of 1), so they were load, not real.

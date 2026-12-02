@@ -242,6 +242,19 @@ pub const CMD_SET_UNIT: u32 = 44;
 /// zero with a cap is a brake). Steering uses [`CMD_SET_JOINT_TARGET`]. Rejected for an unknown
 /// joint, a joint that is not a wheel unit, a negative cap, or a non-finite number. Result: 1.
 pub const CMD_SET_UNIT_SPIN: u32 = 45;
+/// Stages a rigid move for this step (plan 015, phase 15.7; ABI 32; see [`crate::teleport`]):
+/// `f[0..3]` = shift in metres, `f[3..6]` = rotation vector (axis times angle, radians, below π).
+/// Replaces any transform staged earlier in the step, and clears its list of moved vessels; the
+/// staged transform is cleared at the end of the step. Result: 1, or 0 refused with nothing
+/// changed (a value not finite, a rotation not below π).
+pub const CMD_SET_MOVE: u32 = 46;
+/// Moves the vessel holding node `a` by the staged transform (plan 015, phase 15.7; ABI 32):
+/// `x' = R (x - pivot) + pivot + shift`, pivot `f[0..3]`, `b` = velocity mode (0 rotate with the
+/// craft, 1 zero, 2 keep world velocities). Several in one step under one staged transform move a
+/// group. Forces a current vessel check first. Result: 1 moved, or 0 refused with nothing changed
+/// (no staged transform, `a` dead or out of range, mode above 2, a pivot not finite, the vessel
+/// already moved under this transform, a live beam or joint across the moved set).
+pub const CMD_MOVE_VESSEL: u32 = 47;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -790,6 +803,12 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             w.group_beams[g].sort_unstable();
             1
         }
+        CMD_SET_MOVE => {
+            let shift = Vec3::new(c.f[0], c.f[1], c.f[2]);
+            let rot = Vec3::new(c.f[3], c.f[4], c.f[5]);
+            w.set_move(shift, rot) as u32
+        }
+        CMD_MOVE_VESSEL => w.move_vessel(c.a, Vec3::new(c.f[0], c.f[1], c.f[2]), c.b) as u32,
         CMD_ADD_COMPARTMENT => match w.add_compartment(c.f[0]) {
             Some(i) => i,
             None => REJECTED,

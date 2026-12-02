@@ -772,6 +772,24 @@ impl World {
         self.sleep_wake_pass(&wake, step);
     }
 
+    /// The sleep cache `near` for node `i` as [`World::sleep_before_solve`] computes it, now: within
+    /// contact range of the ground. `None` for a node the cache does not cover (no segment, dead,
+    /// no mass) or with no terrain. The same arithmetic as that pass (plan 015, phase 15.7: a move
+    /// recomputes it at the destination).
+    pub(crate) fn sleep_near_now(&self, i: usize) -> Option<bool> {
+        let terrain = self.terrain.as_ref()?;
+        if self.node_segment[i] == NO_SEGMENT || self.node_flags[i] & NODE_ALIVE == 0 || self.inv_mass[i] == 0.0 {
+            return None;
+        }
+        let dt = STEP_SECONDS;
+        let p = self.pos[i];
+        let v = self.sleep_node_vel(i);
+        let plane = terrain.plane_at(p.x, p.z);
+        let gap = plane.distance(p) - self.radius[i];
+        let margin = v.length() * dt + 0.5 * gravity_at(p).length() * dt * dt + crate::contact::CONTACT_SKIN;
+        Some(gap < margin)
+    }
+
     /// Phase 5.8, after the estimate: readings, the after-the-step wakes, then sleeps.
     pub(crate) fn sleep_after_step(&mut self, step: u64) {
         if !self.sleep.on {

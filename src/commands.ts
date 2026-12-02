@@ -85,6 +85,21 @@ export const CMD_ADD_WHEEL_UNIT = 43;
 export const CMD_SET_UNIT = 44;
 /** Sets a wheel unit's spin drive. See `CommandBatch.setUnitSpin`. */
 export const CMD_SET_UNIT_SPIN = 45;
+/** Stages a rigid move for this step (plan 015, phase 15.7). See `CommandBatch.setMove`. */
+export const CMD_SET_MOVE = 46;
+/** Moves the vessel holding a node by the staged move. See `CommandBatch.moveVessel`. */
+export const CMD_MOVE_VESSEL = 47;
+/** Velocity modes of `moveVessel`: turned with the craft, zeroed, or kept in the world frame. */
+export const MOVE_ROTATE = 0;
+export const MOVE_ZERO = 1;
+export const MOVE_KEEP = 2;
+
+/** One vessel of a `sendMove`: a live node of it, the pivot (default the origin) and the velocity mode (default `MOVE_ROTATE`). */
+export interface VesselMove {
+  readonly node: number;
+  readonly pivot?: readonly [number, number, number];
+  readonly mode?: number;
+}
 /** Slots one `CMD_SET_COLLIDE` record carries (six numbers of 24 bits). */
 export const COLLIDE_SLOTS_PER_RECORD = 144;
 /** The compartment of a hull triangle that bounds none, an open shell (`hull::NO_COMPARTMENT`). */
@@ -569,6 +584,38 @@ export class CommandBatch {
    */
   moveDeformGrid(dx: number, dz: number): number {
     return this.#push(CMD_MOVE_DEFORM_GRID, 0, 0, [dx, dz]);
+  }
+
+  /**
+   * Stages a rigid move for this step (plan 015, phase 15.7): `shift` in metres and a rotation
+   * vector `rot` (axis times angle in radians, below pi). Replaces a move staged earlier in the
+   * step; cleared when the step ends. Result: 1, or 0 refused with nothing changed.
+   */
+  setMove(shift: readonly [number, number, number], rot: readonly [number, number, number] = [0, 0, 0]): number {
+    return this.#push(CMD_SET_MOVE, 0, 0, [shift[0], shift[1], shift[2], rot[0], rot[1], rot[2]]);
+  }
+
+  /**
+   * Moves the whole vessel holding `node` by the staged move: `x' = R (x - pivot) + pivot + shift`
+   * (exactly `x + shift` with no rotation), velocities by `mode` (`MOVE_ROTATE`, `MOVE_ZERO`,
+   * `MOVE_KEEP`). Result: 1 moved, or 0 refused with nothing changed (no staged move, node dead,
+   * bad mode or pivot, the vessel already moved under this staging).
+   */
+  moveVessel(node: number, pivot: readonly [number, number, number] = [0, 0, 0], mode: number = MOVE_ROTATE): number {
+    return this.#push(CMD_MOVE_VESSEL, node, mode, [pivot[0], pivot[1], pivot[2]]);
+  }
+
+  /**
+   * A teleport in one call: stages `shift` and `rot` and moves each vessel in `vessels` by it, all
+   * in this batch, so a group (a tower with its caught booster) moves together and a recording
+   * replays it. The game's rebase is `sendMove([-dx, -dy, -dz], [0, 0, 0], craft.map((node) =>
+   * ({ node, mode: MOVE_KEEP })))`, with the terrain and grid corners re-sent in the same batch.
+   * Returns the indices of the commands (the staging first).
+   */
+  sendMove(shift: readonly [number, number, number], rot: readonly [number, number, number], vessels: readonly VesselMove[]): number[] {
+    const out = [this.setMove(shift, rot)];
+    for (const v of vessels) out.push(this.moveVessel(v.node, v.pivot ?? [0, 0, 0], v.mode ?? MOVE_ROTATE));
+    return out;
   }
 
   /** Every cell's material id as records of 96, in index order. */
