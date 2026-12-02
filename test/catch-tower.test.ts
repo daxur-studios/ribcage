@@ -76,7 +76,7 @@ test('an overloaded drop crushes the booster tank, and the live arms and tower s
   assert.equal(r.first?.part, 'booster', 'the thin-walled tank gives first');
   assert.ok(r.boosterHeight < 5, `the crushed booster is short (${r.boosterHeight} m tall)`);
   assert.equal(r.by.tower.yields + r.by.armL.yields + r.by.armR.yields, 0, 'the steel structure holds');
-  assert.equal(r.hash, 10981406878462715282n);
+  assert.equal(r.hash, 12661087737947605532n); // moved in 15.13: the per-end ground drain under the crushed tank
 });
 
 test('a booster heavier than the full-scale arms yields them', () => {

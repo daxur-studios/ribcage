@@ -23,8 +23,9 @@ use beam_core::world::World;
 const HEADER_BYTES: usize = 40;
 
 /// The 16-hopper scene's hash after 600 steps, on any thread count, in any task order, natively
-/// and in WebAssembly.
-const HOPPERS_HASH: u64 = 0xf7b1_e369_15a2_1ad6;
+/// and in WebAssembly. Moved in phase 15.13 (from `0xf7b1_e369_15a2_1ad6`): the soft-ground cap holds
+/// the landing hoppers' ends to the recovery speed where sand sprang them out at up to 2.96 m/s.
+const HOPPERS_HASH: u64 = 0xd415_84c1_b2b2_ab2f;
 const HOPPER_STEPS: usize = 600;
 
 /// Thread counts and orders every golden and the hopper scene are run with.
