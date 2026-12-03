@@ -265,6 +265,19 @@ pub const CMD_MOVE_VESSEL: u32 = 47;
 /// not finite or not below 1e9 m in size, or `f[0]` or `f[2]` is not a whole multiple of the grid
 /// cell (0.25 m), which keeps the corners exact. Result: 1.
 pub const CMD_SHIFT_GROUND: u32 = 48;
+/// Tags a run of nodes with a part (plan 016, phase 16.1; ABI 34): `a` = first node, `b` = count,
+/// `f[0]` = tag, a whole number below 2^32 − 1 (the assembler sends its tree entry). Dead slots in
+/// the run are skipped. A node keeps its tag until it is deleted or tagged again. Tags only matter
+/// to self-collision, and are hashed only once [`CMD_SET_SELF_COLLIDE`] has run. Rejected, and
+/// nothing changed, for an empty run, a run past the end or a bad tag. Result: 1.
+pub const CMD_SET_PART: u32 = 49;
+/// Sets the self-collision mode (plan 016, phase 16.1; ABI 34): `a` = 0 off, 2 forced (every
+/// tagged part active, for tests until phase 16.3 defines activation). With it forced, features of
+/// one vessel whose part tags are disjoint are searched as craft pairs after filter 1 (no shared
+/// node, no direct live link); they are solved like any craft pair but start no ghost and no
+/// contact event. Hashed (with every part tag) from the first one on. Rejected for any other mode.
+/// Result: 1.
+pub const CMD_SET_SELF_COLLIDE: u32 = 50;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -828,6 +841,24 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 return REJECTED;
             }
             t.shift(dx, dy, dz);
+            1
+        }
+        CMD_SET_PART => {
+            let tag = c.f[0];
+            if !(tag.is_finite() && tag >= 0.0 && tag < 4.0e9 && tag == tag.floor()) {
+                return REJECTED;
+            }
+            if w.set_part(c.a, c.b, tag as u32) {
+                1
+            } else {
+                REJECTED
+            }
+        }
+        CMD_SET_SELF_COLLIDE => {
+            if c.a != crate::collide::SELF_OFF && c.a != crate::collide::SELF_FORCED {
+                return REJECTED;
+            }
+            w.collide.self_mode = Some(c.a);
             1
         }
         CMD_ADD_COMPARTMENT => match w.add_compartment(c.f[0]) {

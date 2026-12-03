@@ -123,6 +123,7 @@ export function append(out: Uint8Array[], part: Uint8Array, n: Counts, name: str
         n.compartments++;
         break;
       case 36:
+      case 49:
         v.setUint32(4, node(a), true);
         break;
       case 37:

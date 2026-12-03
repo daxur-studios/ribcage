@@ -8,7 +8,7 @@
  * the fixture bytes in.
  */
 
-import { CommandBatch, COMMAND_BYTES } from './commands.ts';
+import { CommandBatch, COMMAND_BYTES, SELF_FORCED } from './commands.ts';
 import type { CraftPairView } from './core.ts';
 import { roverFixture } from './ground-scenes.ts';
 import { decodeRecording } from './recording.ts';
@@ -162,6 +162,7 @@ function shifted(src: Uint8Array, s: Shift): Uint8Array {
     case 20:
       break;
     case 36:
+    case 49:
       v.setUint32(4, node(a), true);
       break;
     case 37:
@@ -288,10 +289,27 @@ export function recordingThreadScene(name: string, bytes: Uint8Array): ThreadSce
   };
 }
 
+/** Part tags for B3's forced self-collision run (plan 016, phase 16.1): one tag per node of the
+ * hopper and of the rover (-1 untagged), as `partTags` gives them; every copy gets them. */
+export interface B3Self {
+  hopper: number[];
+  rover: number[];
+}
+
+/** `CMD_SET_PART` records for `tags` from node `base` on, one per run of equal tags. */
+function tagRuns(batch: CommandBatch, base: number, tags: number[]): void {
+  for (let i = 0; i < tags.length; ) {
+    let j = i + 1;
+    while (j < tags.length && tags[j] === tags[i]) j++;
+    if (tags[i]! >= 0) batch.setPartTags(base + i, j - i, tags[i]!);
+    i = j;
+  }
+}
+
 /** The B3 benchmark's load (Plan 008, "The performance budget"): 8 hoppers dropped onto sand from
  * 1 m, 8 rovers driving, 40 loose wreck cubes in 20 touching pairs between them, every node and
  * beam flagged for craft contact. For timing the copy protocol; its hash is not pinned. */
-export function b3ThreadScene(rigidLanding: Uint8Array, steps = 240): ThreadScene {
+export function b3ThreadScene(rigidLanding: Uint8Array, steps = 240, self: B3Self | null = null): ThreadScene {
   const { craft, air } = hopperCraft(rigidLanding);
   const [nodes, segments, elements, beams, groups] = [count(craft, 1), count(craft, 11), count(craft, 20), count(craft, 2), count(craft, 37)];
   const parts: Uint8Array[] = [sandGround()];
@@ -328,10 +346,17 @@ export function b3ThreadScene(rigidLanding: Uint8Array, steps = 240): ThreadScen
   tail.allCollide('nodes', new Array<boolean>(node).fill(true));
   tail.allCollide('beams', new Array<boolean>(beam).fill(true));
   tail.setSleeping(true);
+  if (self) {
+    if (self.hopper.length !== nodes) throw new Error(`B3: ${self.hopper.length} hopper tags for ${nodes} nodes`);
+    if (self.rover.length !== r.nodes / 8) throw new Error(`B3: ${self.rover.length} rover tags for ${r.nodes / 8} nodes`);
+    for (let k = 0; k < 8; k++) tagRuns(tail, k * nodes, self.hopper);
+    for (let k = 0; k < 8; k++) tagRuns(tail, 8 * nodes + k * self.rover.length, self.rover);
+    tail.setSelfCollide(SELF_FORCED);
+  }
   parts.push(cubes.bytes.slice(), air, tail.bytes.slice());
   const setup = concat(parts);
   const go = concat(r.go);
-  return { name: 'B3', steps, hash: null, before: (s) => (s === 0 ? [setup] : s === 30 ? [go] : []) };
+  return { name: self ? 'B3 self forced' : 'B3', steps, hash: null, before: (s) => (s === 0 ? [setup] : s === 30 ? [go] : []) };
 }
 
 /** The gap between neighbours' node extents in B4's row, found by a scan (B3 follow-up of ER 008):

@@ -108,7 +108,7 @@ Each phase names its builder. **Opus** builds the core numerics, filters and sol
   - Each reports the deepest self penetration per step, measured by a host-side brute-force check over same-vessel, cross-part feature pairs.
   - No core change.
   - *Observable:* both failures reproduced with numbers (penetration depth, the step it starts), and the brute-force checker committed as the test oracle.
-- [ ] **16.1 Part tag and the filter spike** (weight 18, **Opus**).
+- [x] **16.1 Part tag and the filter spike** (weight 18, **Opus**).
   - The per-node part tag command (ABI bump), sent by the assembler.
   - The intra-vessel stage, filter 1 and the self-pair exclusions (ghost pass, events), with every part **forced active** behind a test-only switch.
   - L3 on the whole catalogue, and the cost of the forced run on B3.

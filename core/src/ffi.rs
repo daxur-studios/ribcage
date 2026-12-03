@@ -111,7 +111,12 @@ use crate::world::{BeamSpec, World};
 /// and deform grid corners and heights by a shift and keeps every stored height, so a rebase keeps
 /// the dents. No new hash section: the ground's corners and heights are hashed already. Every older
 /// recording replays unchanged.
-pub const ABI_VERSION: u32 = 33;
+/// 34 adds the part tag and the self-collision spike (plan 016, phase 16.1): `CMD_SET_PART`
+/// (kind 49) tags a run of nodes with a part, `CMD_SET_SELF_COLLIDE` (kind 50) turns same-vessel
+/// pairs on (mode 2, forced, test-only). The mode and the tags are hashed only once that command
+/// has run. Readers `rc_self_impulse`, `rc_self_pair_count` and `rc_self_filtered_count`. Every
+/// older recording replays unchanged.
+pub const ABI_VERSION: u32 = 34;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -998,6 +1003,34 @@ pub unsafe extern "C" fn rc_craft_pairs(h: *mut Host) -> *const Real {
         ]);
     }
     host.craft_pairs.as_ptr()
+}
+
+/// Summed normal impulse of craft contacts inside one vessel over the last step, N·s (plan 016,
+/// 16.1). 0 while self-collision is off. A debugging number, not state.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_self_impulse(h: *const Host) -> Real {
+    (*h).world.self_impulse
+}
+
+/// Of the last search's pairs, those inside one vessel (plan 016, 16.1).
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_self_pair_count(h: *const Host) -> u32 {
+    (*h).world.craft_search_stats().self_pairs
+}
+
+/// Same-vessel candidates of disjoint parts the last search dropped by filter 1 (plan 016, 16.1).
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_self_filtered_count(h: *const Host) -> u32 {
+    (*h).world.craft_search_stats().self_filtered
 }
 
 /// The deformable grid's heights (`GRID_N * GRID_N` of them, row after row along `x`), or null

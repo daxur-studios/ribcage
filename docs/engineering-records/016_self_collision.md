@@ -23,3 +23,25 @@ Append-only. Newest section last.
 - **[finding]** Wing fold, the reference plane in a soft crash landing on flat rock, no air, banked 20 degrees right wing down, 20 m/s forward, `softWingCrash` with the right wing root's 12 fuselage-to-wing beams cut to two beams three steps before touchdown. The wing stays attached by those two beams (one vessel throughout, no other beam breaks). 3 m/s sink: wingR goes 0.349 m into tailplaneR, the tail and the fuselage, at step 31, starts at step 7 (5 cm at 9), hash 9c0ec58e8cd1962b. 6 m/s sink: 0.349 m at step 26, starts at step 4 (5 cm at 5), hash f9b8c0f2eb7e002e. The same landing with the root intact reads 0.123 m (3 m/s) and 0.136 m (6 m/s) on the opposite, left side, where the tailplane meets the wing, so a pass must beat that floor; the damaged root adds 0.21 m on the right. Settings picked because a banked touchdown with no forward speed leaves the wing tip resting on the rock and the wing does not fold.
 - **[finding]** Seam fixture (acceptance L4 baseline, no self-collision): two unit lattice blocks of eight nodes, six seam beams (four straight, two crossed), skins overlapping 3.00 cm at spawn, the upper block pinned. Intact it sags 0.015 mm in 500 steps and the overlap stays 3.00 cm; seam strain 4.74e-3 of yield each (hash 3d51017ee0ec3118). With one seam beam cut the other five carry 19.3 to 25.3% more strain (cut #0 25.3%, #3 19.3%, #5 20.1%), the block sags under 0.07 mm and the overlap stays 3.00 cm. L4's "under 1% more" is read against these figures: the five must carry no more than 1% beyond what they carry here without self-collision.
 - **[finding]** The oracle's rest-overlap baseline on the plane is 394 cross-part pairs at spawn (the parts overlap where they join), so a raw depth is not usable there; the excess over the pair's own spawn overlap is what 16.2 pushes on. The plane's wingL and tailplaneL also show a 0.12 to 0.14 m excess in the intact landing, so the wing scenes are judged against the intact control, not zero.
+
+## 2026-12-03
+
+- **[action]** Phase 16.1 built, ABI 34.
+  - **Part key decision:** a per-node part tag, `CMD_SET_PART` (49). It applies to a node range, its value is the tree entry that first lists the node, and it is sent as runs.
+    - The assembler sends it only with the opt-in `partTags` compile option: sending it changes recording bytes, so 16.3 turns it on for every craft along with its re-records.
+    - Tags are hashed only once `CMD_SET_SELF_COLLIDE` (50) has run. Mode 2 is the test-only forced switch; mode 1 is rejected until 16.3.
+  - **Grid-stage decision:** the intra-vessel stage reuses the vessel's contact grid with every tagged feature and no per-part coarse cull.
+  - **Filter 1:** drops pairs sharing a node or joined by a live beam (one hop).
+  - **Exclusions:** self pairs start no ghost, raise no contact event and never count as touching vessels, but they still wake a sleeping side. Their impulse is read by `rc_self_impulse` (N·s per step).
+  - **Tests:**
+    - hairpin, `core/tests/self_collide.rs`: 0.10 m becomes 0.384 m apart with 0.22 N·s, the same bits on 1 and 4 threads, and tags alone change no hash;
+    - L3, `test/self-collision-l3.test.ts`: forced against off, 600 steps on flat rock, sleeping on, ε = 0.01 m g dt.
+  - **L3 result:** hopper, compact hopper, raft, rover and tall rocket read no self pair and runs identical to off (5 pass).
+  - **L3 misses:**
+    - plane: 362 pairs, 5.3e3 N·s against ε 3.8, 42 new yields and 10 new breaks, tail RMS 29.8 to 60.3 mm/s;
+    - plane-thin: 9.8e3 N·s on every step, 42 new yields and 22 new breaks.
+  - **Gate:** jitter at rest is 1 of 7 (14%, above 5%), so it is noted for 16.2. Filter 2 clears it on paper, because those pairs are the plane's spawn overlaps at the wing and tail roots (394 by the oracle, 2026-12-01). So no stop, and the per-part capsule is not needed yet.
+  - **Forced cost on B3** (16 craft, 4 threads, 5 runs): 6.31 to 15.71 ms/step (+149%), search 56% of the step, 123 to 430 pairs. The cause is the missing per-part coarse cull, left to 16.3 (lazy activation) and 16.6.
+  - **Fixtures:** 31 recordings re-recorded by their scripts or record switches, with only byte 8 changed (33 → 34): the 13 of ABI 33, `rebase-landed` and the 17 K7/K8 teleport recordings. Final hashes unchanged. The native teleport, teleport-matrix and ground-shift tests now pin ABI 34.
+  - **Suites:** cargo all pass; `pnpm test` 771 tests, 762 pass, the four known K7 far rows (15.8 result) and one fail, `teleport-legs` not yet re-recorded, which then passed on its own (`test/teleport.test.ts` 11 of 11).
+- **[follow-up]** `ghost_pass` filters the pair list before `sleep_wake_crafts` reads it by index, which may misalign; seen in passing, pre-existing, not changed here.

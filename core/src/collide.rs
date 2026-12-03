@@ -123,7 +123,23 @@ pub struct Collide {
     /// Ghosted vessel pairs (phase 8.7), each as its two vessels' lowest live nodes when it began,
     /// ascending; hashed while non-empty. See [`World::ghost_pass`].
     pub ghosts: Vec<(u32, u32)>,
+    /// Per node slot, its part tag (plan 016, phase 16.1; `CMD_SET_PART`): the assembler's tree
+    /// entry that owns the node. [`NO_PART`] for an untagged node or a slot past the end. Hashed
+    /// only once `CMD_SET_SELF_COLLIDE` has run, so a host that always sends tags moves no older
+    /// recording's hash.
+    pub part: Vec<u32>,
+    /// The self-collision mode once `CMD_SET_SELF_COLLIDE` has run (hashed only then):
+    /// [`SELF_OFF`] or [`SELF_FORCED`]. `None` is off.
+    pub self_mode: Option<u32>,
 }
+
+/// An untagged node (plan 016, 16.1).
+pub const NO_PART: u32 = u32::MAX;
+/// Self-collision off: features of one vessel never pair (the default).
+pub const SELF_OFF: u32 = 0;
+/// Self-collision with every tagged part active (16.1, test-only until 16.3 defines activation):
+/// same-vessel pairs of disjoint part tags are searched, after filter 1.
+pub const SELF_FORCED: u32 = 2;
 
 /// One pair of surface features from different vessels that may touch this step, solved as a craft
 /// contact in the island its two sides were joined into (8.5, 8.6); `gap` is the distance between the shapes' surfaces at the step's start and `margin` is
@@ -156,6 +172,11 @@ pub struct SearchStats {
     pub candidates: u32,
     /// Pairs listed.
     pub pairs: u32,
+    /// Of `pairs`, those inside one vessel (plan 016, 16.1).
+    pub self_pairs: u32,
+    /// Same-vessel candidates of disjoint parts dropped by filter 1 (a shared node or a direct
+    /// live link between the two features' nodes).
+    pub self_filtered: u32,
 }
 
 fn get(words: &[u64], i: u32) -> bool {
@@ -189,6 +210,19 @@ impl Collide {
     /// A deleted slot is unflagged, so a reused slot starts clean.
     pub fn clear_node(&mut self, i: u32) {
         put(&mut self.node, i, false);
+        if let Some(t) = self.part.get_mut(i as usize) {
+            *t = NO_PART;
+        }
+    }
+
+    /// Node `i`'s part tag, [`NO_PART`] when untagged.
+    pub fn part_of(&self, i: u32) -> u32 {
+        self.part.get(i as usize).copied().unwrap_or(NO_PART)
+    }
+
+    /// Whether same-vessel pairs are searched.
+    pub fn self_on(&self) -> bool {
+        self.self_mode == Some(SELF_FORCED)
     }
 
     pub fn clear_beam(&mut self, i: u32) {
@@ -246,6 +280,26 @@ impl World {
         }
         self.collide.ever = true;
         self.collide.ids_stale = true;
+        true
+    }
+
+    /// Tags nodes `start..start + count` with part `tag` (plan 016, 16.1). Dead slots in the run
+    /// are skipped. `false`, and nothing changed, for an empty run, one past the end, or the tag
+    /// [`NO_PART`].
+    pub fn set_part(&mut self, start: u32, count: u32, tag: u32) -> bool {
+        let end = start as u64 + count as u64;
+        if count == 0 || end > self.node_count() as u64 || tag == NO_PART {
+            return false;
+        }
+        let part = &mut self.collide.part;
+        if part.len() < end as usize {
+            part.resize(end as usize, NO_PART);
+        }
+        for i in start..end as u32 {
+            if self.node_flags[i as usize] & crate::world::NODE_ALIVE != 0 {
+                self.collide.part[i as usize] = tag;
+            }
+        }
         true
     }
 
@@ -403,13 +457,18 @@ impl World {
             active[a as usize] = true;
             active[b as usize] = true;
         }
+        // Self-collision (plan 016, 16.1): with it on, every vessel's features are made, for the
+        // intra-vessel stage; `active` still decides the different-vessel levels, which are
+        // unchanged.
+        let self_on = self.collide.self_on();
+        let made: Vec<bool> = if self_on { vec![true; ids] } else { active.clone() };
         let feats = {
             let w: &World = self;
             let mut f = crate::task::par_chunks(pool, workers, w.node_count() as usize, chunks, &|lo, hi| {
-                node_features(w, lo as u32, hi as u32, reach0, &active, &nspeed)
+                node_features(w, lo as u32, hi as u32, reach0, &made, &nspeed)
             });
             f.extend(crate::task::par_chunks(pool, workers, w.beam_count() as usize, chunks, &|lo, hi| {
-                beam_features(w, lo as u32, hi as u32, reach0, &active, &nspeed)
+                beam_features(w, lo as u32, hi as u32, reach0, &made, &nspeed)
             }));
             f
         };
@@ -505,10 +564,15 @@ impl World {
             mark(sa, sb, vb, true, &mut hot);
             mark(sb, sa, va, false, &mut hot);
         }
-        // A feature goes on when its vessel is in a pair and every shape it lies inside is hot.
+        // A feature goes on when its vessel is in a pair and every shape it lies inside is hot,
+        // or, with self-collision on, when all its nodes carry a part tag (the intra-vessel stage:
+        // no coarse cull yet, so it keeps exactly what brute force would; a feature kept only for
+        // it can meet another vessel's in the grid, but then only in a pair brute force keeps and
+        // the different-vessel levels already found, so that list does not change).
         let mut kept: Vec<u32> = Vec::new();
         for (n, f) in feats.iter().enumerate() {
-            if active[f.vessel as usize] && inside[n].iter().all(|&s| hot[s as usize]) {
+            let cross = active[f.vessel as usize] && inside[n].iter().all(|&s| hot[s as usize]);
+            if cross || (self_on && f.part0 != NO_PART && f.part1 != NO_PART) {
                 kept.push(n as u32);
             }
         }
@@ -541,9 +605,20 @@ impl World {
         let big: Vec<u32> = all_keys.iter().filter(|k| k.0 == BIG_KEY).map(|k| k.1).collect();
         let mut keys: Vec<(u64, u32)> = all_keys.into_iter().filter(|k| k.0 != BIG_KEY).collect();
         keys.sort_unstable();
+        // Different vessels, or (self-collision on) one vessel's features of disjoint part tags.
         let near_boxes = |i: u32, j: u32| {
             let (f, g) = (&feats[i as usize], &feats[j as usize]);
-            f.vessel != g.vessel && overlaps(f.lo, f.hi, g.lo, g.hi)
+            let pair = f.vessel != g.vessel
+                || (self_on
+                    && f.part0 != NO_PART
+                    && f.part1 != NO_PART
+                    && g.part0 != NO_PART
+                    && g.part1 != NO_PART
+                    && f.part0 != g.part0
+                    && f.part0 != g.part1
+                    && f.part1 != g.part0
+                    && f.part1 != g.part1);
+            pair && overlaps(f.lo, f.hi, g.lo, g.hi)
         };
         // Where each run of one key starts (and the end), then the runs shared out.
         let mut runs: Vec<usize> = Vec::new();
@@ -579,11 +654,36 @@ impl World {
         cand.dedup();
         stats.candidates = cand.len() as u32;
 
-        // The exact test in canonical form, after the rules.
+        // The exact test in canonical form, after the rules. A same-vessel candidate first passes
+        // filter 1 (plan 016, 16.1): dropped when a node of one feature is a node of the other or
+        // joined to one directly by a live link (an intact beam, a live joint, a live wheel).
+        let links = if self_on { self.live_links() } else { Vec::new() };
+        let linked = |a: u32, b: u32| a == b || links.binary_search(&(a.min(b), a.max(b))).is_ok();
+        let ends = |f: &Feature| {
+            if f.capsule {
+                [self.beam_a[f.index as usize], self.beam_b[f.index as usize]]
+            } else {
+                [f.index, f.index]
+            }
+        };
+        let filtered: Vec<bool> = cand
+            .iter()
+            .map(|&(i, j)| {
+                let (f, g) = (&feats[i as usize], &feats[j as usize]);
+                f.vessel == g.vessel && {
+                    let (ef, eg) = (ends(f), ends(g));
+                    ef.iter().any(|&x| eg.iter().any(|&y| linked(x, y)))
+                }
+            })
+            .collect();
+        stats.self_filtered = filtered.iter().filter(|&&d| d).count() as u32;
         let w: &World = self;
         let mut pairs: Vec<CraftPair> = crate::task::par_chunks(pool, workers, cand.len(), chunks, &|lo, hi| {
             let mut pairs = Vec::new();
-            for &(i, j) in &cand[lo..hi] {
+            for (n, &(i, j)) in cand[lo..hi].iter().enumerate() {
+                if filtered[lo + n] {
+                    continue;
+                }
                 let (f, g) = (&feats[i as usize], &feats[j as usize]);
                 let (kind, a, b) = canonical(f.capsule, f.index, g.capsule, g.index);
                 if !pair_allowed(w, kind, a, b) {
@@ -598,6 +698,9 @@ impl World {
         });
         pairs.sort_unstable_by(|p, q| (p.kind, p.a, p.b).cmp(&(q.kind, q.a, q.b)));
         stats.pairs = pairs.len() as u32;
+        if self_on {
+            stats.self_pairs = pairs.iter().filter(|p| self.pair_is_self(p)).count() as u32;
+        }
         self.collide.pairs = pairs;
         self.collide.stats = stats;
     }
@@ -683,6 +786,9 @@ struct Feature {
     radius: Real,
     lo: Vec3,
     hi: Vec3,
+    /// Part tags of its nodes (a node's twice), [`NO_PART`] when untagged (plan 016, 16.1).
+    part0: u32,
+    part1: u32,
 }
 
 /// The surface features: live flagged nodes with a vessel in node order ([`node_features`] over
@@ -706,7 +812,8 @@ fn node_features(w: &World, lo: u32, hi: u32, reach0: Real, active: &[bool], nsp
         let g = r + speed * dt + reach0;
         let gv = Vec3::new(g, g, g);
         let p = w.pos[i as usize];
-        feats.push(Feature { capsule: false, index: i, vessel: v, p0: p, p1: p, radius: r, lo: p - gv, hi: p + gv });
+        let t = w.collide.part_of(i);
+        feats.push(Feature { capsule: false, index: i, vessel: v, p0: p, p1: p, radius: r, lo: p - gv, hi: p + gv, part0: t, part1: t });
     }
     feats
 }
@@ -734,7 +841,19 @@ fn beam_features(w: &World, lo: u32, hi: u32, reach0: Real, active: &[bool], nsp
         let g = r + speed * dt + reach0;
         let gv = Vec3::new(g, g, g);
         let (p0, p1) = (w.pos[n0 as usize], w.pos[n1 as usize]);
-        feats.push(Feature { capsule: true, index: k, vessel: v, p0, p1, radius: r, lo: vmin(p0, p1) - gv, hi: vmax(p0, p1) + gv });
+        let (part0, part1) = (w.collide.part_of(n0), w.collide.part_of(n1));
+        feats.push(Feature {
+            capsule: true,
+            index: k,
+            vessel: v,
+            p0,
+            p1,
+            radius: r,
+            lo: vmin(p0, p1) - gv,
+            hi: vmax(p0, p1) + gv,
+            part0,
+            part1,
+        });
     }
     feats
 }
@@ -924,6 +1043,49 @@ fn cell_key(ix: i64, iy: i64, iz: i64) -> u64 {
 }
 
 impl World {
+    /// Every direct live link between two nodes, `(lower, higher)`, sorted and without repeats
+    /// (plan 016, filter 1): intact beams with live ends, every pair of nodes of a live joint, the
+    /// two hubs of a live wheel.
+    pub(crate) fn live_links(&self) -> Vec<(u32, u32)> {
+        let mut links: Vec<(u32, u32)> = Vec::new();
+        let mut add = |a: u32, b: u32| {
+            if a != b {
+                links.push((a.min(b), a.max(b)));
+            }
+        };
+        for k in 0..self.beam_count() {
+            let (a, b) = (self.beam_a[k as usize], self.beam_b[k as usize]);
+            if self.beam_alive(k) && self.node_alive(a) && self.node_alive(b) {
+                add(a, b);
+            }
+        }
+        for j in 0..self.joint_count() as usize {
+            if self.joint_nodes_live(j) && !self.joint_dead[j] {
+                let ns = self.joint_nodes[j];
+                for x in 0..6 {
+                    for y in x + 1..6 {
+                        add(ns[x], ns[y]);
+                    }
+                }
+            }
+        }
+        for u in 0..self.wheel_nodes.len() {
+            if self.wheel_live(u) {
+                let [a, b] = self.wheel_nodes[u];
+                add(a, b);
+            }
+        }
+        links.sort_unstable();
+        links.dedup();
+        links
+    }
+
+    /// Whether a listed pair's two sides are in one vessel (a self pair, plan 016).
+    pub(crate) fn pair_is_self(&self, pair: &CraftPair) -> bool {
+        let ns = crate::island::pair_nodes(self, pair.kind, pair.a, pair.b);
+        self.node_vessel(ns[0]) == self.node_vessel(ns[2])
+    }
+
     /// After the search, before the islands (phase 8.6): the vessel pairs touching this step, the
     /// craft contact wake ([`World::sleep_wake_crafts`]), then one [`EVENT_CONTACT_BEGAN`] per
     /// vessel pair that touches now and did not at the last search, in ascending `(lower,
@@ -935,12 +1097,17 @@ impl World {
             (va.min(vb), va.max(vb))
         };
         let mut now: Vec<(u32, u32)> = self.collide.pairs.iter().map(|p| vessels(self, p)).collect();
-        let fresh: Vec<bool> = now.iter().map(|v| self.collide.touching.binary_search(v).is_err()).collect();
+        // A self pair (one vessel on both sides, plan 016) is never fresh: it cannot start a
+        // ghost (a ghost moves two vessels apart) and no contact event names it. It still wakes a
+        // sleeping side against an awake one, as a new touch does, every search it is listed.
+        let fresh: Vec<bool> = now.iter().map(|v| v.0 != v.1 && self.collide.touching.binary_search(v).is_err()).collect();
+        let wake: Vec<bool> = now.iter().zip(&fresh).map(|(v, &f)| f || v.0 == v.1).collect();
         let keyed = now.clone();
+        now.retain(|v| v.0 != v.1);
         now.sort_unstable();
         now.dedup();
         self.ghost_pass(&keyed, &fresh);
-        self.sleep_wake_crafts(&fresh, step);
+        self.sleep_wake_crafts(&wake, step);
         for &(lo, hi) in &now {
             if self.collide.touching.binary_search(&(lo, hi)).is_err() {
                 self.events.push(Event { kind: EVENT_CONTACT_BEGAN, index: lo, step, value: hi as Real });

@@ -103,6 +103,9 @@ pub struct World {
     /// Nodes that were clamped to `max_speed` in the last step, each counted once however many
     /// substeps clamped it. Reset every step. A debugging number; there is no event for it.
     pub clamped_nodes: u32,
+    /// Not state. Summed normal impulse of craft contacts inside one vessel over the last step,
+    /// N·s, in island order (plan 016, 16.1). Zero while self-collision is off.
+    pub self_impulse: Real,
     /// Aero elements evaluated in the last step above Mach 0.85, where the Prandtl-Glauert factor is
     /// held at its Mach 0.7 value (plan 006, phase 6.4). Reset every step; a debugging number.
     pub aero_mach_clamped: u32,
@@ -289,6 +292,7 @@ impl Default for World {
             task_order: crate::task::TaskOrder::Longest,
             pool: crate::task::Pool::new(),
             clamped_nodes: 0,
+            self_impulse: 0.0,
             aero_mach_clamped: 0,
             water_drag_capped: 0,
             buoyancy_lead: crate::hull::BUOYANCY_LEAD,

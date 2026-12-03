@@ -155,6 +155,11 @@ export class World {
     };
   }
 
+  /** Self-collision readouts of the last step (plan 016, 16.1). See `Core.selfStats`. */
+  selfStats(): { impulse: number; pairs: number; filtered: number } {
+    return this.#core.selfStats(this.#h);
+  }
+
   /** The last contact search's craft pairs (the step's, after a step), as copies (phase 8.12a). */
   craftPairs(): CraftPairView {
     return this.#core.craftPairs(this.#h);

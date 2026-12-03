@@ -65,6 +65,7 @@ export class Merger {
         case 5:
         case 6:
         case 36:
+        case 49:
           seta(node(a));
           break;
         case 9:

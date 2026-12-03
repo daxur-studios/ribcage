@@ -235,7 +235,7 @@ const TELEPORT_LEGS: &[u8] = include_bytes!("../../test/fixtures/teleport-legs.r
 #[test]
 fn the_teleport_recording_replays_on_every_thread_count_and_order() {
     let rec = read_recording(TELEPORT_LEGS);
-    assert_eq!(rec.abi, ABI_33);
+    assert_eq!(rec.abi, ABI_34);
     assert!(rec.lists.iter().flatten().any(|c| c.kind == CMD_MOVE_VESSEL), "the recording moves a craft");
     let configs = [
         (1, TaskOrder::Forward),
@@ -265,8 +265,8 @@ fn the_teleport_recording_replays_on_every_thread_count_and_order() {
     }
 }
 
-/// Re-recorded at ABI 33 (phase 15.9), only the ABI byte moved.
-const ABI_33: u32 = 33;
+/// Re-recorded at ABI 34 (phase 16.1), only the ABI byte moved.
+const ABI_34: u32 = 34;
 
 // ---- the rebase recipe ---------------------------------------------------------------------------
 

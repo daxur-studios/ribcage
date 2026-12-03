@@ -338,7 +338,7 @@ macro_rules! island_fields {
             joint_angle, joint_torque, joint_peak, joint_moved, joint_broke, wheel_world, wheel_ends,
             wheel_spec, wheel_contact, wheel_normal, wheel_offset, wheel_material, wheel_jn,
             contact_impulse, damp_dv, mean_lambda, craft_a, craft_b,
-            craft_radius, craft_normal, craft_mu, craft_recovery, node_piece, body_piece, piece_rate,
+            craft_radius, craft_normal, craft_self, craft_mu, craft_recovery, node_piece, body_piece, piece_rate,
             piece_anchored
         )
     };
@@ -439,6 +439,7 @@ pub fn pack_reply(isl: &Island, out: &IslandOut, o: &mut Out) {
         e.value.put(o);
     }
     out.clamped.put(o);
+    out.self_impulse.put(o);
     out.frozen.put(o);
     out.substeps.put(o);
     macro_rules! put_all {
@@ -469,6 +470,7 @@ pub fn unpack_reply(reply: &[u8], isl: &mut Island) -> Result<IslandOut, WireErr
         });
     }
     let clamped = u32::get(&mut i)?;
+    let self_impulse = Real::get(&mut i)?;
     let frozen = bool::get(&mut i)?;
     let substeps = u32::get(&mut i)?;
     macro_rules! get_all {
@@ -487,6 +489,7 @@ pub fn unpack_reply(reply: &[u8], isl: &mut Island) -> Result<IslandOut, WireErr
         solved: true,
         events,
         clamped,
+        self_impulse,
         frozen,
         substeps,
         contacts: isl.contact_node.len() as u32,

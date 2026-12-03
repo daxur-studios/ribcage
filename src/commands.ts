@@ -91,6 +91,13 @@ export const CMD_SET_MOVE = 46;
 export const CMD_MOVE_VESSEL = 47;
 /** Shifts the whole ground, keeping every stored height (plan 015, phase 15.9). See `CommandBatch.shiftGround`. */
 export const CMD_SHIFT_GROUND = 48;
+/** Tags a run of nodes with a part (plan 016, phase 16.1). See `CommandBatch.setPartTags`. */
+export const CMD_SET_PART = 49;
+/** Sets the self-collision mode (plan 016, phase 16.1). See `CommandBatch.setSelfCollide`. */
+export const CMD_SET_SELF_COLLIDE = 50;
+/** Self-collision modes: off (the default), or every tagged part active (test-only until 16.3). */
+export const SELF_OFF = 0;
+export const SELF_FORCED = 2;
 /** Velocity modes of `moveVessel`: turned with the craft, zeroed, or kept in the world frame. */
 export const MOVE_ROTATE = 0;
 export const MOVE_ZERO = 1;
@@ -640,6 +647,24 @@ export class CommandBatch {
     const out = [this.shiftGround(shift)];
     out.push(...this.sendMove(shift, [0, 0, 0], vesselNodes.map((node) => ({ node, mode: MOVE_KEEP }))));
     return out;
+  }
+
+  /**
+   * Tags nodes `start .. start + count` with part `tag` (plan 016, phase 16.1, ABI 34), a whole
+   * number below 2^32 - 1; dead slots are skipped. Only self-collision reads tags, and they are
+   * hashed only once `setSelfCollide` has run. Result: 1, or rejected for an empty run, a run past
+   * the end or a bad tag.
+   */
+  setPartTags(start: number, count: number, tag: number): number {
+    return this.#push(CMD_SET_PART, start, count, [tag]);
+  }
+
+  /**
+   * Sets the self-collision mode (plan 016, phase 16.1, ABI 34): `SELF_OFF`, or `SELF_FORCED`
+   * (every tagged part active; for tests until activation lands in 16.3). Result: 1.
+   */
+  setSelfCollide(mode: number): number {
+    return this.#push(CMD_SET_SELF_COLLIDE, mode, 0, []);
   }
 
   /** Every cell's material id as records of 96, in index order. */

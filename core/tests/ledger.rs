@@ -484,6 +484,7 @@ fn measured_step(w: &mut World, v: &Variant, knock: &[Vec3], log: &mut StepLog) 
             solved: true,
             events,
             clamped: 0,
+            self_impulse: 0.0,
             frozen: false,
             substeps: n,
             contacts: isl.contact_node.len() as u32,

@@ -140,6 +140,9 @@ pub struct Island {
     pub craft_b: Vec<(u32, u32, Real)>,
     pub craft_radius: Vec<Real>,
     pub craft_normal: Vec<Vec3>,
+    /// Per craft contact, whether both sides are in one vessel (a self pair, plan 016); read off
+    /// only, for the self-contact impulse readout.
+    pub craft_self: Vec<bool>,
     /// Friction coefficient and recovery cap (m/s) of every craft contact.
     pub craft_mu: Real,
     pub craft_recovery: Real,
@@ -669,6 +672,7 @@ fn pack_crafts(world: &World, island: &mut Island, pairs: &[usize], nodes: &[u32
         island.craft_b.push((pk(ns[2]), pk(ns[3]), t));
         island.craft_radius.push(ra + rb);
         island.craft_normal.push(if len > 0.0 { d / len } else { Vec3::new(0.0, 1.0, 0.0) });
+        island.craft_self.push(world.node_vessel(ns[0]) == world.node_vessel(ns[2]));
     }
 }
 
