@@ -133,6 +133,9 @@ export function append(out: Uint8Array[], part: Uint8Array, n: Counts, name: str
         v.setUint32(4, a + c0.groups, true);
         for (let i = 0; i < b; i++) set(i, g(i) + c0.beams);
         break;
+      case 50:
+        // The self-collision mode (16.3): no index; every craft the assembler sends carries it.
+        break;
       case 32:
         v.setUint32(8, b + (a === 0 ? c0.nodes : c0.beams), true);
         break;

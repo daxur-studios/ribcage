@@ -235,6 +235,7 @@ impl World {
             return;
         }
         self.vessel.ever = true;
+        self.collide.rest_cross_known = false;
         self.vessel.next = next;
         self.vessel.of = (0..n)
             .map(|i| if alive(self, i as u32) { id[group[i] as usize] } else { NO_VESSEL })

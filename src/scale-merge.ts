@@ -31,7 +31,7 @@ export interface Bases {
 const zero = (): Bases => ({ nodes: 0, beams: 0, segments: 0, thrusters: 0, elements: 0, joints: 0, groups: 0, compartments: 0, parts: 0, wheels: 0 });
 
 /** Command kinds that carry no index into a craft (ground, air, sleeping, contact settings). */
-const NO_INDEX = new Set([7, 8, 17, 19, 24, 25, 26, 27, 28, 29, 35]);
+const NO_INDEX = new Set([7, 8, 17, 19, 24, 25, 26, 27, 28, 29, 35, 50]);
 
 export class Merger {
   readonly records: Uint8Array[] = [];

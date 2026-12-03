@@ -14,7 +14,16 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 34;
+export const ABI_VERSION = 35;
+
+/** Self-collision readouts (plan 016): see `Core.selfStats`. */
+export interface SelfStats {
+  impulse: number;
+  pairs: number;
+  filtered: number;
+  active: number;
+  foldCos: number;
+}
 
 /** The render origin of a plain cast (the world origin). */
 const ZERO_ORIGIN = [0, 0, 0] as const;
@@ -127,6 +136,8 @@ interface Exports {
   rc_self_impulse(h: number): number;
   rc_self_pair_count(h: number): number;
   rc_self_filtered_count(h: number): number;
+  rc_self_active_nodes(h: number): number;
+  rc_self_fold_cos(h: number): number;
 }
 
 /** Segments, seams and each node's segment, as copies (plan 005, phase 5.1). */
@@ -673,11 +684,18 @@ export class Core {
   /**
    * Self-collision readouts (plan 016, 16.1): the last step's summed normal impulse of contacts
    * inside one vessel (N·s), the last search's same-vessel pairs, and the same-vessel candidates
-   * filter 1 dropped. Not state.
+   * filter 1 dropped; with activation (16.3) the nodes of active parts and the smallest fold
+   * cosine the last step measured (1 with no fold entry). Not state.
    */
-  selfStats(h: HostPtr): { impulse: number; pairs: number; filtered: number } {
+  selfStats(h: HostPtr): SelfStats {
     const x = this.#x;
-    return { impulse: x.rc_self_impulse(h), pairs: x.rc_self_pair_count(h), filtered: x.rc_self_filtered_count(h) };
+    return {
+      impulse: x.rc_self_impulse(h),
+      pairs: x.rc_self_pair_count(h),
+      filtered: x.rc_self_filtered_count(h),
+      active: x.rc_self_active_nodes(h),
+      foldCos: x.rc_self_fold_cos(h),
+    };
   }
 
   /** The last search's craft pairs, as copies (phase 8.12a). Read only. */

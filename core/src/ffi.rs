@@ -116,7 +116,11 @@ use crate::world::{BeamSpec, World};
 /// pairs on (mode 2, forced, test-only). The mode and the tags are hashed only once that command
 /// has run. Readers `rc_self_impulse`, `rc_self_pair_count` and `rc_self_filtered_count`. Every
 /// older recording replays unchanged.
-pub const ABI_VERSION: u32 = 34;
+/// 35 adds activation (plan 016, phase 16.3): `CMD_SET_SELF_COLLIDE` accepts mode 1 (on, with
+/// activation: damaged, folded and driven parts only), whose active flags, pending list and fold
+/// table are hashed in that mode only. Readers `rc_self_active_nodes` and `rc_self_fold_cos`. The
+/// forced mode and every older recording replay unchanged.
+pub const ABI_VERSION: u32 = 35;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -1031,6 +1035,25 @@ pub unsafe extern "C" fn rc_self_pair_count(h: *const Host) -> u32 {
 #[no_mangle]
 pub unsafe extern "C" fn rc_self_filtered_count(h: *const Host) -> u32 {
     (*h).world.craft_search_stats().self_filtered
+}
+
+/// Nodes in an active part (plan 016, 16.3): stored flags, not the parts a joint drives.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_self_active_nodes(h: *const Host) -> u32 {
+    (*h).world.collide.active_count()
+}
+
+/// The smallest fold cosine the last step measured (plan 016, 16.3), 1 with no fold entry; a part
+/// pair activates below cos 10°. A debugging number.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_self_fold_cos(h: *const Host) -> Real {
+    (*h).world.collide.fold_min_cos
 }
 
 /// The deformable grid's heights (`GRID_N * GRID_N` of them, row after row along `x`), or null

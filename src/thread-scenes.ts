@@ -8,7 +8,7 @@
  * the fixture bytes in.
  */
 
-import { CommandBatch, COMMAND_BYTES, SELF_FORCED } from './commands.ts';
+import { CommandBatch, COMMAND_BYTES, SELF_FORCED, SELF_ON } from './commands.ts';
 import type { CraftPairView } from './core.ts';
 import { roverFixture } from './ground-scenes.ts';
 import { decodeRecording } from './recording.ts';
@@ -38,7 +38,7 @@ const ROVER_DRIVE = 4;
 
 /** The craft pair read folded over every step of `collide-hopper.rcrd` (phase 8.12a), natively
  * (`HOPPER_PAIRS_DIGEST` in `core/tests/collide_scenes.rs`) and in WebAssembly. */
-export const HOPPER_PAIRS_DIGEST = 0xd0423f42dcb41882n; // moved in 15.13 with the recording
+export const HOPPER_PAIRS_DIGEST = 0x96050b7aa79a52e0n; // moved in 16.3 with the re-recorded hopper (activation and the socket rule)
 
 /**
  * FNV-1a (64 bits) over craft pair reads, one `add` per step: the pair count as a little-endian u64,
@@ -294,6 +294,8 @@ export function recordingThreadScene(name: string, bytes: Uint8Array): ThreadSce
 export interface B3Self {
   hopper: number[];
   rover: number[];
+  /** `SELF_FORCED` (the default, 16.1's spike) or `SELF_ON` (activation, 16.3). */
+  mode?: number;
 }
 
 /** `CMD_SET_PART` records for `tags` from node `base` on, one per run of equal tags. */
@@ -351,12 +353,12 @@ export function b3ThreadScene(rigidLanding: Uint8Array, steps = 240, self: B3Sel
     if (self.rover.length !== r.nodes / 8) throw new Error(`B3: ${self.rover.length} rover tags for ${r.nodes / 8} nodes`);
     for (let k = 0; k < 8; k++) tagRuns(tail, k * nodes, self.hopper);
     for (let k = 0; k < 8; k++) tagRuns(tail, 8 * nodes + k * self.rover.length, self.rover);
-    tail.setSelfCollide(SELF_FORCED);
+    tail.setSelfCollide(self.mode ?? SELF_FORCED);
   }
   parts.push(cubes.bytes.slice(), air, tail.bytes.slice());
   const setup = concat(parts);
   const go = concat(r.go);
-  return { name: self ? 'B3 self forced' : 'B3', steps, hash: null, before: (s) => (s === 0 ? [setup] : s === 30 ? [go] : []) };
+  return { name: self ? (self.mode === SELF_ON ? 'B3 self on' : 'B3 self forced') : 'B3', steps, hash: null, before: (s) => (s === 0 ? [setup] : s === 30 ? [go] : []) };
 }
 
 /** The gap between neighbours' node extents in B4's row, found by a scan (B3 follow-up of ER 008):

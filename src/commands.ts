@@ -95,8 +95,13 @@ export const CMD_SHIFT_GROUND = 48;
 export const CMD_SET_PART = 49;
 /** Sets the self-collision mode (plan 016, phase 16.1). See `CommandBatch.setSelfCollide`. */
 export const CMD_SET_SELF_COLLIDE = 50;
-/** Self-collision modes: off (the default), or every tagged part active (test-only until 16.3). */
+/**
+ * Self-collision modes: off (the core's default), on with activation (16.3: damaged, folded and
+ * driven parts collide with the rest of their craft; the assembler's default), or every tagged
+ * part active (tests only).
+ */
 export const SELF_OFF = 0;
+export const SELF_ON = 1;
 export const SELF_FORCED = 2;
 /** Velocity modes of `moveVessel`: turned with the craft, zeroed, or kept in the world frame. */
 export const MOVE_ROTATE = 0;
@@ -660,8 +665,8 @@ export class CommandBatch {
   }
 
   /**
-   * Sets the self-collision mode (plan 016, phase 16.1, ABI 34): `SELF_OFF`, or `SELF_FORCED`
-   * (every tagged part active; for tests until activation lands in 16.3). Result: 1.
+   * Sets the self-collision mode (plan 016, phases 16.1 and 16.3, ABI 35): `SELF_OFF`, `SELF_ON`
+   * (activation) or `SELF_FORCED` (every tagged part active; tests only). Result: 1.
    */
   setSelfCollide(mode: number): number {
     return this.#push(CMD_SET_SELF_COLLIDE, mode, 0, []);

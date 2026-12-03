@@ -284,4 +284,4 @@ fn the_rebase_recording_replays_on_every_thread_count_and_order() {
     }
 }
 
-const ABI_VERSION: u32 = 34;
+const ABI_VERSION: u32 = 35;

@@ -121,7 +121,7 @@ fn hard_landing_seam_breaks_are_the_same_on_1_and_8_threads() {
 #[test]
 fn hopper_on_rover_seam_breaks_are_the_same_on_1_and_8_threads() {
     let d = on_every_config("collide-hopper", include_bytes!("../../test/fixtures/collide-hopper.rcrd"));
-    // Moved in 15.13 from [.., 1, 0, 2] with the re-recorded crash (the per-end ground drain).
-    assert_eq!(d.broken, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 2, 2]);
+    // Moved in 15.13 from [.., 1, 0, 2] (per-end ground drain), then to [.., 3, 0, 2] in 16.3 (re-recorded with activation and the socket rule).
+    assert_eq!(d.broken, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 2]);
     assert!(d.open.is_empty(), "{:?}", d.open);
 }

@@ -51,3 +51,8 @@ const r = rover({ ...ROVER_PARAMS, x: 0, z: 0 });
 const roverTags = new Array(r.craft.nodes.length).fill(0);
 r.wheels.forEach((w, k) => w.nodes.forEach((n) => (roverTags[n] = k + 1)));
 record('b3-self', b3ThreadScene(rigid, 300, { hopper, rover: roverTags }));
+
+// Plan 016, phase 16.3: the same B3 with self-collision on as the assembler sends it (activation:
+// no part of an intact craft is active, so this is B3's normal cost).
+const { SELF_ON } = await src('commands.ts');
+record('b3-self-on', b3ThreadScene(rigid, 300, { hopper, rover: roverTags, mode: SELF_ON }));

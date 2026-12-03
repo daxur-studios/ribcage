@@ -9,8 +9,8 @@ import { podFixture, tankFixture } from "../src/dock-scenes.ts";
 // tank spawned half inside another on rock, 120 steps; two tanks in free fall docked ring to ring
 // while drifting at 0.3 m/s, 60 steps after the dock) and pins their hashes on 1 and 8 threads;
 // WebAssembly must give the same.
-const SPAWN_HASH = 0x8edb5e91ef1b721dn;
-const DOCK_HASH = 0xab636268aef01d32n;
+const SPAWN_HASH = 0xedeef6573a60cb3cn;
+const DOCK_HASH = 0x28e0fdf8516dbc73n;
 const WASM_PATH = new URL("../target/wasm32-unknown-unknown/release/beam_core.wasm", import.meta.url);
 const TANK = new Uint8Array(readFileSync(new URL("./fixtures/tank.cmds", import.meta.url)));
 const POD = new Uint8Array(readFileSync(new URL("./fixtures/pod.cmds", import.meta.url)));
@@ -92,6 +92,11 @@ function place(out: Uint8Array[], part: Uint8Array, n: Counts, at: [number, numb
       case 36:
         v.setUint32(4, node(a), true); // structural damping (13.4): the node range moves with the part
         break;
+      case 49:
+        v.setUint32(4, node(a), true); // part tag (16.1): the node moves with the part
+        break;
+      case 50:
+        break; // self-collision mode (16.3): no index
       case 37:
         n.groups++; // break groups (13.5b)
         break;

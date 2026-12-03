@@ -48,7 +48,7 @@ import {
   type SurfaceQuad,
   type V3,
 } from './part.ts';
-import { NO_SEGMENT, SEG_NEVER_LIVE, SEG_NEVER_SLEEP, type CommandBatch } from '../commands.ts';
+import { NO_SEGMENT, SEG_NEVER_LIVE, SEG_NEVER_SLEEP, SELF_ON, type CommandBatch } from '../commands.ts';
 import { compileAero } from './aero.ts';
 import { compileHull, hullProblems, type Compartment, type HullTri } from './hull.ts';
 import { compilePart, resolveBeam, SEAM_RELEASE_SHARE, STRUCT_DAMP_DEFAULT, substepCount, type BreakGroup } from './part.ts';
@@ -961,12 +961,17 @@ export interface CompileCraftOptions {
    */
   collide?: boolean;
   /**
-   * Send each node's part tag (`compilePartTags`; default false; plan 016, phase 16.1). The core
-   * reads tags only once self-collision is on and hashes them only from then. Off by default until
-   * 16.3 turns self-collision on for every craft and re-records, so the committed recordings keep
-   * their bytes.
+   * Send each node's part tag (`compilePartTags`; plan 016, phase 16.1). Default: on with
+   * `collide` (16.3). The core reads tags only once self-collision is on and hashes them only from
+   * then.
    */
   partTags?: boolean;
+  /**
+   * Turn self-collision on with activation (`SELF_ON`; plan 016, phase 16.3) after the tags.
+   * Default: on with `collide`, so every craft with a collision surface collides with itself once
+   * damaged. The mode is world-wide and hashed once sent; sending it again changes nothing.
+   */
+  selfCollide?: boolean;
   /**
    * Send the craft's hinges and sliders (default true; plan 014, phases 14.0 and 14.2): in join
    * order, one `CMD_ADD_JOINT` per hinge, or one `CMD_ADD_SLIDER` per slider followed by its
@@ -1059,6 +1064,12 @@ export function compilePartTags(batch: CommandBatch, craft: Craft): void {
   }
 }
 
+/** The part tags and the self-collision mode, as `partTags` and `selfCollide` say (16.3). */
+function compileSelf(batch: CommandBatch, craft: Craft, options: CompileCraftOptions): void {
+  if (options.partTags ?? options.collide === true) compilePartTags(batch, craft);
+  if (options.selfCollide ?? options.collide === true) batch.setSelfCollide(SELF_ON);
+}
+
 /** The craft's break groups as commands; the core numbers them from 0 in this order (13.5b). */
 export function compileBreakGroups(batch: CommandBatch, craft: Craft): void {
   let id = 0;
@@ -1094,7 +1105,7 @@ export function compileCraft(batch: CommandBatch, craft: Craft, options: Compile
     if (options.aero) compileAero(batch, craft);
     if (options.hull) compileHull(batch, craft);
     if (options.collide) compileCollide(batch, craft);
-    if (options.partTags) compilePartTags(batch, craft);
+    compileSelf(batch, craft, options);
     return null;
   }
   const count = craft.segments.length;
@@ -1190,6 +1201,6 @@ export function compileCraft(batch: CommandBatch, craft: Craft, options: Compile
   if (options.aero) compileAero(batch, craft);
   if (options.hull) compileHull(batch, craft);
   if (options.collide) compileCollide(batch, craft);
-  if (options.partTags) compilePartTags(batch, craft);
+  compileSelf(batch, craft, options);
   return coreOf;
 }
