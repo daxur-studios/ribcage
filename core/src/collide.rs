@@ -160,6 +160,11 @@ pub struct Collide {
     /// the vessel ids or the table change): a cache, not hashed.
     pub rest_cross_known: bool,
     pub rest_cross_any: bool,
+    /// The wrong-side guard (plan 016, 16.4): per self pair listed at the last search, in sorted
+    /// `(kind, a, b)` order, the unit direction from side A to side B at that search, kept while
+    /// the pair stays listed. A pair whose direction now points the other way has crossed the
+    /// other's centre line and is pushed back along the kept direction. Hashed while non-empty.
+    pub side: Vec<(u32, u32, u32, Vec3)>,
 }
 
 /// An untagged node (plan 016, 16.1).
@@ -190,6 +195,9 @@ pub struct CraftPair {
     /// The pair's rest-overlap margin `m0` (plan 016, 16.2; 0 without an entry): it is listed when
     /// `gap + rest < margin` and pushed only on overlap beyond `rest`.
     pub rest: Real,
+    /// The wrong-side guard's direction from side A to side B for a self pair (plan 016, 16.4):
+    /// the last search's, kept while the pair stays listed; zero for a pair of two vessels.
+    pub side: Vec3,
 }
 
 /// What one search did.
@@ -771,7 +779,7 @@ impl World {
                 let (gap, margin, pa, pb) = measure_pair_points(w, kind, a, b);
                 let rest = if self_on { w.collide.rest_margin(kind, a, b) } else { 0.0 };
                 if gap + rest < margin {
-                    pairs.push(CraftPair { kind, a, b, gap, margin, pa, pb, rest });
+                    pairs.push(CraftPair { kind, a, b, gap, margin, pa, pb, rest, side: Vec3::ZERO });
                 }
             }
             pairs
@@ -780,6 +788,9 @@ impl World {
         stats.pairs = pairs.len() as u32;
         if self_on {
             stats.self_pairs = pairs.iter().filter(|p| self.pair_is_self(p)).count() as u32;
+            self.side_update(&mut pairs);
+        } else {
+            self.collide.side.clear();
         }
         self.collide.pairs = pairs;
         self.collide.stats = stats;
@@ -1283,6 +1294,38 @@ impl World {
         links.sort_unstable();
         links.dedup();
         links
+    }
+
+    /// The wrong-side guard's record (plan 016, 16.4), after the search: for each listed self pair
+    /// the direction from side A to side B now. A pair with a record whose direction now opposes it
+    /// (or is undefined, the two centre lines touching) has crossed: its `side` is the record's,
+    /// which the solver pushes along, and the record is kept. Any other self pair records its
+    /// direction. A pair not listed this search is forgotten.
+    fn side_update(&mut self, pairs: &mut [CraftPair]) {
+        let old = std::mem::take(&mut self.collide.side);
+        let mut side: Vec<(u32, u32, u32, Vec3)> = Vec::new();
+        for k in 0..pairs.len() {
+            let p = pairs[k];
+            if !self.pair_is_self(&p) {
+                continue;
+            }
+            let d = p.pb - p.pa;
+            let len = d.length();
+            let now = if len > 0.0 { d / len } else { Vec3::ZERO };
+            let kept = old
+                .binary_search_by(|e| (e.0, e.1, e.2).cmp(&(p.kind, p.a, p.b)))
+                .ok()
+                .map(|i| old[i].3);
+            let n = match kept {
+                Some(r) if now.dot(r) <= 0.0 => {
+                    r
+                }
+                _ => now,
+            };
+            pairs[k].side = n;
+            side.push((p.kind, p.a, p.b, n));
+        }
+        self.collide.side = side;
     }
 
     /// Whether a listed pair's two sides are in one vessel (a self pair, plan 016).
