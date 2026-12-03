@@ -559,10 +559,12 @@ function refreshState(r: Run): void {
 /** Reads what the views need again (a toggle changed what is drawn) and draws. */
 async function refresh(r: Run): Promise<void> {
   const { specs, keys } = wants(r);
+  const from = renderOrigin.origin;
   try {
     const vals = await r.sim.reads(specs);
     if (run !== r) return;
     absorb(r, keys, vals);
+    toOriginNow(from, r.snap.positions);
     drawRun(r);
   } catch (e) {
     message = `The simulation stopped: ${e instanceof Error ? e.message : String(e)}`;
@@ -576,6 +578,23 @@ function resetView(): void {
   const o: [number, number, number] = run.kind === 'part' ? [5, 3, 7] : run.kind === 'headon' ? [0, 5, 20] : run.kind === 'dock' || run.kind === 'stack' ? [4, 2, 8] : run.kind === 'rocket' ? [20, 8, 26] : run.kind === 'rover' || run.kind === 'mud' ? [5, 2, 7] : run.kind === 'raft' ? [12, 6, 16] : run.kind === 'unit' ? [5, 3, 8] : run.kind === 'arm' ? [2.5, 1.5, 4] : run.kind === 'legs' ? [8, 3, 11] : run.kind === 'catch' ? [18, 8, 40] : run.scenario.plane ? [-16, 6, -24] : [10, 5, 13];
   const [dx, dy, dz] = run.scenario.view ?? o;
   stage.setView([c[0] + dx, c[1] + dy, c[2] + dz], c);
+}
+
+/**
+ * Positions read for the render origin `from`, moved to the origin now: the origin can move while a
+ * read is out, and an answer left in the old frame sends the follow camera after a craft that is not there.
+ */
+function toOriginNow(from: readonly [number, number, number], p: Float32Array): void {
+  const o = renderOrigin.origin;
+  const dx = from[0] - o[0];
+  const dy = from[1] - o[1];
+  const dz = from[2] - o[2];
+  if (dx === 0 && dy === 0 && dz === 0) return;
+  for (let i = 0; i + 2 < p.length; i += 3) {
+    p[i] = p[i]! + dx;
+    p[i + 1] = p[i + 1]! + dy;
+    p[i + 2] = p[i + 2]! + dz;
+  }
 }
 
 /** Moves the look-at point toward the craft and the camera with it, so the orbit the player chose is kept. */
@@ -866,6 +885,7 @@ async function sendFrame(r: Run, k: number): Promise<void> {
   if (lists.length === 0) return;
   const { specs, keys } = wants(r);
   const blend = lists.length > 1;
+  const from = renderOrigin.origin;
   const res = await r.sim.frame({
     lists,
     start: r.step,
@@ -891,6 +911,9 @@ async function sendFrame(r: Run, k: number): Promise<void> {
   r.prev = blend ? (res.before![0] as Snapshot).positions : r.snap.positions;
   r.before = blend ? (res.before![1] as Float64Array).slice() : r.pos;
   absorb(r, keys, res.after!);
+  // `prev` was moved with the origin unless it came with this answer.
+  if (blend) toOriginNow(from, r.prev);
+  toOriginNow(from, r.snap.positions);
   feedFx(r, res.events);
   const jump = r.scenario.teleport?.take();
   if (jump) followJump(r, jump);
