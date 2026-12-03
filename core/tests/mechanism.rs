@@ -496,6 +496,7 @@ fn variant_step(w: &mut World, k: &Knobs, cycles: u32, knock: &[Vec3], measure: 
             solved: true,
             events,
             clamped: 0,
+            self_impulse: 0.0,
             frozen: false,
             substeps: n,
             contacts: isl.contact_node.len() as u32,

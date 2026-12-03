@@ -58,6 +58,9 @@ pub struct IslandOut {
     pub events: Vec<Event>,
     /// Nodes clamped to the speed limit at least once this step.
     pub clamped: u32,
+    /// Sum over the step of the normal impulse of craft contacts inside one vessel (plan 016),
+    /// N·s. Read off only.
+    pub self_impulse: Real,
     /// The island hit a bad number and was frozen (the merge flags its movable nodes).
     pub frozen: bool,
     /// The substep count the island used.
@@ -115,6 +118,7 @@ pub fn solve_prepared(isl: &mut Island, max_speed: Real, substeps: Substeps) -> 
         solved: true,
         events: out.events,
         clamped: out.clamped,
+        self_impulse: out.self_impulse,
         frozen: out.frozen,
         substeps: n,
         contacts: isl.contact_node.len() as u32,

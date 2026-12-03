@@ -40,3 +40,14 @@ function record(name, scene) {
 
 record('b3', b3ThreadScene(rigid, 300));
 record('b4', b4ThreadScene(rigid, 300));
+
+// Plan 016, phase 16.1: B3 with self-collision forced on every part of every hopper and rover.
+const { loadCraft } = await src('parts/craft-file.ts');
+const { partTags } = await src('parts/assemble.ts');
+const { rover } = await src('parts/rover.ts');
+const { ROVER_PARAMS } = await src('ground-scenes.ts');
+const hopper = partTags(loadCraft(readFileSync(join(root, 'test', 'fixtures', 'hopper.craft.json'), 'utf8')).craft);
+const r = rover({ ...ROVER_PARAMS, x: 0, z: 0 });
+const roverTags = new Array(r.craft.nodes.length).fill(0);
+r.wheels.forEach((w, k) => w.nodes.forEach((n) => (roverTags[n] = k + 1)));
+record('b3-self', b3ThreadScene(rigid, 300, { hopper, rover: roverTags }));

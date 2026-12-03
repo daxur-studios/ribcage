@@ -961,6 +961,13 @@ export interface CompileCraftOptions {
    */
   collide?: boolean;
   /**
+   * Send each node's part tag (`compilePartTags`; default false; plan 016, phase 16.1). The core
+   * reads tags only once self-collision is on and hashes them only from then. Off by default until
+   * 16.3 turns self-collision on for every craft and re-records, so the committed recordings keep
+   * their bytes.
+   */
+  partTags?: boolean;
+  /**
    * Send the craft's hinges and sliders (default true; plan 014, phases 14.0 and 14.2): in join
    * order, one `CMD_ADD_JOINT` per hinge, or one `CMD_ADD_SLIDER` per slider followed by its
    * `CMD_SET_SLIDER_SPRING` when it has a spring or damper, after the segments and the rigid
@@ -1030,6 +1037,28 @@ export function compileCollide(batch: CommandBatch, craft: Craft): void {
   for (const s of coarseShapes(craft)) batch.addCoarseShape(s.a, s.b, s.radius, s.part);
 }
 
+/**
+ * Each node's part tag (plan 016, phase 16.1): the first tree entry that lists it (joined parts
+ * share their join nodes; the first listed is the parent), as one record per run of nodes with one
+ * owner. Nodes no entry lists are left untagged. The core reads tags only for self-collision.
+ */
+export function partTags(craft: Craft): number[] {
+  const owner = new Array<number>(craft.nodes.length).fill(-1);
+  for (const [e, t] of craft.tree.entries()) for (const n of t.nodeOf) if (owner[n] === -1) owner[n] = e;
+  return owner;
+}
+
+/** Sends `partTags` as runs (`CommandBatch.setPartTags`). */
+export function compilePartTags(batch: CommandBatch, craft: Craft): void {
+  const owner = partTags(craft);
+  for (let i = 0; i < owner.length; ) {
+    let j = i + 1;
+    while (j < owner.length && owner[j] === owner[i]) j++;
+    if (owner[i]! >= 0) batch.setPartTags(i, j - i, owner[i]!);
+    i = j;
+  }
+}
+
 /** The craft's break groups as commands; the core numbers them from 0 in this order (13.5b). */
 export function compileBreakGroups(batch: CommandBatch, craft: Craft): void {
   let id = 0;
@@ -1065,6 +1094,7 @@ export function compileCraft(batch: CommandBatch, craft: Craft, options: Compile
     if (options.aero) compileAero(batch, craft);
     if (options.hull) compileHull(batch, craft);
     if (options.collide) compileCollide(batch, craft);
+    if (options.partTags) compilePartTags(batch, craft);
     return null;
   }
   const count = craft.segments.length;
@@ -1160,5 +1190,6 @@ export function compileCraft(batch: CommandBatch, craft: Craft, options: Compile
   if (options.aero) compileAero(batch, craft);
   if (options.hull) compileHull(batch, craft);
   if (options.collide) compileCollide(batch, craft);
+  if (options.partTags) compilePartTags(batch, craft);
   return coreOf;
 }

@@ -12,7 +12,7 @@ use beam_core::task::TaskOrder;
 use beam_core::world::World;
 
 const HEADER_BYTES: usize = 40;
-const ABI_33: u32 = 33;
+const ABI_34: u32 = 34;
 
 fn u32_at(b: &[u8], o: usize) -> u32 {
     u32::from_le_bytes(b[o..o + 4].try_into().unwrap())
@@ -72,7 +72,7 @@ const CONFIGS: [(u32, TaskOrder); 6] = [
 /// accepted, and the checkpoints and final hash.
 fn replay(name: &str, bytes: &[u8], mut probe: impl FnMut(usize, &World)) {
     let rec = read_recording(bytes);
-    assert_eq!(rec.abi, ABI_33, "{name}");
+    assert_eq!(rec.abi, ABI_34, "{name}");
     let moves = rec.lists.iter().flatten().filter(|c| c.kind == CMD_MOVE_VESSEL).count();
     assert!(moves > 0, "{name} moves a craft");
     for (n, &(threads, order)) in CONFIGS.iter().enumerate() {

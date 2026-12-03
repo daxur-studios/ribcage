@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 33;
+export const ABI_VERSION = 34;
 
 /** The render origin of a plain cast (the world origin). */
 const ZERO_ORIGIN = [0, 0, 0] as const;
@@ -124,6 +124,9 @@ interface Exports {
   rc_step_abandon(h: number): void;
   rc_craft_pair_count(h: number): number;
   rc_craft_pairs(h: number): number;
+  rc_self_impulse(h: number): number;
+  rc_self_pair_count(h: number): number;
+  rc_self_filtered_count(h: number): number;
 }
 
 /** Segments, seams and each node's segment, as copies (plan 005, phase 5.1). */
@@ -665,6 +668,16 @@ export class Core {
     const ptr = this.#x.rc_vessel_props(h, vessel);
     const v = new Float64Array(this.#x.memory.buffer, ptr, 7);
     return { mass: v[0]!, momentum: [v[1]!, v[2]!, v[3]!], spin: [v[4]!, v[5]!, v[6]!] };
+  }
+
+  /**
+   * Self-collision readouts (plan 016, 16.1): the last step's summed normal impulse of contacts
+   * inside one vessel (N·s), the last search's same-vessel pairs, and the same-vessel candidates
+   * filter 1 dropped. Not state.
+   */
+  selfStats(h: HostPtr): { impulse: number; pairs: number; filtered: number } {
+    const x = this.#x;
+    return { impulse: x.rc_self_impulse(h), pairs: x.rc_self_pair_count(h), filtered: x.rc_self_filtered_count(h) };
   }
 
   /** The last search's craft pairs, as copies (phase 8.12a). Read only. */

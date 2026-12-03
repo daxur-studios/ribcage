@@ -139,6 +139,7 @@ pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
     // Events a teleport's forced vessel check raised at command time (phase 15.7).
     world.events.append(&mut world.teleport.events);
     world.clamped_nodes = 0;
+    world.self_impulse = 0.0;
     world.aero_mach_clamped = 0;
     world.water_drag_capped = 0;
     let done = world.step_count + 1;
@@ -213,6 +214,7 @@ pub fn finish_step(world: &mut World, begun: Begun, outs: Vec<crate::task::Islan
         }
         copy_back(world, isl);
         world.clamped_nodes += out.clamped;
+        world.self_impulse = world.self_impulse + out.self_impulse;
         if out.frozen {
             for (p, &i) in isl.node_world.iter().enumerate() {
                 if isl.inv_mass[p] != 0.0 || isl.rides(p) {
@@ -721,6 +723,21 @@ fn physics_hash_state(world: &World) -> u64 {
             mix(&mut h, c.shape_b[s] as u64);
             mix_real(&mut h, c.shape_radius[s]);
             mix(&mut h, c.shape_vessel[s] as u64);
+        }
+    }
+    // Self-collision (plan 016, 16.1), only once `CMD_SET_SELF_COLLIDE` has run: the mode and
+    // every part tag, trailing untagged slots dropped (so a host that always tags hashes as before
+    // until it turns the mode on).
+    if let Some(mode) = world.collide.self_mode {
+        mix(&mut h, mode as u64);
+        let part = &world.collide.part;
+        let mut n = part.len();
+        while n > 0 && part[n - 1] == crate::collide::NO_PART {
+            n -= 1;
+        }
+        mix(&mut h, n as u64);
+        for &t in &part[..n] {
+            mix(&mut h, t as u64);
         }
     }
     // Craft contact settings (phase 8.5), only once `CMD_SET_CONTACT` has run.

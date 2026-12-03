@@ -1066,6 +1066,9 @@ pub struct SolveOutput {
     pub events: Vec<Event>,
     /// Nodes of this island clamped to `max_speed` at least once this step.
     pub clamped: u32,
+    /// Sum over the step's substeps of the normal impulse (`|Δλ_n − recovery| / h`, N·s) of craft
+    /// contacts inside one vessel (plan 016). Read off only, never fed back.
+    pub self_impulse: Real,
     /// The island hit a bad number and was frozen: the caller sets `NODE_FROZEN` on its movable
     /// nodes and riders.
     pub frozen: bool,
@@ -1265,6 +1268,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     isl.wheel_jn.clear();
     isl.wheel_jn.resize(isl.wheel_contact.len(), 0.0);
     let mut clamped = 0u32;
+    let mut self_impulse: Real = 0.0;
     // Joints (phase 5.5): their kernel ends, the angle at the step's start, and each substep's
     // start angle for the drives.
     let joints = isl.joint_world.len();
@@ -1664,6 +1668,10 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                 let (a, b) = craft_ends[c];
                 let (dl_n, dir, rec) = craft_push[c];
                 let fr = craft_friction(&mut s, &start, &m, a, b, dir, dl_n - rec, isl.craft_mu);
+                if isl.craft_self.get(c).copied().unwrap_or(false) {
+                    let jn = (dl_n - rec) / h;
+                    self_impulse += if jn < 0.0 { -jn } else { jn };
+                }
                 if record && dl_n != 0.0 {
                     let j = (dir * (dl_n - rec) + fr) / h;
                     for (side, sign) in [(craft_sides[c].0, -1.0), (craft_sides[c].1, 1.0)] {
@@ -1782,6 +1790,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             return SolveOutput {
                 events: vec![event],
                 clamped,
+                self_impulse,
                 frozen: true,
             };
         }
@@ -1829,6 +1838,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     SolveOutput {
         events,
         clamped,
+        self_impulse,
         frozen: false,
     }
 }
