@@ -39,6 +39,7 @@ import { addSea, keelBeam, RECORDED_BREACH_TANK, SEA, seaWater } from './water-s
 import type { Water } from './water.ts';
 import { catchScenario } from './catch-scenes.ts';
 import { armScenario, gearPlaneText, legMech, legsScenario, PLANE_LOCK_BREAK, unitRoverScenario, type Mech } from './mech-scenes.ts';
+import { isScalePageKind, scalePageScenario, type PageScaleKind, type Teleport } from './scale-page.ts';
 import { collisionScenario, type CollideExtras, type CollideKind } from './collision-page.ts';
 
 type V = [number, number, number];
@@ -183,7 +184,7 @@ export function craftCentre(craft: LoadedCraft['craft'], positions: ArrayLike<nu
 export type MechKind = 'unit' | 'arm' | 'legs' | 'gear' | 'catch';
 export const MECH_KINDS: readonly MechKind[] = ['unit', 'arm', 'legs', 'gear', 'catch'];
 
-export type ScenarioKind = 'fly' | 'hop' | 'drop' | 'part' | 'rocket' | 'rover' | 'plane' | 'circuit' | 'pull' | 'mud' | 'raft' | MechKind | CollideKind;
+export type ScenarioKind = 'fly' | 'hop' | 'drop' | 'part' | 'rocket' | 'rover' | 'plane' | 'circuit' | 'pull' | 'mud' | 'raft' | MechKind | CollideKind | PageScaleKind;
 
 /**
  * What the page starts: a flight, and the commands a script adds on each step (none for hand flying).
@@ -211,6 +212,14 @@ export interface Scenario {
   mech?: Mech;
   /** The collision scenes (plan 008, 8.12): raw scene bytes for each step, and the tank drop. */
   collide?: CollideExtras;
+  /** Raw command bytes of a step, appended after the rest (the scale and far scenes, plan 015, 15.10). */
+  raw?: (step: number) => Uint8Array | undefined;
+  /** The scene has teleport buttons: the page follows each jump with its camera and drawn ground. */
+  teleport?: Teleport;
+  /** What the scene holds, for the status line. */
+  counts?: string;
+  /** The camera's offset from the craft at the start. */
+  view?: [number, number, number];
 }
 
 export interface ScenarioOptions {
@@ -423,6 +432,7 @@ export function galleryCraft(type: string): string {
 /** Builds a scenario from a craft file's text. Throws what the craft loader throws. */
 export function scenarioFor(kind: ScenarioKind, craftText: string, opts: ScenarioOptions = {}): Scenario {
   const sleeping = opts.sleeping ?? true;
+  if (isScalePageKind(kind)) return scalePageScenario(kind, opts.hopperText ?? craftText);
   switch (kind) {
     case 'fly':
       return { kind, flight: prepareFlight(craftText, undefined, { sleeping }), script: null, steps: null };

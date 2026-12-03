@@ -100,6 +100,23 @@
           <option value="gear" data-desc="The plane with retractable gear: fly it with the keys, Retract and Deploy the gear.">Plane with gear</option>
           <option value="catch" data-desc="A 36 m launch tower with two catch arms and a 1.5 t booster hanging above them: Drop releases it and closes the arms; Open, Close and Seat are the arms' actions.">Catch tower</option>
         </optgroup>
+        <optgroup label="Scale">
+          <option value="s2-4" data-desc="Four hoppers and rovers with a pile of wreckage, sleeping allowed.">Mixed pad, 4</option>
+          <option value="s2-16" data-desc="Sixteen hoppers and rovers with wreckage, sleeping allowed.">Mixed pad, 16</option>
+          <option value="s3-4" data-desc="Four rovers on sprung wheel units, driving in circles.">Rovers, 4</option>
+          <option value="s3-16" data-desc="Sixteen rovers on sprung wheel units, driving in circles.">Rovers, 16</option>
+          <option value="s4-4" data-desc="The fourth sweep scene at 4, everything awake.">Sweep S4, 4</option>
+          <option value="s4-16" data-desc="The fourth sweep scene at 16, everything awake.">Sweep S4, 16</option>
+          <option value="s5-1" data-desc="One launch tower with its booster, released.">Towers and boosters, 1</option>
+          <option value="s5-2" data-desc="Two launch towers with boosters, released.">Towers and boosters, 2</option>
+        </optgroup>
+        <optgroup label="Far from origin">
+          <option value="far-0" data-desc="A driving rover at the world origin. Try the teleport buttons.">Rover at 0 km</option>
+          <option value="far-10" data-desc="The same rover 10 km out. Turn on Old f32 jitter under View to compare.">Rover at 10 km</option>
+          <option value="far-100" data-desc="The same rover 100 km out. Turn on Old f32 jitter under View to compare.">Rover at 100 km</option>
+          <option value="far-1000" data-desc="The same rover 1,000 km out. Turn on Old f32 jitter under View to compare.">Rover at 1,000 km</option>
+          <option value="tp-tower" data-desc="The catch tower and booster: move both together with one button.">Teleport the tower</option>
+        </optgroup>
         <optgroup label="Water">
           <option value="raft" data-desc="The raft afloat in the reference sea, riding the waves. Breach holes one of its tanks.">Raft</option>
         </optgroup>
@@ -150,6 +167,7 @@
           <label title="The visual layer in the plane scene: tearing seams, gap sparks, debris, splashes and dust. Applies when a scene starts"><input type="checkbox" id="fx" checked> visual layer</label>
           <label title="Draws each effect's debug lines: seams (green to red, white when open), spark sources, wake, debris and ball paths"><input type="checkbox" id="fxdebug"> effects debug</label>
           <label title="Draw the step's contact points between craft: red where they overlap, amber where they are near"><input type="checkbox" id="contacts" checked> contacts</label>
+          <label title="Hold the render origin at the world origin, as before it existed: far from the origin the picture jitters"><input type="checkbox" id="jitter"> Old f32 jitter (render origin off)</label>
           <label><input type="checkbox" id="follow" checked> follow</label>
           <button id="reset-view" title="Back to the starting view">Reset view</button>
         </div>
