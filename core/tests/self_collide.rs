@@ -9,6 +9,7 @@ use beam_core::collide::{CraftPair, NO_PART, PAIR_CAPSULE_CAPSULE, PAIR_SPHERE_C
 use beam_core::command::{apply_commands, Command, CMD_SET_PART, CMD_SET_SELF_COLLIDE, REJECTED};
 use beam_core::event::EVENT_CONTACT_BEGAN;
 use beam_core::real::{Real, Vec3};
+use beam_core::rest::REST_EPS;
 use beam_core::sim::{state_hash, step_with_rule};
 use beam_core::solver::SubstepRule;
 use beam_core::world::{BeamSpec, World};
@@ -53,6 +54,17 @@ fn forced(w: &mut World) {
     assert_eq!(apply_commands(w, &[rec(CMD_SET_SELF_COLLIDE, 2, 0, 0.0)], &mut res), 0);
 }
 
+/// Forced, with the rest overlaps captured while node 3 is unfolded (16.2), then folded back: the
+/// fold is damage done after activation, so the 10 cm overlap has no rest margin.
+fn forced_then_folded(w: &mut World) {
+    forced(w);
+    let fold = w.pos[3];
+    w.pos[3] = Vec3::new(0.0, 5.0, 0.6);
+    w.find_craft_pairs();
+    w.pos[3] = fold;
+    assert_eq!(w.collide.rest_margin(PAIR_SPHERE_SPHERE, 0, 3), 0.0);
+}
+
 fn listed(w: &World) -> Vec<(u32, u32, u32)> {
     w.craft_pairs().iter().map(|p: &CraftPair| (p.kind, p.a, p.b)).collect()
 }
@@ -78,7 +90,7 @@ fn tags_alone_change_nothing() {
 #[test]
 fn forced_lists_disjoint_unlinked_pairs_only() {
     let mut w = hairpin(true);
-    forced(&mut w);
+    forced_then_folded(&mut w);
     let stats = w.find_craft_pairs();
     let pairs = listed(&w);
     println!("forced hairpin: {pairs:?}, {stats:?}");
@@ -111,7 +123,7 @@ fn untagged_and_same_part_never_pair() {
 #[test]
 fn self_pairs_push_without_ghost_or_event() {
     let mut w = hairpin(true);
-    forced(&mut w);
+    forced_then_folded(&mut w);
     let gap0 = (w.pos[3] - w.pos[0]).length();
     let mut impulse = 0.0;
     for _ in 0..30 {
@@ -172,4 +184,148 @@ fn bad_records_are_rejected() {
     assert!(res.iter().all(|&r| r == REJECTED));
     assert!(w.collide.self_mode.is_none());
     assert!((0..4).all(|i| w.collide.part_of(i) == NO_PART));
+}
+
+// ---- Phase 16.2: the rest-overlap margin ----
+
+/// The hairpin as built, folded at spawn: its 10 cm overlap is a rest overlap, captured at the
+/// first search with a 0.5 cm margin on top. Within the skin of its excess it is still listed
+/// (a fast fold would not be missed), but nothing is pushed and it stays put.
+#[test]
+fn spawn_overlap_is_not_pushed() {
+    let mut w = hairpin(true);
+    forced(&mut w);
+    let d0 = (w.pos[3] - w.pos[0]).length();
+    let mut impulse = 0.0;
+    for _ in 0..30 {
+        step_with_rule(&mut w, SubstepRule::DEFAULT);
+        impulse += w.self_impulse;
+    }
+    let m0 = w.collide.rest_margin(PAIR_SPHERE_SPHERE, 0, 3);
+    let d = (w.pos[3] - w.pos[0]).length();
+    println!("spawn fold: m0 {m0:.4} m, {} entries, distance {d0:.4} -> {d:.4}, impulse {impulse}", w.collide.rest_count());
+    assert!((m0 - (0.1 + REST_EPS)).abs() < 1e-9, "m0 {m0}");
+    assert_eq!(impulse, 0.0);
+    assert!((d - d0).abs() < 1e-3, "the fold moved: {d0} -> {d}");
+}
+
+/// Two bars of two parts, 15 cm apart side by side with 10 cm radii (5 cm rest overlap), held by
+/// one soft beam far from the overlap. Nodes 0 and 2 are the near ends.
+fn bars() -> World {
+    let mut w = World::new();
+    let r = 0.1;
+    let y = 50.0;
+    let n0 = w.add_node(Vec3::new(0.0, y, 0.0), 1.0, r).index;
+    let n1 = w.add_node(Vec3::new(1.0, y, 0.0), 1.0, r).index;
+    let n2 = w.add_node(Vec3::new(0.0, y, 0.15), 1.0, r).index;
+    let n3 = w.add_node(Vec3::new(-1.0, y, 0.15), 1.0, r).index;
+    beam(&mut w, n0, n1);
+    beam(&mut w, n2, n3);
+    let rest = (w.pos[1] - w.pos[3]).length();
+    w.add_beam(n1, n3, BeamSpec { rest, compliance: 1e-3, ..STIFF });
+    assert!(w.set_collide(false, 0, &[0b1111]));
+    let mut res = Vec::new();
+    let cmds = [rec(CMD_SET_PART, 0, 2, 0.0), rec(CMD_SET_PART, 2, 2, 1.0), rec(CMD_SET_SELF_COLLIDE, 2, 0, 0.0)];
+    assert_eq!(apply_commands(&mut w, &cmds, &mut res), 0);
+    w.find_craft_pairs();
+    w
+}
+
+/// Push on excess only: driven 6 cm deeper than its rest overlap, the near end is pushed back out
+/// to about the rest overlap plus the margin, not to touching.
+#[test]
+fn excess_over_rest_is_pushed() {
+    let mut w = bars();
+    let m0 = w.collide.rest_margin(PAIR_SPHERE_SPHERE, 0, 2);
+    assert!((m0 - (0.05 + REST_EPS)).abs() < 1e-9, "m0 {m0}");
+    w.vel[2] = Vec3::new(0.0, 0.0, -1.0);
+    let (mut impulse, mut lo, mut hi) = (0.0, Real::MAX, 0.0 as Real);
+    for _ in 0..20 {
+        step_with_rule(&mut w, SubstepRule::DEFAULT);
+        impulse += w.self_impulse;
+        let d = (w.pos[2] - w.pos[0]).length();
+        lo = lo.min(d);
+        hi = hi.max(d);
+    }
+    println!("excess: m0 {m0:.4}, distance min {lo:.4} max {hi:.4}, impulse {impulse:.3}");
+    assert!(impulse > 0.0, "the excess was not pushed");
+    let floor = 0.2 - m0;
+    assert!(lo > floor - 0.02, "pushed too little: {lo} against {floor}");
+    assert!(hi < 0.19, "pushed out to touching, not to the rest overlap: {hi}");
+}
+
+/// Zero on separation: once the pair opens past the margin its entry is dropped, and the same
+/// overlap brought back is pushed in full.
+#[test]
+fn separation_drops_the_entry() {
+    let mut w = bars();
+    assert!(w.collide.rest_margin(PAIR_SPHERE_SPHERE, 0, 2) > 0.0);
+    let near = w.pos[2];
+    w.pos[2] = Vec3::new(0.0, near.y, 0.2 + 2.0 * REST_EPS);
+    w.find_craft_pairs();
+    assert_eq!(w.collide.rest_margin(PAIR_SPHERE_SPHERE, 0, 2), 0.0, "kept after separating");
+    w.pos[2] = near;
+    w.find_craft_pairs();
+    assert_eq!(w.collide.rest_margin(PAIR_SPHERE_SPHERE, 0, 2), 0.0, "captured again without a new mark");
+    assert!(w.craft_pairs().iter().any(|p| (p.kind, p.a, p.b) == (PAIR_SPHERE_SPHERE, 0, 2)));
+    let mut impulse = 0.0;
+    for _ in 0..10 {
+        step_with_rule(&mut w, SubstepRule::DEFAULT);
+        impulse += w.self_impulse;
+    }
+    assert!(impulse > 0.0, "the returned overlap was not pushed");
+}
+
+/// Turning the mode off empties the table; a deleted node takes its entries with it.
+#[test]
+fn off_and_delete_clear_entries() {
+    let mut w = bars();
+    assert!(w.collide.rest_count() > 0);
+    let mut res = Vec::new();
+    assert_eq!(apply_commands(&mut w, &[rec(CMD_SET_SELF_COLLIDE, 0, 0, 0.0)], &mut res), 0);
+    assert_eq!(w.collide.rest_count(), 0);
+    let mut w = bars();
+    w.collide.clear_node(0);
+    assert_eq!(w.collide.rest_margin(PAIR_SPHERE_SPHERE, 0, 2), 0.0);
+}
+
+/// Sampled joint poses: an arm on an unlimited hinge that sweeps through a node of the base at
+/// half a turn gets a margin tied to the joint at activation, kept while it is far away.
+#[test]
+fn hinge_pose_overlap_is_captured_and_kept() {
+    let mut w = World::new();
+    let r = 0.1;
+    let y = 50.0;
+    // Base, part 0: the hinge axis a0–a1 along z at the origin, reference ra, and a post at x = −1.
+    let a0 = w.add_node(Vec3::new(0.0, y, -0.3), 1.0, r).index;
+    let a1 = w.add_node(Vec3::new(0.0, y, 0.3), 1.0, r).index;
+    let ra = w.add_node(Vec3::new(0.0, y + 0.5, 0.0), 1.0, r).index;
+    let post = w.add_node(Vec3::new(-1.0, y, 0.0), 1.0, r).index;
+    for (p, q) in [(a0, a1), (a0, ra), (a1, ra), (a0, post), (a1, post), (ra, post)] {
+        beam(&mut w, p, q);
+    }
+    // Arm, part 1: b0, b1 on the axis, and the tip at x = +1 as its reference.
+    let b0 = w.add_node(Vec3::new(0.0, y, -0.3), 1.0, r).index;
+    let b1 = w.add_node(Vec3::new(0.0, y, 0.3), 1.0, r).index;
+    let tip = w.add_node(Vec3::new(1.0, y, 0.0), 1.0, r).index;
+    for (p, q) in [(b0, b1), (b0, tip), (b1, tip)] {
+        beam(&mut w, p, q);
+    }
+    let j = w.add_joint([a0, a1, ra, b0, b1, tip], -beam_core::maths::PI, beam_core::maths::PI).expect("hinge");
+    assert!(w.set_collide(false, 0, &[0b111_1111]));
+    let mut res = Vec::new();
+    let cmds = [rec(CMD_SET_PART, 0, 4, 0.0), rec(CMD_SET_PART, 4, 3, 1.0), rec(CMD_SET_SELF_COLLIDE, 2, 0, 0.0)];
+    assert_eq!(apply_commands(&mut w, &cmds, &mut res), 0);
+    w.find_craft_pairs();
+    assert_eq!(w.node_vessel(tip), w.node_vessel(post));
+    let key = (PAIR_SPHERE_SPHERE, post.min(tip), post.max(tip));
+    let at = w.collide.rest_find(key.0, key.1, key.2).expect("the half-turn overlap was not sampled");
+    let m0 = w.collide.rest_m0[at];
+    println!("hinge pose: post–tip m0 {m0:.4} m, joint {}, {} entries", w.collide.rest_joint[at], w.collide.rest_count());
+    assert_eq!(w.collide.rest_joint[at], j);
+    assert!(m0 > 0.2 && m0 < 0.2 + 2.0 * REST_EPS, "m0 {m0}");
+    for _ in 0..5 {
+        step_with_rule(&mut w, SubstepRule::DEFAULT);
+    }
+    assert!(w.collide.rest_find(key.0, key.1, key.2).is_ok(), "a joint's entry was dropped while far apart");
 }

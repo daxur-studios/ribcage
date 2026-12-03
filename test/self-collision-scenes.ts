@@ -15,7 +15,7 @@
  *   air break-up of the hard pull, where the wing comes off whole.
  * - `seamFixture`: two lattice blocks joined by six seam beams with a 3 cm overlap (acceptance L4).
  */
-import { CommandBatch } from '../src/commands.ts';
+import { CommandBatch, SELF_FORCED } from '../src/commands.ts';
 import { EVENT_BREAK, type Core } from '../src/core.ts';
 import { compileCraft } from '../src/parts/assemble.ts';
 import type { Craft } from '../src/parts/assemble.ts';
@@ -371,10 +371,16 @@ export interface SeamHold {
   /** Largest vertical drift of the lower block's centre from step 0 to the end, metres. */
   sag: number;
   hash: string;
+  /** Largest per-step self-collision impulse, N s (0 unless run with `self`). */
+  selfImpulse: number;
 }
 
-/** Plays the seam fixture for `steps` steps, cutting seam beam number `cut` (0 to 5) at step 0 when given. */
-export function holdSeam(core: Core, steps = 500, cut: number | null = null): SeamHold {
+/**
+ * Plays the seam fixture for `steps` steps, cutting seam beam number `cut` (0 to 5) at step 0 when
+ * given. With `self`, each block is tagged as its own part and self-collision is forced on before
+ * the cut (acceptance L4, plan 016 phase 16.2).
+ */
+export function holdSeam(core: Core, steps = 500, cut: number | null = null, self = false): SeamHold {
   const fx = seamFixture();
   const world = new World(core);
   try {
@@ -384,6 +390,14 @@ export function holdSeam(core: Core, steps = 500, cut: number | null = null): Se
     const nv = world.vessels().nodeVessel;
     const overlapStart = oracle.read(world.positions(), nv).deepest;
     const y0 = world.positions()[3 * 8 + 1]!;
+    if (self) {
+      const b = new CommandBatch();
+      b.setPartTags(0, 8, 0);
+      b.setPartTags(8, 8, 1);
+      b.setSelfCollide(SELF_FORCED);
+      if (world.apply(b).rejected > 0) throw new Error('seam fixture: self-collision setup refused');
+    }
+    let selfImpulse = 0;
     if (cut !== null) {
       const b = new CommandBatch();
       b.breakBeam(fx.seam[cut]!);
@@ -392,6 +406,7 @@ export function holdSeam(core: Core, steps = 500, cut: number | null = null): Se
     const sum = { all: 0, n: 0, tail: 0, tn: 0 };
     for (let s = 0; s < steps; s++) {
       world.step();
+      if (self) selfImpulse = Math.max(selfImpulse, world.selfStats().impulse);
       const view = world.snapshot().beams;
       const ratio = view.ratio;
       const flags = view.flags;
@@ -423,7 +438,79 @@ export function holdSeam(core: Core, steps = 500, cut: number | null = null): Se
       overlapEnd: oracle.read(pos, world.vessels().nodeVessel, broken).deepest,
       sag: Math.abs(pos[3 * 8 + 1]! - y0),
       hash: world.stateHash.toString(16),
+      selfImpulse,
     };
+  } finally {
+    world.free();
+  }
+}
+
+// ---- the crush (acceptance L5) ----------------------------------------------------------------
+
+/** What `crushSeam` measured. */
+export interface SeamCrush {
+  /** Deepest excess of a cross-part pair over its overlap at spawn, over the run (oracle), metres. */
+  excess: number;
+  /** The lower block's rise from step 0 to its highest, metres. */
+  rise: number;
+  /** Largest per-step self-collision impulse, N s. */
+  selfImpulse: number;
+  /** Vessels at the end (1: the tether kept the blocks one craft). */
+  vessels: number;
+  hash: string;
+}
+
+/**
+ * The crush (acceptance L5): the seam fixture with its mount broken, driven straight in. A soft,
+ * non-colliding tether beam from the upper block's top to the lower block's bottom keeps the two
+ * blocks one vessel. With `self`, each block is its own part and self-collision is forced on at
+ * spawn, so the 3 cm overlap is captured (`m_0` = 3 cm plus the core's margin). Then all six seam
+ * beams break at step 0 and a force of `drive` times the lower block's weight pushes each of its
+ * nodes straight up into the upper block, without the blocks first separating, for `steps` steps.
+ */
+export function crushSeam(core: Core, steps: number, drive: number, self: boolean): SeamCrush {
+  const fx = seamFixture();
+  const world = new World(core);
+  try {
+    const r = world.apply(fx.scene.setup);
+    if (r.rejected > 0) throw new Error(`crush: the core refused ${r.rejected} setup commands`);
+    const tether = new CommandBatch();
+    const top = 2; // upper block, top face
+    const bottom = 8; // lower block, bottom face
+    const p0 = world.positions();
+    const len = Math.hypot(p0[3 * top]! - p0[3 * bottom]!, p0[3 * top + 1]! - p0[3 * bottom + 1]!, p0[3 * top + 2]! - p0[3 * bottom + 2]!);
+    tether.addBeam(top, bottom, { rest: len, compliance: 1e-2, damping: 0.5, yieldStrain: 0.5, breakStrain: 0.9 });
+    tether.setCollide('beams', fx.scene.craft.beams.length, [false]);
+    if (self) {
+      tether.setPartTags(0, 8, 0);
+      tether.setPartTags(8, 8, 1);
+      tether.setSelfCollide(SELF_FORCED);
+    }
+    if (world.apply(tether).rejected > 0) throw new Error('crush: tether or self-collision setup refused');
+    const oracle = new SelfPenetration(fx.scene.craft);
+    oracle.baseline(world.positions(), world.vessels().nodeVessel);
+    const y0 = world.positions()[3 * 8 + 1]!;
+    const cut = new CommandBatch();
+    for (const k of fx.seam) cut.breakBeam(k);
+    world.apply(cut);
+    const broken = new Set(fx.seam);
+    const lift = drive * 5 * 9.81; // per node: each lower node is 5 kg
+    let excess = 0;
+    let rise = 0;
+    let selfImpulse = 0;
+    for (let s = 0; s < steps; s++) {
+      const push = new CommandBatch();
+      for (let i = 8; i < 16; i++) push.addForce(i, 0, lift, 0);
+      world.apply(push);
+      world.step();
+      const pos = world.positions();
+      excess = Math.max(excess, oracle.read(pos, world.vessels().nodeVessel, broken).deepestExcess);
+      rise = Math.max(rise, pos[3 * 8 + 1]! - y0);
+      selfImpulse = Math.max(selfImpulse, world.selfStats().impulse);
+    }
+    const ids = new Set<number>();
+    for (const v of world.vessels().nodeVessel) if (v !== 0xffffffff) ids.add(v);
+    return { excess, rise, selfImpulse, vessels: ids.size, hash: world.stateHash.toString(16) };
   } finally {
     world.free();
   }

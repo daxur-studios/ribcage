@@ -19,6 +19,7 @@ pub mod island;
 pub mod joint;
 pub mod maths;
 pub mod real;
+pub mod rest;
 pub mod segment;
 pub mod sim;
 pub mod sleep;

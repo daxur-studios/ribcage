@@ -131,6 +131,17 @@ pub struct Collide {
     /// The self-collision mode once `CMD_SET_SELF_COLLIDE` has run (hashed only then):
     /// [`SELF_OFF`] or [`SELF_FORCED`]. `None` is off.
     pub self_mode: Option<u32>,
+    /// The rest-overlap table (plan 016, phase 16.2; [`crate::rest`]): per entry, a pair in
+    /// canonical form sorted by `(kind, a, b)`, its margin `m0` in metres and the joint it was
+    /// sampled for ([`crate::rest::REST_NO_JOINT`] for none). Hashed while `self_mode` is set.
+    pub rest_kind: Vec<u32>,
+    pub rest_a: Vec<u32>,
+    pub rest_b: Vec<u32>,
+    pub rest_m0: Vec<Real>,
+    pub rest_joint: Vec<u32>,
+    /// One bit per node slot: tagged or activated since the last self-on search, whose rest
+    /// overlaps that search captures. Hashed while `self_mode` is set.
+    pub rest_new: Vec<u64>,
 }
 
 /// An untagged node (plan 016, 16.1).
@@ -155,6 +166,9 @@ pub struct CraftPair {
     pub margin: Real,
     pub pa: Vec3,
     pub pb: Vec3,
+    /// The pair's rest-overlap margin `m0` (plan 016, 16.2; 0 without an entry): it is listed when
+    /// `gap + rest < margin` and pushed only on overlap beyond `rest`.
+    pub rest: Real,
 }
 
 /// What one search did.
@@ -213,6 +227,8 @@ impl Collide {
         if let Some(t) = self.part.get_mut(i as usize) {
             *t = NO_PART;
         }
+        put(&mut self.rest_new, i, false);
+        self.rest_purge(i, false);
     }
 
     /// Node `i`'s part tag, [`NO_PART`] when untagged.
@@ -227,6 +243,7 @@ impl Collide {
 
     pub fn clear_beam(&mut self, i: u32) {
         put(&mut self.beam, i, false);
+        self.rest_purge(i, true);
     }
 
     /// The craft contact friction coefficient and recovery cap in force.
@@ -298,6 +315,7 @@ impl World {
         for i in start..end as u32 {
             if self.node_flags[i as usize] & crate::world::NODE_ALIVE != 0 {
                 self.collide.part[i as usize] = tag;
+                self.collide.rest_mark(i);
             }
         }
         true
@@ -677,6 +695,18 @@ impl World {
             })
             .collect();
         stats.self_filtered = filtered.iter().filter(|&&d| d).count() as u32;
+        // The rest-overlap table (16.2) from every candidate, filter 1 or not.
+        if self_on {
+            let keys: Vec<(u32, u32, u32, bool)> = cand
+                .iter()
+                .map(|&(i, j)| {
+                    let (f, g) = (&feats[i as usize], &feats[j as usize]);
+                    let (kind, a, b) = canonical(f.capsule, f.index, g.capsule, g.index);
+                    (kind, a, b, f.vessel == g.vessel)
+                })
+                .collect();
+            self.rest_update(&keys);
+        }
         let w: &World = self;
         let mut pairs: Vec<CraftPair> = crate::task::par_chunks(pool, workers, cand.len(), chunks, &|lo, hi| {
             let mut pairs = Vec::new();
@@ -690,8 +720,9 @@ impl World {
                     continue;
                 }
                 let (gap, margin, pa, pb) = measure_pair_points(w, kind, a, b);
-                if gap < margin {
-                    pairs.push(CraftPair { kind, a, b, gap, margin, pa, pb });
+                let rest = if self_on { w.collide.rest_margin(kind, a, b) } else { 0.0 };
+                if gap + rest < margin {
+                    pairs.push(CraftPair { kind, a, b, gap, margin, pa, pb, rest });
                 }
             }
             pairs
@@ -1106,7 +1137,13 @@ impl World {
         now.retain(|v| v.0 != v.1);
         now.sort_unstable();
         now.dedup();
-        self.ghost_pass(&keyed, &fresh);
+        // The ghost pass may drop pairs from the list; the wake reads the list by index, so its
+        // flags are dropped with them (the 16.1 follow-up, confirmed and fixed in 16.2).
+        let kept = self.ghost_pass(&keyed, &fresh);
+        let wake: Vec<bool> = match kept {
+            Some(kept) => wake.iter().zip(&kept).filter(|(_, &k)| k).map(|(&f, _)| f).collect(),
+            None => wake,
+        };
         self.sleep_wake_crafts(&wake, step);
         for &(lo, hi) in &now {
             if self.collide.touching.binary_search(&(lo, hi)).is_err() {
@@ -1127,10 +1164,10 @@ impl World {
     /// [`ghost_direction`]), by `recovery · Δt` in all, split
     /// inversely to mass, a vessel with a pinned node not moving. Only positions move (nodes,
     /// body centres and their predicted centres), so no speed is added and the step's friction
-    /// sees no slip.
-    fn ghost_pass(&mut self, keyed: &[(u32, u32)], fresh: &[bool]) {
+    /// sees no slip. Returns, when it dropped any pair, which of the listed pairs it kept.
+    fn ghost_pass(&mut self, keyed: &[(u32, u32)], fresh: &[bool]) -> Option<Vec<bool>> {
         if self.collide.ghosts.is_empty() && !fresh.iter().any(|&f| f) {
-            return;
+            return None;
         }
         let (_, recovery) = self.collide.contact_settings();
         let deep = recovery * STEP_SECONDS;
@@ -1162,11 +1199,11 @@ impl World {
         ghosts.sort_unstable_by_key(|g| g.1);
         self.collide.ghosts = ghosts.iter().map(|g| g.1).collect();
         if ghosts.is_empty() {
-            return;
+            return None;
         }
+        let kept: Vec<bool> = keyed.iter().map(|k| !ghosts.iter().any(|g| g.0 == *k)).collect();
         let pairs = core::mem::take(&mut self.collide.pairs);
-        self.collide.pairs =
-            pairs.into_iter().zip(keyed).filter(|(_, k)| !ghosts.iter().any(|g| g.0 == **k)).map(|(p, _)| p).collect();
+        self.collide.pairs = pairs.into_iter().zip(&kept).filter(|(_, &k)| k).map(|(p, _)| p).collect();
         for &(_, (ra, rb)) in &ghosts {
             let (va, vb) = (self.node_vessel(ra), self.node_vessel(rb));
             let (ca, ma, pa) = self.vessel_centre(va);
@@ -1181,6 +1218,7 @@ impl World {
             self.shift_vessel(va, dir * -sa);
             self.shift_vessel(vb, dir * sb);
         }
+        Some(kept)
     }
 
     /// A vessel's centre of mass and mass over its live massive nodes, and whether any live node

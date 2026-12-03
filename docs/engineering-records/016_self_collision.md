@@ -45,3 +45,29 @@ Append-only. Newest section last.
   - **Fixtures:** 31 recordings re-recorded by their scripts or record switches, with only byte 8 changed (33 → 34): the 13 of ABI 33, `rebase-landed` and the 17 K7/K8 teleport recordings. Final hashes unchanged. The native teleport, teleport-matrix and ground-shift tests now pin ABI 34.
   - **Suites:** cargo all pass; `pnpm test` 771 tests, 762 pass, the four known K7 far rows (15.8 result) and one fail, `teleport-legs` not yet re-recorded, which then passed on its own (`test/teleport.test.ts` 11 of 11).
 - **[follow-up]** `ghost_pass` filters the pair list before `sleep_wake_crafts` reads it by index, which may misalign; seen in passing, pre-existing, not changed here.
+- **[action]** Phase 16.2 built: the rest-overlap margin (`core/src/rest.rs`). Not ticked, because L3 misses on the two planes (a real touch, see below).
+  - **Table:** one global table sorted by (kind, a, b) and hashed, not one per vessel, so entries still apply across vessels after a split.
+  - **Entry:** for each candidate pair, `m_0` = its overlap + `REST_EPS`. The solver radius is `ra + rb - m_0`, so it pushes only on excess over the rest overlap. A pair that is within the skin but not over it is listed but not pushed.
+  - **Capture:** at spawn, `CMD_SET_SELF_COLLIDE` 2 marks every tagged pair (the same path activation will use in 16.3). Capture includes the pairs filter 1 drops, so a pair whose joining beam later breaks keeps its margin. Joint poses: each live hinge or limited slider turns or moves its far side to 4 poses (`REST_POSES`; a free hinge at 0, π/2, π, −π/2, a limited joint over its range), and every overlap found is entered. These joint entries are sticky. Wheel units, unlimited sliders and sides that loop back are skipped.
+  - **Separation:** an entry is cleared once the pair's gap exceeds `REST_EPS`, or once the pair is no longer a candidate. A later touch is then pushed at the full radius.
+  - **Numerics:** `REST_EPS` = 1 cm, picked by L3. At 5 mm, the thin plane's tail sagging onto its wing at rest made two new yields; at 1 cm, none. `REST_POSES` = 4: a quarter turn apart; the capture cost was not measured.
+- **[action]** 16.1 follow-up confirmed and fixed: `ghost_pass` dropped pairs before `sleep_wake_crafts` read the list by index, so an unrelated ghost could shift a new touch's wake flag onto another pair. The pass now returns the kept mask and the wake flags are dropped with their pairs. Test: `unrelated_ghost_does_not_hide_a_new_touch` (`core/tests/craft_contact.rs`).
+- **[finding]** L3 with the margin, `test/self-collision-l3.test.ts`, same conditions as 16.1.
+  - **Pass (no self pair, the same run as off):** hopper, compact hopper, raft, rover and tall rocket.
+  - **Plane miss:** 334 pairs, 261 N·s against ε 3.76, 45 steps, 0 new yields and 0 new breaks, drift −95 621 J off and −95 623 J forced.
+  - **Plane-thin miss:** 402 pairs, 584 N·s against ε 4.05, 321 steps, 0 new yields and 0 new breaks, drift −102 390 J off and −102 330 J forced (the propped wing ends 60 J higher).
+  - **Jitter at rest:** 0 of 7 (16.1 had 1 of 7).
+  - **Cause, read by the oracle on the off run:** the intact wing and tailplane, which already overlap about 13 cm at spawn, flex a further 70 mm (plane) and 144 mm (plane-thin) into each other at touchdown. That is a real touch, which self-collision should push on; it is not seam jitter. No `REST_EPS` that still catches a 2 cm push clears it.
+  - **Before the margin:** 5.3e3 and 9.8e3 N·s, 42 new yields and 10 and 22 new breaks.
+  - **Test change:** the test now marks a miss as a touch when the off excess is over `REST_EPS`. It asserts no jitter, and that every craft passes or misses only as a touch with no new yield or break.
+- **[finding]** L4 passes: the seam fixture with self-collision forced on, `test/self-collision-seam.test.ts`. With seam beam 0, 3 or 5 cut, the other five carry the same strain as without self-collision.
+  - Cut 0: 5.9410e-3, 0.000% more, 0 self impulse, hash 493680e401db151b.
+  - Cut 3: 5.6543e-3, hash 11ad9d7eada08c95.
+  - Cut 5: 5.6940e-3, hash 7acfd0fa2b5664a.
+  - The 3 cm overlap is held in each case.
+  - **Control:** with the margin disabled, cut 0 pushes the blocks apart (741 N·s, overlap 0, seam in compression), so the margin is what carries L4.
+- **[finding]** L5 passes: `crushSeam`, the seam fixture with all six seam beams broken (the mount).
+  - **Setup:** the lower block is kept one vessel by a soft, non-colliding tether, then each of its nodes is driven straight up at 2, 5 and 20 times its weight for 300 steps.
+  - **Forced, excess over the rest overlap:** 1.00 cm, 1.00 cm and 2.67 cm, against a bound of `REST_EPS` + 2 cm = 3 cm. Self impulse max 23, 49 and 415 N·s; one vessel throughout.
+  - **Off:** the block passes through (oracle cap 0.20 m, rise 116 to 2329 m).
+- **[finding]** Suites for 16.2: cargo test --release all pass, typecheck clean, and `pnpm test` ran 773 tests, 763 pass. The four known K7 far rows are the 15.8 result. Two failed and passed on a rerun alone: `craft-scenes` (a browser temp file locked, EBUSY) and `effects-all` (the pod scene's core step-time gate under load, a scene with no self-collision). No recording moved, because forced self-collision is test-only. Phase 16.2 is left unticked and the roadmap is unchanged: L4 and L5 pass, but L3 misses on plane and plane-thin, where the wing and tailplane flex into each other, a real touch. Next is to decide whether L3 should exempt a touch the off run shows, or whether 16.3 activation (an intact craft is never active) is what clears it.

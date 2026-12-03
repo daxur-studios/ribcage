@@ -520,3 +520,70 @@ struct StepStatsLite {
     beam_solves: u64,
     contacts: u32,
 }
+
+/// The 16.1 follow-up (plan 016, phase 16.2): the ghost pass drops ghosted pairs from the list
+/// before the craft wake reads it by index with flags made for the unfiltered list. Scene: the
+/// sleeping cube of the test above, a lone node drifting into its corner at 0.2 m/s (under
+/// [`beam_core::sleep::CONTACT_WAKE_SPEED`], so only a new touch wakes it), and optionally two
+/// nodes far away, 10 cm deep in each other from spawn, one pinned and one hung by a stiff beam
+/// from another pin (unflagged): a ghost that never ends (both vessels hold a pin, so neither is
+/// moved), whose pair sorts first. The cube must wake on the step the touch is first listed
+/// with or without the unrelated ghost.
+#[test]
+fn unrelated_ghost_does_not_hide_a_new_touch() {
+    let run = |ghost: bool| -> (Option<u32>, usize) {
+        let mut w = joined();
+        let mut all = Vec::new();
+        if ghost {
+            all.push(w.add_node(Vec3::new(50.0, 100.0, 0.0), 0.0, 0.1).index);
+            all.push(w.add_node(Vec3::new(50.1, 100.0, 0.0), 1.0, 0.1).index);
+            let hook = w.add_node(Vec3::new(50.1, 101.0, 0.0), 0.0, 0.1).index;
+            beam(&mut w, all[1], hook);
+        }
+        let nodes: Vec<(Vec3, Real)> = (0..8)
+            .map(|k| {
+                let s = |bit: u32| if k & bit != 0 { 0.5 } else { -0.5 };
+                (Vec3::new(s(1), 100.0 + s(2), s(4)), 1.0)
+            })
+            .collect();
+        let (seg, cube) = segment_of(&mut w, &nodes, 0.1);
+        for i in 0..8u32 {
+            for bit in [1u32, 2, 4] {
+                if i & bit == 0 {
+                    beam(&mut w, cube[i as usize], cube[(i | bit) as usize]);
+                }
+            }
+        }
+        for (a, b) in [(0, 3), (4, 7), (0, 5), (2, 7), (0, 6), (1, 7)] {
+            beam(&mut w, cube[a], cube[b]);
+        }
+        let lone = w.add_node(Vec3::new(-1.5, 99.5, -0.5), 1.0, 0.1).index;
+        w.vel[lone as usize] = Vec3::new(0.2, 0.0, 0.0);
+        all.extend_from_slice(&cube);
+        all.push(lone);
+        flag(&mut w, false, &all);
+        w.set_sleeping(true);
+        let mut first_listed = None;
+        let mut slept = false;
+        for s in 0..400u32 {
+            w.events.clear();
+            step_with_rule(&mut w, SubstepRule::DEFAULT);
+            slept |= w.sleep.asleep.get(seg as usize).is_some_and(|&a| a != 0);
+            let touch = w.craft_pairs().iter().any(|p| p.a == lone || p.b == lone);
+            if touch && first_listed.is_none() {
+                first_listed = Some(s);
+                let woke = w.events.iter().any(|e| e.kind == EVENT_WAKE && e.index == seg);
+                assert!(slept, "the cube never slept before the touch");
+                return (if woke { Some(s) } else { None }, w.collide.ghosts.len());
+            }
+        }
+        panic!("the lone node never reached the cube (ghost {ghost})");
+    };
+    let (plain, g0) = run(false);
+    let (with_ghost, g1) = run(true);
+    println!("new touch wake: no ghost {plain:?} ({g0} ghosts), unrelated ghost {with_ghost:?} ({g1} ghosts)");
+    assert_eq!(g0, 0);
+    assert_eq!(g1, 1, "the pinned pair should be a standing ghost");
+    assert!(plain.is_some(), "control: the new touch did not wake the cube");
+    assert!(with_ghost.is_some(), "an unrelated ghost hid the new touch from the craft wake");
+}

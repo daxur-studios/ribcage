@@ -670,7 +670,8 @@ fn pack_crafts(world: &World, island: &mut Island, pairs: &[usize], nodes: &[u32
         let len = d.length();
         island.craft_a.push((pk(ns[0]), pk(ns[1]), s));
         island.craft_b.push((pk(ns[2]), pk(ns[3]), t));
-        island.craft_radius.push(ra + rb);
+        // Pushed only on overlap beyond the pair's rest margin (16.2): may go below zero.
+        island.craft_radius.push(ra + rb - pair.rest);
         island.craft_normal.push(if len > 0.0 { d / len } else { Vec3::new(0.0, 1.0, 0.0) });
         island.craft_self.push(world.node_vessel(ns[0]) == world.node_vessel(ns[2]));
     }
