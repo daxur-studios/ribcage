@@ -150,6 +150,7 @@ impl Collide {
         if add.is_empty() {
             return;
         }
+        self.rest_cross_known = false;
         for i in 0..self.rest_kind.len() {
             add.push((self.rest_kind[i], self.rest_a[i], self.rest_b[i], self.rest_m0[i], self.rest_joint[i]));
         }
@@ -194,6 +195,41 @@ impl World {
         }
     }
 
+    /// With activation on, whether the search could list this entry's pair this step: features
+    /// of two vessels, or of one with a side active (or new) and not both asleep. An entry not
+    /// judged is kept as it is.
+    fn rest_judged(&self, kind: u32, a: u32, b: u32) -> bool {
+        let ns = crate::island::pair_nodes(self, kind, a, b);
+        let live = |i: u32| i != crate::island::NO_NODE;
+        if !ns.iter().all(|&i| !live(i) || self.node_alive(i)) {
+            return true;
+        }
+        if self.node_vessel(ns[0]) != self.node_vessel(ns[2]) {
+            return true;
+        }
+        let c = &self.collide;
+        let act = ns.iter().any(|&i| live(i) && (c.node_act(i) || c.rest_is_new(i)));
+        act && !ns.iter().all(|&i| !live(i) || self.node_asleep(i))
+    }
+
+    /// Whether some entry's two sides are in different vessels (cached until the vessel ids or
+    /// the table change).
+    fn rest_cross_any(&mut self) -> bool {
+        if !self.collide.rest_cross_known {
+            let mut any = false;
+            for i in 0..self.collide.rest_kind.len() {
+                let ns = crate::island::pair_nodes(self, self.collide.rest_kind[i], self.collide.rest_a[i], self.collide.rest_b[i]);
+                if self.node_vessel(ns[0]) != self.node_vessel(ns[2]) {
+                    any = true;
+                    break;
+                }
+            }
+            self.collide.rest_cross_known = true;
+            self.collide.rest_cross_any = any;
+        }
+        self.collide.rest_cross_any
+    }
+
     fn rest_joint_alive(&self, j: u32) -> bool {
         let j = j as usize;
         j < self.joint_count() as usize && self.joint_nodes_live(j) && !self.joint_dead[j] && !self.joint_broken[j]
@@ -204,6 +240,13 @@ impl World {
     pub(crate) fn rest_update(&mut self, cand: &[(u32, u32, u32, bool)]) {
         let any_new = self.collide.rest_new.iter().any(|&w| w != 0);
         if self.collide.rest_kind.is_empty() && !any_new {
+            return;
+        }
+        // With activation (16.3), a same-vessel entry is only judged when the search could list
+        // its pair this step: an intact craft's table rests untouched, and only its cross-vessel
+        // entries (left by a split) need a look.
+        let lazy = self.collide.activation_on();
+        if lazy && !any_new && !self.collide.any_act() && !self.rest_cross_any() {
             return;
         }
         let touches_new = |w: &World, kind: u32, a: u32, b: u32| {
@@ -235,7 +278,9 @@ impl World {
         let keep: Vec<bool> = (0..seen.len())
             .map(|i| {
                 let j = self.collide.rest_joint[i];
-                seen[i] || (j != REST_NO_JOINT && self.rest_joint_alive(j))
+                seen[i]
+                    || (j != REST_NO_JOINT && self.rest_joint_alive(j))
+                    || (lazy && !self.rest_judged(self.collide.rest_kind[i], self.collide.rest_a[i], self.collide.rest_b[i]))
             })
             .collect();
         self.collide.rest_retain(&keep);

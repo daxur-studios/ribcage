@@ -165,6 +165,7 @@ pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
         #[cfg(not(target_arch = "wasm32"))]
         let t0 = std::time::Instant::now();
         world.ensure_vessel_ids(done);
+        world.activation_pass();
         world.search_craft_pairs();
         #[cfg(not(target_arch = "wasm32"))]
         let nanos = t0.elapsed().as_nanos() as u64;
@@ -266,6 +267,7 @@ pub fn finish_step(world: &mut World, begun: Begun, outs: Vec<crate::task::Islan
     // Splitting into vessels (phase 5.10): before the estimate and sleeping read the step, so both
     // see the vessels it ended with. No-op without segments or without a cut.
     world.vessel_after_solve(done);
+    world.act_after_step();
     crate::estimate::finish_step(world);
     world.sleep_after_step(done);
     for f in world.force.iter_mut() {
@@ -753,6 +755,28 @@ fn physics_hash_state(world: &World) -> u64 {
         mix(&mut h, new.len() as u64);
         for &w in new {
             mix(&mut h, w);
+        }
+        // Activation (16.3), only in the on mode (the forced mode hashes as before).
+        if mode == crate::collide::SELF_ON {
+            let act = crate::collide::Collide::words(&c.active);
+            mix(&mut h, act.len() as u64);
+            for &w in act {
+                mix(&mut h, w);
+            }
+            mix(&mut h, c.act_pending.len() as u64);
+            for &i in &c.act_pending {
+                mix(&mut h, i as u64);
+            }
+            mix(&mut h, c.fold_nodes.len() as u64);
+            for e in 0..c.fold_nodes.len() {
+                for &i in &c.fold_nodes[e] {
+                    mix(&mut h, i as u64);
+                }
+                for &r in &c.fold_rest[e] {
+                    mix_real(&mut h, r);
+                }
+                mix(&mut h, c.fold_joint[e] as u64);
+            }
         }
     }
     // Craft contact settings (phase 8.5), only once `CMD_SET_CONTACT` has run.

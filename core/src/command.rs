@@ -271,12 +271,13 @@ pub const CMD_SHIFT_GROUND: u32 = 48;
 /// to self-collision, and are hashed only once [`CMD_SET_SELF_COLLIDE`] has run. Rejected, and
 /// nothing changed, for an empty run, a run past the end or a bad tag. Result: 1.
 pub const CMD_SET_PART: u32 = 49;
-/// Sets the self-collision mode (plan 016, phase 16.1; ABI 34): `a` = 0 off, 2 forced (every
-/// tagged part active, for tests until phase 16.3 defines activation). With it forced, features of
-/// one vessel whose part tags are disjoint are searched as craft pairs after filter 1 (no shared
-/// node, no direct live link); they are solved like any craft pair but start no ghost and no
-/// contact event. Hashed (with every part tag) from the first one on. Rejected for any other mode.
-/// Result: 1.
+/// Sets the self-collision mode (plan 016, phases 16.1 and 16.3; ABI 35): `a` = 0 off, 1 on (with
+/// activation: only damaged, folded or driven parts collide with the rest of their vessel; see
+/// `activate.rs`; the assembler's default), 2 forced (every tagged part active; tests only).
+/// Features of one vessel whose part tags are disjoint, one side active, are searched as craft
+/// pairs after filter 1 (no shared node, no direct live link); they are solved like any craft pair
+/// but start no ghost and no contact event. Hashed (with every part tag) from the first one on.
+/// Sending 1 while already 1 changes nothing. Rejected for any other mode. Result: 1.
 pub const CMD_SET_SELF_COLLIDE: u32 = 50;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
@@ -552,6 +553,7 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             w.beam_flags[k] |= crate::world::BEAM_BROKEN;
             w.last_lambda[k] = 0.0;
             w.vessel_structure_changed();
+            w.act_beam_broke(c.a);
             1
         }
         CMD_SET_AIR => {
@@ -855,16 +857,21 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             }
         }
         CMD_SET_SELF_COLLIDE => {
-            if c.a != crate::collide::SELF_OFF && c.a != crate::collide::SELF_FORCED {
+            if c.a != crate::collide::SELF_OFF && c.a != crate::collide::SELF_ON && c.a != crate::collide::SELF_FORCED {
                 return REJECTED;
             }
+            if c.a == crate::collide::SELF_ON && w.collide.self_mode == Some(c.a) {
+                return 1;
+            }
             w.collide.self_mode = Some(c.a);
-            // 16.2: turning it on activates every tagged node (its rest overlaps are captured at
-            // the next search); turning it off empties the rest-overlap table.
-            if c.a == crate::collide::SELF_FORCED {
-                w.rest_mark_tagged();
-            } else {
+            // 16.2: turning it on marks every tagged node new (its rest overlaps are captured at
+            // the next search); turning it off empties the rest-overlap table. Activation state
+            // (16.3) starts empty in either on mode.
+            w.collide.act_clear();
+            if c.a == crate::collide::SELF_OFF {
                 w.collide.rest_clear();
+            } else {
+                w.rest_mark_tagged();
             }
             1
         }

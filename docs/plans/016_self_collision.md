@@ -118,11 +118,11 @@ Each phase names its builder. **Opus** builds the core numerics, filters and sol
   - The `m_0` table built at spawn and at sampled joint poses.
   - Push on excess only; zero on separation; the ignore-until-separated list at activation.
   - *Observable:* L3 passes with every part forced active; L4 passes; L5 passes.
-- [ ] **16.3 Activation** (weight 12, **Opus**).
+- [x] **16.3 Activation** (weight 12, **Opus**; done 2026-12-03, ABI 35, see ER 016).
   - The active flag from breaks, the fold angle and driven joints; paused while asleep; ended by a split; the cap.
   - The forced switch removed from everything but tests.
   - The assembler turns self-collision on for every craft, hashed once sent. Recordings that move are re-recorded once (**Haiku** runs the scripts and lists the moved hashes).
-  - *Observable:* an intact craft lists no self pairs; L1 and L2 at 240 Hz.
+  - *Observable:* an intact craft lists no self pairs; L1 and L2 at 240 Hz. (Met: 0 pairs and 0 active on every intact catalogue craft; L1 0.0100 and 0.0114 m against 0.025; L2 0.0629 and 0.0604 m against 0.065. The step is fixed at 60 Hz with 4 substeps, so "240 Hz" is the solver rate; the 30 Hz case belongs to 16.4. 16.2 stays unticked: L3's plane misses remain, see ER.)
 - [ ] **16.4 Wrong-side guard** (weight 10, **Opus**).
   - The per-pair side record and push-back.
   - L1 and L2 at 30 Hz.

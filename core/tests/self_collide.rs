@@ -177,7 +177,7 @@ fn bad_records_are_rejected() {
         rec(CMD_SET_PART, 0, 1, -1.0),
         rec(CMD_SET_PART, 0, 1, 0.5),
         rec(CMD_SET_PART, 0, 1, Real::NAN),
-        rec(CMD_SET_SELF_COLLIDE, 1, 0, 0.0),
+        rec(CMD_SET_SELF_COLLIDE, 4, 0, 0.0),
         rec(CMD_SET_SELF_COLLIDE, 3, 0, 0.0),
     ];
     assert_eq!(apply_commands(&mut w, &cmds, &mut res), cmds.len() as u32);

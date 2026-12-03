@@ -13,8 +13,8 @@ import { PROBE_AIMS, PROBE_WING, wingFixture } from "../src/probe-scenes.ts";
 // the tank, the pod and the wing from these fixture bytes and pins two shots' hashes after 120 steps
 // on 1 and 8 threads; WebAssembly must give the same. The launches are copied as f64 bits, since
 // probe.rs takes them from the placed part's node positions.
-const TANK_FACE_200_HASH = 0x812afe38141275a8n;
-const WING_NODE_100_HASH = 0x09d82b4d34c9583cn;
+const TANK_FACE_200_HASH = 0x23f6d94159b00389n;
+const WING_NODE_100_HASH = 0x96f66f1937e94e41n;
 const TANK_FACE_200_LAUNCH = [0xbfb397e885588781n, 0x401a888888888889n, 0xbfc7a6bca5c20a9en, 0x8000000000000000n, 0xc0d5b10000000000n, 0x8000000000000000n];
 const WING_NODE_100_LAUNCH = [0x3ff0000000000000n, 0x400b555555555556n, 0n, 0n, 0xc0c5b10000000000n, 0n];
 const PROBE_MASS = 1.851;

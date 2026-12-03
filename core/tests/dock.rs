@@ -23,8 +23,8 @@ const LIFT: Real = 0.22;
 /// Where tank B is spawned in the half-inside scene: 0.6 m off, half a diameter.
 const HALF: Real = 0.6;
 /// `test/dock.test.ts` builds both hash scenes from the same bytes.
-const SPAWN_HASH: u64 = 0x8edb_5e91_ef1b_721d;
-const DOCK_HASH: u64 = 0xab63_6268_aef0_1d32;
+const SPAWN_HASH: u64 = 0xedee_f657_3a60_cb3c;
+const DOCK_HASH: u64 = 0x28e0_fdf8_516d_bc73;
 const SPAWN_HASH_STEPS: usize = 120;
 const DOCK_HASH_STEPS: usize = 60;
 const UPRIGHT: (Real, Real) = (1.0, 0.0);
@@ -127,6 +127,8 @@ fn place(out: &mut Vec<Command>, bytes: &[u8], before: &mut Counts, turn: (Real,
                     *v += c0.beams as Real;
                 }
             }
+            49 => c.a = node(c.a), // part tag (16.1): the node moves with the part
+            50 => {} // self-collision mode (16.3): no index
             other => panic!("the part has a command kind {other} this scene does not copy"),
         }
         out.push(c);

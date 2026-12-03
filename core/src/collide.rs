@@ -142,14 +142,35 @@ pub struct Collide {
     /// One bit per node slot: tagged or activated since the last self-on search, whose rest
     /// overlaps that search captures. Hashed while `self_mode` is set.
     pub rest_new: Vec<u64>,
+    /// Activation (phase 16.3; [`crate::activate`]), hashed while the mode is [`SELF_ON`]: one bit
+    /// per node slot of an active part, the nodes whose parts activate at the next pass, and the
+    /// fold table (per entry, three frame nodes per side, the two frames' rest rotation, and the
+    /// locked joint of a joint-only boundary or [`crate::activate::FOLD_NO_JOINT`]).
+    pub active: Vec<u64>,
+    pub act_pending: Vec<u32>,
+    pub fold_nodes: Vec<[u32; 6]>,
+    pub fold_rest: Vec<[Real; 9]>,
+    pub fold_joint: Vec<u32>,
+    /// One bit per node slot of a part a moving joint drives this step: recomputed each pass from
+    /// hashed state, so not hashed.
+    pub driven: Vec<u64>,
+    /// The smallest fold cosine measured at the last pass (1 with no entry): a debugging reading.
+    pub fold_min_cos: Real,
+    /// Whether the rest table has a cross-vessel entry, and whether that is known (cleared when
+    /// the vessel ids or the table change): a cache, not hashed.
+    pub rest_cross_known: bool,
+    pub rest_cross_any: bool,
 }
 
 /// An untagged node (plan 016, 16.1).
 pub const NO_PART: u32 = u32::MAX;
 /// Self-collision off: features of one vessel never pair (the default).
 pub const SELF_OFF: u32 = 0;
-/// Self-collision with every tagged part active (16.1, test-only until 16.3 defines activation):
-/// same-vessel pairs of disjoint part tags are searched, after filter 1.
+/// Self-collision with activation (phase 16.3, the assembler's default): an active part's
+/// features are searched against the other parts of its vessel ([`crate::activate`]).
+pub const SELF_ON: u32 = 1;
+/// Self-collision with every tagged part active (16.1; tests only): same-vessel pairs of disjoint
+/// part tags are searched, after filter 1.
 pub const SELF_FORCED: u32 = 2;
 
 /// One pair of surface features from different vessels that may touch this step, solved as a craft
@@ -229,6 +250,7 @@ impl Collide {
         }
         put(&mut self.rest_new, i, false);
         self.rest_purge(i, false);
+        self.act_forget(i);
     }
 
     /// Node `i`'s part tag, [`NO_PART`] when untagged.
@@ -238,7 +260,7 @@ impl Collide {
 
     /// Whether same-vessel pairs are searched.
     pub fn self_on(&self) -> bool {
-        self.self_mode == Some(SELF_FORCED)
+        matches!(self.self_mode, Some(SELF_ON) | Some(SELF_FORCED))
     }
 
     pub fn clear_beam(&mut self, i: u32) {
@@ -475,11 +497,31 @@ impl World {
             active[a as usize] = true;
             active[b as usize] = true;
         }
-        // Self-collision (plan 016, 16.1): with it on, every vessel's features are made, for the
-        // intra-vessel stage; `active` still decides the different-vessel levels, which are
-        // unchanged.
+        // Self-collision (plan 016, 16.1): with it on, the features of every vessel that has an
+        // active part (16.3; forced, every vessel) or a node new since the last search (16.2's
+        // capture) are made, for the intra-vessel stage; `active` still decides the
+        // different-vessel levels, which are unchanged. An intact craft makes none.
         let self_on = self.collide.self_on();
-        let made: Vec<bool> = if self_on { vec![true; ids] } else { active.clone() };
+        let vself: Vec<bool> = if !self_on {
+            vec![false; ids]
+        } else if self.collide.self_mode == Some(SELF_FORCED) {
+            vec![true; ids]
+        } else {
+            let mut vs = vec![false; ids];
+            let c = &self.collide;
+            if c.any_act() || c.rest_new.iter().any(|&w| w != 0) {
+                for i in 0..self.node_count() {
+                    if self.node_alive(i) && (c.node_act(i) || c.rest_is_new(i)) {
+                        let v = self.node_vessel(i) as usize;
+                        if v < ids {
+                            vs[v] = true;
+                        }
+                    }
+                }
+            }
+            vs
+        };
+        let made: Vec<bool> = (0..ids).map(|v| active[v] || vself[v]).collect();
         let feats = {
             let w: &World = self;
             let mut f = crate::task::par_chunks(pool, workers, w.node_count() as usize, chunks, &|lo, hi| {
@@ -590,7 +632,7 @@ impl World {
         let mut kept: Vec<u32> = Vec::new();
         for (n, f) in feats.iter().enumerate() {
             let cross = active[f.vessel as usize] && inside[n].iter().all(|&s| hot[s as usize]);
-            if cross || (self_on && f.part0 != NO_PART && f.part1 != NO_PART) {
+            if cross || (self_on && vself[f.vessel as usize] && f.part0 != NO_PART && f.part1 != NO_PART) {
                 kept.push(n as u32);
             }
         }
@@ -635,7 +677,9 @@ impl World {
                     && f.part0 != g.part0
                     && f.part0 != g.part1
                     && f.part1 != g.part0
-                    && f.part1 != g.part1);
+                    && f.part1 != g.part1
+                    && (f.act || g.act || f.new || g.new)
+                    && !(f.sleep && g.sleep));
             pair && overlaps(f.lo, f.hi, g.lo, g.hi)
         };
         // Where each run of one key starts (and the end), then the runs shared out.
@@ -715,6 +759,11 @@ impl World {
                     continue;
                 }
                 let (f, g) = (&feats[i as usize], &feats[j as usize]);
+                // One vessel's pair is listed only with an active side; a pair of new nodes alone
+                // was a candidate for the capture only (16.3).
+                if f.vessel == g.vessel && !(f.act || g.act) {
+                    continue;
+                }
                 let (kind, a, b) = canonical(f.capsule, f.index, g.capsule, g.index);
                 if !pair_allowed(w, kind, a, b) {
                     continue;
@@ -820,6 +869,23 @@ struct Feature {
     /// Part tags of its nodes (a node's twice), [`NO_PART`] when untagged (plan 016, 16.1).
     part0: u32,
     part1: u32,
+    /// With self-collision on (16.3): a node in an active part, a node new since the last search,
+    /// and (activation only) every node asleep. All false with it off.
+    act: bool,
+    new: bool,
+    sleep: bool,
+}
+
+/// A feature's `act`, `new` and `sleep` flags from its nodes (see [`Feature`]).
+fn feature_flags(w: &World, n0: u32, n1: u32) -> (bool, bool, bool) {
+    let c = &w.collide;
+    if !c.self_on() {
+        return (false, false, false);
+    }
+    let act = c.node_act(n0) || c.node_act(n1);
+    let new = c.rest_is_new(n0) || c.rest_is_new(n1);
+    let sleep = c.activation_on() && w.node_asleep(n0) && w.node_asleep(n1);
+    (act, new, sleep)
 }
 
 /// The surface features: live flagged nodes with a vessel in node order ([`node_features`] over
@@ -844,7 +910,22 @@ fn node_features(w: &World, lo: u32, hi: u32, reach0: Real, active: &[bool], nsp
         let gv = Vec3::new(g, g, g);
         let p = w.pos[i as usize];
         let t = w.collide.part_of(i);
-        feats.push(Feature { capsule: false, index: i, vessel: v, p0: p, p1: p, radius: r, lo: p - gv, hi: p + gv, part0: t, part1: t });
+        let (act, new, sleep) = feature_flags(w, i, i);
+        feats.push(Feature {
+            capsule: false,
+            index: i,
+            vessel: v,
+            p0: p,
+            p1: p,
+            radius: r,
+            lo: p - gv,
+            hi: p + gv,
+            part0: t,
+            part1: t,
+            act,
+            new,
+            sleep,
+        });
     }
     feats
 }
@@ -873,6 +954,7 @@ fn beam_features(w: &World, lo: u32, hi: u32, reach0: Real, active: &[bool], nsp
         let gv = Vec3::new(g, g, g);
         let (p0, p1) = (w.pos[n0 as usize], w.pos[n1 as usize]);
         let (part0, part1) = (w.collide.part_of(n0), w.collide.part_of(n1));
+        let (act, new, sleep) = feature_flags(w, n0, n1);
         feats.push(Feature {
             capsule: true,
             index: k,
@@ -884,6 +966,9 @@ fn beam_features(w: &World, lo: u32, hi: u32, reach0: Real, active: &[bool], nsp
             hi: vmax(p0, p1) + gv,
             part0,
             part1,
+            act,
+            new,
+            sleep,
         });
     }
     feats
@@ -1100,10 +1185,99 @@ impl World {
                 }
             }
         }
+        // Socket rule (plan 016, phase 16.3): a hinge's own stop is its angle limit, never a contact
+        // against its socket. The joint's A side (nodes 0..3) and B side (nodes 3..6), each widened by
+        // one hop along intact beams of the same part, are linked pairwise. The joint-pose capture
+        // samples only a few poses, so between them the socket overlaps more than any captured margin.
+        // Seeds are `(node, joint, side)`, sorted by node, so one pass over the beams finds the hops.
+        let mut seeds: Vec<(u32, u32, u8)> = Vec::new();
+        for j in 0..self.joint_count() as usize {
+            if self.joint_nodes_live(j) && !self.joint_dead[j] {
+                let ns = self.joint_nodes[j];
+                for (x, &n) in ns.iter().enumerate() {
+                    seeds.push((n, j as u32, (x >= 3) as u8));
+                }
+            }
+        }
+        if !seeds.is_empty() {
+            seeds.sort_unstable();
+            let mut sides: Vec<(u32, u32, u8)> = seeds.clone();
+            for k in 0..self.beam_count() {
+                let (a, b) = (self.beam_a[k as usize], self.beam_b[k as usize]);
+                if !(self.beam_alive(k) && self.node_alive(a) && self.node_alive(b)) || self.collide.part_of(a) != self.collide.part_of(b) {
+                    continue;
+                }
+                for (from, to) in [(a, b), (b, a)] {
+                    let first = seeds.partition_point(|s| s.0 < from);
+                    for s in seeds[first..].iter().take_while(|s| s.0 == from) {
+                        sides.push((to, s.1, s.2));
+                    }
+                }
+            }
+            sides.sort_unstable_by_key(|s| (s.1, s.2, s.0));
+            sides.dedup();
+            let mut i = 0;
+            while i < sides.len() {
+                let j = sides[i].1;
+                let mut end = i;
+                while end < sides.len() && sides[end].1 == j {
+                    end += 1;
+                }
+                let (a_side, b_side): (Vec<&(u32, u32, u8)>, Vec<&(u32, u32, u8)>) = sides[i..end].iter().partition(|s| s.2 == 0);
+                for x in &a_side {
+                    for y in &b_side {
+                        add(x.0, y.0);
+                    }
+                }
+                i = end;
+            }
+        }
         for u in 0..self.wheel_nodes.len() {
             if self.wheel_live(u) {
                 let [a, b] = self.wheel_nodes[u];
                 add(a, b);
+            }
+        }
+        // The socket (16.3): a live joint's two sides, each its three nodes and their one-hop
+        // neighbours in their own part by intact beams, are linked across. A joint's stop is its
+        // limit, never a contact at its socket (plan 016); a driven arm swinging between the
+        // sampled rest poses otherwise pushes its root out of its mount.
+        if self.joint_count() > 0 {
+            let mut adj: Vec<(u32, u32)> = Vec::new();
+            for k in 0..self.beam_count() {
+                let (a, b) = (self.beam_a[k as usize], self.beam_b[k as usize]);
+                if a != b
+                    && self.beam_alive(k)
+                    && self.node_alive(a)
+                    && self.node_alive(b)
+                    && self.collide.part_of(a) == self.collide.part_of(b)
+                {
+                    adj.push((a, b));
+                    adj.push((b, a));
+                }
+            }
+            adj.sort_unstable();
+            let side = |three: &[u32]| -> Vec<u32> {
+                let mut s: Vec<u32> = three.to_vec();
+                for &i in three {
+                    let at = adj.partition_point(|e| e.0 < i);
+                    s.extend(adj[at..].iter().take_while(|e| e.0 == i).map(|e| e.1));
+                }
+                s.sort_unstable();
+                s.dedup();
+                s
+            };
+            for j in 0..self.joint_count() as usize {
+                if !self.joint_nodes_live(j) || self.joint_dead[j] {
+                    continue;
+                }
+                let ns = self.joint_nodes[j];
+                let (sa, sb) = (side(&ns[0..3]), side(&ns[3..6]));
+                for &x in &sa {
+                    for &y in &sb {
+                        add(x, y);
+                    }
+                }
             }
         }
         links.sort_unstable();

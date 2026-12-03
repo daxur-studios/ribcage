@@ -29,8 +29,8 @@ const RING_GAP: Real = 2.0 * R + 0.005;
 const SETTLE: usize = 3_000;
 const TEN_MINUTES: usize = 36_000;
 /// `test/stack.test.ts` builds both hash scenes from the same bytes.
-const STACK_HASH: u64 = 0x7c67_6696_dd8a_6b10;
-const RAFT_HASH: u64 = 0xc39d_6ae0_cd8b_254f;
+const STACK_HASH: u64 = 0xda09_0d81_add5_f151;
+const RAFT_HASH: u64 = 0x8286_8d49_3a85_2bd4;
 /// The raft scene's placing as f64 bits: the raft's lift to its summed draft, then the rover's
 /// place (x, y, z). `test/stack.test.ts` builds the scene from these, since the draft search runs
 /// natively here.

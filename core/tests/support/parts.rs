@@ -131,6 +131,8 @@ pub fn place_by(out: &mut Vec<Command>, bytes: &[u8], before: &mut Counts, m: [[
                     *v += c0.beams as Real;
                 }
             }
+            49 => c.a = node(c.a), // part tag (16.1): the node moves with the part
+            50 => {} // self-collision mode (16.3): no index
             other => panic!("the part has a command kind {other} this scene does not copy"),
         }
         out.push(c);

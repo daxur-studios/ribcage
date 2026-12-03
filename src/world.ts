@@ -6,7 +6,7 @@
  * in the page.
  */
 
-import type { AeroView, ApplyResult, BeamView, BodyView, CoreEvent, CraftPairView, EstimateView, HostPtr, JointView, SegmentProps, SegmentView, SleepView, VesselProps, VesselView, WaterSample } from './core.ts';
+import type { AeroView, ApplyResult, BeamView, BodyView, CoreEvent, CraftPairView, EstimateView, SelfStats, HostPtr, JointView, SegmentProps, SegmentView, SleepView, VesselProps, VesselView, WaterSample } from './core.ts';
 import { Core } from './core.ts';
 import type { CommandBatch } from './commands.ts';
 
@@ -156,7 +156,7 @@ export class World {
   }
 
   /** Self-collision readouts of the last step (plan 016, 16.1). See `Core.selfStats`. */
-  selfStats(): { impulse: number; pairs: number; filtered: number } {
+  selfStats(): SelfStats {
     return this.#core.selfStats(this.#h);
   }
 
