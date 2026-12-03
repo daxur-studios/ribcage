@@ -18,7 +18,7 @@ test("the entry exports what a host needs", () => {
     "MATERIALS", "wing", "tank", "truss", "pod", "engine", "leg", "wheel", "rover", "assemble",
     "AssemblyError", "loadCraft", "compileCraft", "parseCraft", "saveCraft", "placeBeam", "newPlacement",
     "lerpPositions", "terrainTriangles", "SimClient", "PoolFailure", "STEP_SECONDS",
-    "sendAction", "lockJoint", "unitRoverCraftFile", "armCraftFile", "withCompactLegs", "withGear",
+    "sendAction", "lockJoint", "unitRoverCraftFile", "armCraftFile", "withCompactLegs", "withGear", "renderOriginFor", "RenderOrigin", "MOVE_ROTATE", "MOVE_ZERO", "MOVE_KEEP",
   ]) {
     assert.notEqual((ribcage as Record<string, unknown>)[name], undefined, `${name} is exported`);
   }

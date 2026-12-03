@@ -28,14 +28,43 @@ Added in package 0.3.0 (Plan 014). Structure stays nodes and beams; a mechanism 
 
 ## Reading the world to draw it
 
-- `core.render(host)` returns a `Float32Array`, three numbers per node (x, y, z), positions relative to the floating origin, a fresh copy each call. Call it once per frame.
-- `world.positions()` returns the same nodes at full 64-bit precision. Use this for gameplay and for keeping true positions in the host's own double-precision frame.
-- Beams are drawn between node pairs; `placeBeam(positions, a, b, out)` gives the centre, the quaternion turning +Y onto the beam and its length for a unit cylinder. Keep two position copies and `lerpPositions(prev, curr, alpha, out)` between fixed steps.
+- `world.snapshot(origin)` (or `core.render(host, origin)`) gives a `Float32Array`, three numbers per node (x, y, z), positions relative to the render origin, a fresh copy each call. Call it once per frame. With no origin it is the plain cast around the world origin.
+- `world.positions()` returns the same nodes at full 64-bit precision. Use this for gameplay.
+- Beams are drawn between node pairs; `placeBeam(positions, a, b, out)` gives the centre, the quaternion turning +Y onto the beam and its length for a unit cylinder. Keep two position copies and `lerpPositions(prev, curr, alpha, out)` between fixed steps. Copies taken with different origins must be shifted to one origin first.
 - Numbers are in metres, kilograms, seconds; +Y is up.
 
-## The floating origin
+## Far scenes and the render origin
 
-The core computes in 64-bit around the world origin and hands out 32-bit render buffers. A host whose own world is large keeps its true position as a double, subtracts it from what it places, and moves ribcage's content (or the camera) by that offset, so the render buffer stays small. Rebasing never changes the core's state or hash.
+Added in package 0.4.0 (Plan 015). The core computes in 64 bits around the world origin and never shifts itself; the render origin lives only in the reads that cast to 32 bits, and never changes the state or the hash.
+
+- `renderOriginFor(target)` is zero while the camera target is within `RENDER_ORIGIN_SNAP` (1,024 m) of the world origin on every axis, else the target rounded to a multiple of it. `new RenderOrigin()` with `update(targetInRenderSpace)` keeps it on the camera and returns the shift to take off the camera, or `null`.
+- Drawn node positions are within 0.1 mm of the core within 2,048 m of the render origin and within 1 mm out to 25 km. Effect records and skinned panels read 0.11 mm at 1 km (where the origin is still zero), so they miss the 0.1 mm line by 0.01 mm.
+- Host-side 32-bit data of your own must be taken relative to the same origin in 64 bits first (`relativeTo`).
+
+## Teleport and rebase
+
+Added in package 0.4.0 (Plan 015, ABI 32 and 33). Commands are recorded and replay to the same hash.
+
+- `batch.sendMove(shift, rotationVector, vessels)` moves the whole vessel holding each `node` by `x' = R (x - pivot) + pivot + shift`. `mode` is `MOVE_ROTATE` (default, velocities turn with it), `MOVE_ZERO` or `MOVE_KEEP`. Vessels that must stay together (a tower and its caught booster, which are two vessels) go in one call; moving the tower alone drops the booster. The rotation angle is below pi. A command result of 0 means refused with nothing changed (dead node, bad value, a vessel moved twice).
+- `batch.sendRebase(shift, vesselNodes)` is the rebase: the ground shifted (`shiftGround`, dents kept) and every listed vessel moved with world velocities kept. `x` and `z` must be whole multiples of 0.25 m. To rebase to a point `p`, the shift is `-p`. Water and air are not shifted. The host adds any frame velocity itself.
+- The destination is not checked. A craft moved into another is pushed out at up to 2 m/s; ground overlap is drained at the same cap since Plan 015 phase 15.13. Wheels and craft-craft pushes were not checked for stacked overlap.
+
+## Range and budgets
+
+- **Range.** Promised: 100 km from the world origin on every axis (non-chaotic scenes within 0.26 mm of the same run at the origin; chaotic ones inside their own spread). Measured and stated: 1,000 km (within 1 mm for non-chaotic scenes). Not supported: 10,000 km. Altitude for a plane in flight: 10 km. A game that needs 25 km can rebase at 20 km.
+- **Far teleport.** At 1,000 km, outside the promise, the arm, slider, unit rover and leg hopper drift 1.4 to 86 times the one-ulp spread after a teleport (small in metres).
+- **Step time** (native, 4 threads / browser; medians, machine otherwise quiet where stated):
+
+| Scene | Step | Line |
+| --- | --- | --- |
+| Mixed pad of 16 hoppers and rovers with wreckage (S2 at 16, B3) | 6.6 ms / 10.6 ms (browser not re-measured) | 6.0 / 8.3: **missed** |
+| 32 of them | 14.0 ms native | 16.6: met |
+| 64 of them | 35.9 / 41.1 ms | stated, not promised |
+| 16 unit rovers on wheel units | 1.8 / 3.5 ms | 6.0 / 8.3: met |
+| 64 craft asleep on standard legs | 3.2 / 7 ms | stated (the 1.0 / 2.0 line was missed) |
+| 4 towers with boosters | 2.8 ms native | 8.3: met |
+
+60 Hz is not promised above 16 awake craft. Hoppers on compact legs do not fall asleep. There are no GPU browser numbers.
 
 ## Hosting the workers and the wasm
 

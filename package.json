@@ -1,6 +1,6 @@
 {
   "name": "ribcage",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Real-time node-beam physics engine: Rust core in WebAssembly with a TypeScript host.",
   "private": true,
   "type": "module",
