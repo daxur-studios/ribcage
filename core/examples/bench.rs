@@ -105,10 +105,14 @@ fn main() {
     );
     let mut json = String::new();
     let mut best_means = Vec::new();
+    let mut done_repeats = 0u32;
     for (name, rule) in rules {
         let mut best: Option<(Summary, Run)> = None;
-        for _ in 0..repeats {
+        for repeat in 1..=repeats {
             let r = run(spec, rule, steps);
+            // One progress line per finished repeat (outside the timed section) for `daxur queue run`.
+            done_repeats += 1;
+            eprintln!(r#"{{"type":"progress","done":{done_repeats},"total":{},"unit":"repeats","message":"{name} {repeat}/{repeats}"}}"#, rules.len() as u32 * repeats);
             let s = summarize(&r.ms);
             if best.as_ref().map_or(true, |(b, _)| s.mean < b.mean) {
                 best = Some((s, r));

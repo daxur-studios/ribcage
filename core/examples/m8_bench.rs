@@ -179,10 +179,20 @@ fn main() {
         "{:<22} {:>3} {:>5} {:>5} {:>7} {:>7} {:>5} {:>8} {:>8} {:>8} {:>8} {:>8} {:>13} {:>7}",
         "run", "thr", "nodes", "beams", "islands", "pairs", "sub", "step ms", "max ms", "search", "search %", "contact", "runs (spread)", "hash"
     );
+    let total_runs = files.len() * runs;
+    let mut done_runs = 0usize;
     for f in &files {
         let bytes = fs::read(f).expect("cannot read file");
         let (lists, want) = read_recording(&bytes);
-        let all: Vec<Run> = (0..runs).map(|_| replay(&lists, threads, collide, from, limit)).collect();
+        // One progress line per finished replay (outside the timed section) for `daxur queue run`.
+        let all: Vec<Run> = (0..runs)
+            .map(|_| {
+                let run = replay(&lists, threads, collide, from, limit);
+                done_runs += 1;
+                eprintln!(r#"{{"type":"progress","done":{done_runs},"total":{total_runs},"unit":"runs","message":"{f}"}}"#);
+                run
+            })
+            .collect();
         let best = all.iter().min_by(|a, b| a.mean_ms.total_cmp(&b.mean_ms)).unwrap();
         let worst = all.iter().map(|r| r.mean_ms).fold(0.0f64, f64::max);
         let full = limit >= lists.len() - 1 && !collide;
