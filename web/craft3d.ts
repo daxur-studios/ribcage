@@ -64,7 +64,8 @@ import { WorldView, type ViewData } from '../src/world-view.ts';
 import { createBuilder } from './assemble3d.ts';
 import { Stage } from './stage3d.ts';
 import { FxRig } from '../src/fx-rig.ts';
-import { RenderOrigin } from '../src/render-origin.ts';
+import { RenderOrigin, WORLD_ORIGIN } from '../src/render-origin.ts';
+import { isScalePageKind, type Jump } from '../src/scale-page.ts';
 
 let MAX_STEPS_PER_FRAME = 8;
 /** The rover on mud runs its settle, drive and rest (`runRover`), then stops. */
@@ -103,6 +104,7 @@ const collideBtns = new Map<CollideKind, HTMLButtonElement>(COLLIDE_KINDS.map((k
 const dropTankBtn = $<HTMLButtonElement>('drop-tank');
 const mechEl = $<HTMLElement>('mech');
 const contactsBox = $<HTMLInputElement>('contacts');
+const jitterBox = $<HTMLInputElement>('jitter');
 const arrowsBox = $<HTMLInputElement>('arrows');
 const fxBox = $<HTMLInputElement>('fx');
 const fxDebugBox = $<HTMLInputElement>('fxdebug');
@@ -257,7 +259,13 @@ function snapshotSpec(): ReadSpec {
 /** Moves the render origin onto the camera target when the rule says so, and everything drawn with it. */
 function keepRenderOrigin(r: Run | null): void {
   const t = controls.target;
-  const shift = renderOrigin.update([t.x, t.y, t.z]);
+  let shift: [number, number, number] | null;
+  if (jitterBox.checked) {
+    // "Old f32 jitter": the origin held at the world origin, as every read was before the render origin.
+    const o = renderOrigin.origin;
+    shift = o[0] === 0 && o[1] === 0 && o[2] === 0 ? null : [-o[0], -o[1], -o[2]];
+    if (shift) renderOrigin.reset();
+  } else shift = renderOrigin.update([t.x, t.y, t.z]);
   if (!shift) return;
   const [sx, sy, sz] = shift;
   t.set(t.x - sx, t.y - sy, t.z - sz);
@@ -273,6 +281,8 @@ function keepRenderOrigin(r: Run | null): void {
     }
   }
   if (r.pairs) r.lines = contactLines(r.pairs, undefined, renderOrigin.origin);
+  // A paused run reads again, so its picture is cast at the new origin and not moved in 32 bits.
+  if (!r.playing) void refresh(r);
 }
 let message = '';
 let rendererName = '';
@@ -300,6 +310,11 @@ let lastStart: { kind: ScenarioKind; until: number } = { kind: 'fly', until: -1 
 let lastRecording: Recording | null = null;
 /** The `?stopat=N` hook: pause once, exactly at step N. -1 for none. */
 let stopAt = -1;
+
+/** Teleports sent in this run (for the status line). */
+let jumps = 0;
+/** `?press=far@60`: presses that scene button on that step (test hook). */
+let pressAt: { id: string; step: number } | null = null;
 
 const spots: readonly Spot[] = [PAD, ...ROUGH_SPOTS];
 
@@ -444,7 +459,7 @@ function wants(r: Run): { specs: ReadSpec[]; keys: string[] } {
     add('sleep', ['sleep']);
     add('bodies', ['bodies']);
     add('vessels', ['vessels']);
-  }
+  } else if (r.scenario.teleport) add('vessels', ['vessels']);
   const plane = r.scenario.plane;
   if (plane) {
     add('props', ['vesselPropsAll']);
@@ -559,7 +574,8 @@ function resetView(): void {
   if (!run) return;
   const c = craftCentre(run.craft, run.snap.positions);
   const o: [number, number, number] = run.kind === 'part' ? [5, 3, 7] : run.kind === 'headon' ? [0, 5, 20] : run.kind === 'dock' || run.kind === 'stack' ? [4, 2, 8] : run.kind === 'rocket' ? [20, 8, 26] : run.kind === 'rover' || run.kind === 'mud' ? [5, 2, 7] : run.kind === 'raft' ? [12, 6, 16] : run.kind === 'unit' ? [5, 3, 8] : run.kind === 'arm' ? [2.5, 1.5, 4] : run.kind === 'legs' ? [8, 3, 11] : run.kind === 'catch' ? [18, 8, 40] : run.scenario.plane ? [-16, 6, -24] : [10, 5, 13];
-  stage.setView([c[0] + o[0], c[1] + o[1], c[2] + o[2]], c);
+  const [dx, dy, dz] = run.scenario.view ?? o;
+  stage.setView([c[0] + dx, c[1] + dy, c[2] + dz], c);
 }
 
 /** Moves the look-at point toward the craft and the camera with it, so the orbit the player chose is kept. */
@@ -592,6 +608,8 @@ const GROUND_RGB: Record<string, [number, number, number]> = {
 async function openRun(kind: ScenarioKind, scenario: Scenario, recorder: ListRecorder | null, player: ListPlayer | null, label: string, total: number, until: number, setup: Uint8Array): Promise<boolean> {
   const g = ++startGen;
   const craft = scenario.flight.loaded.craft;
+  renderOrigin.reset();
+  stage.setRenderOrigin(WORLD_ORIGIN);
   try {
     await sim.reset();
     if (setup.byteLength > 0) {
@@ -723,6 +741,7 @@ async function startScenario(kind: ScenarioKind, until = -1): Promise<void> {
     return;
   }
   stopRun();
+  jumps = 0;
   const recorder = new ListRecorder();
   recorder.setup(scenario.flight.setup.bytes);
   lastStart = { kind, until };
@@ -750,6 +769,24 @@ function stopRun(): void {
   syncButtons();
 }
 
+/** After a teleport: the camera jumps with the craft, and the drawn ground goes where the core's did. */
+function followJump(r: Run, jump: Jump): void {
+  const [dx, dy, dz] = jump.shift;
+  jumps++;
+  if (dx === 0 && dy === 0 && dz === 0) return;
+  camera.position.set(camera.position.x + dx, camera.position.y + dy, camera.position.z + dz);
+  controls.target.set(controls.target.x + dx, controls.target.y + dy, controls.target.z + dz);
+  if (jump.ground) {
+    r.field = { ...r.field, x0: r.field.x0 + dx, z0: r.field.z0 + dz, heights: r.field.heights.map((h) => h + dy) };
+    stage.showTerrain(r.field);
+    stage.setRenderOrigin(renderOrigin.origin);
+  }
+  // No blend across the jump.
+  r.prev = r.snap.positions;
+  r.before = r.pos;
+  keepRenderOrigin(r);
+}
+
 /** The command list for each of the next `k` steps of a live run: sleeping, the script, the breach, the throttle keys. */
 function commandLists(r: Run, k: number): Uint8Array[] {
   const lists: Uint8Array[] = [];
@@ -761,6 +798,7 @@ function commandLists(r: Run, k: number): Uint8Array[] {
       r.sleepAsk = null;
     }
     if (r.scenario.script) r.scenario.script(batch, r.step + i);
+    if (pressAt && r.step + i === pressAt.step) r.mechAsk.push(pressAt.id);
     for (const id of r.mechAsk.splice(0)) r.scenario.mech?.press(batch, id, r.step + i);
     if (r.breachAsk) {
       r.breachAsk = false;
@@ -778,6 +816,8 @@ function commandLists(r: Run, k: number): Uint8Array[] {
         r.dropped++;
       }
     }
+    const raw = r.scenario.raw?.(r.step + i);
+    if (raw) bytes = concatBytes(bytes, raw);
     lists.push(bytes);
   }
   return lists;
@@ -852,6 +892,8 @@ async function sendFrame(r: Run, k: number): Promise<void> {
   r.before = blend ? (res.before![1] as Float64Array).slice() : r.pos;
   absorb(r, keys, res.after!);
   feedFx(r, res.events);
+  const jump = r.scenario.teleport?.take();
+  if (jump) followJump(r, jump);
   r.read = readout(r.craft, r.field, r.pos, r.before, STEP_SECONDS, r.broken);
   if (r.read.altitude > AIRBORNE_CLEARANCE) r.airborne = true;
   if (r.airborne && r.touchStep < 0 && clearance(r.craft, r.pos, r.field) < TOUCH_CLEARANCE) r.touchStep = r.step;
@@ -1099,7 +1141,7 @@ function pickScene(value: string): void {
   } else if (value === 'fx-plane' || value === 'fx-pull') {
     fxBox.checked = true;
     (value === 'fx-plane' ? planeBtn : pullBtn).click();
-  } else if (MECH_KINDS.some((k) => k === value)) {
+  } else if (isScalePageKind(value) || MECH_KINDS.some((k) => k === value)) {
     void startScenario(value as ScenarioKind);
   } else {
     const kind = COLLIDE_KINDS.find((k) => k === value);
@@ -1204,6 +1246,13 @@ function updateText(): void {
   plainEl.innerHTML =
     `<b>${plainState}</b>, step ${run.step}${p ? ` of ${run.total}` : ''}${plainVerdict}${simQuiet ? ` · <span class="quiet">${simQuiet}</span>` : ''}` + (message ? `
 ${esc(message)}` : '');
+  if (run.scenario.counts) {
+    waterLine += ` · ${run.scenario.counts}`;
+    if (run.scenario.teleport) {
+      const o = renderOrigin.origin;
+      waterLine += ` · render origin ${jitterBox.checked ? 'off (old f32 jitter)' : `at ${(o[0] / 1000).toFixed(1)} km`} · teleports ${jumps}`;
+    }
+  }
   statusEl.innerHTML =
     `<b>${state}</b> · ${p ? 'replay' : what} · step ${run.step}${of} (${(run.step * STEP_SECONDS).toFixed(2)} s)${planeLine}${waterLine} · ${run.substeps} substeps · ` +
     (run.coreSteps > 0 ? `core ${(run.coreMs / run.coreSteps).toFixed(2)} ms/step (worst ${run.coreMsMax.toFixed(2)}) · ` : '') +
@@ -1317,7 +1366,7 @@ async function main(): Promise<void> {
   const sceneParam = sceneAsked === 'fx-plane' ? 'plane' : sceneAsked === 'fx-pull' ? 'pull' : dropAsked ? 'drop' : sceneAsked;
   if (sceneAsked === 'fx-plane' || sceneAsked === 'fx-pull') fxPick = sceneAsked;
   const kind: ScenarioKind =
-    sceneParam === 'hop' || sceneParam === 'drop' || sceneParam === 'part' || sceneParam === 'rocket' || sceneParam === 'rover' || sceneParam === 'mud' || sceneParam === 'raft' || sceneParam === 'plane' || sceneParam === 'circuit' || sceneParam === 'pull' ? sceneParam : MECH_KINDS.find((k) => k === sceneParam) ?? COLLIDE_KINDS.find((k) => k === sceneParam) ?? 'fly';
+    sceneParam === 'hop' || sceneParam === 'drop' || sceneParam === 'part' || sceneParam === 'rocket' || sceneParam === 'rover' || sceneParam === 'mud' || sceneParam === 'raft' || sceneParam === 'plane' || sceneParam === 'circuit' || sceneParam === 'pull' ? sceneParam : sceneParam !== null && isScalePageKind(sceneParam) ? sceneParam : MECH_KINDS.find((k) => k === sceneParam) ?? COLLIDE_KINDS.find((k) => k === sceneParam) ?? 'fly';
   const rocketRes = await fetch('./tall-rocket.craft.json');
   if (rocketRes.ok) rocketText = await rocketRes.text();
   rocketBtn.disabled = rocketText === '';
@@ -1349,6 +1398,9 @@ async function main(): Promise<void> {
   // Test hook: more steps per frame, so a headless run with slow software rendering reaches its step.
   const burst = Number(params.get('burst'));
   if (burst > 0) MAX_STEPS_PER_FRAME = burst | 0;
+  const press = /^([a-z]+)@(\d+)$/.exec(params.get('press') ?? '');
+  if (press) pressAt = { id: press[1]!, step: Number(press[2]) };
+  if (params.get('jitter') === '1') jitterBox.checked = true;
   const stop = params.get('stopat');
   if (stop !== null) stopAt = Math.max(0, Number(stop) | 0);
   if (params.get('beams') === '0') beamsBox.checked = false;
@@ -1377,6 +1429,7 @@ async function main(): Promise<void> {
   pullBtn.addEventListener('click', () => void startScenario('pull', PULL_STEPS));
   for (const [k, b] of collideBtns) b.addEventListener('click', () => void startScenario(k, COLLIDE_RUN[k]));
   contactsBox.addEventListener('change', () => run && void refresh(run));
+  jitterBox.addEventListener('change', () => keepRenderOrigin(run));
   dropTankBtn.addEventListener('click', askDropTank);
   canvas.addEventListener('pointermove', (e) => {
     const rect = canvas.getBoundingClientRect();

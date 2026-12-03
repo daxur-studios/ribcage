@@ -64,6 +64,11 @@ copyFileSync(join(root, 'web', 'threads.html'), join(dist, 'web', 'threads.html'
 copyFileSync(join(root, 'web', 'effects.html'), join(dist, 'web', 'effects.html'));
 // The mesh separation scenes (plan 010, phase 10.5): the bar and slab scenes on the page's own drawing path.
 copyFileSync(join(root, 'web', 'separation.html'), join(dist, 'web', 'separation.html'));
+// The local scaling-curves page (plan 015, phase 15.10). The sweep's rows are copied beside it
+// when this machine has measured them; they stay local (artifacts/ and dist/ are not committed).
+copyFileSync(join(root, 'web', 'scaling.html'), join(dist, 'web', 'scaling.html'));
+const rows = join(root, 'artifacts', 'scale', 'rows.jsonl');
+if (existsSync(rows)) copyFileSync(rows, join(dist, 'web', 'scale-rows.jsonl'));
 
 // The explainer shorts (docs/research/demo-and-media-plan.md): self-contained pages, recorded by
 // scripts/explainers/*.demo.mjs. No build step of their own; they are plain HTML plus canvas.

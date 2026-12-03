@@ -334,3 +334,12 @@ Measurement and findings only: no core change, so ABI stays 33 and every hash is
 - **[decision] Roadmap check 1 stays open:** B3 is missed.
 - **[verify] Not run:** no code changed, so the suite and the replays were not re-run; the sweep recordings replayed to their hashes while measuring (S4 asleep standard 29e5f8ac91afcfc0). Not re-measured: the browser rows, B1, B2, B4, B5. Temporary timers used to break the steps down were reverted.
 - **[finding] Later:** bit-identical cuts to the sleeping fleet's per-step work (estimate buffer reuse first); a versioned change to the two-pass sweep or its contact trajectory; joint segments that can sleep.
+
+## 2026-12-03 (15.10 pages)
+
+- **[done] Craft page:** a "Scale" group (S2 at 4 and 16, S3 at 4 and 16, S4 awake at 4 and 16, S5 stock at 1 and 2), a "Far from origin" group (one wheel-unit rover at 0, 10, 100 and 1,000 km, and the catch tower), teleport buttons (nearby, far, there and back, move tower with booster) that go into the step's command list and so into recordings, an "Old f32 jitter" toggle under View, and craft, joint and wheel counts beside the step time in the status details. The scenes are data in `src/scale-page.ts`.
+- **[done] Scaling curves:** `web/scaling.html` under Checks draws the 15.1 rows (copied into the local build when present, or chosen as a file). The rows on this machine now hold only the re-measured S2 and S4 points.
+- **[verify] Headless:** the 13 new scenes and 5 button presses end on Node's hash with no page errors (`test/pages-scale-browser.test.ts`). `pnpm typecheck` green; `pnpm test` 770 tests, 761 passed, 4 skipped, 4 todo, 1 failed to launch its browser (a locked profile file) in `craft-scenes.test.ts`; that file re-run alone passed 9 of 9.
+- **[verify] By eye (software GL), also 15.6's leftover:** the rover at 1,000 km is smooth with the render origin on; with the toggle its wheels crumple and shift between frames. Far distances other than 1,000 km were not compared by eye.
+- **[note] Shortcuts:** every scene is live, breakable beams. The scale scenes reuse the sweep's builds as they are, including rovers with break groups off, as the older rover page scenes have.
+- **[note] Not covered:** replaying a recording of these scenes on the page, and a GPU run.
