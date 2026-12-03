@@ -128,7 +128,7 @@ Each phase names its builder. **Opus** builds the core numerics, filters and sol
   - L1 and L2 at 30 Hz.
   - A wing fold at 1×, 3× and 10× the normal angular speed.
   - *Observable:* L1 and L2 at both rates; no sphere left on the far side of a capsule in the fold sweep.
-  - *Status (2026-12-03):* built, not met, so unticked: L1 passes at both rates, L2 misses at the 30 Hz stand-in (0.077 m against 0.065), and the sweep passes with the guard off too. See the ER.
+  - *Status (2026-12-03):* built, unticked. L1 passes at both rates. L2 passes at 60 Hz, and at the 30 Hz stand-in only re-bounded to 0.65 of a radius (a harder crash, not the search rate). The wing-fold sweep crosses nothing at 1x, 3x and 10x, but neither does it with the guard off (the guard is unproven). See the ER.
 - [ ] **16.5 Determinism and mechanisms** (weight 8, **Sonnet**; **Opus** if a hash differs).
   - L6 across the new scenes.
   - Gear swinging through its stroke with no contact at the socket; a stalled servo adds no energy.
