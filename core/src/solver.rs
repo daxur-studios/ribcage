@@ -847,7 +847,7 @@ pub type CraftSide = (u32, u32, Real);
 /// momentum of the pair. Overlap the substep started with is drained at most `recovery * h` per
 /// substep, split off as the ground does ([`push_ground_contact_rec`]): that part moves the start
 /// and predicted poses too and so adds no speed. Returns `(dl_n, direction, recovered)`, `b`
-/// moving `+direction * w_b * dl_n`.
+/// moving `+direction * w_b * dl_n`. `guard` turns on the wrong-side guard (self pairs only).
 #[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn push_craft_contact(
@@ -861,10 +861,18 @@ pub fn push_craft_contact(
     normal: Vec3,
     recovery: Real,
     h: Real,
+    guard: bool,
 ) -> (Real, Vec3, Real) {
     let sep0 = b.place(m, start.pos, start.centre, start.rot) - a.place(m, start.pos, start.centre, start.rot);
-    let len0 = sep0.length();
-    let dir = if len0 > 0.0 { sep0 / len0 } else { normal };
+    let mut len0 = sep0.length();
+    let mut dir = if len0 > 0.0 { sep0 / len0 } else { normal };
+    // The wrong-side guard (plan 016, 16.4), for a pair inside one craft: `normal` is the side the
+    // pair came from. A pair whose direction now opposes it has crossed the other's centre line,
+    // and is pushed back along `normal` with its signed distance, not out through the far side.
+    if guard && len0 > 0.0 && dir.dot(normal) < 0.0 {
+        len0 = normal.dot(sep0);
+        dir = normal;
+    }
     let w = a.weight(m, s.rot, dir) + b.weight(m, s.rot, dir);
     if w == 0.0 {
         return (0.0, dir, 0.0);
@@ -1662,6 +1670,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                     isl.craft_normal[c],
                     isl.craft_recovery,
                     h,
+                    isl.craft_self.get(c).copied().unwrap_or(false),
                 );
             }
             for c in 0..crafts {

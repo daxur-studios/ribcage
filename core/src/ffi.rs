@@ -120,6 +120,9 @@ use crate::world::{BeamSpec, World};
 /// activation: damaged, folded and driven parts only), whose active flags, pending list and fold
 /// table are hashed in that mode only. Readers `rc_self_active_nodes` and `rc_self_fold_cos`. The
 /// forced mode and every older recording replay unchanged.
+/// (35, plan 016, phase 16.4, no bump) the wrong-side guard (plan 016, phase 16.4): a self pair keeps the side it came from
+/// and is pushed back along it once it has crossed the other's centre line; the record is hashed
+/// while a self pair is listed. Older recordings without a listed self pair replay unchanged.
 pub const ABI_VERSION: u32 = 35;
 
 /// Bytes per command record, for the host to check against its own layout.

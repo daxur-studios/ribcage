@@ -672,8 +672,17 @@ fn pack_crafts(world: &World, island: &mut Island, pairs: &[usize], nodes: &[u32
         island.craft_b.push((pk(ns[2]), pk(ns[3]), t));
         // Pushed only on overlap beyond the pair's rest margin (16.2): may go below zero.
         island.craft_radius.push(ra + rb - pair.rest);
-        island.craft_normal.push(if len > 0.0 { d / len } else { Vec3::new(0.0, 1.0, 0.0) });
-        island.craft_self.push(world.node_vessel(ns[0]) == world.node_vessel(ns[2]));
+        // A self pair that has crossed pushes along the side it came from (16.4).
+        let is_self = world.node_vessel(ns[0]) == world.node_vessel(ns[2]);
+        let normal = if is_self && pair.side.length() > 0.0 {
+            pair.side
+        } else if len > 0.0 {
+            d / len
+        } else {
+            Vec3::new(0.0, 1.0, 0.0)
+        };
+        island.craft_normal.push(normal);
+        island.craft_self.push(is_self);
     }
 }
 

@@ -751,6 +751,16 @@ fn physics_hash_state(world: &World) -> u64 {
             mix_real(&mut h, c.rest_m0[i]);
             mix(&mut h, c.rest_joint[i] as u64);
         }
+        // The wrong-side record (16.4), only while a self pair is listed.
+        if !c.side.is_empty() {
+            mix(&mut h, c.side.len() as u64);
+            for e in &c.side {
+                mix(&mut h, e.0 as u64);
+                mix(&mut h, e.1 as u64);
+                mix(&mut h, e.2 as u64);
+                mix_vec(&mut h, e.3);
+            }
+        }
         let new = crate::collide::Collide::words(&c.rest_new);
         mix(&mut h, new.len() as u64);
         for &w in new {
