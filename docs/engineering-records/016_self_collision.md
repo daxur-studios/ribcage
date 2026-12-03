@@ -71,3 +71,10 @@ Append-only. Newest section last.
   - **Forced, excess over the rest overlap:** 1.00 cm, 1.00 cm and 2.67 cm, against a bound of `REST_EPS` + 2 cm = 3 cm. Self impulse max 23, 49 and 415 N·s; one vessel throughout.
   - **Off:** the block passes through (oracle cap 0.20 m, rise 116 to 2329 m).
 - **[finding]** Suites for 16.2: cargo test --release all pass, typecheck clean, and `pnpm test` ran 773 tests, 763 pass. The four known K7 far rows are the 15.8 result. Two failed and passed on a rerun alone: `craft-scenes` (a browser temp file locked, EBUSY) and `effects-all` (the pod scene's core step-time gate under load, a scene with no self-collision). No recording moved, because forced self-collision is test-only. Phase 16.2 is left unticked and the roadmap is unchanged: L4 and L5 pass, but L3 misses on plane and plane-thin, where the wing and tailplane flex into each other, a real touch. Next is to decide whether L3 should exempt a touch the off run shows, or whether 16.3 activation (an intact craft is never active) is what clears it.
+- **[finding]** After the 16.2 merge, the full run had 2 browser page failures; re-running `craft-scenes`, `pages-scale-browser` and `plane-browser` alone gave 6 of 29 failing, mostly different pages, each with no result inside its time limit. Cause unknown; not compared with the code before 16.2.
+- **[debrief]** Handover snapshot ([handover](/docs/handovers/001_handover.md)).
+  <details><summary>Script</summary>
+
+  > As of December third. This is the ribcage physics engine, at ninety six percent. Scale and teleport are built, with two checks still open: one speed budget, and a tiny drawing error. The current work is self collision. The overlap margin is merged but not finished, because both planes really do flex wing into tail on landing. Activation, being built now, should clear that. What needs you: some browser page tests time out after the last merge, and we do not yet know why, so do not treat that merge as verified. Next is finishing activation, settling those page tests, then the guard against parts passing through. Easy to miss: self collision is still a test only switch.
+
+  </details>
