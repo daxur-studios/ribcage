@@ -739,6 +739,21 @@ fn physics_hash_state(world: &World) -> u64 {
         for &t in &part[..n] {
             mix(&mut h, t as u64);
         }
+        // The rest-overlap table and the new marks (16.2).
+        let c = &world.collide;
+        mix(&mut h, c.rest_kind.len() as u64);
+        for i in 0..c.rest_kind.len() {
+            mix(&mut h, c.rest_kind[i] as u64);
+            mix(&mut h, c.rest_a[i] as u64);
+            mix(&mut h, c.rest_b[i] as u64);
+            mix_real(&mut h, c.rest_m0[i]);
+            mix(&mut h, c.rest_joint[i] as u64);
+        }
+        let new = crate::collide::Collide::words(&c.rest_new);
+        mix(&mut h, new.len() as u64);
+        for &w in new {
+            mix(&mut h, w);
+        }
     }
     // Craft contact settings (phase 8.5), only once `CMD_SET_CONTACT` has run.
     if let Some((mu, recovery)) = world.collide.contact {

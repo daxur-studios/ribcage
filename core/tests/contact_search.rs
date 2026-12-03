@@ -217,7 +217,7 @@ fn brute_force(w: &World) -> Vec<CraftPair> {
             }
             let (gap, margin, pa, pb) = measure_pair_points(w, kind, a, b);
             if gap < margin {
-                out.push(CraftPair { kind, a, b, gap, margin, pa, pb });
+                out.push(CraftPair { kind, a, b, gap, margin, pa, pb, rest: 0.0 });
             }
         }
     }

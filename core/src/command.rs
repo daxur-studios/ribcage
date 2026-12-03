@@ -859,6 +859,13 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 return REJECTED;
             }
             w.collide.self_mode = Some(c.a);
+            // 16.2: turning it on activates every tagged node (its rest overlaps are captured at
+            // the next search); turning it off empties the rest-overlap table.
+            if c.a == crate::collide::SELF_FORCED {
+                w.rest_mark_tagged();
+            } else {
+                w.collide.rest_clear();
+            }
             1
         }
         CMD_ADD_COMPARTMENT => match w.add_compartment(c.f[0]) {
