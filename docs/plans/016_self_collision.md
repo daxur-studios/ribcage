@@ -177,4 +177,4 @@ Each phase names its builder. **Opus** builds the core numerics, filters and sol
 ## Open questions
 
 - [ ] The fold angle that activates a part (default 10°; 16.3 checks it against the plane's 4 g turn, which must not activate).
-- [x] Should self-collision be on by default for every craft from the assembler? Decided: **no, opt-in** (`selfCollide: true`) until the cost seen in a consuming game (about 3 fps on an aircraft) is found and fixed.
+- [ ] Should self-collision be on by default for every craft from the assembler (default yes, decided in 16.3 from the 16.6 numbers)?

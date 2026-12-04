@@ -968,7 +968,7 @@ export interface CompileCraftOptions {
   partTags?: boolean;
   /**
    * Turn self-collision on with activation (`SELF_ON`; plan 016, phase 16.3) after the tags.
-   * Default: off (opt-in until the cost is fixed); `true` makes a craft with a collision surface collide with itself once
+   * Default: on with `collide`, so every craft with a collision surface collides with itself once
    * damaged. The mode is world-wide and hashed once sent; sending it again changes nothing.
    */
   selfCollide?: boolean;
@@ -1067,7 +1067,7 @@ export function compilePartTags(batch: CommandBatch, craft: Craft): void {
 /** The part tags and the self-collision mode, as `partTags` and `selfCollide` say (16.3). */
 function compileSelf(batch: CommandBatch, craft: Craft, options: CompileCraftOptions): void {
   if (options.partTags ?? options.collide === true) compilePartTags(batch, craft);
-  if (options.selfCollide ?? false) batch.setSelfCollide(SELF_ON);
+  if (options.selfCollide ?? options.collide === true) batch.setSelfCollide(SELF_ON);
 }
 
 /** The craft's break groups as commands; the core numbers them from 0 in this order (13.5b). */

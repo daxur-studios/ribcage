@@ -83,7 +83,7 @@ export interface FlightOptions {
    * 016, 16.7). Default false, so every earlier flight sets up byte for byte as before.
    */
   collide?: boolean;
-  /** With `collide`: `false` leaves self-collision off (the page's toggle). Default: off (opt-in until the cost is fixed). */
+  /** With `collide`: `false` leaves self-collision off (the page's toggle). Default: on with `collide`. */
   selfCollide?: boolean;
 }
 
@@ -94,7 +94,7 @@ export function prepareFlight(craftText: string, field: Terrain = landingField()
   compileTerrain(setup, field);
   const rigid = options.rigid ?? true;
   const segments = options.segments ?? rigid;
-  const segmentOf = compileCraft(setup, loaded.craft, { segments, rigid, aero: options.aero ?? rigid, hull: options.hull ?? false, wheelContact: options.wheelContact ?? false, ...(options.collide ? { collide: true, selfCollide: options.selfCollide ?? false } : {}) });
+  const segmentOf = compileCraft(setup, loaded.craft, { segments, rigid, aero: options.aero ?? rigid, hull: options.hull ?? false, wheelContact: options.wheelContact ?? false, ...(options.collide ? { collide: true, selfCollide: options.selfCollide ?? true } : {}) });
   if (segments && (options.sleeping ?? rigid)) setup.setSleeping(true);
   return { loaded, field, setup, thrusterCount: loaded.craft.thrusters.length, segmentOf };
 }

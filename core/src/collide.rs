@@ -530,13 +530,37 @@ impl World {
             vs
         };
         let made: Vec<bool> = (0..ids).map(|v| active[v] || vself[v]).collect();
+        // Each node's speed relative to its vessel's reference node (the vessel's first live node),
+        // for the intra-vessel boxes; empty with self-collision off.
+        let rspeed: Vec<Real> = if self_on {
+            let mut vref: Vec<Option<Vec3>> = vec![None; ids];
+            for i in 0..self.node_count() {
+                if self.node_alive(i) {
+                    let v = self.node_vessel(i) as usize;
+                    if v < ids && vself[v] && vref[v].is_none() {
+                        vref[v] = Some(node_velocity(self, i));
+                    }
+                }
+            }
+            (0..self.node_count())
+                .map(|i| {
+                    let v = self.node_vessel(i) as usize;
+                    match (self.node_alive(i) && v < ids, if v < ids { vref[v] } else { None }) {
+                        (true, Some(r)) => (node_velocity(self, i) - r).length(),
+                        _ => 0.0,
+                    }
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let feats = {
             let w: &World = self;
             let mut f = crate::task::par_chunks(pool, workers, w.node_count() as usize, chunks, &|lo, hi| {
-                node_features(w, lo as u32, hi as u32, reach0, &made, &nspeed)
+                node_features(w, lo as u32, hi as u32, reach0, &made, &nspeed, &rspeed)
             });
             f.extend(crate::task::par_chunks(pool, workers, w.beam_count() as usize, chunks, &|lo, hi| {
-                beam_features(w, lo as u32, hi as u32, reach0, &made, &nspeed)
+                beam_features(w, lo as u32, hi as u32, reach0, &made, &nspeed, &rspeed)
             }));
             f
         };
@@ -632,93 +656,112 @@ impl World {
             mark(sa, sb, vb, true, &mut hot);
             mark(sb, sa, va, false, &mut hot);
         }
-        // A feature goes on when its vessel is in a pair and every shape it lies inside is hot,
-        // or, with self-collision on, when all its nodes carry a part tag (the intra-vessel stage:
-        // no coarse cull yet, so it keeps exactly what brute force would; a feature kept only for
-        // it can meet another vessel's in the grid, but then only in a pair brute force keeps and
-        // the different-vessel levels already found, so that list does not change).
+        // A feature goes on to the cross-vessel grid when its vessel is in a pair and every shape it
+        // lies inside is hot. With self-collision on, a feature whose nodes all carry a part tag, in
+        // a vessel with an active part, also goes on to the self grid (the intra-vessel stage).
+        // The self grid has its own boxes, grown by the speed relative to the vessel's reference
+        // node (`rspeed`) and not by the world speed: the exact test measures a pair against its
+        // relative velocity, so these boxes keep every pair the world-speed boxes kept, and a
+        // craft flying fast makes small boxes, a handful of cells each.
         let mut kept: Vec<u32> = Vec::new();
+        let mut skept: Vec<u32> = Vec::new();
         for (n, f) in feats.iter().enumerate() {
             let cross = active[f.vessel as usize] && inside[n].iter().all(|&s| hot[s as usize]);
-            if cross || (self_on && vself[f.vessel as usize] && f.part0 != NO_PART && f.part1 != NO_PART) {
+            if cross {
                 kept.push(n as u32);
             }
+            if self_on && vself[f.vessel as usize] && f.part0 != NO_PART && f.part1 != NO_PART {
+                skept.push(n as u32);
+            }
         }
-        stats.kept = kept.len() as u32;
+        stats.kept = (kept.len() + skept.len()) as u32;
 
-        // Level 3: the sorted cell-key grid.
+        // Level 3: the sorted cell-key grid, once for different vessels and once (self-collision
+        // on) for one vessel's features of disjoint parts.
         let size = if c.cell_size > 0.0 { c.cell_size } else { DEFAULT_CELL_SIZE };
-        // A feature over too many cells comes back as `(BIG_KEY, n)`, in kept order.
-        let all_keys: Vec<(u64, u32)> = crate::task::par_chunks(pool, workers, kept.len(), chunks, &|lo, hi| {
-            let mut keys = Vec::new();
-            for &n in &kept[lo..hi] {
-                let f = &feats[n as usize];
-                let (x0, y0, z0) = (cell(f.lo.x, size), cell(f.lo.y, size), cell(f.lo.z, size));
-                let (x1, y1, z1) = (cell(f.hi.x, size), cell(f.hi.y, size), cell(f.hi.z, size));
-                let count = (x1 - x0 + 1) as u64 * (y1 - y0 + 1) as u64 * (z1 - z0 + 1) as u64;
-                if count > MAX_CELLS_PER_FEATURE {
-                    keys.push((BIG_KEY, n));
-                    continue;
-                }
-                for ix in x0..=x1 {
-                    for iy in y0..=y1 {
-                        for iz in z0..=z1 {
-                            keys.push((cell_key(ix, iy, iz), n));
+        let grid = |list: &[u32], self_stage: bool| -> Vec<(u32, u32)> {
+            let boxof = |f: &Feature| if self_stage { (f.slo, f.shi) } else { (f.lo, f.hi) };
+            // A feature over too many cells comes back as `(BIG_KEY, n)`, in list order.
+            let all_keys: Vec<(u64, u32)> = crate::task::par_chunks(pool, workers, list.len(), chunks, &|lo, hi| {
+                let mut keys = Vec::new();
+                for &n in &list[lo..hi] {
+                    let (flo, fhi) = boxof(&feats[n as usize]);
+                    let (x0, y0, z0) = (cell(flo.x, size), cell(flo.y, size), cell(flo.z, size));
+                    let (x1, y1, z1) = (cell(fhi.x, size), cell(fhi.y, size), cell(fhi.z, size));
+                    let count = (x1 - x0 + 1) as u64 * (y1 - y0 + 1) as u64 * (z1 - z0 + 1) as u64;
+                    if count > MAX_CELLS_PER_FEATURE {
+                        keys.push((BIG_KEY, n));
+                        continue;
+                    }
+                    for ix in x0..=x1 {
+                        for iy in y0..=y1 {
+                            for iz in z0..=z1 {
+                                keys.push((cell_key(ix, iy, iz), n));
+                            }
                         }
                     }
                 }
+                keys
+            });
+            let big: Vec<u32> = all_keys.iter().filter(|k| k.0 == BIG_KEY).map(|k| k.1).collect();
+            let mut keys: Vec<(u64, u32)> = all_keys.into_iter().filter(|k| k.0 != BIG_KEY).collect();
+            keys.sort_unstable();
+            let near_boxes = |i: u32, j: u32| {
+                let (f, g) = (&feats[i as usize], &feats[j as usize]);
+                let pair = if self_stage {
+                    f.vessel == g.vessel
+                        && f.part0 != NO_PART
+                        && f.part1 != NO_PART
+                        && g.part0 != NO_PART
+                        && g.part1 != NO_PART
+                        && f.part0 != g.part0
+                        && f.part0 != g.part1
+                        && f.part1 != g.part0
+                        && f.part1 != g.part1
+                        && (f.act || g.act || f.new || g.new)
+                        && !(f.sleep && g.sleep)
+                } else {
+                    f.vessel != g.vessel
+                };
+                let (flo, fhi) = boxof(f);
+                let (glo, ghi) = boxof(g);
+                pair && overlaps(flo, fhi, glo, ghi)
+            };
+            // Where each run of one key starts (and the end), then the runs shared out.
+            let mut runs: Vec<usize> = Vec::new();
+            for (n, k) in keys.iter().enumerate() {
+                if n == 0 || k.0 != keys[n - 1].0 {
+                    runs.push(n);
+                }
             }
-            keys
-        });
-        let big: Vec<u32> = all_keys.iter().filter(|k| k.0 == BIG_KEY).map(|k| k.1).collect();
-        let mut keys: Vec<(u64, u32)> = all_keys.into_iter().filter(|k| k.0 != BIG_KEY).collect();
-        keys.sort_unstable();
-        // Different vessels, or (self-collision on) one vessel's features of disjoint part tags.
-        let near_boxes = |i: u32, j: u32| {
-            let (f, g) = (&feats[i as usize], &feats[j as usize]);
-            let pair = f.vessel != g.vessel
-                || (self_on
-                    && f.part0 != NO_PART
-                    && f.part1 != NO_PART
-                    && g.part0 != NO_PART
-                    && g.part1 != NO_PART
-                    && f.part0 != g.part0
-                    && f.part0 != g.part1
-                    && f.part1 != g.part0
-                    && f.part1 != g.part1
-                    && (f.act || g.act || f.new || g.new)
-                    && !(f.sleep && g.sleep));
-            pair && overlaps(f.lo, f.hi, g.lo, g.hi)
-        };
-        // Where each run of one key starts (and the end), then the runs shared out.
-        let mut runs: Vec<usize> = Vec::new();
-        for (n, k) in keys.iter().enumerate() {
-            if n == 0 || k.0 != keys[n - 1].0 {
-                runs.push(n);
-            }
-        }
-        runs.push(keys.len());
-        let mut cand: Vec<(u32, u32)> = crate::task::par_chunks(pool, workers, runs.len() - 1, chunks, &|lo, hi| {
-            let mut cand = Vec::new();
-            for r in lo..hi {
-                let (start, end) = (runs[r], runs[r + 1]);
-                for i in start..end {
-                    for j in i + 1..end {
-                        // Sorted by feature within a key, so keys[i].1 < keys[j].1.
-                        if near_boxes(keys[i].1, keys[j].1) {
-                            cand.push((keys[i].1, keys[j].1));
+            runs.push(keys.len());
+            let mut cand: Vec<(u32, u32)> = crate::task::par_chunks(pool, workers, runs.len() - 1, chunks, &|lo, hi| {
+                let mut cand = Vec::new();
+                for r in lo..hi {
+                    let (start, end) = (runs[r], runs[r + 1]);
+                    for i in start..end {
+                        for j in i + 1..end {
+                            // Sorted by feature within a key, so keys[i].1 < keys[j].1.
+                            if near_boxes(keys[i].1, keys[j].1) {
+                                cand.push((keys[i].1, keys[j].1));
+                            }
                         }
+                    }
+                }
+                cand
+            });
+            for &b in &big {
+                for &n in list {
+                    if n != b && near_boxes(n, b) {
+                        cand.push(if n < b { (n, b) } else { (b, n) });
                     }
                 }
             }
             cand
-        });
-        for &b in &big {
-            for &n in &kept {
-                if n != b && near_boxes(n, b) {
-                    cand.push(if n < b { (n, b) } else { (b, n) });
-                }
-            }
+        };
+        let mut cand = grid(&kept, false);
+        if self_on {
+            cand.extend(grid(&skept, true));
         }
         cand.sort_unstable();
         cand.dedup();
@@ -877,6 +920,9 @@ struct Feature {
     radius: Real,
     lo: Vec3,
     hi: Vec3,
+    /// The box for the intra-vessel stage (grown by the speed relative to the vessel's reference node; equal to `lo`/`hi` with self-collision off).
+    slo: Vec3,
+    shi: Vec3,
     /// Part tags of its nodes (a node's twice), [`NO_PART`] when untagged (plan 016, 16.1).
     part0: u32,
     part1: u32,
@@ -903,7 +949,7 @@ fn feature_flags(w: &World, n0: u32, n1: u32) -> (bool, bool, bool) {
 /// every node), then live flagged beams with both ends alive and a vessel in beam order
 /// ([`beam_features`] over every beam). Boxes grown by `radius + speed Δt + reach0`. Each item
 /// gives the same feature whatever range it is taken in.
-fn node_features(w: &World, lo: u32, hi: u32, reach0: Real, active: &[bool], nspeed: &[Real]) -> Vec<Feature> {
+fn node_features(w: &World, lo: u32, hi: u32, reach0: Real, active: &[bool], nspeed: &[Real], rspeed: &[Real]) -> Vec<Feature> {
     let dt = STEP_SECONDS;
     let ids = w.vessel_ids();
     let mut feats = Vec::new();
@@ -919,6 +965,8 @@ fn node_features(w: &World, lo: u32, hi: u32, reach0: Real, active: &[bool], nsp
         let r = w.radius[i as usize];
         let g = r + speed * dt + reach0;
         let gv = Vec3::new(g, g, g);
+        let gs = if rspeed.is_empty() { g } else { r + rspeed[i as usize] * dt + reach0 };
+        let gsv = Vec3::new(gs, gs, gs);
         let p = w.pos[i as usize];
         let t = w.collide.part_of(i);
         let (act, new, sleep) = feature_flags(w, i, i);
@@ -931,6 +979,8 @@ fn node_features(w: &World, lo: u32, hi: u32, reach0: Real, active: &[bool], nsp
             radius: r,
             lo: p - gv,
             hi: p + gv,
+            slo: p - gsv,
+            shi: p + gsv,
             part0: t,
             part1: t,
             act,
@@ -942,7 +992,7 @@ fn node_features(w: &World, lo: u32, hi: u32, reach0: Real, active: &[bool], nsp
 }
 
 /// The beam half of the features, beams `lo..hi` (see [`node_features`]).
-fn beam_features(w: &World, lo: u32, hi: u32, reach0: Real, active: &[bool], nspeed: &[Real]) -> Vec<Feature> {
+fn beam_features(w: &World, lo: u32, hi: u32, reach0: Real, active: &[bool], nspeed: &[Real], rspeed: &[Real]) -> Vec<Feature> {
     let dt = STEP_SECONDS;
     let ids = w.vessel_ids();
     let mut feats = Vec::new();
@@ -963,6 +1013,13 @@ fn beam_features(w: &World, lo: u32, hi: u32, reach0: Real, active: &[bool], nsp
         let r = capsule_radius(w, k);
         let g = r + speed * dt + reach0;
         let gv = Vec3::new(g, g, g);
+        let gs = if rspeed.is_empty() {
+            g
+        } else {
+            let (q0, q1) = (rspeed[n0 as usize], rspeed[n1 as usize]);
+            r + (if q0 > q1 { q0 } else { q1 }) * dt + reach0
+        };
+        let gsv = Vec3::new(gs, gs, gs);
         let (p0, p1) = (w.pos[n0 as usize], w.pos[n1 as usize]);
         let (part0, part1) = (w.collide.part_of(n0), w.collide.part_of(n1));
         let (act, new, sleep) = feature_flags(w, n0, n1);
@@ -975,6 +1032,8 @@ fn beam_features(w: &World, lo: u32, hi: u32, reach0: Real, active: &[bool], nsp
             radius: r,
             lo: vmin(p0, p1) - gv,
             hi: vmax(p0, p1) + gv,
+            slo: vmin(p0, p1) - gsv,
+            shi: vmax(p0, p1) + gsv,
             part0,
             part1,
             act,
