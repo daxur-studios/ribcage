@@ -135,13 +135,14 @@ Each phase names its builder. **Opus** builds the core numerics, filters and sol
   - A broken leg sliding down a hull wall without snagging.
   - *Observable:* L6; the gear and slide tests pass.
   - *Status (2026-12-04):* met. Eight recordings (`test/fixtures/self-*.rcrd`) replay to one hash on 1, 2 and 8 threads in any task order natively and in WebAssembly; the gear, slide and stalled-servo tests pass. See the ER.
-- [ ] **16.6 Cost** (weight 10, **Sonnet**; **Opus** if a row misses without an obvious cause).
+- [x] **16.6 Cost** (weight 10, **Sonnet**; **Opus** if a row misses without an obvious cause).
   - B3 with no breaks.
   - B3 with one active part per craft.
   - A 16-craft break-up.
   - The Plan 015 S2 and S7 points if they exist by then.
   - Median and fastest of 5 through `daxur queue run`, natively and in WebAssembly, CPU load stated.
   - *Observable:* L7 judged row by row.
+  - *Status (2026-12-04):* judged, with two misses logged with their cause (see the ER). B3 as recorded (its hopper servos activate parts) +5 to +19%, against 1%; one active part per craft +60 to +130%, against 10%; the 16-craft break-up about +0% with no contact work. The wrong-side guard is kept, dormant; 16.4 stays unticked.
 - [ ] **16.7 Page** (weight 8, **Sonnet**).
   - A "Self-collision" group on the craft page: the leg and wing scenes with a toggle (on, off) and self pair counts on the status line.
   - The craft-page developer check page gains the L3 run.
