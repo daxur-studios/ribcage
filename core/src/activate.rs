@@ -15,8 +15,9 @@
 //!   past [`FOLD_ANGLE`] both parts activate and the entry is dropped. The frames are local to the
 //!   boundary, so a wing bending elastically along its span folds little at its root, while a
 //!   wing hanging on a broken root spar turns as a whole.
-//! - **Driven joints.** A live, unlocked hinge or slider whose drive is moving it (a rotor with a
-//!   speed, a servo more than [`DRIVE_ANGLE_EPS`] or [`DRIVE_SLIDE_EPS`] off its target) makes the
+//! - **Driven joints.** A live, unlocked hinge or slider whose drive is moving it (a servo more
+//!   than [`DRIVE_ANGLE_EPS`] or [`DRIVE_SLIDE_EPS`] off its target; a rotor, which spins about its own
+//!   axis, never counts) makes the
 //!   parts of its two axis nodes active for that step only (`driven`, not stored: it is a pure
 //!   function of the hashed state). A parked servo activates nothing.
 //! - **Cap.** At most [`ACTIVE_CAP`] stored active parts per vessel: those already active keep
@@ -317,7 +318,10 @@ impl World {
             let target = self.joint_target[j];
             let angle = self.joint_angle[j];
             let moving = match self.joint_mode[j] {
-                JOINT_ROTOR => target != 0.0,
+                // A rotor spins about its own axis, so the volume it sweeps does not change: a
+                // spinning wheel is not a part moving into its craft (16.6: it kept every driving
+                // rover's whole vessel in the intra-vessel stage, +60% on B3).
+                JOINT_ROTOR => false,
                 JOINT_SERVO if self.joint_kind[j] == JOINT_SLIDER => {
                     let d = target - angle;
                     d > DRIVE_SLIDE_EPS || d < -DRIVE_SLIDE_EPS

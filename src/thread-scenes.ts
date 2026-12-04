@@ -210,7 +210,7 @@ function sandGround(): Uint8Array {
 
 /** The 16-hopper scene: flat sand with a deform grid, 16 copies of the rigid hopper dropped from
  * 1 m to 4.75 m, air, sleeping. `rigidLanding` is `test/fixtures/hard-landing-rigid.rcrd`. */
-export function hopperScene(rigidLanding: Uint8Array): Uint8Array {
+export function hopperScene(rigidLanding: Uint8Array, tags: number[] | null = null): Uint8Array {
   const { craft, air } = hopperCraft(rigidLanding);
   const [nodes, segments, elements, beams, groups] = [count(craft, 1), count(craft, 11), count(craft, 20), count(craft, 2), count(craft, 37)];
   const parts: Uint8Array[] = [sandGround()];
@@ -220,6 +220,11 @@ export function hopperScene(rigidLanding: Uint8Array): Uint8Array {
   }
   const tail = new CommandBatch();
   tail.setSleeping(true);
+  if (tags) {
+    if (tags.length !== nodes) throw new Error(`hoppers: ${tags.length} tags for ${nodes} nodes`);
+    for (let k = 0; k < 16; k++) tagRuns(tail, k * nodes, tags);
+    tail.setSelfCollide(SELF_ON);
+  }
   parts.push(air, tail.bytes.slice());
   return concat(parts);
 }
@@ -268,6 +273,12 @@ export function hopperThreadScene(rigidLanding: Uint8Array): ThreadScene {
   return { name: '16 hoppers', steps: HOPPER_STEPS, hash: HOPPERS_HASH, before: (s) => (s === 0 ? [setup] : []) };
 }
 
+/** The 16 hoppers of `hopperScene` with part tags and self-collision on (16.6): the break-up. */
+export function hopperSelfThreadScene(rigidLanding: Uint8Array, tags: number[], steps = 300): ThreadScene {
+  const setup = hopperScene(rigidLanding, tags);
+  return { name: '16 hoppers self on', steps, hash: null, before: (s) => (s === 0 ? [setup] : []) };
+}
+
 export function joinThreadScene(): ThreadScene {
   const { setup, go, back } = joinScene();
   return {
@@ -296,6 +307,8 @@ export interface B3Self {
   rover: number[];
   /** `SELF_FORCED` (the default, 16.1's spike) or `SELF_ON` (activation, 16.3). */
   mode?: number;
+  /** Break one beam of every craft (its first) before this step: one active part per craft (16.6). */
+  breakAt?: number;
 }
 
 /** `CMD_SET_PART` records for `tags` from node `base` on, one per run of equal tags. */
@@ -358,7 +371,15 @@ export function b3ThreadScene(rigidLanding: Uint8Array, steps = 240, self: B3Sel
   parts.push(cubes.bytes.slice(), air, tail.bytes.slice());
   const setup = concat(parts);
   const go = concat(r.go);
-  return { name: self ? (self.mode === SELF_ON ? 'B3 self on' : 'B3 self forced') : 'B3', steps, hash: null, before: (s) => (s === 0 ? [setup] : s === 30 ? [go] : []) };
+  let snap: Uint8Array | null = null;
+  if (self?.breakAt !== undefined) {
+    const b = new CommandBatch();
+    for (let k = 0; k < 8; k++) b.breakBeam(k * beams);
+    for (let k = 0; k < 8; k++) b.breakBeam(8 * beams + (k * r.beams) / 8);
+    snap = b.bytes.slice();
+  }
+  const name = !self ? 'B3' : self.breakAt !== undefined ? 'B3 one active part per craft' : self.mode === SELF_ON ? 'B3 self on' : 'B3 self forced';
+  return { name, steps, hash: null, before: (s) => (s === 0 ? [setup] : s === 30 ? [go] : s === self?.breakAt ? [snap!] : []) };
 }
 
 /** The gap between neighbours' node extents in B4's row, found by a scan (B3 follow-up of ER 008):

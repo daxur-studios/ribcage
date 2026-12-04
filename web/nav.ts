@@ -1,6 +1,6 @@
 /**
  * Purpose: plan 011, phase 11.1. Writes the site bar every page shares: Home, Bridge editor, Terrain,
- * Craft lab and a Checks menu (threads, effects, separation, scaling), with the current page marked.
+ * Craft lab and a Checks menu (threads, effects, separation, scaling, self-collision), with the current page marked.
  * Value: no page was linked to any other; one function means the bar is the same everywhere and a
  * page adds it with one call.
  * Notes: styled by web/site.css (`nav[data-site-nav]`). Links are relative to /web/. Home is
@@ -29,6 +29,7 @@ export const CHECKS: readonly NavEntry[] = [
   { key: 'effects', label: 'Effects', href: './effects.html' },
   { key: 'separation', label: 'Separation', href: './separation.html' },
   { key: 'scaling', label: 'Scaling', href: './scaling.html' },
+  { key: 'selfcheck', label: 'Self-collision', href: './selfcheck.html' },
 ];
 
 /** The page key for an address: `/web/craft.html` is `craft`, `/` and `/web/home.html` are `home`. */

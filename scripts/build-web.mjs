@@ -70,6 +70,10 @@ copyFileSync(join(root, 'web', 'scaling.html'), join(dist, 'web', 'scaling.html'
 const rows = join(root, 'artifacts', 'scale', 'rows.jsonl');
 if (existsSync(rows)) copyFileSync(rows, join(dist, 'web', 'scale-rows.jsonl'));
 
+// The self-collision check page (plan 016, phase 16.7): L3 in the browser, from the committed craft files.
+copyFileSync(join(root, 'web', 'selfcheck.html'), join(dist, 'web', 'selfcheck.html'));
+for (const f of ['plane-thin', 'rover']) copyFileSync(join(root, 'test', 'fixtures', `${f}.craft.json`), join(dist, 'web', `${f}.craft.json`));
+
 // The explainer shorts (docs/research/demo-and-media-plan.md): self-contained pages, recorded by
 // scripts/explainers/*.demo.mjs. No build step of their own; they are plain HTML plus canvas.
 mkdirSync(join(dist, 'web', 'explainers'), { recursive: true });

@@ -100,6 +100,10 @@
           <option value="gear" data-desc="The plane with retractable gear: fly it with the keys, Retract and Deploy the gear.">Plane with gear</option>
           <option value="catch" data-desc="A 36 m launch tower with two catch arms and a 1.5 t booster hanging above them: Drop releases it and closes the arms; Open, Close and Seat are the arms' actions.">Catch tower</option>
         </optgroup>
+        <optgroup label="Self-collision">
+          <option value="selfleg" data-desc="The hopper on compact legs lands at 3 m/s with one leg's bracket cut to a single beam: the leg is driven up into the hull. The Self-collision toggle (View) turns the part-against-part contact on or off.">Leg into the hull</option>
+          <option value="selfwing" data-desc="The reference plane in a soft crash landing with its right wing root cut to two beams: the wing folds against the fuselage. The Self-collision toggle (View) turns the part-against-part contact on or off.">Wing against the fuselage</option>
+        </optgroup>
         <optgroup label="Scale">
           <option value="s2-4" data-desc="Four hoppers and rovers with a pile of wreckage, sleeping allowed.">Mixed pad, 4</option>
           <option value="s2-16" data-desc="Sixteen hoppers and rovers with wreckage, sleeping allowed.">Mixed pad, 16</option>
@@ -166,6 +170,7 @@
           <label title="The plane's lift (blue) and drag (red) on each aero element, from the core's own forces"><input type="checkbox" id="arrows"> lift and drag</label>
           <label title="The visual layer in the plane scene: tearing seams, gap sparks, debris, splashes and dust. Applies when a scene starts"><input type="checkbox" id="fx" checked> visual layer</label>
           <label title="Draws each effect's debug lines: seams (green to red, white when open), spark sources, wake, debris and ball paths"><input type="checkbox" id="fxdebug"> effects debug</label>
+          <label title="Parts of one craft collide with each other once the craft is damaged (plan 016). Applies when a self-collision scene starts: off lets the leg and the wing pass through the hull, as before"><input type="checkbox" id="selfcollide" checked> self-collision</label>
           <label title="Draw the step's contact points between craft: red where they overlap, amber where they are near"><input type="checkbox" id="contacts" checked> contacts</label>
           <label title="Hold the render origin at the world origin, as before it existed: far from the origin the picture jitters"><input type="checkbox" id="jitter"> Old f32 jitter (render origin off)</label>
           <label><input type="checkbox" id="follow" checked> follow</label>

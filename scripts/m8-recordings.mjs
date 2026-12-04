@@ -16,7 +16,7 @@ const { Core } = await src('core.ts');
 const { World } = await src('world.ts');
 const { CommandBatch } = await src('commands.ts');
 const { Recorder, encodeRecording } = await src('recording.ts');
-const { b3ThreadScene, b4ThreadScene } = await src('thread-scenes.ts');
+const { b3ThreadScene, b4ThreadScene, hopperSelfThreadScene } = await src('thread-scenes.ts');
 
 const core = await Core.load(new Uint8Array(readFileSync(join(root, 'target', 'wasm32-unknown-unknown', 'release', 'beam_core.wasm'))));
 const rigid = new Uint8Array(readFileSync(join(root, 'test', 'fixtures', 'hard-landing-rigid.rcrd')));
@@ -56,3 +56,8 @@ record('b3-self', b3ThreadScene(rigid, 300, { hopper, rover: roverTags }));
 // no part of an intact craft is active, so this is B3's normal cost).
 const { SELF_ON } = await src('commands.ts');
 record('b3-self-on', b3ThreadScene(rigid, 300, { hopper, rover: roverTags, mode: SELF_ON }));
+
+// Plan 016, phase 16.6: one active part per craft (one beam of every craft broken at step 60), and
+// the 16-hopper hard-landing break-up with self-collision on.
+record('b3-self-one', b3ThreadScene(rigid, 300, { hopper, rover: roverTags, mode: SELF_ON, breakAt: 60 }));
+record('b16-self-on', hopperSelfThreadScene(rigid, hopper, 300));
