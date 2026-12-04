@@ -101,6 +101,10 @@ export interface PlaneOptions {
   trim?: PlaneTrim;
   /** Let segments sleep (default true; the in-flight rule keeps them awake). */
   sleeping?: boolean;
+  /** Send the collision surface and part tags (default false). */
+  collide?: boolean;
+  /** With `collide`: turn self-collision on (default false; opt-in). */
+  selfCollide?: boolean;
 }
 
 /**
@@ -205,7 +209,7 @@ export function preparePlaneFlight(craftText: string, options: PlaneOptions = {}
   });
   const craft = { ...loaded.craft, nodes };
   const setup = new CommandBatch();
-  const segmentOf = compileCraft(setup, craft, { segments: true, rigid: true, aero: true });
+  const segmentOf = compileCraft(setup, craft, { segments: true, rigid: true, aero: true, ...(options.collide ? { collide: true, selfCollide: options.selfCollide ?? false } : {}) });
   if (options.sleeping ?? true) setup.setSleeping(true);
   const controls = controlStrips(craft);
   setControls(setup, controls, trim, {});

@@ -97,7 +97,7 @@ export const CMD_SET_PART = 49;
 export const CMD_SET_SELF_COLLIDE = 50;
 /**
  * Self-collision modes: off (the core's default), on with activation (16.3: damaged, folded and
- * driven parts collide with the rest of their craft; the assembler's default), or every tagged
+ * driven parts collide with the rest of their craft; opt-in, not the assembler's default), or every tagged
  * part active (tests only).
  */
 export const SELF_OFF = 0;
