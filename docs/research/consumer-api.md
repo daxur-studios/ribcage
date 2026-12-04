@@ -26,6 +26,17 @@ Added in package 0.3.0 (Plan 014). Structure stays nodes and beams; a mechanism 
 - **Examples.** `src/mech-scenes.ts` (not exported) holds the numbers the craft page uses for each: the unit rover on sand, the arm with Reach, Lock and Lower, the hopper on compact legs and the plane with gear, with their recordings in `test/fixtures/mech-*.rcrd`.
 - **Cost.** A joint is a record with its own passes, so a rover on wheel units costs about 3.3 times a plain rover per step (the 1.5 times target of Plan 014 is open; see its engineering record).
 
+## Self-collision (a craft's parts against each other)
+
+Added by Plan 016. Once a craft is damaged, its own parts push each other instead of passing through. An intact craft pays almost nothing: nothing happens until a part is activated.
+
+- **Turning it on.** `compileCraft(batch, craft, { collide: true })` sends the collision surface, one **part tag** per node (the part's index in the craft's tree, `partTags(craft)`; `CommandBatch.setPartTags(start, count, tag)` for a craft built by hand) and the mode `SELF_ON`. `selfCollide: false` leaves the mode off, and the craft behaves as before. `setSelfCollide(mode)` takes `SELF_OFF`, `SELF_ON` (activation) or `SELF_FORCED` (every tagged part active; for tests and checks, not for play). The mode is world-wide and, from the moment it is sent, part of the state hash.
+- **What activates a part.** A beam of a seam breaking, a seam or locked joint folding more than 10 degrees, or a driven joint (a servo or a hinge being pushed to a target; a spinning rotor does not count). Both parts at the boundary activate; a craft holds at most 8 active parts, and a part stays active once activated. Only pairs with an active part are tested. Two parts of the same part tag never touch, and nor do features joined by a live link.
+- **Reading it.** `world.selfStats()` gives the last step's `pairs` (same-craft contact pairs listed), `filtered` (candidates dropped as joined), `active` (nodes in active parts, stored only; a driven part counts from its step), `impulse` (the largest self push, N s) and `foldCos`. `world.craftPairs()` lists every contact pair of the step, self pairs included (both features in one vessel; look the nodes up in `world.vessels().nodeVessel`).
+- **Cost.** An intact craft with no driven joint costs nothing measurable. A craft with active parts adds the grid stage for those parts' neighbourhood only; see the cost table in [Plan 016's engineering record](/docs/engineering-records/016_self_collision.md) for the measured figures against the B3 scene.
+- **Limits.** The step is fixed at 60 Hz (4 to 32 substeps by stiffness), so a very fast fold can still push a thin capsule past another: the soft wing crash is held to 0.065 m of excess at 60 Hz and 0.0845 m at twice the speed. Self-collision is for crash damage, not for a wing folding on purpose against its own hinge.
+- **Page.** The Craft lab has a Self-collision group (the leg driven into the hull, the soft wing crash) with an on/off toggle and the self pair counts on the status line; the Checks menu has a Self-collision page that runs the 10-second seam stand of every catalogue craft in the browser.
+
 ## Reading the world to draw it
 
 - `world.snapshot(origin)` (or `core.render(host, origin)`) gives a `Float32Array`, three numbers per node (x, y, z), positions relative to the render origin, a fresh copy each call. Call it once per frame. With no origin it is the plain cast around the world origin.

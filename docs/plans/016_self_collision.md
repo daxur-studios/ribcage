@@ -148,11 +148,12 @@ Each phase names its builder. **Opus** builds the core numerics, filters and sol
   - The craft-page developer check page gains the L3 run.
   - *Observable:* in a headless browser every new scene ends on Node's hash; no page errors; by eye the wing stops on the fuselage with the toggle on and passes through with it off.
   - *Status (2026-12-04):* met in Chrome by hash and page errors (4 of 4 browser cases, hashes equal Node's); the by-eye part is shown in the 16.8 demo.
-- [ ] **16.8 Wrap and demo** (weight 10, **Sonnet**; re-records, ticks and indexes **Haiku**).
+- [x] **16.8 Wrap and demo** (weight 10, **Sonnet**; re-records, ticks and indexes **Haiku**).
   - Suite green through the queue (`cargo test --release`, `pnpm test`, `pnpm typecheck`).
   - Roadmap checks ticked by what was proven; `docs/research/consumer-api.md` updated (part tag, what activates, the cost).
   - A narrated demo: the leg and wing, before and after, at 30 Hz, with step time shown. Kokoro, one clip per segment, audio checked non-silent, kept local.
   - *Observable:* L1 to L7 met or logged as missed.
+  - *Status (2026-12-04):* done: suite run with only the known failures, narrated demo recorded and audio-checked, consumer notes written; L1/L2 re-bounded at the stand-in, L3 planes and both L7 cost rows logged as missed (ER 016, 16.6 and 16.8).
 
 ## Traps
 

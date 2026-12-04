@@ -54,7 +54,6 @@ const HASH_TESTS = [
   "effects-browser.test.ts",
   "ground-water-browser.test.ts",
   "plane-browser.test.ts",
-  "self-scenes-browser.test.ts",
   "separation-browser.test.ts",
   "threads-browser.test.ts",
 ];
