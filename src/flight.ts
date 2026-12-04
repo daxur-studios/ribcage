@@ -78,6 +78,13 @@ export interface FlightOptions {
    * true circle. Default false, so every earlier flight sets up byte for byte as before. Needs `rigid`.
    */
   wheelContact?: boolean;
+  /**
+   * Send the collision surface, the part tags and self-collision on (`compileCraft`'s `collide`, plan
+   * 016, 16.7). Default false, so every earlier flight sets up byte for byte as before.
+   */
+  collide?: boolean;
+  /** With `collide`: `false` leaves self-collision off (the page's toggle). Default: on with `collide`. */
+  selfCollide?: boolean;
 }
 
 /** Loads a craft file and builds its setup on the landing field. Throws what `loadCraft` throws. */
@@ -87,7 +94,7 @@ export function prepareFlight(craftText: string, field: Terrain = landingField()
   compileTerrain(setup, field);
   const rigid = options.rigid ?? true;
   const segments = options.segments ?? rigid;
-  const segmentOf = compileCraft(setup, loaded.craft, { segments, rigid, aero: options.aero ?? rigid, hull: options.hull ?? false, wheelContact: options.wheelContact ?? false });
+  const segmentOf = compileCraft(setup, loaded.craft, { segments, rigid, aero: options.aero ?? rigid, hull: options.hull ?? false, wheelContact: options.wheelContact ?? false, ...(options.collide ? { collide: true, selfCollide: options.selfCollide ?? true } : {}) });
   if (segments && (options.sleeping ?? rigid)) setup.setSleeping(true);
   return { loaded, field, setup, thrusterCount: loaded.craft.thrusters.length, segmentOf };
 }

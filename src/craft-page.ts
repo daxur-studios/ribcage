@@ -40,6 +40,7 @@ import type { Water } from './water.ts';
 import { catchScenario } from './catch-scenes.ts';
 import { armScenario, gearPlaneText, legMech, legsScenario, PLANE_LOCK_BREAK, unitRoverScenario, type Mech } from './mech-scenes.ts';
 import { isScalePageKind, scalePageScenario, type PageScaleKind, type Teleport } from './scale-page.ts';
+import { SELF_KINDS, selfLegScenario, selfWingScenario, type SelfKind } from './self-scenes.ts';
 import { collisionScenario, type CollideExtras, type CollideKind } from './collision-page.ts';
 
 type V = [number, number, number];
@@ -184,7 +185,7 @@ export function craftCentre(craft: LoadedCraft['craft'], positions: ArrayLike<nu
 export type MechKind = 'unit' | 'arm' | 'legs' | 'gear' | 'catch';
 export const MECH_KINDS: readonly MechKind[] = ['unit', 'arm', 'legs', 'gear', 'catch'];
 
-export type ScenarioKind = 'fly' | 'hop' | 'drop' | 'part' | 'rocket' | 'rover' | 'plane' | 'circuit' | 'pull' | 'mud' | 'raft' | MechKind | CollideKind | PageScaleKind;
+export type ScenarioKind = SelfKind | 'fly' | 'hop' | 'drop' | 'part' | 'rocket' | 'rover' | 'plane' | 'circuit' | 'pull' | 'mud' | 'raft' | MechKind | CollideKind | PageScaleKind;
 
 /**
  * What the page starts: a flight, and the commands a script adds on each step (none for hand flying).
@@ -216,6 +217,8 @@ export interface Scenario {
   raw?: (step: number) => Uint8Array | undefined;
   /** The scene has teleport buttons: the page follows each jump with its camera and drawn ground. */
   teleport?: Teleport;
+  /** The self-collision scenes (plan 016, 16.7): the page shows the self pair counts; the flag says whether self-collision is on. */
+  self?: boolean;
   /** What the scene holds, for the status line. */
   counts?: string;
   /** The camera's offset from the craft at the start. */
@@ -242,6 +245,8 @@ export interface ScenarioOptions {
   ground?: Ground;
   /** The hopper's craft file text, for `collide`. */
   hopperText?: string;
+  /** Self-collision on (default) or off, for the `selfleg` and `selfwing` scenes. */
+  selfOn?: boolean;
 }
 
 /** The test rover of phase 5.6: a truss on four rotor-driven wheels, set down on the landing field's pad. */
@@ -450,6 +455,10 @@ export function scenarioFor(kind: ScenarioKind, craftText: string, opts: Scenari
     case 'circuit':
     case 'pull':
       return planeScenario(kind, opts.planeText ?? craftText, sleeping);
+    case 'selfleg':
+      return selfLegScenario(opts.hopperText ?? craftText, opts.selfOn ?? true);
+    case 'selfwing':
+      return selfWingScenario(opts.planeText ?? craftText, opts.selfOn ?? true);
     case 'unit':
       return unitRoverScenario(opts.ground?.name);
     case 'arm':

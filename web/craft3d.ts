@@ -57,6 +57,7 @@ import { decodeRecording, encodeRecording, ListPlayer, ListRecorder, type Record
 import type { Terrain } from '../src/terrain.ts';
 import type { Snapshot } from '../src/world.ts';
 import { esc, poolNote, rememberDetails } from './status.ts';
+import { SELF_KINDS } from '../src/self-scenes.ts';
 import type { ReadSpec } from '../src/sim-host.ts';
 import type { SimClient } from '../src/sim-client.ts';
 import { startPageSim } from '../src/sim-page.ts';
@@ -104,6 +105,7 @@ const collideBtns = new Map<CollideKind, HTMLButtonElement>(COLLIDE_KINDS.map((k
 const dropTankBtn = $<HTMLButtonElement>('drop-tank');
 const mechEl = $<HTMLElement>('mech');
 const contactsBox = $<HTMLInputElement>('contacts');
+const selfBox = $<HTMLInputElement>('selfcollide');
 const jitterBox = $<HTMLInputElement>('jitter');
 const arrowsBox = $<HTMLInputElement>('arrows');
 const fxBox = $<HTMLInputElement>('fx');
@@ -219,6 +221,8 @@ interface Run {
   gridSeen: Float64Array | null;
   /** The collision scenes: the step's craft pairs and the lines drawn from them (read only while the contacts box is on). */
   pairs: CraftPairView | null;
+  /** The self-collision scenes: the last step's same-vessel pairs and active nodes (`selfStats`). */
+  self: { pairs: number; filtered: number; active: number; impulse: number } | null;
   lines: ContactLines | null;
   /** A tank the player asked for: spawned over this spot by the next step's list. */
   dropAsk: { x: number; bottom: number; z: number } | null;
@@ -467,6 +471,7 @@ function wants(r: Run): { specs: ReadSpec[]; keys: string[] } {
   }
   if (r.scenario.ground) add('grid', ['deformGrid']);
   if (r.scenario.collide && contactsBox.checked) add('pairs', ['craftPairs']);
+  if (r.scenario.self !== undefined) add('self', ['selfStats']);
   if (r.scenario.sea) {
     for (let i = 0; i < (r.craft.compartments?.length ?? 0); i++) add('flood', ['compartmentFlooded', i]);
     add('capped', ['waterDragCapped']);
@@ -517,6 +522,9 @@ function absorb(r: Run, keys: string[], vals: unknown[]): void {
       case 'pairs':
         r.pairs = v as CraftPairView;
         r.lines = contactLines(r.pairs, undefined, renderOrigin.origin);
+        break;
+      case 'self':
+        r.self = v as Run['self'];
         break;
       case 'flood':
         flooded.push(v as number);
@@ -721,6 +729,7 @@ async function openRun(kind: ScenarioKind, scenario: Scenario, recorder: ListRec
       breachAsk: false,
       gridSeen: null,
       pairs: null,
+      self: null,
       lines: null,
       dropAsk: null,
       dropped: 0,
@@ -754,7 +763,7 @@ function currentSpot(): Spot {
 async function startScenario(kind: ScenarioKind, until = -1): Promise<void> {
   let scenario: Scenario;
   try {
-    scenario = scenarioFor(kind, craftText, { spot: currentSpot(), speed: dropSpeed, part: partSel.value, sleeping: sleepBox.checked, rocketText, planeText, hopperText: hopperRaw !== '' ? hopperRaw : undefined, raftText: kind === 'raft' && raftRaw !== '' ? atSurface(core, raftRaw, SEA) : undefined, breachAt: breachAtParam >= 0 ? breachAtParam : undefined, ground: GROUNDS.find((g) => g.name === groundParam) });
+    scenario = scenarioFor(kind, craftText, { spot: currentSpot(), speed: dropSpeed, part: partSel.value, sleeping: sleepBox.checked, rocketText, planeText, hopperText: hopperRaw !== '' ? hopperRaw : undefined, raftText: kind === 'raft' && raftRaw !== '' ? atSurface(core, raftRaw, SEA) : undefined, breachAt: breachAtParam >= 0 ? breachAtParam : undefined, ground: GROUNDS.find((g) => g.name === groundParam), selfOn: selfBox.checked });
   } catch (e) {
     message = `Could not start ${kind}: ${e instanceof Error ? e.message : String(e)}`;
     return;
@@ -1164,7 +1173,7 @@ function pickScene(value: string): void {
   } else if (value === 'fx-plane' || value === 'fx-pull') {
     fxBox.checked = true;
     (value === 'fx-plane' ? planeBtn : pullBtn).click();
-  } else if (isScalePageKind(value) || MECH_KINDS.some((k) => k === value)) {
+  } else if (isScalePageKind(value) || MECH_KINDS.some((k) => k === value) || SELF_KINDS.some((k) => k === value)) {
     void startScenario(value as ScenarioKind);
   } else {
     const kind = COLLIDE_KINDS.find((k) => k === value);
@@ -1255,6 +1264,7 @@ function updateText(): void {
     const n = run.pairs ? run.pairs.kind.length : 0;
     waterLine += ` · ${contactsBox.checked ? `${n} contact pairs` : 'contacts hidden'}` + (run.dropped > 0 ? ` · ${run.dropped} tanks dropped` : '');
   }
+  if (run.self) waterLine += ` · self-collision ${run.scenario.self ? 'on' : 'off'}: ${run.self.pairs} self pairs, ${run.self.active} active nodes, impulse ${run.self.impulse.toFixed(1)} N·s`;
   const what = builder.building ? 'assembling' : run.kind === 'part' ? `part ${partSel.value}` : run.kind === 'drop' ? `drop ${dropSpeed} m/s at ${currentSpot().name}` : run.kind;
   const plainState = builder.building ? 'assembling' : p ? (p.done ? 'replay finished' : run.playing ? 'replaying' : 'replay paused') : run.playing ? (run.slow < 1 ? 'running in slow motion' : 'running') : 'paused';
   const plainVerdict = p
@@ -1389,7 +1399,7 @@ async function main(): Promise<void> {
   const sceneParam = sceneAsked === 'fx-plane' ? 'plane' : sceneAsked === 'fx-pull' ? 'pull' : dropAsked ? 'drop' : sceneAsked;
   if (sceneAsked === 'fx-plane' || sceneAsked === 'fx-pull') fxPick = sceneAsked;
   const kind: ScenarioKind =
-    sceneParam === 'hop' || sceneParam === 'drop' || sceneParam === 'part' || sceneParam === 'rocket' || sceneParam === 'rover' || sceneParam === 'mud' || sceneParam === 'raft' || sceneParam === 'plane' || sceneParam === 'circuit' || sceneParam === 'pull' ? sceneParam : sceneParam !== null && isScalePageKind(sceneParam) ? sceneParam : MECH_KINDS.find((k) => k === sceneParam) ?? COLLIDE_KINDS.find((k) => k === sceneParam) ?? 'fly';
+    sceneParam === 'hop' || sceneParam === 'drop' || sceneParam === 'part' || sceneParam === 'rocket' || sceneParam === 'rover' || sceneParam === 'mud' || sceneParam === 'raft' || sceneParam === 'plane' || sceneParam === 'circuit' || sceneParam === 'pull' ? sceneParam : sceneParam !== null && isScalePageKind(sceneParam) ? sceneParam : MECH_KINDS.find((k) => k === sceneParam) ?? SELF_KINDS.find((k) => k === sceneParam) ?? COLLIDE_KINDS.find((k) => k === sceneParam) ?? 'fly';
   const rocketRes = await fetch('./tall-rocket.craft.json');
   if (rocketRes.ok) rocketText = await rocketRes.text();
   rocketBtn.disabled = rocketText === '';
@@ -1410,6 +1420,7 @@ async function main(): Promise<void> {
   else if (sceneAsked === 'fx-plane' || sceneAsked === 'fx-pull') fxBox.checked = true;
   if (params.get('fxdebug') === '1') fxDebugBox.checked = true;
   if (params.get('contacts') === '1') contactsBox.checked = true;
+  if (params.get('self') === '0') selfBox.checked = false;
   syncLegend();
   const speedParam = Number(params.get('drop'));
   if (speedParam > 0) dropSpeed = speedParam;
@@ -1452,6 +1463,10 @@ async function main(): Promise<void> {
   pullBtn.addEventListener('click', () => void startScenario('pull', PULL_STEPS));
   for (const [k, b] of collideBtns) b.addEventListener('click', () => void startScenario(k, COLLIDE_RUN[k]));
   contactsBox.addEventListener('change', () => run && void refresh(run));
+  // Self-collision is part of a scene's setup: the toggle restarts a self-collision scene with the new setting.
+  selfBox.addEventListener('change', () => {
+    if (run && run.scenario.self !== undefined) void startScenario(run.kind);
+  });
   jitterBox.addEventListener('change', () => keepRenderOrigin(run));
   dropTankBtn.addEventListener('click', askDropTank);
   canvas.addEventListener('pointermove', (e) => {

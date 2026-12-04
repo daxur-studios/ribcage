@@ -143,10 +143,11 @@ Each phase names its builder. **Opus** builds the core numerics, filters and sol
   - Median and fastest of 5 through `daxur queue run`, natively and in WebAssembly, CPU load stated.
   - *Observable:* L7 judged row by row.
   - *Status (2026-12-04):* judged, with two misses logged with their cause (see the ER). B3 as recorded (its hopper servos activate parts) +5 to +19%, against 1%; one active part per craft +60 to +130%, against 10%; the 16-craft break-up about +0% with no contact work. The wrong-side guard is kept, dormant; 16.4 stays unticked.
-- [ ] **16.7 Page** (weight 8, **Sonnet**).
+- [x] **16.7 Page** (weight 8, **Sonnet**).
   - A "Self-collision" group on the craft page: the leg and wing scenes with a toggle (on, off) and self pair counts on the status line.
   - The craft-page developer check page gains the L3 run.
   - *Observable:* in a headless browser every new scene ends on Node's hash; no page errors; by eye the wing stops on the fuselage with the toggle on and passes through with it off.
+  - *Status (2026-12-04):* met in Chrome by hash and page errors (4 of 4 browser cases, hashes equal Node's); the by-eye part is shown in the 16.8 demo.
 - [ ] **16.8 Wrap and demo** (weight 10, **Sonnet**; re-records, ticks and indexes **Haiku**).
   - Suite green through the queue (`cargo test --release`, `pnpm test`, `pnpm typecheck`).
   - Roadmap checks ticked by what was proven; `docs/research/consumer-api.md` updated (part tag, what activates, the cost).

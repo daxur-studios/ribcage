@@ -39,6 +39,7 @@ const PAGES: { name: string; path: string }[] = [
   { name: "effects", path: "/web/effects.html" },
   { name: "separation", path: "/web/separation.html" },
   { name: "scaling", path: "/web/scaling.html" },
+  { name: "selfcheck", path: "/web/selfcheck.html" },
   { name: "home", path: "/web/home.html" },
 ];
 const WIDTHS = [1024, 390] as const;
@@ -53,6 +54,7 @@ const HASH_TESTS = [
   "effects-browser.test.ts",
   "ground-water-browser.test.ts",
   "plane-browser.test.ts",
+  "self-scenes-browser.test.ts",
   "separation-browser.test.ts",
   "threads-browser.test.ts",
 ];
