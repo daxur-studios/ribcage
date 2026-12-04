@@ -100,3 +100,7 @@ The same commands give the same bytes and the same hash on every build and with 
 ## Reference scene for checks
 
 `test/fixtures/plane.craft.json` flown by the recorded circuit `test/fixtures/plane-circuit.rcrd`: 5999 steps, final hash `0x1470922cd8285d73` (re-recorded in phase 13.6: the assembler now sends structural damping at 2.0 per second by default, so a consumer sets nothing). `test/index.test.ts` replays it through the entry alone.
+
+## Drawing beams
+
+A broken beam keeps `BEAM_ALIVE` and gains `BEAM_BROKEN`. Drawing every alive beam therefore draws broken ones too, as long lines between pieces that have flown apart. Skip a beam unless `beamIsLive(flags)` is true (alive and not broken). A skinned mesh needs the tear layer (`src/effects/tear.ts`) on top of that.

@@ -241,6 +241,15 @@ export interface BeamView {
 export const BEAM_ALIVE = 1;
 export const BEAM_BROKEN = 2;
 export const BEAM_YIELDED = 4;
+
+/**
+ * Whether a beam still holds: alive and not broken. A broken beam keeps `BEAM_ALIVE` and gains
+ * `BEAM_BROKEN`, so drawing every alive beam draws the broken ones too (a long line between the
+ * two ends once the pieces fly apart). Draw and count beams with this.
+ */
+export function beamIsLive(flags: number): boolean {
+  return (flags & BEAM_ALIVE) !== 0 && (flags & BEAM_BROKEN) === 0;
+}
 export const NODE_ALIVE = 1;
 export const NODE_PINNED = 2;
 export const NODE_FROZEN = 4;
