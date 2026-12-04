@@ -129,11 +129,12 @@ Each phase names its builder. **Opus** builds the core numerics, filters and sol
   - A wing fold at 1×, 3× and 10× the normal angular speed.
   - *Observable:* L1 and L2 at both rates; no sphere left on the far side of a capsule in the fold sweep.
   - *Status (2026-12-03):* built, unticked. L1 passes at both rates. L2 passes at 60 Hz, and at the 30 Hz stand-in only re-bounded to 0.65 of a radius (a harder crash, not the search rate). The wing-fold sweep crosses nothing at 1x, 3x and 10x, but neither does it with the guard off (the guard is unproven). See the ER.
-- [ ] **16.5 Determinism and mechanisms** (weight 8, **Sonnet**; **Opus** if a hash differs).
+- [x] **16.5 Determinism and mechanisms** (weight 8, **Sonnet**; **Opus** if a hash differs).
   - L6 across the new scenes.
   - Gear swinging through its stroke with no contact at the socket; a stalled servo adds no energy.
   - A broken leg sliding down a hull wall without snagging.
   - *Observable:* L6; the gear and slide tests pass.
+  - *Status (2026-12-04):* met. Eight recordings (`test/fixtures/self-*.rcrd`) replay to one hash on 1, 2 and 8 threads in any task order natively and in WebAssembly; the gear, slide and stalled-servo tests pass. See the ER.
 - [ ] **16.6 Cost** (weight 10, **Sonnet**; **Opus** if a row misses without an obvious cause).
   - B3 with no breaks.
   - B3 with one active part per craft.

@@ -25,6 +25,7 @@
 import { CommandBatch, SELF_FORCED } from '../src/commands.ts';
 import { EVENT_BREAK, type Core } from '../src/core.ts';
 import { World } from '../src/world.ts';
+import { Recorder, encodeRecording } from '../src/recording.ts';
 
 /** `1x` of the sweep: rad/s. */
 export const FOLD_OMEGA = 1.5;
@@ -44,6 +45,8 @@ export interface FoldRun {
   /** Beams broken at the end. */
   broken: number;
   hash: string;
+  /** The run as a recording, when `record` was asked for. */
+  recording?: Uint8Array;
 }
 
 type V3 = [number, number, number];
@@ -93,7 +96,7 @@ function closest(p0: V3, p1: V3, q0: V3, q1: V3): [number, number] | null {
 }
 
 /** The fold at `k` times `FOLD_OMEGA`, for `steps` steps, from `from` radians round. */
-export function foldSweep(core: Core, k: number, { steps = 120, from = 0 } = {}): FoldRun {
+export function foldSweep(core: Core, k: number, { steps = 120, from = 0, record = false } = {}): FoldRun {
   const omega = FOLD_OMEGA * k;
   const g = geometry(from);
   const world = new World(core);
@@ -107,14 +110,15 @@ export function foldSweep(core: Core, k: number, { steps = 120, from = 0 } = {})
     setup.setPartTags(0, g.wingNodes, 1);
     setup.setPartTags(g.wingNodes, g.nodes.length - g.wingNodes, 0);
     setup.setSelfCollide(SELF_FORCED);
-    if (world.apply(setup).rejected > 0) throw new Error('fold: setup refused');
+    const rec = record ? new Recorder(world) : null;
+    if ((rec ? rec.setup(setup) : world.apply(setup)).rejected > 0) throw new Error('fold: setup refused');
     const launch = new CommandBatch();
     // v = omega x r with omega = (0, w, 0) and r = (x, y, z): v = (w z, 0, -w x).
     for (let i = 0; i < g.wingNodes; i++) {
       const [x, , z] = g.nodes[i]!;
       if (x !== 0 || z !== 0) launch.addForce(i, (MASS * omega * z) / (1 / 60), 0, (MASS * -omega * x) / (1 / 60));
     }
-    world.apply(launch);
+    if (!rec) world.apply(launch);
 
     const wing = (n: number): boolean => n < g.wingNodes;
     const wingCaps = g.beams.slice(0, g.wingBeams).map((b, idx) => [idx, ...b] as [number, number, number]);
@@ -148,7 +152,8 @@ export function foldSweep(core: Core, k: number, { steps = 120, from = 0 } = {})
     let selfImpulse = 0;
     let broken = 0;
     for (let s = 0; s < steps; s++) {
-      world.step();
+      if (rec) rec.step(s === 0 ? launch : undefined);
+      else world.step();
       for (const e of world.events()) if (e.kind === EVENT_BREAK) broken++;
       const pos = world.positions();
       const p = (i: number): V3 => [pos[3 * i]!, pos[3 * i + 1]!, pos[3 * i + 2]!];
@@ -191,7 +196,7 @@ export function foldSweep(core: Core, k: number, { steps = 120, from = 0 } = {})
       }
     }
     const farSide = [...crossed.values()].filter(Boolean).length;
-    return { excess, crossings, farSide, pairs, selfImpulse, broken, hash: world.stateHash.toString(16) };
+    return { excess, crossings, farSide, pairs, selfImpulse, broken, hash: world.stateHash.toString(16), recording: rec ? encodeRecording(rec.finish()) : undefined };
   } finally {
     world.free();
   }
