@@ -218,7 +218,7 @@ export function contactBytes(friction: number, recovery: number): Uint8Array {
 export function compiled(text: string): Uint8Array {
   const { craft } = loadCraft(text);
   const b = new CommandBatch();
-  compileCraft(b, craft, { rigid: true, hull: true, collide: true, selfCollide: true });
+  compileCraft(b, craft, { rigid: true, hull: true, collide: true });
   return b.bytes;
 }
 

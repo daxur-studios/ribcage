@@ -133,7 +133,7 @@ function piece(m: Merger, text: string, options: Options): Piece {
 const FLIGHT: Options = { rigid: true, segments: true, aero: true };
 const ROVER: Options = { rigid: true, structDamp: 0, breakGroups: false };
 const UNIT: Options = { rigid: true, structDamp: 0, breakGroups: false, wheelContact: true };
-const WRECK: Options = { rigid: true, hull: true, collide: true, selfCollide: true };
+const WRECK: Options = { rigid: true, hull: true, collide: true };
 
 /** Grid position `k` of `n`, `pitch` apart, centred. */
 function cell(k: number, n: number, pitch: number): [number, number, number] {
