@@ -3,7 +3,7 @@ type: Plan
 title: Damping and stability
 description: Measure why built structures ring for tens of seconds and why a tall structure's wobble can grow, fix any energy gain at its source, then add a momentum-keeping structural damping that the assembler turns on by default, so craft settle like metal with no tuning by the consuming game.
 timestamp: 2026-11-28T12:00:00.000Z
-status: planned
+status: active
 record: /docs/engineering-records/013_damping_and_stability.md
 tags: [stability, damping, energy, solver, determinism]
 ---
@@ -116,4 +116,4 @@ Plan 008's budget stands (core in half a 60 Hz frame; B3 at most 6.0 ms native o
 ## Open questions
 
 - [ ] Which scene showed the growing wobble (B): the terrain page tower, a craft-built tower or rocket, with sleeping or air on, on land or in water? 13.1 tries both towers; the real scene shortens 13.2.
-- [ ] May the generator-built hashes, including the plane circuit the consuming game's tests may use, change once in package 0.2.0? (Default: yes, listed old to new; the 0.1.x tag stays for anyone pinned to it.)
+- [x] Answered in 13.6: yes, the hashes changed once and were listed old to new. May the generator-built hashes, including the plane circuit the consuming game's tests may use, change once in package 0.2.0? (Default: yes, listed old to new; the 0.1.x tag stays for anyone pinned to it.)

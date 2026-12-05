@@ -3,7 +3,7 @@ type: Plan
 title: Ground and water
 description: Milestone 7 - rock, sand, mud and snow as surface types with compliant contact and a bearing strength, a deformable height grid that keeps ruts and craters, Gerstner waves, buoyancy per hull triangle, water drag through the aero element functions with water's density and a bounded rate, an afloat rule for sleeping, and compartments that flood when their hull breaks.
 timestamp: 2026-11-20T12:00:00.000Z
-status: active
+status: done
 record: /docs/engineering-records/007_ground_and_water.md
 tags: [milestone-7, terrain, soil, deformation, water, buoyancy, flooding, sleeping]
 ---

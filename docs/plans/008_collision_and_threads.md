@@ -3,7 +3,7 @@ type: Plan
 title: Collision and threads
 description: Milestone 8 - islands solved on worker threads with the same bits as one thread, a fixed-order merge of everything islands write, surface flags and coarse shapes from the generators, a deterministic three-level contact search, push-only craft-against-craft contacts through the one distance function, islands joined by contact, spawning and docking that never fling parts apart, and a performance budget the benchmark must meet.
 timestamp: 2026-11-21T12:00:00.000Z
-status: active
+status: done
 record: /docs/engineering-records/008_collision_and_threads.md
 tags: [milestone-8, collision, contact, islands, threads, determinism, benchmark]
 ---
