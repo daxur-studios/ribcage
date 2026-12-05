@@ -298,7 +298,7 @@ Listed so a red run is not a surprise. None is a new regression.
 - Detail levels for distant craft (the sleeping fleet already costs little, measured in 15.12).
 - Sequencer and walker-brain controller parts.
 - Planet rotation in the local frame (version 1 has round planets that do not spin; a consuming game handles orbits on rails).
-- Orbit propagation in the core (version 1 packs a craft onto rails; the path comes from the host).
+- Orbits about more than one body, and patched conics (version 1 propagates a packed craft about one planet in the core, Plan 025).
 - Collision inside one part (a tank crumpling into itself) and always-on self-collision.
 - Solving inside one island on several threads.
 - Wing interference and downwash, Mach regimes, ground effect, per-triangle pressure for heating and hypersonic flow.

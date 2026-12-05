@@ -24,7 +24,7 @@ Roadmap milestone 18. Drafted before the milestone started. If milestones 15–1
 - [ ] **24.1 Crash and splash events** (weight 20, **Opus**).
   - `EVENT_IMPACT`: once per contact pair per step, when the contact impulse passes a stated threshold, carrying impulse, closing speed, point and both sides (node or vessel and ground or material).
   - `EVENT_SPLASH`: a node crossing the water surface at a speed above a stated floor, in or out.
-  - Both are visited in fixed order and capped per step, with a counted overflow.
+  - Both are collected per island, then capped in `finish_step` after the island results are merged in fixed island order (review, 2026-12-05), so the cap keeps the same events on any thread count. The overflow is counted.
   - *Observable:*
     - A drop test gives one impact with an impulse equal to the momentum change within 1%.
     - A boat launch gives splashes.

@@ -11,13 +11,13 @@ tags: [milestone-17, gimbal, rcs, parachute, airbrake, control-surfaces, grid-fi
 # Plan 023: Control parts
 
 **TL;DR.** Most control parts are assemblies of things the core already has:
-- **Gimbal:** an engine on two servo hinges. Thrust already follows the line between its tail and head nodes, so the push turns with the nozzle.
+- **Gimbal:** a nozzle angle on the Thruster, with limits and a slew rate. No hinge nodes, so the heavy engine stays rigid with its mount (review, 2026-12-05).
 - **RCS:** small thrusters fired in pulses.
 - **Airbrake:** a hinged panel carrying an aero plate, which takes a deploy fraction today.
 
 Two pieces are new numerics and go to Opus:
 - **Rope lines** for parachutes: beams that pull but never push.
-- **Aero strips whose deflection is read from a hinge's angle**, so a flap that visibly moves lifts by the angle it is really at.
+- **Surfaces that move:** a hinged panel carries its own aero strip on its own nodes, so a flap that visibly moves lifts by the angle it is really at, with no joint angle read into the aero code (review, 2026-12-05).
 
 The grid fin is a wing strip with its own coefficient table on a hinge. Gimbal and RCS are held by host controllers whose commands are recorded, so replays are exact.
 
@@ -34,7 +34,7 @@ Roadmap milestone 17. Weight 6. Drafted before the milestone started.
 
 - [ ] **23.0 Inventory and decisions** (weight 5, **Opus**). Confirm the facts above, and choose the ABI numbers. Write the controller rule: host controllers read the state after a step and send commands for the next, all recorded. *Observable:* one engineering-record line.
 - [ ] **23.1 Gimbal** (weight 12, **Sonnet** for the part, **Opus** reviews the controller).
-  - An engine-on-two-hinges part with limits.
+  - A nozzle angle on the Thruster (review, 2026-12-05): two angles with limits and a slew rate, turning the thrust direction about the engine's own frame. No hinge nodes are added, so the engine mass stays rigid with its mount and nothing new can break or ring.
   - A host controller that holds a rocket upright.
   - *Observable:* "Gimbal hold": the tall rocket holds vertical within a stated angle in a 15 m/s side wind, and the swing stays inside the limit.
 - [ ] **23.2 RCS** (weight 12, **Sonnet** for the part and scene, **Opus** for the momentum check).
@@ -45,7 +45,7 @@ Roadmap milestone 17. Weight 6. Drafted before the milestone started.
     - one hash on replay.
 - [ ] **23.3 Rope lines** (weight 15, **Opus**).
   - A beam flag for a rope: it pulls when stretched past its rest length and gives no force when slack, with its own break strain.
-  - Solved in the same XPBD pass, with the slack branch decided from the substep's start length, so the result is deterministic.
+  - Solved in the same XPBD pass as a one-sided clamp decided per pass from the current length (review, 2026-12-05): a rope that goes slack in a pass gives zero correction in that pass, and its compliance multiplier resets. Slack ropes get no damping.
   - *Observable:*
     - A hanging mass on a rope matches the beam result when taut.
     - A slack rope gives zero force.
@@ -63,8 +63,9 @@ Roadmap milestone 17. Weight 6. Drafted before the milestone started.
   - Deploy and stow are servo targets, and the plate's drag follows the panel because the plate is tied to the panel's nodes.
   - *Observable:* "Airbrake": the plane's deceleration from the stated speed matches the plate's drag at the measured angle within 5%, and it stows again.
 - [ ] **23.6 Surfaces that move** (weight 12, **Opus** for the coupling, **Sonnet** for the parts).
-  - An aero strip can take its deflection from a joint: `deflection = joint angle − rest angle`, read each step.
-  - Flaps, ailerons and body flaps become hinged panels driven by servos.
+  - The panel carries its own aero strip on its own frame nodes, with deflection 0 (review, 2026-12-05): the strip turns because the panel's nodes turn, so no joint angle is read into the aero code.
+  - Flaps, ailerons and body flaps become hinged panels driven by servos. The wing strip behind a panel is shortened by the panel's chord, so no area is counted twice.
+  - A test builds a wing with the panel at 0° and checks its lift equals the one-strip wing within 1% (no double count).
   - *Observable:* "Moving surfaces":
     - the lift change follows the measured hinge angle within 2%;
     - a flap torn off (broken hinge) stops lifting;

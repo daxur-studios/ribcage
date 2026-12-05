@@ -22,3 +22,4 @@ Append-only. Newest section last.
   - host controllers have their commands recorded.
 
   The new numerics, both for Opus, are rope lines and strips whose deflection is read from a joint.
+- **[decision]** External review taken: gimbal is a nozzle angle on the Thruster, not hinge nodes; moving surfaces are panels with their own strip at deflection 0, plus a no-double-count test; ropes clamp per pass with no slack damping.

@@ -26,3 +26,4 @@ Append-only. Newest section last.
   - D9: radii 100 m to 1,000 km, with a 250 m page planet.
 
   Plan 020 is drafted from the brief.
+- **[decision]** External review taken (brief, "Review changes"): curved radial surface, parked tier with joints, no sleep ungrounded on a planet, three-axis shift, south-pole fix, seam overhang and corner ownership, buoyancy per compartment, one active site. Phases reordered: sleep proven on an exact sphere (20.3) before ground height (20.4); `wire.rs`, thread and WebAssembly checks move into 20.1. The review's cost figures are estimates, measured in 20.7.

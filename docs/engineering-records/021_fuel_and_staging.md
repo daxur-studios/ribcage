@@ -20,3 +20,4 @@ Append-only. Newest section last.
   - the staging list in the craft file.
 
   Phase 21.0 re-reads the code when the milestone starts.
+- **[decision]** External review taken: fuel drains before thrust, and a body is refreshed once per step after all feeds.

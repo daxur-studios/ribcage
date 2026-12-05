@@ -41,7 +41,8 @@ Roadmap milestone 15. Weight 7. It comes after milestones 20 and 14. This plan w
   - **Change:**
     - `CMD_ADD_TANK` (nodes with shares, dry mass, fuel mass).
     - `CMD_ADD_FEED` (thruster, tanks in draw order, flow at full throttle).
-    - Each step, after thrust: draw `throttle × flow × Δt` from the tanks in order and set the node masses.
+    - Each step, before thrust (review, 2026-12-05): draw `throttle × flow × Δt` from the tanks in order and set the node masses, so the step's thrust acts on the mass it actually has and a feed that empties mid-step gives only the thrust its last fuel pays for.
+    - A body whose riders changed mass is refreshed once per body per step, after all feeds have drawn, never once per tank.
     - On an empty feed the throttle goes to zero and an `EVENT_FLAMEOUT` is sent.
     - The in-place body mass update for sleeping tanks.
     - Fuel is hashed.

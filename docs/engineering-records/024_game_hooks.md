@@ -18,3 +18,4 @@ Append-only. Newest section last.
   - crash and splash events in the core, capped per step in fixed order;
   - a typed TypeScript layer that never allocates per step;
   - the full stream byte-equal on every thread count and in WebAssembly.
+- **[decision]** External review taken: event caps apply in `finish_step` after the island merge, so they are the same on any thread count.

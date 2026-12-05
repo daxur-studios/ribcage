@@ -19,10 +19,12 @@ Roadmap milestone 16. Weight 7. It comes after milestone 15, because yield follo
 - **The law.** Hopkinson-Cranz scaling, with the scaled distance `Z = r / W^(1/3)` (`W` in kg of TNT equivalent).
   - The impulse per unit area is a fitted curve `i(Z)`, a short polynomial in `log Z` over `Z` from 0.5 to 40, with a floor radius `r_min` below which `i` is held at its value there.
   - The node's impulse is `i · A_node` along `(p − centre) / r`, where `A_node` is the node's footprint area (radius², as contact uses) or its aero area when it has one.
-  - Only the core's own `exp` and `log` are used, with fixed coefficients.
+  - Only the core's own maths is used, with fixed coefficients. `maths.rs` has no `ln` or `cbrt` today (review, 2026-12-05): phase 22.1 adds both, written from `+ − × ÷` and `sqrt` with a stated error and a unit test against `f64` on a fixed grid.
   - Phase 22.0 fits and freezes the coefficients against a published table. They are then a constant in the code, and the check "within 2% on a test grid" is against that frozen curve.
 - **No shielding in version 1.** A node behind a wall gets the same impulse as one in the open. This is stated on the page; line of sight is Later.
-- **Delivery.** The impulse is a velocity change, `Δv = J · inv_mass`, applied once at the step start through the environment channel, so it is never counted as a host force jump. Every segment with a node in range wakes with a new `WAKE_BLAST`. A pinned node takes nothing.
+- **Delivery.** The impulse goes in through `add_env_force` as a force `J / Δt` for exactly one step (review, 2026-12-05), so it uses the existing environment channel, rigid bodies take it like any other force, and it is never counted as a host force jump.
+  - A node's share is weighted by its area facing the blast, so a stack of thin nodes behind one face does not take the blast many times.
+  - The resulting speed change is clipped to the core's `max_speed`, and a clip is counted. Every segment with a node in range wakes with a new `WAKE_BLAST`. A pinned node takes nothing.
 - **Trigger.** A tank or engine tagged explosive explodes when a contact on one of its nodes closes faster than its stated speed, or when `CMD_EXPLODE` names it. Its yield is a part constant plus its fuel share. It then breaks all its own beams, and the blast acts from the next step. `EVENT_EXPLOSION` carries the centre, yield and vessel.
 
 ## Phases and acceptance

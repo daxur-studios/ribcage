@@ -20,3 +20,4 @@ Append-only. Newest section last.
   - damage only through the solver, with no shielding in version 1;
   - tanks and engines explode on a contact faster than a stated speed, or by command;
   - effects visual only.
+- **[decision]** External review taken: `ln` and `cbrt` added to `maths.rs` (they are missing), the blast goes through `add_env_force` as `J/Δt` for one step, weighted by facing area and clipped to `max_speed`.

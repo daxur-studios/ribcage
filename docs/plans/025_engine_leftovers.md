@@ -27,17 +27,18 @@ Before starting, re-read Plans 013, 015 and 016: any of these may have been done
 ## Part B: rails, time warp and save (pre-plan)
 
 - [ ] **25.4 Rails and time warp** (weight 25, **Opus** designs; build split after).
-  - **The idea.** A vessel far from anything and not under thrust packs into one rigid body and leaves the solver. The roadmap keeps orbit propagation in the host for version 1 (Later list), so the host moves the packed body along its path, a Kepler path about Plan 020's planet centre, and the core only packs, carries and unpacks it. It unpacks when it nears ground, another vessel or the air, or when the player acts.
+  - **The idea.** A vessel far from anything and not under thrust packs into one rigid body and leaves the solver. The core moves the packed body on a Kepler path about Plan 020's planet centre (review, 2026-12-05: a host path would put one recorded command per body per warp step in every recording, and its maths would sit outside the determinism rules). It unpacks when it nears ground, another vessel or the air, or when the player acts.
+  - **The propagator:** universal-variable Kepler with Stumpff functions, from the core's own maths, so one path covers ellipse, parabola and hyperbola. A periapsis check unpacks before the path enters the ground or the air. `CMD_STEP_WARP` advances packed bodies by a whole number of 1/60 s steps.
   - **Design first (pre-plan).** Write a short brief deciding:
     - when a vessel may pack (sleeping? no thrust, no contact, above the air?);
     - how the shape is frozen and restored with no pop (the body machinery from sleep);
     - the command the host uses to set a packed body's position, velocity and spin each warp step, and how it is recorded;
-    - time-warp steps: physics warp at 2× and 4× in the solver, and packed warp from 10× to 1000×;
+    - time-warp steps: physics warp at 2× and 4× runs that many ordinary 1/60 s steps per frame, never a longer step; packed warp from 10× to 1000× calls the propagator;
     - what the hash covers while packed.
   - *Observable for the design:* the brief and the build phases written into this plan.
   - *Observable for the build (once written):* the roadmap check. A craft packs into one rigid body, moves on its path or warps at 10× to 1000×, and unpacks with no energy gain, no joint break and its shape within a stated tolerance. An orbit is kept for 100 orbits with drift under a stated bound. One hash on replay.
 - [ ] **25.5 World save** (weight 20, **Opus** for the format, **Sonnet** for the host).
-  - A snapshot of the full core state, versioned and loading to the same hash.
+  - A snapshot of the full core state, versioned and loading to the same hash. It serialises every persistent field: warm starts, sleep timers and the parked list, latches, pool state, fuel, the deform grid and patch, the planet, and every counter that feeds a later step (review, 2026-12-05). A test lists the `World` fields and fails when a new one is not saved.
   - It differs from a recording, which replays commands from the start.
   - Pre-plan: decide whether the snapshot is the core's own byte layout or a stated format, and how it survives an ABI bump.
   - It must hold wrecks: broken and bent beams, split vessels, and the dented ground.
@@ -46,10 +47,10 @@ Before starting, re-read Plans 013, 015 and 016: any of these may have been done
 
 ## Open questions
 
-1. **Where does the orbit path live?** Default, following the roadmap: the host computes the path, and the core packs, carries and unpacks. The host's commands are recorded, so the hash still covers the result. A Kepler path in the core stays on the Later list.
+1. **Where does the orbit path live?** Decided (review, 2026-12-05): in the core, as above. The roadmap's Later line is changed to match.
 2. **Save format.** Default: the core's own versioned bytes, with no promise across ABI versions beyond a clear refusal.
 
 ## Rules this plan keeps
 
 - Rails never change a vessel's shape; it leaves and returns exactly as it was.
-- A packed body moves only by recorded host commands, so replays are exact.
+- A packed body moves only by the core's propagator and recorded warp commands, so replays are exact.
