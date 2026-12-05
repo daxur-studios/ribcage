@@ -3,7 +3,7 @@ type: Plan
 title: Parts and assembly
 description: Milestone 4 - tank, truss, landing leg, engine and pod generated from parameters, joined at attachment rings into a craft saved as a craft file, engines with thrust, and a hard landing on rough terrain that snaps a leg (the first playable slice).
 timestamp: 2026-11-17T20:00:00.000Z
-status: active
+status: done
 record: /docs/engineering-records/004_parts_and_assembly.md
 tags: [milestone-4, parts, assembly, craft-file, thrust, landing]
 ---
@@ -107,6 +107,6 @@ Roadmap checks: "generated from parameters" in 4.3; "join at rings, saved and lo
 
 ## Open questions
 
-- [ ] Mini-game or test bed? Still assumed test bed (Plan 002).
-- [ ] Fuel and changing mass: a tank that drains changes the hopper's thrust to weight through a flight. Left out here; wanted before milestone 6's planes, or later?
+- [x] Mini-game or test bed? Test bed (see Plan 002, ER 017).
+- [x] Moved to roadmap milestone 15 (fuel and staging, 2026-12-05, ER 017). Fuel and changing mass: a tank that drains changes the hopper's thrust to weight through a flight. Left out here; wanted before milestone 6's planes, or later?
 - [ ] Is one stiffness scale for every material right once rigid bodies arrive (milestone 5), or should sleeping segments make real stiffness affordable? Logged as an oracle candidate in ER 004, not asked.

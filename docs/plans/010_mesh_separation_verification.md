@@ -3,7 +3,7 @@ type: Plan
 title: Mesh separation verification
 description: A controlled, closed-form test family (bars and slabs cut and pulled apart) with invariants measured on what the shader draws, so a face stretched across the gap between separated pieces is reproduced, measured and caught by a test before any renderer fix.
 timestamp: 2026-11-25T12:00:00.000Z
-status: active
+status: done
 record: /docs/engineering-records/010_mesh_separation_verification.md
 tags: [visual, tear, skin, verification, headless, follow-up-9]
 ---

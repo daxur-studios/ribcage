@@ -3,7 +3,7 @@ type: Plan
 title: Bootstrap ribcage
 description: Repository setup and the milestone order from the design spec.
 timestamp: 2026-11-16T19:05:47.257Z
-status: active
+status: done
 record: /docs/engineering-records/001_bootstrap.md
 tags: [bootstrap, setup]
 ---

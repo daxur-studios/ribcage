@@ -3,7 +3,7 @@ type: Plan
 title: 3D on terrain
 description: Milestone 3 - height-map terrain with friction in the core, a tower and a bridge that stand and collapse on it, drawn in Three.js with meshes skinned to the nodes.
 timestamp: 2026-11-17T18:00:00.000Z
-status: active
+status: done
 record: /docs/engineering-records/003_terrain_3d.md
 tags: [milestone-3, terrain, contact, three, skinning]
 ---
@@ -88,5 +88,5 @@ Order: 3.1 → 3.2 → 3.3 → 3.4 → 3.5, then 3.6 and 3.8 can run side by sid
 
 ## Open questions
 
-- [ ] Mini-game or test bed? Still assumed test bed (Plan 002).
-- [ ] Does a resting pile of fallen beams creep or jitter with one contact pass per substep (brief, trap 5)? 3.2's resting tests and 3.4's "comes to rest" tests are the first look; if they fail, the cure (a second contact pass, or a larger skin) goes back to an Opus session on the contact code.
+- [x] Mini-game or test bed? Test bed (see Plan 002, ER 017).
+- [x] (Answered by Plan 008, 8.8: no cure was needed, a three-high stack creeps at most 1.4 nm in 60 s.) Does a resting pile of fallen beams creep or jitter with one contact pass per substep (brief, trap 5)? 3.2's resting tests and 3.4's "comes to rest" tests are the first look; if they fail, the cure (a second contact pass, or a larger skin) goes back to an Opus session on the contact code.

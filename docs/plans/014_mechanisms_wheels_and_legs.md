@@ -3,7 +3,7 @@ type: Plan
 title: Mechanisms, wheels and legs
 description: Joints declared in the craft file with named actions and a lock, a sliding joint with spring and drive, a wheel that meets the ground as a true circle with tyre grip, wings whose thickness is free of the fuselage, and the parts built from them - deployable landing legs, aircraft gear, suspended steerable wheels, hinge and rotor parts.
 timestamp: 2026-11-29T12:00:00.000Z
-status: active
+status: done
 record: /docs/engineering-records/014_mechanisms_wheels_and_legs.md
 tags: [joints, wheels, legs, landing-gear, wings, parts, craft-file]
 ---

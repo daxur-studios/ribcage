@@ -3,7 +3,7 @@ type: Plan
 title: Aerodynamics
 description: Milestone 6 - parts declare aero elements (wing strips, body stations, plates) tied to nodes with an automatic body station for anything undeclared, lift and drag per element in the core through an environment-force channel, a craft in flight that never sleeps, a simple plane that flies and is steered, and a wing that flexes and snaps in a hard turn.
 timestamp: 2026-11-19T12:00:00.000Z
-status: active
+status: done
 record: /docs/engineering-records/006_aerodynamics.md
 tags: [milestone-6, aerodynamics, wings, flutter, sleeping]
 ---

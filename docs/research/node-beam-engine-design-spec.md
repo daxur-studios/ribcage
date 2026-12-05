@@ -231,10 +231,15 @@ Multiplayer, heat and gameplay-driving ball fluids come after this list.
 
 ## Open questions
 
-- [ ] Does Jolt stay for free rigid objects, or is it removed once the engine has its own rigid bodies?
-- [ ] Where will the game be hosted, and does that host allow the headers that multi-threaded WebAssembly needs?
-- [ ] What is the performance budget: how many live beams, on what target hardware, at what frame rate?
-- [ ] Should wrecks persist in saves, which decides whether the damage layer is built early?
-- [ ] How is planet rotation handled in the local frame near the surface?
-- [ ] Is the 2D bridge builder a shippable mini-game or only a test bed?
+Cleaned 2026-12-05 (roadmap reset, ER 017). Answered:
+
+- [x] Jolt: never used. The engine has its own rigid bodies (Plan 005) and no Jolt dependency exists.
+- [x] Hosting and headers: islands go to workers as copies, which needs no special headers (Plan 008, 8.11).
+- [x] Performance budget: set in Plan 008 and measured in 8.13.
+- [x] The 2D bridge builder is a test bed, not a product.
+
+Still open:
+
+- [ ] Should wrecks persist in saves, which decides whether the damage layer is built early? (Roadmap milestone 19.)
+- [ ] How is planet rotation handled in the local frame near the surface? (Roadmap milestone 19.)
 - [ ] Which multiplayer model is the target (lockstep with shared inputs, or a server sending state)? This sets how strict determinism must be.

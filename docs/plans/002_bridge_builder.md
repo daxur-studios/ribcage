@@ -3,7 +3,7 @@ type: Plan
 title: 2D bridge builder
 description: Milestone 2 - the core in the browser as WebAssembly, and a small bridge editor on top of it.
 timestamp: 2026-11-17T09:00:00.000Z
-status: active
+status: done
 record: /docs/engineering-records/002_bridge_builder.md
 tags: [milestone-2, wasm, editor]
 ---
@@ -27,5 +27,5 @@ Each phase ends with passing tests, ticks the matching check in the [roadmap](/R
 
 ## Open questions
 
-- [ ] Mini-game or test bed? Assumed test bed above; the owner can reverse it at any time.
+- [x] Mini-game or test bed? Test bed (roadmap reset, 2026-12-05, ER 017): the bridge builder is not a product; ribcage is a library and a test bed for a consuming game.
 - [x] Does the editor need undo? No: the editor edits a plain design and Stop drops the running world, so a run never changes the design. Delete and Clear are the only ways to lose work; revisit if the test bed grows.

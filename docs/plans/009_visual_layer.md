@@ -3,7 +3,7 @@ type: Plan
 title: Visual layer
 description: Milestone 9 - a visual-only layer on top of the core's reads: meshes that tear along seams with particles over the gap, small wreckage handed to GPU debris, and ball-water splashes, wakes and dust that react to the craft, with a hard wall between it and the core's state.
 timestamp: 2026-11-23T12:00:00.000Z
-status: active
+status: done
 record: /docs/engineering-records/009_visual_layer.md
 tags: [milestone-9, visual, seams, particles, debris, water, dust, headless]
 ---

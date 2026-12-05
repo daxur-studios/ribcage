@@ -3,7 +3,7 @@ type: Plan
 title: Self-collision inside a craft
 description: Milestone 13 - parts of one craft that are damaged or folding collide with the rest of their own craft, so a broken leg cannot fall through the hull and a wing with a broken root cannot fold through the fuselage, at about no cost on an intact craft, deterministic on every thread count.
 timestamp: 2026-12-01T18:00:00.000Z
-status: planned
+status: active
 record: /docs/engineering-records/016_self_collision.md
 tags: [milestone-13, collision, self-collision, determinism, performance]
 ---
@@ -176,5 +176,5 @@ Each phase names its builder. **Opus** builds the core numerics, filters and sol
 
 ## Open questions
 
-- [ ] The fold angle that activates a part (default 10°; 16.3 checks it against the plane's 4 g turn, which must not activate).
-- [ ] Should self-collision be on by default for every craft from the assembler (default yes, decided in 16.3 from the 16.6 numbers)?
+- [x] Settled in 16.3 at 10°, the plane's 4 g turn does not activate. The fold angle that activates a part (default 10°; 16.3 checks it against the plane's 4 g turn, which must not activate).
+- [x] Yes: on by default again after the post-merge cost fix (ER 016, 2026-12-04). Should self-collision be on by default for every craft from the assembler (default yes, decided in 16.3 from the 16.6 numbers)?

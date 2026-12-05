@@ -6,7 +6,7 @@ description: Append-only decisions, findings, and verification evidence.
 
 # Engineering Records
 
-<!-- ae-managed:start id="records-index" sha256="27954ae6ac9adcbbc868bc3333d137adf566ac1ee747216e0bf4b810e339e179" -->
+<!-- ae-managed:start id="records-index" sha256="455601f9a9e04aa1f68fd32934abab18bfb849b24f6c2d24a8c196b1eaad0c6c" -->
 | Record | Plans | Description |
 | --- | --- | --- |
 | [Bootstrap ribcage](/docs/engineering-records/001_bootstrap.md) | [/docs/plans/001_bootstrap.md] | Initial scaffold provenance and verification log for ribcage. |
@@ -25,4 +25,5 @@ description: Append-only decisions, findings, and verification evidence.
 | [Mechanisms, wheels and legs](/docs/engineering-records/014_mechanisms_wheels_and_legs.md) | [/docs/plans/014_mechanisms_wheels_and_legs.md] | Findings and decisions for joints in the craft file, the sliding joint, the wheel contact, wing thickness and deployable parts. |
 | [Scale, far scenes and teleport](/docs/engineering-records/015_scale_far_scenes_and_teleport.md) | [/docs/plans/015_scale_far_scenes_and_teleport.md] | Measurements and decisions for scaling, far-from-origin floating point, the floating origin and whole-vessel teleport. |
 | [Self-collision inside a craft](/docs/engineering-records/016_self_collision.md) | [/docs/plans/016_self_collision.md] | Findings and decisions for letting damaged parts of one craft collide with the rest of it. |
+| [Landing gear and a full flight](/docs/engineering-records/017_gear_and_full_flight.md) | [/docs/plans/017_gear_and_full_flight.md] | Findings and decisions for the gear flight, and the 2026-12-05 roadmap reset. |
 <!-- ae-managed:end -->
