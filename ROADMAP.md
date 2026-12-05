@@ -1,10 +1,10 @@
 # ribcage roadmap
 
-**Where we are (2026-12-05, reset).** Overall **57%**, scored by ticked checks only, after the roadmap was re-based on what you can see working.
+**Where we are (2026-12-05, reset, then Plan 019).** Overall **50%**, scored by ticked checks only, after the roadmap was re-based on what you can see working and two milestones were added ([Plan 019](docs/plans/019_roadmap_gaps_and_model_allocation.md)).
 - Works and has been shown: parts and assembly, aerodynamics, ground and water, craft-against-craft collision, the visual layer, mechanisms, scale and teleport, and self-collision on the page.
-- Not yet shown: a plane taking off on its gear, flying and landing; no fuel, staging, explosions, gimbal, RCS, parachutes or game events exist.
-- **Now: milestone 14**, landing gear and a full flight ([Plan 017](docs/plans/017_gear_and_full_flight.md)), starting with the plane fin that snaps off at about step 280.
-- Next: 15 fuel and staging, 16 explosions, 17 control parts, 18 game hooks, 19 engine leftovers.
+- Not yet shown: gravity toward a planet centre (gravity is still one flat direction); a plane taking off on its gear, flying and landing; no fuel, staging, explosions, gimbal, RCS, parachutes or game events exist.
+- **Now: milestone 20, round planets**, the first requirement of the library: a craft resting on a round planet goes to sleep. It starts with a design brief (Plan 019, phase 19.3). Milestone 14 ([Plan 017](docs/plans/017_gear_and_full_flight.md)) is paused at its first phase and resumes after 20.
+- Next: 14 landing gear and a full flight, 15 fuel and staging, 16 explosions, 17 control parts, 21 parts from CAD, 18 game hooks, 19 engine leftovers.
 - Rule: every milestone ends in a page scene and a narrated video; passing tests alone never finish one. History: [ER 013 to 017](docs/engineering-records/index.md).
 
 This page is the single answer to "what are we building, and how far along is it?". The design is the [spec](docs/research/node-beam-engine-design-spec.md). The detailed work for the current milestone lives in its plan.
@@ -13,13 +13,13 @@ This page is the single answer to "what are we building, and how far along is it
 
 A real-time node-beam physics engine for a KSP-like building game. Rockets, planes, rovers, buildings and bridges are built from parts, and they flex, bend and break under load. Rust core compiled to WebAssembly, drawn by Three.js in the browser.
 
-**Version 1 is done when** a player can assemble a craft from parts, including moving ones (hinges, rotors, deployable legs and gear, wheels with suspension) and control ones (gimballed engines, RCS, parachutes, decouplers), fuel it, stage it, fly or drive it over ground and water, take off and land on its gear, crash it into terrain or another craft, and watch it bend, tear apart along its seams or blow up. The same inputs always give the same result, at a steady frame rate. A consuming game can hear about every break, crash, splash, explosion and staging through events. **Each milestone ends in something you can see in ribcage itself, on the craft page or its own demo page, plus a narrated video (local Kokoro voice, kept local).** Passing tests alone never finishes a milestone, and nothing needs a consuming game to be seen.
+**Version 1 is done when** a player can assemble a craft from parts, including moving ones (hinges, rotors, deployable legs and gear, wheels with suspension) and control ones (gimballed engines, RCS, parachutes, decouplers), fuel it, stage it, fly or drive it over ground and water, on flat ground or a round planet with gravity toward its centre, rest there asleep, take off and land on its gear, crash it into terrain or another craft, and watch it bend, tear apart along its seams or blow up. The same inputs always give the same result, at a steady frame rate. A consuming game can hear about every break, crash, splash, explosion and staging through events. **Each milestone ends in something you can see in ribcage itself, on the craft page or its own demo page, plus a narrated video (local Kokoro voice, kept local).** Passing tests alone never finishes a milestone, and nothing needs a consuming game to be seen.
 
 **Not in version 1:** multiplayer, heat damage, gameplay-driving ball fluids, the game around the engine (career, missions, UI beyond a test bed).
 
 ## Progress
 
-Each milestone has a weight (its share of the whole) and a short list of checks. A check is something that can be seen or tested, never "code written". Milestone progress is ticked checks divided by total checks, never phase counts. Overall progress is the weighted sum. A milestone's last check is always "seen on its page, with a narrated video kept local".
+Each milestone has a weight (its share of the whole) and a short list of checks. A check is something that can be seen or tested, never "code written". Milestone progress is ticked checks divided by total checks, never phase counts. Overall progress is the weighted sum divided by the total weight (114 since Plan 019 added milestones 20 and 21). A milestone's last check is always "seen on its page, with a narrated video kept local".
 
 | # | Milestone | Weight | Done | Status |
 | --- | --- | --- | --- | --- |
@@ -40,10 +40,12 @@ Each milestone has a weight (its share of the whole) and a short list of checks.
 | 14 | Landing gear and a full flight | 8 | 0% | gear scene exists on the pad only; no flight, no video |
 | 15 | Fuel and staging | 7 | 0% | not started |
 | 16 | Explosions | 7 | 0% | not started |
-| 17 | Control parts: gimbal, RCS, parachutes | 6 | 0% | not started |
+| 17 | Control parts: gimbal, RCS, parachutes, airbrakes, moving surfaces, grid fins | 6 | 0% | not started |
 | 18 | Game hooks: events and API | 4 | 0% | core events exist; no game-facing layer or page |
 | 19 | Engine leftovers | 6 | 0% | open checks of Plans 013, 015, 016; rails; saving wrecks |
-| | **Overall** | **100** | **57%** | 55 + 4 x 0.5 = 57 |
+| 20 | Round planets | 8 | 0% | **now**; the per-node gravity hook exists but returns one flat direction |
+| 21 | Parts from CAD | 6 | 0% | [Plan 018](docs/plans/018_part_authoring_and_cad.md) drafted |
+| | **Overall** | **114** | **50%** | (55 + 4 x 0.5) / 114 = 50 |
 
 ## Who plans and builds what
 
@@ -67,9 +69,11 @@ A first guess, corrected as each milestone starts. "Plan" means writing that mil
 | 14 | Landing gear and a full flight | Opus ([Plan 017](docs/plans/017_gear_and_full_flight.md)) | Opus for the fin snap, take-off and landing feel and the wing fold; Sonnet for the runway scenes, page and video; Haiku for re-records, ticks and indexes | The fin snap is a structural fault of unknown cause and landing feel is tuning; the scenes reuse the gear and plane |
 | 15 | Fuel and staging | Opus | Opus for mass change without energy gain and the decoupler split; Sonnet for the parts, craft file fields, scenes, page and video; Haiku for re-records, ticks and indexes | Changing mass mid-step touches momentum, sleep and bodies; the parts follow known generators |
 | 16 | Explosions | Opus | Opus for the blast law, damage and hard-hit trigger; Sonnet for effects, the Explosions page and video; Haiku for re-records, ticks and indexes | A blast must give real, deterministic damage; the effects are visual only |
-| 17 | Control parts: gimbal, RCS, parachutes | Opus | Opus for the parachute lines and opening and RCS momentum; Sonnet for the gimbal, parts, scenes, page and video; Haiku for re-records, ticks and indexes | Lines under a sudden load are new numerics; the gimbal is a hinge on an engine |
+| 17 | Control parts: gimbal, RCS, parachutes, airbrakes, moving surfaces, grid fins | Opus | Opus for the parachute lines and opening, RCS momentum, the aero strip following a hinge and the grid-fin element; Sonnet for the gimbal, the airbrake and fin parts, scenes, page and video; Haiku for re-records, ticks and indexes | Lines under a sudden load and a strip coupled to a moving hinge are new numerics; the gimbal is a hinge on an engine |
 | 18 | Game hooks: events and API | Sonnet | Sonnet for the event layer, example, Events page and video; Opus if event order differs across threads; Haiku for docs index and ticks | Mostly API and pages over events the core already sends |
 | 19 | Engine leftovers | Opus | Opus for B3, the drawn error, the wrong-side guard, rails and world save; Sonnet for benchmarks, the energy monitor, pages and video; Haiku for re-records, ticks and indexes | Numerics and determinism, costly to redo; measurements follow known patterns |
+| 20 | Round planets | Design brief first (Fable only on the owner's yes, otherwise Opus), then phases by Opus ([Plan 019](docs/plans/019_roadmap_gaps_and_model_allocation.md)) | Opus for the frame, gravity toward a centre, sleep on a sphere and round-ground contact; Sonnet for removing the "down is −y" assumptions, the planet ground generator, round water and air, the Tiny planet page and video; Haiku for re-records, ticks and indexes | Touches the solver, contact, sleep, water and air at once, like milestones 5 and 8; every flat scene must keep its hash |
+| 21 | Parts from CAD | Opus ([Plan 018](docs/plans/018_part_authoring_and_cad.md)) | Sonnet for the part contract, the tower reconciliation and consumer notes; Opus for tyre contact and compliance and the custom part's validator; Sonnet for wheel presets, scenes and video; Haiku for re-records, ticks and indexes | The contract and pages follow known patterns; tyre contact and validating a part given as data are new rules in the core |
 
 Every milestone and every worthwhile slice also gets a demo: see the [demo and media plan](docs/research/demo-and-media-plan.md).
 
@@ -230,6 +234,9 @@ Every check below is also seen on the named page, in a headless browser ending o
 - [ ] An engine gimbal swings within its limit by command and holds a rocket vertical in a side wind. Seen on the craft page, Rockets group, "Gimbal hold". Narrated video kept local.
 - [ ] RCS thrusters push and turn a craft by stated impulses, momentum changing only by those; a pod turns 90° and stops. Seen on the craft page, Control group, "RCS turn". Narrated video kept local.
 - [ ] A parachute deploys by command, opens over a stated time and pulls on its lines; the hopper's pod lands under it below 8 m/s, and a chute opened too fast snaps its lines. Seen on the craft page, Control group, "Chute landing" and "Chute torn". Narrated video kept local.
+- [ ] An airbrake part deploys and stows by command and slows the plane by a stated amount, with its plate drag following the deploy angle. Seen on the craft page, Flight group, "Airbrake". Narrated video kept local.
+- [ ] Flaps, ailerons and body flaps visibly hinge, and their lift follows the hinge angle within a stated tolerance; a flap torn off stops lifting. Seen on the craft page, Flight group, "Moving surfaces". Narrated video kept local.
+- [ ] A grid fin on a hinge steers a falling booster to a stated side within a stated distance. Seen on the craft page, Rockets group, "Grid fin steering". Narrated video kept local.
 - [ ] Every control part is in the craft file with its actions, and every new scene ends on one hash on 1, 2 and 8 threads and in WebAssembly. Narrated video kept local.
 
 ### 18. Game hooks: events and API
@@ -248,6 +255,24 @@ Carried from 12 and 13, scored there and not again here: B3 and the drawn error,
 - [ ] Plan 013, 13.7: the damping benchmark, the debug energy monitor and the regression guards green. Seen on the stability check page, with the pinned wing and the tower before and after. Narrated video kept local.
 - [ ] Time warp on rails: a craft packs into one rigid body, moves on a path or warps at 10x to 1000x, and unpacks with no energy gain, no joint break and its shape within a stated tolerance. Seen on the craft page, "Warp" buttons. Narrated video kept local.
 - [ ] Saving wrecks: a world with broken, bent and split craft and a dented ground saves and loads, and the loaded run ends on the same hash. Seen on the craft page, Recording menu, "Save world" and "Load world". Narrated video kept local.
+
+### 20. Round planets ([Plan 019](docs/plans/019_roadmap_gaps_and_model_allocation.md); its own plan follows the design brief)
+
+The first requirement of the library: a craft resting on a round planet goes to sleep. Gravity comes from the core, never from a host force, because a host force wakes sleepers.
+
+- [ ] Gravity points at a planet centre with a per-planet strength, and nothing in the core assumes "down is −y" (water, hulls, energy, estimator, solver, air density); every flat scene keeps its recorded hash. Seen on its own page, "Tiny planet". Narrated video kept local.
+- [ ] Hoppers, a rover and the catch tower rest at six places round a small planet (both poles and four points on the equator), all go to sleep within the flat-ground time and stay asleep 60 s; a knock wakes only the knocked craft. Seen on the Tiny planet page. Narrated video kept local.
+- [ ] A rover drives once round a planet a few hundred metres across and leaves ruts, and a hopper lands on the far side on its legs. Seen on the Tiny planet page. Narrated video kept local.
+- [ ] Water and air follow the planet: a raft floats on a round sea, and air density falls with altitude above the surface. Seen on the Tiny planet page. Narrated video kept local.
+- [ ] Every new scene ends on one hash on 1, 2 and 8 threads and in WebAssembly, for planet radii from 100 m to 1,000 km within the far-scene tolerances of milestone 12. Narrated video kept local.
+
+### 21. Parts from CAD ([Plan 018](docs/plans/018_part_authoring_and_cad.md))
+
+- [ ] Every part generator returns its contract (parameters, datums, mass and centre of mass, contacts), read by a unit test per generator, with every hash unchanged.
+- [ ] Four wheel kinds (aircraft gear, bicycle, racing slick, rover) differ in tyre section, grip and compliance, roll side by side on rock and sand, and pass a conformance test against the CAD wheel. Seen on the craft page, "Wheel kinds". Narrated video kept local.
+- [ ] The catch tower is driven from one parameter set shared with its CAD program, and the conformance test passes at the limits and the defaults. Seen on the craft page, "Catch tower". Narrated video kept local.
+- [ ] A part handed over as data (a grid fin with its skeleton) loads, is refused when it breaks the budget or ring rules, and flies. Seen on the craft page, "Custom part". Narrated video kept local.
+- [ ] The consumer notes give the contract, the conformance recipe and the checklist for adding a part family, and share the aero maths (lifting line, Mach curves, per-planet air) rather than a model.
 
 ## Known flaky or failing tests
 
@@ -272,7 +297,7 @@ Listed so a red run is not a surprise. None is a new regression.
 - Ball fluids that drive gameplay in small contained places.
 - Detail levels for distant craft (the sleeping fleet already costs little, measured in 15.12).
 - Sequencer and walker-brain controller parts.
-- Round-planet gravity and planet rotation in the local frame (version 1 has flat ground and one gravity direction; a consuming game handles orbits on rails).
+- Planet rotation in the local frame (version 1 has round planets that do not spin; a consuming game handles orbits on rails).
 - Orbit propagation in the core (version 1 packs a craft onto rails; the path comes from the host).
 - Collision inside one part (a tank crumpling into itself) and always-on self-collision.
 - Solving inside one island on several threads.
@@ -285,3 +310,4 @@ Kept in the [spec](docs/research/node-beam-engine-design-spec.md#open-questions)
 - Can the reference plane lift off inside 400 m as it is? (Plan 017, 17.1.)
 - Multiplayer model: after version 1, but it sets how strict determinism must stay.
 - Wrecks in saves and planet rotation: decided as milestone 19 (wrecks in version 1) and Later (rotation).
+- Round-planet frame and the planet sizes to support: Plan 019, phases 19.1 and 19.3 (default radius 100 m to 1,000 km).
