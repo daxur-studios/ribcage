@@ -3,7 +3,7 @@ type: Plan
 title: Roadmap gaps - round planets, parts from CAD, moving aero parts - and who plans and builds them
 description: The work a consuming game needs that the roadmap does not hold (round-planet gravity and sleep first), where each piece goes, and which model plans and builds it.
 timestamp: 2026-12-05T20:00:00.000Z
-status: active
+status: done
 record: /docs/engineering-records/019_roadmap_gaps_and_model_allocation.md
 tags: [roadmap, planning, gravity, planets, parts, aero, models]
 ---
@@ -74,9 +74,9 @@ These are the same rules as the roadmap's table, applied to the new work.
 
 ## Phases and acceptance
 
-- [ ] **19.1 Owner decisions** (weight 20). The open questions below are answered. *Observable:* answers logged in the record. Questions 1 and 4 answered 2026-12-05 (edits applied; round planets go first, ahead of 14); 2 and 3 open, on their defaults.
+- [x] **19.1 Owner decisions** (weight 20). The open questions below are answered. *Observable:* answers logged in the record. Questions 1 and 4 answered 2026-12-05 (edits applied; round planets go first, ahead of 14). Questions 2 and 3 taken on their defaults the same day, when the owner asked to plan everything possible now: Opus wrote the brief, and planets run from 100 m to 1,000 km.
 - [x] **19.2 Roadmap edits** (weight 30). The edits above are applied, with percentages recomputed and the ER 017 Later decision corrected in the record. *Observable:* the roadmap diff; overall is about 50%.
-- [ ] **19.3 Round-planet brief** (weight 40). The brief is written by the model chosen in 19.1, under `docs/research/`. It covers the frame, the gravity function, sleep on a sphere, round-ground contact, water and air, and the measurements that prove each. *Observable:* the brief, and the phase plan for milestone 20 drafted from it.
+- [x] **19.3 Round-planet brief** (weight 40). The brief is written by the model chosen in 19.1, under `docs/research/`. It covers the frame, the gravity function, sleep on a sphere, round-ground contact, water and air, and the measurements that prove each. *Observable:* the brief, and the phase plan for milestone 20 drafted from it. Done: [brief](/docs/research/round-planets-design-brief.md) and [Plan 020](/docs/plans/020_round_planets.md).
 - [x] **19.4 Plan 018 placed** (weight 10). Plan 018 is linked as milestone 21's plan, and its open questions are carried. *Observable:* links both ways.
 
 ## Open questions for the owner

@@ -1,0 +1,46 @@
+---
+type: Plan
+title: Game hooks
+description: Milestone 18 - a complete, documented event stream a consuming game can build sound, effects, damage and scoring on, with crash and splash events added in the core, byte-equal on every thread count and in WebAssembly, shown on an Events page with a narrated video.
+timestamp: 2026-12-05T21:00:00.000Z
+status: planned
+record: /docs/engineering-records/024_game_hooks.md
+tags: [milestone-18, events, api, sound, effects]
+---
+
+# Plan 024: Game hooks
+
+**TL;DR.** The core already sends events for breaks, joints, contacts starting and stopping, and more, up to kind 10. A consuming game needs a few more and a clean layer to read them:
+- **New in the core:** a crash event (an impact with its impulse, speed, place and the two sides) and a splash event (entering or leaving water, with speed).
+- **New in TypeScript:** a typed event layer with subscribe-by-kind, filters by vessel and threshold, and documentation for every kind.
+
+The stream must be byte-equal on 1, 2 and 8 threads and in WebAssembly, because a game will replay it. An example drives sound and sparks from it. The milestone ends on an Events page with a live event log and a narrated video.
+
+Roadmap milestone 18. Drafted before the milestone started. If milestones 15–17 add events (staging, flameout, explosion, chute torn), 24.0 takes them into the inventory.
+
+## Phases and acceptance
+
+- [ ] **24.0 Event inventory** (weight 10, **Opus**). List every event kind, its fields and when it fires. Name the gaps a game needs. Fix the ABI numbers for the new kinds. *Observable:* the inventory table in a doc under `docs/`; one engineering-record line.
+- [ ] **24.1 Crash and splash events** (weight 20, **Opus**).
+  - `EVENT_IMPACT`: once per contact pair per step, when the contact impulse passes a stated threshold, carrying impulse, closing speed, point and both sides (node or vessel and ground or material).
+  - `EVENT_SPLASH`: a node crossing the water surface at a speed above a stated floor, in or out.
+  - Both are visited in fixed order and capped per step, with a counted overflow.
+  - *Observable:*
+    - A drop test gives one impact with an impulse equal to the momentum change within 1%.
+    - A boat launch gives splashes.
+    - A world with no new events keeps its hash; event bytes are not hashed state.
+- [ ] **24.2 TypeScript event layer and docs** (weight 20, **Sonnet**). Typed events, `on(kind, fn)`, filters by vessel and minimum size, and an event ring that never allocates per step. Every kind is documented with an example. *Observable:* typecheck; tests for every kind; the consumer doc.
+- [ ] **24.3 Byte equality** (weight 10, **Sonnet**; **Opus** if bytes differ). *Observable:* the full event stream of five stated scenes is byte-equal on 1, 2 and 8 threads and in WebAssembly.
+- [ ] **24.4 Sound and effects example** (weight 15, **Sonnet**). An example module plays thuds, scrapes, snaps and splashes scaled by the event size, and spawns sparks and dust. It is outside the core and never feeds back. *Observable:* the hash is unchanged with the example on and off; the example's cost per step is stated.
+- [ ] **24.5 Package and consumer notes** (weight 10, **Sonnet**). The public exports and the version rule: an ABI change bumps the version, and old event kinds never change meaning. *Observable:* a consumer test that imports only the public package builds and runs a scene.
+- [ ] **24.6 Events page and video** (weight 15, **Sonnet**; ticks **Haiku**). *Observable:* an Events page with a live log, filters and sound on or off; a narrated video kept local, with audio checked; the roadmap's checks ticked.
+
+## Open questions
+
+1. **Impact events per contact or per vessel pair?** Default: per contact pair, capped, and the TypeScript layer can merge them per vessel.
+2. **Sound files.** Default: generated tones in the example, with no assets added. Real sounds are the consuming game's.
+
+## Rules this plan keeps
+
+- Events never change the simulation. A world with events read or ignored hashes the same.
+- Fixed order and caps keep the stream identical on every thread count.

@@ -1,0 +1,55 @@
+---
+type: Plan
+title: Engine leftovers
+description: Milestone 19 - the open phases of earlier plans (B3, self-collision cost, the drawn error, the wrong-side guard, Plan 013's last phase), then a pre-plan for rails and time warp and a world save, on a page with a narrated video.
+timestamp: 2026-12-05T21:00:00.000Z
+status: planned
+record: /docs/engineering-records/025_engine_leftovers.md
+tags: [milestone-19, cleanup, time-warp, rails, save]
+---
+
+# Plan 025: Engine leftovers
+
+**TL;DR.** Two halves:
+- **Finish what earlier plans left open.** Each item has its acceptance already written in its own plan, so this plan only collects them.
+- **Two new pieces that are still vague:** rails and time warp, and a world save. These are a **pre-plan**: a design phase first, then the build phases are written from it.
+
+Roadmap milestone 19. Drafted before the milestone started.
+
+## Part A: leftovers (planned)
+
+- [ ] **25.1 B3 and self-collision cost** (weight 15, **Opus**). Plan 015's B3, and the self-collision cost on the stated scenes. *Observable:* as written in Plan 015, with costs in the engineering record.
+- [ ] **25.2 Drawn error and the wrong-side guard** (weight 15, **Opus**). Plan 015's drawn error, and Plan 016's 16.2 (rest-overlap margin) and 16.4 (wrong-side guard). *Observable:* as written in those plans.
+- [ ] **25.3 Plan 013, phase 13.7** (weight 10, **Sonnet**; **Opus** for the guards). Cost, guards and the demo. *Observable:* as written in Plan 013.
+
+Before starting, re-read Plans 013, 015 and 016: any of these may have been done since this plan was written.
+
+## Part B: rails, time warp and save (pre-plan)
+
+- [ ] **25.4 Rails and time warp** (weight 25, **Opus** designs; build split after).
+  - **The idea.** A vessel far from anything and not under thrust packs into one rigid body and leaves the solver. The roadmap keeps orbit propagation in the host for version 1 (Later list), so the host moves the packed body along its path, a Kepler path about Plan 020's planet centre, and the core only packs, carries and unpacks it. It unpacks when it nears ground, another vessel or the air, or when the player acts.
+  - **Design first (pre-plan).** Write a short brief deciding:
+    - when a vessel may pack (sleeping? no thrust, no contact, above the air?);
+    - how the shape is frozen and restored with no pop (the body machinery from sleep);
+    - the command the host uses to set a packed body's position, velocity and spin each warp step, and how it is recorded;
+    - time-warp steps: physics warp at 2× and 4× in the solver, and packed warp from 10× to 1000×;
+    - what the hash covers while packed.
+  - *Observable for the design:* the brief and the build phases written into this plan.
+  - *Observable for the build (once written):* the roadmap check. A craft packs into one rigid body, moves on its path or warps at 10× to 1000×, and unpacks with no energy gain, no joint break and its shape within a stated tolerance. An orbit is kept for 100 orbits with drift under a stated bound. One hash on replay.
+- [ ] **25.5 World save** (weight 20, **Opus** for the format, **Sonnet** for the host).
+  - A snapshot of the full core state, versioned and loading to the same hash.
+  - It differs from a recording, which replays commands from the start.
+  - Pre-plan: decide whether the snapshot is the core's own byte layout or a stated format, and how it survives an ABI bump.
+  - It must hold wrecks: broken and bent beams, split vessels, and the dented ground.
+  - *Observable:* save a world of wrecks mid-run, load, and run on: the hash equals the unbroken run's at every later step; a save from the previous ABI either loads or is refused with a clear message.
+- [ ] **25.6 Page and video** (weight 15, **Sonnet**; ticks **Haiku**). *Observable:* the leftover scenes and, if built, an orbit on rails with a warp control and a save and load button; a narrated video kept local, with audio checked; the roadmap's checks ticked.
+
+## Open questions
+
+1. **Where does the orbit path live?** Default, following the roadmap: the host computes the path, and the core packs, carries and unpacks. The host's commands are recorded, so the hash still covers the result. A Kepler path in the core stays on the Later list.
+2. **Save format.** Default: the core's own versioned bytes, with no promise across ABI versions beyond a clear refusal.
+
+## Rules this plan keeps
+
+- Rails never change a vessel's shape; it leaves and returns exactly as it was.
+- A packed body moves only by recorded host commands, so replays are exact.

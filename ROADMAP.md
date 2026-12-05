@@ -3,7 +3,7 @@
 **Where we are (2026-12-05, reset, then Plan 019).** Overall **50%**, scored by ticked checks only, after the roadmap was re-based on what you can see working and two milestones were added ([Plan 019](docs/plans/019_roadmap_gaps_and_model_allocation.md)).
 - Works and has been shown: parts and assembly, aerodynamics, ground and water, craft-against-craft collision, the visual layer, mechanisms, scale and teleport, and self-collision on the page.
 - Not yet shown: gravity toward a planet centre (gravity is still one flat direction); a plane taking off on its gear, flying and landing; no fuel, staging, explosions, gimbal, RCS, parachutes or game events exist.
-- **Now: milestone 20, round planets**, the first requirement of the library: a craft resting on a round planet goes to sleep. It starts with a design brief (Plan 019, phase 19.3). Milestone 14 ([Plan 017](docs/plans/017_gear_and_full_flight.md)) is paused at its first phase and resumes after 20.
+- **Now: milestone 20, round planets**, the first requirement of the library: a craft resting on a round planet goes to sleep. The [design brief](docs/research/round-planets-design-brief.md) is done; next is phase 20.1, gravity toward a centre ([Plan 020](docs/plans/020_round_planets.md)). Milestones 15 to 19 are also planned ahead (Plans 021 to 025). Milestone 14 ([Plan 017](docs/plans/017_gear_and_full_flight.md)) is paused at its first phase and resumes after 20.
 - Next: 14 landing gear and a full flight, 15 fuel and staging, 16 explosions, 17 control parts, 21 parts from CAD, 18 game hooks, 19 engine leftovers.
 - Rule: every milestone ends in a page scene and a narrated video; passing tests alone never finish one. History: [ER 013 to 017](docs/engineering-records/index.md).
 
@@ -67,17 +67,17 @@ A first guess, corrected as each milestone starts. "Plan" means writing that mil
 | 12 | Scale, far scenes and teleport | planned (Opus, [Plan 015](docs/plans/015_scale_far_scenes_and_teleport.md)) | Opus for the far-scene measurements, the teleport design and command, the decisions and any core fix or origin shift; Sonnet for the scale scenes, the sweep, the render origin's host paths and the pages; Haiku for re-records, ticks and indexes | Far-scene numerics and a move that must keep every joint and hash are costly to redo; the sweep and pages follow known patterns |
 | 13 | Self-collision inside a craft | planned (Opus, [Plan 016](docs/plans/016_self_collision.md), reviewed by seven models in [C001](docs/consensus/C001_session-review.md)) | Opus for the part tag, filters, rest-overlap margin, activation and wrong-side guard; Sonnet for the reproductions, determinism runs, cost, page and demo; Haiku for re-records, ticks and indexes | The filters and margin decide whether seams stay quiet or jitter, and a mistake costs a re-record; the scenes and measurements follow known patterns |
 | 14 | Landing gear and a full flight | Opus ([Plan 017](docs/plans/017_gear_and_full_flight.md)) | Opus for the fin snap, take-off and landing feel and the wing fold; Sonnet for the runway scenes, page and video; Haiku for re-records, ticks and indexes | The fin snap is a structural fault of unknown cause and landing feel is tuning; the scenes reuse the gear and plane |
-| 15 | Fuel and staging | Opus | Opus for mass change without energy gain and the decoupler split; Sonnet for the parts, craft file fields, scenes, page and video; Haiku for re-records, ticks and indexes | Changing mass mid-step touches momentum, sleep and bodies; the parts follow known generators |
-| 16 | Explosions | Opus | Opus for the blast law, damage and hard-hit trigger; Sonnet for effects, the Explosions page and video; Haiku for re-records, ticks and indexes | A blast must give real, deterministic damage; the effects are visual only |
-| 17 | Control parts: gimbal, RCS, parachutes, airbrakes, moving surfaces, grid fins | Opus | Opus for the parachute lines and opening, RCS momentum, the aero strip following a hinge and the grid-fin element; Sonnet for the gimbal, the airbrake and fin parts, scenes, page and video; Haiku for re-records, ticks and indexes | Lines under a sudden load and a strip coupled to a moving hinge are new numerics; the gimbal is a hinge on an engine |
-| 18 | Game hooks: events and API | Sonnet | Sonnet for the event layer, example, Events page and video; Opus if event order differs across threads; Haiku for docs index and ticks | Mostly API and pages over events the core already sends |
-| 19 | Engine leftovers | Opus | Opus for B3, the drawn error, the wrong-side guard, rails and world save; Sonnet for benchmarks, the energy monitor, pages and video; Haiku for re-records, ticks and indexes | Numerics and determinism, costly to redo; measurements follow known patterns |
-| 20 | Round planets | Design brief first (Fable only on the owner's yes, otherwise Opus), then phases by Opus ([Plan 019](docs/plans/019_roadmap_gaps_and_model_allocation.md)) | Opus for the frame, gravity toward a centre, sleep on a sphere and round-ground contact; Sonnet for removing the "down is −y" assumptions, the planet ground generator, round water and air, the Tiny planet page and video; Haiku for re-records, ticks and indexes | Touches the solver, contact, sleep, water and air at once, like milestones 5 and 8; every flat scene must keep its hash |
+| 15 | Fuel and staging | Opus ([Plan 021](docs/plans/021_fuel_and_staging.md)) | Opus for mass change without energy gain and the decoupler split; Sonnet for the parts, craft file fields, scenes, page and video; Haiku for re-records, ticks and indexes | Changing mass mid-step touches momentum, sleep and bodies; the parts follow known generators |
+| 16 | Explosions | Opus ([Plan 022](docs/plans/022_explosions.md)) | Opus for the blast law, damage and hard-hit trigger; Sonnet for effects, the Explosions page and video; Haiku for re-records, ticks and indexes | A blast must give real, deterministic damage; the effects are visual only |
+| 17 | Control parts: gimbal, RCS, parachutes, airbrakes, moving surfaces, grid fins | Opus ([Plan 023](docs/plans/023_control_parts.md)) | Opus for the parachute lines and opening, RCS momentum, the aero strip following a hinge and the grid-fin element; Sonnet for the gimbal, the airbrake and fin parts, scenes, page and video; Haiku for re-records, ticks and indexes | Lines under a sudden load and a strip coupled to a moving hinge are new numerics; the gimbal is a hinge on an engine |
+| 18 | Game hooks: events and API | Opus ([Plan 024](docs/plans/024_game_hooks.md)) | Sonnet for the event layer, example, Events page and video; Opus if event order differs across threads; Haiku for docs index and ticks | Mostly API and pages over events the core already sends |
+| 19 | Engine leftovers | Opus ([Plan 025](docs/plans/025_engine_leftovers.md); rails and save a pre-plan) | Opus for B3, the drawn error, the wrong-side guard, rails and world save; Sonnet for benchmarks, the energy monitor, pages and video; Haiku for re-records, ticks and indexes | Numerics and determinism, costly to redo; measurements follow known patterns |
+| 20 | Round planets | [Brief](docs/research/round-planets-design-brief.md) and [Plan 020](docs/plans/020_round_planets.md) done (Opus) | Opus for the frame, gravity toward a centre, sleep on a sphere and round-ground contact; Sonnet for removing the "down is −y" assumptions, the planet ground generator, round water and air, the Tiny planet page and video; Haiku for re-records, ticks and indexes | Touches the solver, contact, sleep, water and air at once, like milestones 5 and 8; every flat scene must keep its hash |
 | 21 | Parts from CAD | Opus ([Plan 018](docs/plans/018_part_authoring_and_cad.md)) | Sonnet for the part contract, the tower reconciliation and consumer notes; Opus for tyre contact and compliance and the custom part's validator; Sonnet for wheel presets, scenes and video; Haiku for re-records, ticks and indexes | The contract and pages follow known patterns; tyre contact and validating a part given as data are new rules in the core |
 
 Every milestone and every worthwhile slice also gets a demo: see the [demo and media plan](docs/research/demo-and-media-plan.md).
 
-Planning has two stages. The costly-to-redo milestones (5 and 8) have an early design brief, and milestone 1 follows the [core layout rules](docs/research/core-data-layout.md) those briefs produced. Every milestone gets its detailed phase plan when it starts. No Fable planning remains nominated; a new nomination needs the owner's approval.
+Planning has two stages. The costly-to-redo milestones (5 and 8) have an early design brief, and milestone 1 follows the [core layout rules](docs/research/core-data-layout.md) those briefs produced. Every milestone from 14 to 21 now has a phase plan, drafted ahead; each is re-read against the code in its first phase. No Fable planning remains nominated; a new nomination needs the owner's approval.
 
 ## Milestone checks
 
@@ -214,7 +214,7 @@ Every check below is also seen on the named page, in a headless browser ending o
 - [ ] A soft crash landing that breaks one wing root folds the wing against the fuselage, not through it, deepest self penetration under half a node radius at 240 Hz. Seen on the craft page, Flight group, "Wing root crash", with the self-collision toggle. Narrated video kept local.
 - [ ] Every new scene ends on one hash on 1, 2 and 8 threads and in WebAssembly, and the recorded flight replays on the page from the Recording menu. Narrated video kept local.
 
-### 15. Fuel and staging
+### 15. Fuel and staging ([Plan 021](docs/plans/021_fuel_and_staging.md))
 
 - [ ] A tank holds fuel, an engine burns it at its stated rate, the tank mass falls to its dry mass within 0.1% and the engine stops when empty. Seen on the craft page, Rockets group, "Burn to empty". Narrated video kept local.
 - [ ] A tall rocket's acceleration rises as it burns, matching thrust over current mass within 0.5%, with no energy gain from the mass change. Seen on the craft page, Rockets group, "Tall rocket burn". Narrated video kept local.
@@ -222,14 +222,14 @@ Every check below is also seen on the named page, in a headless browser ending o
 - [ ] A two-stage rocket lifts off, stages in flight, the spent stage falls away and crashes and the upper stage flies on. Seen on the craft page, Rockets group, "Two-stage flight". Narrated video kept local.
 - [ ] The craft file saves fuel levels and the staging list and loads back byte for byte; every new scene ends on one hash on 1, 2 and 8 threads and in WebAssembly. Narrated video kept local.
 
-### 16. Explosions
+### 16. Explosions ([Plan 022](docs/plans/022_explosions.md))
 
 - [ ] A blast applies an impulse that falls with distance by a stated law, matching it within 2% on a test grid. Seen on its own demo page, "Explosions". Narrated video kept local.
 - [ ] A blast near a structure breaks beams by the force it delivers and throws loose parts: a tower near a blast loses its near side, a farther one only sways. Seen on the Explosions page, "Blast near a tower". Narrated video kept local.
 - [ ] A full tank or a running engine explodes on a hard hit above a stated speed, or by command. Seen on the craft page, Crashes group, "Rocket crash" and "Plane crash". Narrated video kept local.
 - [ ] Explosions are deterministic on 1, 2 and 8 threads and in WebAssembly; the visual effects (flash, fireball, smoke, debris) leave the hash unchanged and stay inside the effects budget. Seen on the Explosions page with effects on and off. Narrated video kept local.
 
-### 17. Control parts: gimbal, RCS, parachutes
+### 17. Control parts: gimbal, RCS, parachutes, airbrakes, moving surfaces, grid fins ([Plan 023](docs/plans/023_control_parts.md))
 
 - [ ] An engine gimbal swings within its limit by command and holds a rocket vertical in a side wind. Seen on the craft page, Rockets group, "Gimbal hold". Narrated video kept local.
 - [ ] RCS thrusters push and turn a craft by stated impulses, momentum changing only by those; a pod turns 90° and stops. Seen on the craft page, Control group, "RCS turn". Narrated video kept local.
@@ -239,14 +239,14 @@ Every check below is also seen on the named page, in a headless browser ending o
 - [ ] A grid fin on a hinge steers a falling booster to a stated side within a stated distance. Seen on the craft page, Rockets group, "Grid fin steering". Narrated video kept local.
 - [ ] Every control part is in the craft file with its actions, and every new scene ends on one hash on 1, 2 and 8 threads and in WebAssembly. Narrated video kept local.
 
-### 18. Game hooks: events and API
+### 18. Game hooks: events and API ([Plan 024](docs/plans/024_game_hooks.md))
 
 - [ ] One documented event stream gives break, split, crash (with impulse), splash, explosion, staging and chute events, each with step, place, size and vessels, in a fixed order. Seen on its own page, "Events". Narrated video kept local.
 - [ ] The same recording gives the same event list on 1, 2 and 8 threads and in WebAssembly, byte for byte. Seen on the Events page replaying a crash twice. Narrated video kept local.
 - [ ] A documented example drives sound and effects from the events (a sound per break, a thud per crash scaled by impulse, a splash, a boom). Seen and heard on the Events page. Narrated video kept local.
 - [ ] The consumer notes and package version list the events and fields; the Events page runs from the packed package. Narrated video kept local.
 
-### 19. Engine leftovers
+### 19. Engine leftovers ([Plan 025](docs/plans/025_engine_leftovers.md); rails and world save are a pre-plan)
 
 Carried from 12 and 13, scored there and not again here: B3 and the drawn error, the 30 Hz wing fold with the wrong-side guard (16.4) and the cost rows.
 
@@ -256,7 +256,7 @@ Carried from 12 and 13, scored there and not again here: B3 and the drawn error,
 - [ ] Time warp on rails: a craft packs into one rigid body, moves on a path or warps at 10x to 1000x, and unpacks with no energy gain, no joint break and its shape within a stated tolerance. Seen on the craft page, "Warp" buttons. Narrated video kept local.
 - [ ] Saving wrecks: a world with broken, bent and split craft and a dented ground saves and loads, and the loaded run ends on the same hash. Seen on the craft page, Recording menu, "Save world" and "Load world". Narrated video kept local.
 
-### 20. Round planets ([Plan 019](docs/plans/019_roadmap_gaps_and_model_allocation.md); its own plan follows the design brief)
+### 20. Round planets ([Plan 020](docs/plans/020_round_planets.md); [design brief](docs/research/round-planets-design-brief.md))
 
 The first requirement of the library: a craft resting on a round planet goes to sleep. Gravity comes from the core, never from a host force, because a host force wakes sleepers.
 
@@ -286,7 +286,7 @@ Listed so a red run is not a surprise. None is a new regression.
 ## How this page is kept
 
 - When a check is proven, tick it and update the two percentages in the table, in the same commit as the work.
-- When a milestone starts, it gets its own plan and engineering record; only the current milestone is planned in detail.
+- Every milestone has its own plan and engineering record, possibly drafted ahead. When it starts, its first phase re-reads the code and fixes the plan; a vague part is marked pre-plan and gets a design phase first.
 - A new idea goes to one of three places: a check in an existing milestone (it is part of version 1), the "Later" list (it is not), or it replaces something (say what it replaces). Weights are re-balanced only when a milestone is added or removed, with a one-line reason in the engineering record.
 - Progress reports use the overall number from this page.
 
@@ -310,4 +310,4 @@ Kept in the [spec](docs/research/node-beam-engine-design-spec.md#open-questions)
 - Can the reference plane lift off inside 400 m as it is? (Plan 017, 17.1.)
 - Multiplayer model: after version 1, but it sets how strict determinism must stay.
 - Wrecks in saves and planet rotation: decided as milestone 19 (wrecks in version 1) and Later (rotation).
-- Round-planet frame and the planet sizes to support: Plan 019, phases 19.1 and 19.3 (default radius 100 m to 1,000 km).
+- Round-planet frame and planet sizes: decided in the [design brief](docs/research/round-planets-design-brief.md) (local origin, planet centre as a world point; radius 100 m to 1,000 km). Plan 020's own open questions remain.
