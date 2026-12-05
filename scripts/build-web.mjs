@@ -27,8 +27,8 @@ copyFileSync(join(root, 'web', 'terrain.html'), join(dist, 'web', 'terrain.html'
 copyFileSync(join(root, 'web', 'home.html'), join(dist, 'web', 'home.html'));
 // The shared stylesheet (web/nav.ts is compiled with the other web/*.ts) for every page (plan 011, phase 11.1).
 copyFileSync(join(root, 'web', 'site.css'), join(dist, 'web', 'site.css'));
-// The site icon: the favicon every page links, the touch icon, and the mark on the home page.
-for (const f of ['favicon.ico', 'apple-touch-icon.png', 'logo.png']) copyFileSync(join(root, 'web', f), join(dist, 'web', f));
+// The site icon: one PNG, linked as the favicon on every page and shown on the home page.
+copyFileSync(join(root, 'web', 'logo.png'), join(dist, 'web', 'logo.png'));
 // The site root: a file server that gives `/` an index (the local-apps gateway does) lands on the home page.
 writeFileSync(join(dist, 'index.html'), '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=web/home.html"><a href="web/home.html">ribcage</a>\n');
 copyFileSync(wasm, join(dist, 'web', 'beam_core.wasm'));

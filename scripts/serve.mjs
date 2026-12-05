@@ -17,7 +17,6 @@ const TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json',
   '.png': 'image/png',
-  '.ico': 'image/x-icon',
 };
 
 createServer((req, res) => {
