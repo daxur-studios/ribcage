@@ -50,7 +50,7 @@ use crate::island::Island;
 use crate::real::{Real, Vec3};
 use crate::planet::gravity_at;
 use crate::solver::{apply_correction, push_ground_contact_rec, Endpoint, Mass, Pose, Soil};
-use crate::terrain::{Stamp, Terrain};
+use crate::terrain::{Ground, Stamp};
 use crate::world::World;
 use crate::STEP_SECONDS;
 
@@ -310,7 +310,7 @@ pub fn solve_wheel_contact(
 /// ground's bearing, at the wheel's lowest point from the hubs' places after the solve. `pos`
 /// reads a packed node's final place (the island's own, or the world's after the merge: the same
 /// bits). Ascending wheel order.
-pub fn wheel_stamps(isl: &Island, terrain: &Terrain, pos: &dyn Fn(usize) -> Vec3) -> Vec<Stamp> {
+pub fn wheel_stamps(isl: &Island, ground: &Ground, pos: &dyn Fn(usize) -> Vec3) -> Vec<Stamp> {
     let mut stamps = Vec::new();
     for c in 0..isl.wheel_contact.len() {
         let k = isl.wheel_contact[c] as usize;
@@ -322,7 +322,7 @@ pub fn wheel_stamps(isl: &Island, terrain: &Terrain, pos: &dyn Fn(usize) -> Vec3
         // `contact_stamp` takes the sphere's centre and radius: the footprint disc sits `patch`
         // above the point, along the local up (phase 20.2).
         let q = crate::planet::lift(&isl.planet, p, spec.patch);
-        if let Some(st) = terrain.contact_stamp(isl.wheel_material[c], q.x, q.y, q.z, spec.patch, isl.wheel_jn[c]) {
+        if let Some(st) = ground.contact_stamp(isl.wheel_material[c], q, spec.patch, isl.wheel_jn[c]) {
             stamps.push(st);
         }
     }

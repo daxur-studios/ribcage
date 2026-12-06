@@ -104,7 +104,7 @@ fn step_inner(world: &mut World, choice: Choice) -> StepStats {
     let mut begun = begin_step(world, choice.substeps());
     let outs = {
         let shared = Shared {
-            ground: crate::terrain::ground_of(&world.terrain, &world.planet, world.planet_ground),
+            ground: crate::terrain::ground_of(&world.terrain, &world.planet, &world.planet_ground),
             max_speed: world.max_speed,
             estimate: world.est.on,
             substeps: begun.substeps,
@@ -261,6 +261,8 @@ pub fn finish_step(world: &mut World, begun: Begun, outs: Vec<crate::task::Islan
     if !stamps.is_empty() {
         if let Some(t) = world.terrain.as_mut() {
             t.apply_stamps(&stamps);
+        } else if let Some(g) = world.planet_ground.as_mut() {
+            g.apply_stamps(&stamps);
         }
     }
     // Break groups (phase 13.5b): a group that has lost its share breaks the rest, before the
@@ -297,16 +299,13 @@ pub fn finish_step(world: &mut World, begun: Begun, outs: Vec<crate::task::Islan
 /// made after copy-back from `world.pos`, so moving them into the task changed nothing.
 #[cfg(debug_assertions)]
 fn check_stamps_match_world(world: &World, islands: &[crate::island::Island], stamps: &[crate::terrain::Stamp]) {
-    let Some(terrain) = world.terrain.as_ref() else { return };
-    if terrain.grid.is_none() {
-        return;
-    }
+    let Some(ground) = world.ground().filter(|g| g.deforms()) else { return };
     let mut old = Vec::new();
     for isl in islands.iter().filter(|isl| !isl.skipped) {
         for c in 0..isl.contact_node.len() {
             let p = world.pos[isl.node_world[isl.contact_node[c] as usize] as usize];
             let r = isl.radius[isl.contact_node[c] as usize];
-            if let Some(s) = terrain.contact_stamp(isl.contact_material[c], p.x, p.y, p.z, r, isl.contact_jn[c]) {
+            if let Some(s) = ground.contact_stamp(isl.contact_material[c], p, r, isl.contact_jn[c]) {
                 old.push(s);
             }
         }
@@ -316,11 +315,11 @@ fn check_stamps_match_world(world: &World, islands: &[crate::island::Island], st
             let (a, b) = (a as usize, b as usize);
             let p = (world.pos[isl.node_world[a] as usize] + world.pos[isl.node_world[b] as usize]) * 0.5;
             let r = if isl.radius[a] < isl.radius[b] { isl.radius[a] } else { isl.radius[b] };
-            if let Some(s) = terrain.contact_stamp(isl.beam_contact_material[c], p.x, p.y, p.z, r, isl.beam_contact_jn[c]) {
+            if let Some(s) = ground.contact_stamp(isl.beam_contact_material[c], p, r, isl.beam_contact_jn[c]) {
                 old.push(s);
             }
         }
-        old.extend(crate::wheel::wheel_stamps(isl, terrain, &|k| world.pos[isl.node_world[k] as usize]));
+        old.extend(crate::wheel::wheel_stamps(isl, &ground, &|k| world.pos[isl.node_world[k] as usize]));
     }
     let bits = |s: &crate::terrain::Stamp| [s.x, s.z, s.radius, s.target, s.max_depth].map(Real::to_bits);
     assert_eq!(old.len(), stamps.len(), "the task made a different number of stamp requests");
@@ -693,11 +692,44 @@ fn physics_hash_state(world: &World) -> u64 {
     }
     // The planet's ground (phase 20.3), only once `CMD_SET_PLANET_GROUND` has run.
     if world.planet_ground_ever {
-        match world.planet_ground {
+        match &world.planet_ground {
             None => mix(&mut h, 0),
-            Some(mu) => {
+            Some(g) => {
                 mix(&mut h, 1);
-                mix_real(&mut h, mu);
+                mix_real(&mut h, g.friction);
+                // Phase 20.4: the face grids, the surface table and cells, and the patch, only
+                // once there is any of them (a bare sphere hashes as in phase 20.3).
+                if !g.is_bare() {
+                    mix(&mut h, g.n as u64);
+                    for &x in &g.heights {
+                        mix_real(&mut h, x);
+                    }
+                    mix(&mut h, g.surface_ever as u64);
+                    if g.surface_ever {
+                        for m in 0..crate::terrain::MAX_MATERIALS {
+                            mix_real(&mut h, g.surf_stiffness[m]);
+                            mix_real(&mut h, g.surf_damping[m]);
+                            mix_real(&mut h, g.surf_friction[m]);
+                            mix_real(&mut h, g.surf_bearing[m]);
+                            mix_real(&mut h, g.surf_max_depth[m]);
+                        }
+                        for &c in &g.cell_material {
+                            mix(&mut h, c as u64);
+                        }
+                    }
+                    match &g.patch {
+                        None => mix(&mut h, 0),
+                        Some(p) => {
+                            mix(&mut h, 1 + p.face as u64);
+                            mix_real(&mut h, p.u0);
+                            mix_real(&mut h, p.v0);
+                            mix_real(&mut h, p.du);
+                            for &x in &p.heights {
+                                mix_real(&mut h, x);
+                            }
+                        }
+                    }
+                }
             }
         }
     }

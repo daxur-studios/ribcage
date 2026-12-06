@@ -241,9 +241,10 @@ pub struct World {
     pub planet: Option<crate::planet::Planet>,
     /// Whether `CMD_SET_PLANET` has ever run: from then on the planet is in the state hash.
     pub planet_ever: bool,
-    /// The planet's ground (phase 20.3): an exact sphere at the planet radius, with this friction.
+    /// The planet's ground (phase 20.3): an exact sphere at the planet radius, with this friction;
+    /// from phase 20.4 face grids of radial heights, materials and a fine patch.
     /// Only with a planet and no flat terrain. In the state hash once `CMD_SET_PLANET_GROUND` ran.
-    pub planet_ground: Option<Real>,
+    pub planet_ground: Option<crate::planet_ground::PlanetGround>,
     pub planet_ground_ever: bool,
     /// The water surface (plan 007, phase 7.4): level, density and up to four Gerstner waves. In
     /// the state hash once `CMD_SET_WATER` has run. Nothing acts on nodes from it yet.
@@ -402,7 +403,7 @@ impl World {
     /// The ground contacts read (phase 20.3): the flat terrain if there is one, else the planet's
     /// sphere if one is set, else none.
     pub fn ground(&self) -> Option<crate::terrain::Ground<'_>> {
-        crate::terrain::ground_of(&self.terrain, &self.planet, self.planet_ground)
+        crate::terrain::ground_of(&self.terrain, &self.planet, &self.planet_ground)
     }
 
     pub fn node_frozen(&self, i: u32) -> bool {

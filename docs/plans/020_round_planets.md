@@ -72,7 +72,7 @@ Order revised after the external review (brief, "Review changes"): the requireme
     - Put the six test craft (two hoppers with legs, the wheel-unit rover, the catch tower holding its booster, a stack of two crates, a lone tank) at the six places of the 250 m planet with the staged transform (D10).
   - **Measure:** R5 and R6 on the exact sphere, at 100 m, 250 m and 1,000 km. A parked craft woken passes the milestone 5 switch test.
   - *Observable:* R5 and R6 pass, with the table of numbers in the engineering record. This is the requirement, so this phase is not ticked on a partial pass.
-- [ ] **20.4 Ground with height** (weight 20, **Opus** for the curved surface, seams, patch and stamp, **Sonnet** for the planet ground generator and the TypeScript twin).
+- [x] **20.4 Ground with height** (weight 20, **Opus** for the curved surface, seams, patch and stamp, **Sonnet** for the planet ground generator and the TypeScript twin).
   - **Change:**
     - Face grids of up to 129 by 129 radial heights with gnomonic face coordinates, the curved surface `q = c + (R + h) · dir`, canonical edge vertices, corner ownership and world-order normalising (D5).
     - The fine patch: placed and moved by command, overhanging its face edge, stamps lower radial heights.

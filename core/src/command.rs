@@ -298,7 +298,26 @@ pub const CMD_SET_PLANET: u32 = 51;
 /// only while a planet is set and no flat terrain is; flat terrain wins. Hashed from the first one
 /// on. Rejected, and nothing changed, for a friction not finite or below zero, setting it with no
 /// planet or with flat terrain, or `a` above 1. Result: 1.
+///
+/// Phase 20.4 (ABI 38): `b` is the face grid size `n` (see [`crate::planet_ground`]): 0 for the
+/// exact sphere, else 2 to 129 with `n − 1` a power of two, every height zero, all rock. Rejected
+/// for any other `b`. Setting it again starts a fresh ground (no patch, no surface table).
+///
+/// With planet ground and no flat terrain, `CMD_SET_SURFACE` and `CMD_SURFACE_CELLS` write the
+/// planet ground's table and its face cells (cell `f·(n − 1)² + i + j·(n − 1)`), and the deform
+/// grid commands place and move its fine patch: `CMD_SET_DEFORM_GRID` with `a` = anchor face,
+/// `f[0..3]` = `u0`, `v0`, `du` (rejected unless a face grid exists, `du` a power of two, the
+/// corner whole spacings and the window inside `|u|, |v| ≤ 1.25`); `CMD_MOVE_DEFORM_GRID` by
+/// `f[0..2]` whole spacings, rejected if the window would leave that range.
 pub const CMD_SET_PLANET_GROUND: u32 = 52;
+/// Writes up to six radial heights of the planet ground's face grids (phase 20.4, ABI 38): `a` =
+/// first index (`f·n² + i + j·n`), `b` = count 1 to 6, `f[0..b]` metres above the ground radius.
+/// A vertex on a face edge has one height, its canonical face's (the first face in the order
+/// `+x, −x, +y, −y, +z, −z` it lies on): writing it there writes every copy; writing a copy is
+/// accepted and changes nothing. The fine patch keeps its heights. Rejected, and nothing changed,
+/// with no face grid, a range past the end, or a height not finite or not inside half the ground
+/// radius either way. Result: 1.
+pub const CMD_PLANET_HEIGHTS: u32 = 53;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -630,9 +649,6 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             }
         }
         CMD_SET_SURFACE => {
-            let Some(t) = w.terrain.as_mut() else {
-                return REJECTED;
-            };
             let [k, cp, mu, bearing, depth, _] = c.f;
             let row = c.a as usize;
             if row == 0
@@ -646,16 +662,26 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             {
                 return REJECTED;
             }
-            t.set_material(row, k, cp, mu, bearing, depth);
+            if let Some(t) = w.terrain.as_mut() {
+                t.set_material(row, k, cp, mu, bearing, depth);
+            } else if let Some(g) = w.planet_ground.as_mut() {
+                g.set_material(row, k, cp, mu, bearing, depth);
+            } else {
+                return REJECTED;
+            }
             1
         }
         CMD_SURFACE_CELLS => {
-            let Some(t) = w.terrain.as_mut() else {
-                return REJECTED;
-            };
             let count = c.b as usize;
             let start = c.a as usize;
-            if !(1..=CELLS_PER_RECORD).contains(&count) || start + count > t.cell_count() {
+            let (cells, ever): (&mut Vec<u8>, &mut bool) = if let Some(t) = w.terrain.as_mut() {
+                (&mut t.cell_material, &mut t.surface_ever)
+            } else if let Some(g) = w.planet_ground.as_mut() {
+                (&mut g.cell_material, &mut g.surface_ever)
+            } else {
+                return REJECTED;
+            };
+            if !(1..=CELLS_PER_RECORD).contains(&count) || start + count > cells.len() {
                 return REJECTED;
             }
             let numbers = count.div_ceil(IDS_PER_NUMBER);
@@ -665,14 +691,22 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             }
             for k in 0..count {
                 let digit = (packed[k / IDS_PER_NUMBER] as u64 >> (3 * (k % IDS_PER_NUMBER))) & 7;
-                t.cell_material[start + k] = digit as u8;
+                cells[start + k] = digit as u8;
             }
-            t.surface_ever = true;
+            *ever = true;
             1
         }
         CMD_SET_DEFORM_GRID => {
             let Some(t) = w.terrain.as_mut() else {
-                return REJECTED;
+                let Some(g) = w.planet_ground.as_mut() else {
+                    return REJECTED;
+                };
+                let [u0, v0, du, ..] = c.f;
+                if g.n == 0 || !finite(&c.f[0..3]) || !g.patch_ok(c.a, u0, v0, du) {
+                    return REJECTED;
+                }
+                g.set_patch(c.a, u0, v0, du);
+                return 1;
             };
             let (x0, z0) = (c.f[0], c.f[1]);
             if !finite(&c.f[0..2]) || !t.grid_corner_ok(x0, z0) {
@@ -683,7 +717,16 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
         }
         CMD_MOVE_DEFORM_GRID => {
             let Some(t) = w.terrain.as_mut() else {
-                return REJECTED;
+                let Some(g) = w.planet_ground.as_mut() else {
+                    return REJECTED;
+                };
+                let (dx, dz) = (c.f[0], c.f[1]);
+                let whole = |v: Real| v.is_finite() && v.abs() < 1.0e9 && v == v.floor();
+                if !whole(dx) || !whole(dz) || !g.patch_move_ok(dx as i64, dz as i64) {
+                    return REJECTED;
+                }
+                g.move_patch(dx as i64, dz as i64);
+                return 1;
             };
             let Some(g) = t.grid.as_ref() else {
                 return REJECTED;
@@ -902,10 +945,19 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
         CMD_SET_PLANET_GROUND => match c.a {
             0 => {
                 let mu = c.f[0];
-                if !(mu.is_finite() && mu >= 0.0) || w.planet.is_none() || w.terrain.is_some() {
+                let n = c.b;
+                if !(mu.is_finite() && mu >= 0.0)
+                    || w.planet.is_none()
+                    || w.terrain.is_some()
+                    || !(n == 0 || crate::planet_ground::grid_size_ok(n))
+                {
                     return REJECTED;
                 }
-                w.planet_ground = Some(mu);
+                w.planet_ground = Some(if n == 0 {
+                    crate::planet_ground::PlanetGround::sphere(mu)
+                } else {
+                    crate::planet_ground::PlanetGround::with_grid(mu, n)
+                });
                 w.planet_ground_ever = true;
                 1
             }
@@ -916,6 +968,25 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             }
             _ => REJECTED,
         },
+        CMD_PLANET_HEIGHTS => {
+            let (Some(g), Some(p)) = (w.planet_ground.as_mut(), w.planet.as_ref()) else {
+                return REJECTED;
+            };
+            let count = c.b as usize;
+            let start = c.a as usize;
+            let half = 0.5 * p.radius;
+            if g.n == 0
+                || !(1..=6).contains(&count)
+                || start + count > g.height_count()
+                || !c.f[0..count].iter().all(|&h| h.is_finite() && h.abs() < half)
+            {
+                return REJECTED;
+            }
+            for k in 0..count {
+                g.write_height(start + k, c.f[k]);
+            }
+            1
+        }
         CMD_SET_PART => {
             let tag = c.f[0];
             if !(tag.is_finite() && tag >= 0.0 && tag < 4.0e9 && tag == tag.floor()) {

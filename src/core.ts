@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 37;
+export const ABI_VERSION = 38;
 
 /** Self-collision readouts (plan 016): see `Core.selfStats`. */
 export interface SelfStats {
@@ -115,6 +115,7 @@ interface Exports {
   rc_vessel_segments(h: number): number;
   rc_vessel_props(h: number, vessel: number): number;
   rc_water_sample(h: number, x: number, z: number, depth: number): number;
+  rc_ground_sample(h: number, x: number, y: number, z: number): number;
   rc_compartment_flooded(h: number, index: number): number;
   rc_water_drag_capped(h: number): number;
   rc_vessel_check_count(h: number): number;
@@ -687,6 +688,16 @@ export class Core {
     const ptr = this.#x.rc_water_sample(h, x, z, depth);
     const v = new Float64Array(this.#x.memory.buffer, ptr, 7);
     return { height: v[0]!, normal: [v[1]!, v[2]!, v[3]!], velocity: [v[4]!, v[5]!, v[6]!] };
+  }
+
+  /**
+   * The ground under `(x, y, z)` (plan 020, phase 20.4): the contact plane's normal and offset,
+   * the material, and the ground height (radial on a planet). All NaN with no ground.
+   */
+  groundSample(h: HostPtr, x: number, y: number, z: number): { normal: [number, number, number]; offset: number; material: number; height: number } {
+    const ptr = this.#x.rc_ground_sample(h, x, y, z);
+    const v = new Float64Array(this.#x.memory.buffer, ptr, 6);
+    return { normal: [v[0]!, v[1]!, v[2]!], offset: v[3]!, material: v[4]!, height: v[5]! };
   }
 
   /** One vessel's mass, momentum and angular momentum about the origin now. */

@@ -979,7 +979,7 @@ fn step_copied(world: &mut World, lanes: usize, check: bool) -> u32 {
     if let Some(terrain) = world.terrain.as_ref().filter(|t| t.grid.is_some()) {
         for (isl, out) in b.islands.iter().zip(outs.iter_mut()) {
             if out.solved {
-                out.stamps = beam_core::task::stamp_requests(isl, terrain);
+                out.stamps = beam_core::task::stamp_requests(isl, &beam_core::terrain::Ground::Flat(terrain));
             }
         }
     }

@@ -131,7 +131,12 @@ use crate::world::{BeamSpec, World};
 /// (kind 52) puts an exact sphere of rock at the planet radius, and `CMD_SET_SLEEPING` mode 2 parks
 /// grounded islands at rest (events 11 park and 12 unpark, node flag 8 parked). Both are hashed only
 /// once sent. Every older recording replays unchanged.
-pub const ABI_VERSION: u32 = 37;
+/// 38 gives the planet's ground height (plan 020, phase 20.4): `CMD_SET_PLANET_GROUND` takes the
+/// face grid size in `b`, `CMD_PLANET_HEIGHTS` (kind 53) writes the radial heights, the surface and
+/// deform grid commands act on the planet ground when there is no flat terrain (the deform grid
+/// becomes the fine patch), and `rc_ground_sample` reads the ground under a point. All of it is
+/// hashed only once there is a grid, a surface or a patch. Every older recording replays unchanged.
+pub const ABI_VERSION: u32 = 38;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -1119,6 +1124,36 @@ pub unsafe extern "C" fn rc_water_sample(h: *mut Host, x: Real, z: Real, depth: 
     host.water_out.as_ptr()
 }
 
+/// The ground under `(x, y, z)` now (plan 020, phase 20.4), six `Real`: the contact plane's
+/// normal (three) and offset, the material id, and on a planet the ground's radial height along the
+/// point's direction (the patch's, inside its window), else the flat terrain's height at `(x, z)`.
+/// NaN in all six with no ground. A reader only: it changes no state and no hash. The TypeScript
+/// twin (`src/terrain.ts`) is checked against it.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_ground_sample(h: *mut Host, x: Real, y: Real, z: Real) -> *const Real {
+    let host = &mut *h;
+    host.water_out.clear();
+    let p = Vec3::new(x, y, z);
+    let w = &host.world;
+    let out = match w.ground() {
+        Some(g) => {
+            let s = g.surface_at(p);
+            let height = match (&w.terrain, &w.planet, &w.planet_ground) {
+                (Some(t), _, _) => t.height_at(x, z),
+                (None, Some(pl), Some(pg)) => pg.height_along(p - pl.centre),
+                _ => Real::NAN,
+            };
+            [s.plane.normal.x, s.plane.normal.y, s.plane.normal.z, s.plane.offset, s.material as Real, height]
+        }
+        None => [Real::NAN; 6],
+    };
+    host.water_out.extend_from_slice(&out);
+    host.water_out.as_ptr()
+}
+
 /// The flooded fraction of compartment `index` (plan 007, phase 7.8), 0 to 1; 0 for an index that
 /// does not exist. A reader only: it changes no state and no hash.
 ///
@@ -1163,7 +1198,7 @@ pub unsafe extern "C" fn rc_step_begin(h: *mut Host) -> u32 {
     assert!(h.begun.is_none(), "a step is already begun");
     let mut b = crate::sim::begin_step(&mut h.world, crate::task::Substeps::Rule(crate::solver::SubstepRule::DEFAULT));
     let shared = crate::task::Shared {
-        ground: crate::terrain::ground_of(&h.world.terrain, &h.world.planet, h.world.planet_ground),
+        ground: crate::terrain::ground_of(&h.world.terrain, &h.world.planet, &h.world.planet_ground),
         max_speed: h.world.max_speed,
         estimate: h.world.est.on,
         substeps: b.substeps,
@@ -1307,10 +1342,10 @@ pub unsafe extern "C" fn rc_step_finish(h: *mut Host) -> u32 {
         .into_iter()
         .map(|o| o.expect("an island of the step was not solved"))
         .collect();
-    if let Some(terrain) = h.world.terrain.as_ref().filter(|t| t.grid.is_some()) {
+    if let Some(ground) = h.world.ground().filter(|g| g.deforms()) {
         for (isl, out) in b.islands.iter().zip(outs.iter_mut()) {
             if out.solved {
-                out.stamps = crate::task::stamp_requests(isl, terrain);
+                out.stamps = crate::task::stamp_requests(isl, &ground);
             }
         }
     }

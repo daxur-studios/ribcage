@@ -99,6 +99,8 @@ export const CMD_SET_SELF_COLLIDE = 50;
 export const CMD_SET_PLANET = 51;
 /** Sets or removes the planet's sphere of rock (plan 020, phase 20.3). See `CommandBatch.setPlanetGround`. */
 export const CMD_SET_PLANET_GROUND = 52;
+/** Writes up to six radial heights of the planet ground (plan 020, phase 20.4). See `CommandBatch.planetHeights`. */
+export const CMD_PLANET_HEIGHTS = 53;
 /**
  * Self-collision modes: off (the core's default), on with activation (16.3: damaged, folded and
  * driven parts collide with the rest of their craft; the assembler's default), or every tagged
@@ -698,10 +700,37 @@ export class CommandBatch {
    * Puts an exact sphere of rock at the planet radius with this friction (plan 020, phase 20.3,
    * ABI 37); `null` removes it. Acts only with a planet and no flat terrain. Result: 1, or
    * rejected with no planet, with flat terrain, or for a friction below zero or not finite.
+   *
+   * `n` (phase 20.4, ABI 38) gives it face grids of `n` by `n` radial heights, all zero (2 to 129,
+   * `n − 1` a power of two; 0 keeps the exact sphere). With planet ground and no terrain,
+   * `setSurface` and `surfaceCells` write its table and face cells, and `setPlanetPatch` /
+   * `movePlanetPatch` place and move its fine patch.
    */
-  setPlanetGround(friction: number | null): number {
+  setPlanetGround(friction: number | null, n = 0): number {
     if (friction === null) return this.#push(CMD_SET_PLANET_GROUND, 1, 0, []);
-    return this.#push(CMD_SET_PLANET_GROUND, 0, 0, [friction]);
+    return this.#push(CMD_SET_PLANET_GROUND, 0, n, [friction]);
+  }
+
+  /**
+   * Writes up to six radial heights of the planet ground from index `start` (`f·n² + i + j·n`,
+   * phase 20.4). A face-edge vertex takes its canonical face's write; a copy's is ignored.
+   */
+  planetHeights(start: number, heights: readonly number[]): number {
+    return this.#push(CMD_PLANET_HEIGHTS, start, heights.length, heights);
+  }
+
+  /**
+   * Places the planet ground's fine patch (phase 20.4): 128 by 128 radial heights on face `face`
+   * from `(u0, v0)`, `du` apart in face coordinates (a power of two; the corner whole spacings;
+   * the window inside |u|, |v| ≤ 1.25). Sampled from the faces; stamps lower it.
+   */
+  setPlanetPatch(face: number, u0: number, v0: number, du: number): number {
+    return this.#push(CMD_SET_DEFORM_GRID, face, 0, [u0, v0, du]);
+  }
+
+  /** Shifts the planet's fine patch by whole spacings; covered vertices keep their heights. */
+  movePlanetPatch(di: number, dj: number): number {
+    return this.#push(CMD_MOVE_DEFORM_GRID, 0, 0, [di, dj]);
   }
 
   /** Every cell's material id as records of 96, in index order. */

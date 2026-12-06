@@ -275,6 +275,17 @@ impl World {
         }
     }
 
+    /// Whether any live node of `nodes` is over the planet ground's fine patch (its window on the
+    /// anchor face, edge included). False with no patch.
+    fn over_planet_patch(&self, nodes: &[u32]) -> bool {
+        let (Some(planet), Some(patch)) = (self.planet.as_ref(), self.planet_ground.as_ref().and_then(|g| g.patch.as_ref())) else {
+            return false;
+        };
+        nodes
+            .iter()
+            .any(|&i| self.node_flags[i as usize] & NODE_ALIVE != 0 && patch.locate(self.pos[i as usize] - planet.centre).is_some())
+    }
+
     /// After the islands are built: the touch wake, then the park rule, then each island holding
     /// a parked node is marked skipped. No-op until parking was ever on.
     pub(crate) fn park_islands(&mut self, islands: &mut [Island], step: u64) {
@@ -318,7 +329,12 @@ impl World {
             if !self.park.on || !self.sleep.on || live == 0 || stamps {
                 continue;
             }
-            let ground = crate::terrain::ground_of(&self.terrain, &self.planet, self.planet_ground);
+            // Nor is the planet's fine patch (phase 20.4): an island with a node over its window
+            // stays awake.
+            if self.over_planet_patch(&isl.node_world) {
+                continue;
+            }
+            let ground = crate::terrain::ground_of(&self.terrain, &self.planet, &self.planet_ground);
             let mut grounded = false;
             let mut ok = true;
             for &i in &isl.node_world {

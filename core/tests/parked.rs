@@ -22,6 +22,8 @@
 
 #[path = "support/parts.rs"]
 mod parts;
+#[path = "support/planet_hills.rs"]
+mod planet_hills;
 
 use std::collections::VecDeque;
 use std::sync::OnceLock;
@@ -452,11 +454,15 @@ fn flat_reference() -> &'static Vec<Settle> {
 
 /// R5 on a planet of radius `r`.
 fn r5(r: Real) {
+    r5_on(r, planet_ground(r), places(r));
+}
+
+/// R5 on a planet of radius `r` with ground `ground`, the six craft at `pl`.
+fn r5_on(r: Real, ground: Vec<Command>, pl: [Option<(Vec3, Vec3)>; 6]) {
     let flat = flat_reference();
     let all = crafts();
-    let pl = places(r);
     let list: Vec<_> = all.iter().zip(pl).collect();
-    let mut scene = build(planet_ground(r), &list);
+    let mut scene = build(ground, &list);
     let settled = settle(&mut scene);
     for (c, s) in settled.iter().enumerate() {
         let name = scene.crafts[c].name;
@@ -562,6 +568,133 @@ fn r6_a_hopper_on_a_1000_km_planet_parks_like_on_flat_rock() {
     assert!(off <= 0.05, "R6: park step {} vs {} on flat rock", rs.steps, fs.steps);
     assert!(worst <= 1e-3, "R6: rest positions differ by {worst} m");
     assert!(sag <= 1e-3, "R6: the hopper sags {sag} m more on the planet");
+}
+
+// ---- Phase 20.4: the same on ground with height ----------------------------------------------
+
+/// Grid size of the planet ground in the 20.4 checks: the largest, 128 cells a face edge.
+const GRID: u32 = 129;
+
+/// Rotation vector `v` as a quaternion `(w, x, y, z)` (test arithmetic: the core never sees it).
+fn quat(v: Vec3) -> [Real; 4] {
+    let a = v.length();
+    if a == 0.0 {
+        return [1.0, 0.0, 0.0, 0.0];
+    }
+    let s = (0.5 * a).sin() / a;
+    [(0.5 * a).cos(), v.x * s, v.y * s, v.z * s]
+}
+
+fn quat_mul(p: [Real; 4], q: [Real; 4]) -> [Real; 4] {
+    [
+        p[0] * q[0] - p[1] * q[1] - p[2] * q[2] - p[3] * q[3],
+        p[0] * q[1] + p[1] * q[0] + p[2] * q[3] - p[3] * q[2],
+        p[0] * q[2] - p[1] * q[3] + p[2] * q[0] + p[3] * q[1],
+        p[0] * q[3] + p[1] * q[2] - p[2] * q[1] + p[3] * q[0],
+    ]
+}
+
+fn quat_rotvec(q: [Real; 4]) -> Vec3 {
+    let q = if q[0] < 0.0 { [-q[0], -q[1], -q[2], -q[3]] } else { q };
+    let l = (q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
+    if l == 0.0 {
+        return Vec3::ZERO;
+    }
+    let a = 2.0 * l.atan2(q[0]);
+    Vec3::new(q[1] * a / l, q[2] * a / l, q[3] * a / l)
+}
+
+fn rotate(q: [Real; 4], v: Vec3) -> Vec3 {
+    let p = quat_mul(quat_mul(q, [0.0, v.x, v.y, v.z]), [q[0], -q[1], -q[2], -q[3]]);
+    Vec3::new(p[1], p[2], p[3])
+}
+
+/// The six places moved on from their face centres (grid vertices on a 129 grid) to the centre of
+/// the cell beside, half a cell along both face axes: no vertex under any craft's middle.
+fn cell_centre_places(r: Real) -> [Option<(Vec3, Vec3)>; 6] {
+    let c = Vec3::new(0.0, -r, 0.0);
+    let half = 1.0 / (GRID - 1) as Real;
+    places(r).map(|place| {
+        let rot = place.map(|p| p.0).unwrap_or(Vec3::ZERO);
+        let q = quat(rot);
+        let from = rotate(q, Vec3::new(0.0, 1.0, 0.0));
+        let f = beam_core::planet_ground::face_of(from);
+        let t = beam_core::planet_ground::face_w(f, half, half);
+        let t = t * (1.0 / t.length());
+        let axis = from.cross(t);
+        let off = axis * (axis.length().atan2(from.dot(t)) / axis.length());
+        Some((quat_rotvec(quat_mul(quat(off), q)), c))
+    })
+}
+
+fn hilly_ground(r: Real) -> Vec<Command> {
+    let n = GRID as usize;
+    planet_hills::planet_with(r, G0, GRID, &planet_hills::hills(n, r, planet_hills::SEED), 0.8)
+}
+
+fn zero_grid_ground(r: Real) -> Vec<Command> {
+    vec![cmd(CMD_SET_PLANET, 0, 0, &[0.0, -r, 0.0, r, G0, 0.0]), cmd(CMD_SET_PLANET_GROUND, 0, GRID, &[0.8])]
+}
+
+/// R5 on the hills of the 250 m planet (phase 20.4), the six craft on their flat landing zones
+/// with a grid vertex under each one's middle.
+#[test]
+fn r5_six_craft_park_on_hilly_ground_at_cell_corners() {
+    r5_on(250.0, hilly_ground(250.0), places(250.0));
+}
+
+/// R5 on the hills of the 250 m planet, each craft's middle over a cell centre.
+#[test]
+fn r5_six_craft_park_on_hilly_ground_at_cell_centres() {
+    r5_on(250.0, hilly_ground(250.0), cell_centre_places(250.0));
+}
+
+/// R6's sag check on ground with height (phase 20.4): the legs hopper over a cell centre of a
+/// 129 grid of zero heights parks and rests as on the exact sphere at the same place. Flat
+/// triangles between the vertices would sit `L² / 8R` low there (6 mm at 100 m, 0.6 m at 10 km,
+/// 61 m at 1,000 km); the curved surface must not.
+fn r6_grid(r: Real) {
+    let all = crafts();
+    let legs = &all[0];
+    let place = cell_centre_places(r)[0];
+    let mut sphere = build(planet_ground(r), &[(legs, place)]);
+    let ss = settle(&mut sphere)[0].expect("the hopper parks on the sphere");
+    let mut grid = build(zero_grid_ground(r), &[(legs, place)]);
+    let gs = settle(&mut grid)[0].expect("the hopper parks on the grid");
+    let off = (gs.steps as Real - ss.steps as Real).abs() / ss.steps as Real;
+    let centre = Vec3::new(0.0, -r, 0.0);
+    let (mut worst, mut sag): (Real, Real) = (0.0, 0.0);
+    for i in grid.crafts[0].nodes.clone() {
+        let (p, q) = (grid.w.pos[i as usize], sphere.w.pos[i as usize]);
+        worst = worst.max((p - q).length());
+        sag = sag.max((q - centre).length() - (p - centre).length());
+    }
+    println!(
+        "R6 grid R={r}: parks after {} steps on the grid, {} on the sphere ({:.2}% off); rest within {:.3e} m; sag {:.3e} m",
+        gs.steps,
+        ss.steps,
+        100.0 * off,
+        worst,
+        sag
+    );
+    assert!(off <= 0.05, "R6 grid R={r}: park step {} vs {} on the sphere", gs.steps, ss.steps);
+    assert!(worst <= 1e-3, "R6 grid R={r}: rest positions differ by {worst} m");
+    assert!(sag <= 1e-3, "R6 grid R={r}: the hopper sags {sag} m between vertices");
+}
+
+#[test]
+fn r6_grid_sag_on_a_100_m_planet() {
+    r6_grid(100.0);
+}
+
+#[test]
+fn r6_grid_sag_on_a_10_km_planet() {
+    r6_grid(1.0e4);
+}
+
+#[test]
+fn r6_grid_sag_on_a_1000_km_planet() {
+    r6_grid(1.0e6);
 }
 
 // ---- A parked craft woken passes the milestone 5 switch test ---------------------------------

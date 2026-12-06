@@ -24,7 +24,7 @@ use crate::event::Event;
 use crate::island::Island;
 use crate::real::{Real, Vec3};
 use crate::solver::{solve_island, substep_count_with, SubstepRule};
-use crate::terrain::{Ground, Stamp, Terrain};
+use crate::terrain::{Ground, Stamp};
 
 /// How each island's substep count is chosen this step.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -83,8 +83,8 @@ pub fn solve_island_task(isl: &mut Island, shared: &Shared) -> IslandOut {
     }
     prepare_island(isl, shared);
     let mut out = solve_prepared(isl, shared.max_speed, shared.substeps);
-    out.stamps = match shared.ground.and_then(|g| g.terrain()) {
-        Some(terrain) if terrain.grid.is_some() => stamp_requests(isl, terrain),
+    out.stamps = match shared.ground {
+        Some(g) if g.deforms() => stamp_requests(isl, &g),
         _ => Vec::new(),
     };
     out
@@ -133,12 +133,12 @@ pub fn solve_prepared(isl: &mut Island, max_speed: Real, substeps: Substeps) -> 
 /// and its place after the solve. A node contact stamps at the node, a beam-midpoint contact at
 /// the midpoint with the smaller end radius. Positions are the island's own, after its last
 /// substep: the same bits the merge copies back to the world.
-pub fn stamp_requests(isl: &Island, terrain: &Terrain) -> Vec<Stamp> {
+pub fn stamp_requests(isl: &Island, ground: &Ground) -> Vec<Stamp> {
     let mut stamps = Vec::new();
     for c in 0..isl.contact_node.len() {
         let k = isl.contact_node[c] as usize;
         let p = isl.pos[k];
-        if let Some(s) = terrain.contact_stamp(isl.contact_material[c], p.x, p.y, p.z, isl.radius[k], isl.contact_jn[c]) {
+        if let Some(s) = ground.contact_stamp(isl.contact_material[c], p, isl.radius[k], isl.contact_jn[c]) {
             stamps.push(s);
         }
     }
@@ -148,11 +148,11 @@ pub fn stamp_requests(isl: &Island, terrain: &Terrain) -> Vec<Stamp> {
         let (a, b) = (a as usize, b as usize);
         let p = (isl.pos[a] + isl.pos[b]) * 0.5;
         let r = if isl.radius[a] < isl.radius[b] { isl.radius[a] } else { isl.radius[b] };
-        if let Some(s) = terrain.contact_stamp(isl.beam_contact_material[c], p.x, p.y, p.z, r, isl.beam_contact_jn[c]) {
+        if let Some(s) = ground.contact_stamp(isl.beam_contact_material[c], p, r, isl.beam_contact_jn[c]) {
             stamps.push(s);
         }
     }
-    stamps.extend(crate::wheel::wheel_stamps(isl, terrain, &|k| isl.pos[k]));
+    stamps.extend(crate::wheel::wheel_stamps(isl, ground, &|k| isl.pos[k]));
     stamps
 }
 

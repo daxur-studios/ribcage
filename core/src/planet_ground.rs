@@ -1,0 +1,582 @@
+//! The planet's ground with height (plan 020, phase 20.4; design brief D5): a cube sphere of
+//! radial heights, and a fine patch near the action that keeps ruts.
+//!
+//! **Faces.** Face `f` (0 to 5, in the fixed order `+x, −x, +y, −y, +z, −z`) has its normal axis
+//! `k = f / 2` with sign `s` (+ for even `f`), and two tangent axes `a = (k + 1) % 3` and
+//! `b = (k + 2) % 3`, both taken positive. A point `d = p − c` belongs to the face of its largest
+//! component; ties go to the earlier face. Its **gnomonic** face coordinates are
+//! `u = d_a / (s d_k)` and `v = d_b / (s d_k)`, each −1 to 1 on the face. Only `÷`: the same bits
+//! everywhere, no `atan`.
+//!
+//! **Heights.** Each face is a grid of `n` by `n` radial heights above the ground radius `R`
+//! (`n − 1` a power of two, 2 to 129), vertex `(i, j)` at `u = −1 + i·s_c`, `v = −1 + j·s_c` with
+//! `s_c = 2 / (n − 1)` (exact), index `f·n² + i + j·n`. `h(u, v)` is interpolated over each cell's
+//! two triangles by [`crate::terrain`]'s diagonal rule.
+//!
+//! **The surface is curved:** `q(u, v) = c + (R + h) · dir(u, v)`, `dir = w / |w|` with
+//! `w = s e_k + u e_a + v e_b`, normalised from the world components in one fixed order,
+//! `(w_x² + w_y²) + w_z²`, so two faces sharing an edge get the same bits. With every height zero
+//! it is the sphere at every size (no sag between vertices). The contact plane is the tangent
+//! plane at the point's radial foot `q`, normal `∂q/∂u × ∂q/∂v`, outward.
+//!
+//! **Seams.** A vertex on a face edge belongs to every face it lies on; its height is the one
+//! stored on its **canonical** face, the first in the fixed order (so the eight cube corners belong
+//! to the `±x` faces). Writing a canonical vertex writes every copy; writing a copy is accepted and
+//! ignored. Both faces then interpolate the same two heights along a shared edge, so the surface
+//! has no step there (R4).
+//!
+//! **Materials.** One id per face cell, `f·(n − 1)² + i + j·(n − 1)`, into a table of
+//! [`MAX_MATERIALS`] rows, row 0 rock, as the flat terrain's.
+//!
+//! **The fine patch.** [`PATCH_N`] by [`PATCH_N`] radial heights on one anchor face, from the
+//! corner `(u0, v0)`, `du` apart in face coordinates (a power of two, so every vertex place is
+//! exact). Its window may overhang the anchor face's edge, up to `|u|, |v| ≤` [`PATCH_REACH`]
+//! (gnomonic coordinates are smooth there), and it is looked up before the face is chosen: inside
+//! the window the patch is the ground, on the anchor face's coordinates. Its heights are sampled
+//! from the faces when it is placed and only ever go down after (stamps). The host moves it.
+//!
+//! Only `+ − × ÷`, `sqrt` and `floor`.
+
+use crate::maths::PI;
+use crate::real::{Real, Vec3};
+use crate::terrain::{Plane, Stamp, Surface, MAX_MATERIALS, MAX_SINK_PER_STEP, MIN_FOOTPRINT_RADIUS, ROCK};
+use crate::STEP_SECONDS;
+
+/// Most vertices along one face side: 128 cells, 16,641 heights a face, 800 KB for six.
+pub const PLANET_GRID_MAX: u32 = 129;
+/// Vertices along one side of the fine patch.
+pub const PATCH_N: usize = 128;
+/// The patch window may reach this far in face coordinates on its anchor face.
+pub const PATCH_REACH: Real = 1.25;
+const NO_STAMP: Real = Real::INFINITY;
+
+#[inline(always)]
+fn comp(d: Vec3, k: usize) -> Real {
+    match k {
+        0 => d.x,
+        1 => d.y,
+        _ => d.z,
+    }
+}
+
+#[inline(always)]
+fn unit(k: usize) -> Vec3 {
+    match k {
+        0 => Vec3::new(1.0, 0.0, 0.0),
+        1 => Vec3::new(0.0, 1.0, 0.0),
+        _ => Vec3::new(0.0, 0.0, 1.0),
+    }
+}
+
+/// Face `f`'s normal axis, its sign and its two tangent axes.
+#[inline(always)]
+pub fn face_axes(f: usize) -> (usize, Real, usize, usize) {
+    let k = f / 2;
+    let s = if f % 2 == 0 { 1.0 } else { -1.0 };
+    (k, s, (k + 1) % 3, (k + 2) % 3)
+}
+
+/// The face a direction `d` belongs to (module docs). A `d` that is not a number reads as `−z`.
+#[inline]
+pub fn face_of(d: Vec3) -> usize {
+    let (ax, ay, az) = (d.x.abs(), d.y.abs(), d.z.abs());
+    if ax >= ay && ax >= az {
+        if d.x >= 0.0 { 0 } else { 1 }
+    } else if ay >= az {
+        if d.y >= 0.0 { 2 } else { 3 }
+    } else if d.z >= 0.0 {
+        4
+    } else {
+        5
+    }
+}
+
+/// `d`'s gnomonic coordinates on face `f`, or `None` when `d` is not in front of it.
+#[inline]
+pub fn face_uv(f: usize, d: Vec3) -> Option<(Real, Real)> {
+    let (k, s, a, b) = face_axes(f);
+    let n = s * comp(d, k);
+    if n > 0.0 {
+        Some((comp(d, a) / n, comp(d, b) / n))
+    } else {
+        None
+    }
+}
+
+/// `w = s e_k + u e_a + v e_b` on face `f`, in world axes.
+#[inline]
+pub fn face_w(f: usize, u: Real, v: Real) -> Vec3 {
+    let (k, s, a, b) = face_axes(f);
+    let mut c = [0.0; 3];
+    c[k] = s;
+    c[a] = u;
+    c[b] = v;
+    Vec3::new(c[0], c[1], c[2])
+}
+
+/// `|w|`, from the world components in the fixed order.
+#[inline(always)]
+fn w_len(w: Vec3) -> Real {
+    ((w.x * w.x + w.y * w.y) + w.z * w.z).sqrt()
+}
+
+/// The ground: the face grids (none for an exact sphere), their materials, the surface table and
+/// the fine patch.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlanetGround {
+    /// Coulomb coefficient of rock (and of every hard row).
+    pub friction: Real,
+    /// Vertices along a face side; 0 for no grid (every height zero: the exact sphere).
+    pub n: u32,
+    /// `6 n²` radial heights above the ground radius, metres (module docs).
+    pub heights: Vec<Real>,
+    /// `6 (n − 1)²` material ids.
+    pub cell_material: Vec<u8>,
+    pub surf_stiffness: [Real; MAX_MATERIALS],
+    pub surf_damping: [Real; MAX_MATERIALS],
+    pub surf_friction: [Real; MAX_MATERIALS],
+    pub surf_bearing: [Real; MAX_MATERIALS],
+    pub surf_max_depth: [Real; MAX_MATERIALS],
+    /// A surface command has run: the table and the cells are in the hash.
+    pub surface_ever: bool,
+    pub patch: Option<PlanetPatch>,
+}
+
+/// The fine patch (module docs).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlanetPatch {
+    pub face: u8,
+    pub u0: Real,
+    pub v0: Real,
+    pub du: Real,
+    /// `PATCH_N²` radial heights, row after row along `u`.
+    pub heights: Vec<Real>,
+    pending: Vec<Real>,
+}
+
+impl PlanetPatch {
+    pub fn u1(&self) -> Real {
+        self.u0 + (PATCH_N - 1) as Real * self.du
+    }
+
+    pub fn v1(&self) -> Real {
+        self.v0 + (PATCH_N - 1) as Real * self.du
+    }
+
+    pub fn contains(&self, u: Real, v: Real) -> bool {
+        u >= self.u0 && u <= self.u1() && v >= self.v0 && v <= self.v1()
+    }
+
+    /// `d` in the patch: its anchor-face coordinates.
+    pub fn locate(&self, d: Vec3) -> Option<(Real, Real)> {
+        let (u, v) = face_uv(self.face as usize, d)?;
+        if self.contains(u, v) {
+            Some((u, v))
+        } else {
+            None
+        }
+    }
+}
+
+/// Whether `n` is a face grid size [`PlanetGround::with_grid`] takes: 2 to 129 with `n − 1` a power
+/// of two.
+pub fn grid_size_ok(n: u32) -> bool {
+    (2..=PLANET_GRID_MAX).contains(&n) && (n - 1).is_power_of_two()
+}
+
+/// Whether `du` is a patch spacing: a positive normal power of two, small enough for the patch to
+/// fit its window.
+pub fn patch_spacing_ok(du: Real) -> bool {
+    du.is_finite() && du > 0.0 && du.is_normal() && du.to_bits() & ((1u64 << 52) - 1) == 0 && (PATCH_N - 1) as Real * du <= 2.0 * PATCH_REACH
+}
+
+impl PlanetGround {
+    /// The exact sphere, all rock.
+    pub fn sphere(friction: Real) -> PlanetGround {
+        PlanetGround {
+            friction,
+            n: 0,
+            heights: Vec::new(),
+            cell_material: Vec::new(),
+            surf_stiffness: [0.0; MAX_MATERIALS],
+            surf_damping: [0.0; MAX_MATERIALS],
+            surf_friction: [0.0; MAX_MATERIALS],
+            surf_bearing: [0.0; MAX_MATERIALS],
+            surf_max_depth: [0.0; MAX_MATERIALS],
+            surface_ever: false,
+            patch: None,
+        }
+    }
+
+    /// Face grids of `n` by `n` heights, all zero, all rock. Caller has checked [`grid_size_ok`].
+    pub fn with_grid(friction: Real, n: u32) -> PlanetGround {
+        let mut g = PlanetGround::sphere(friction);
+        let n_ = n as usize;
+        g.n = n;
+        g.heights = vec![0.0; 6 * n_ * n_];
+        g.cell_material = vec![ROCK; 6 * (n_ - 1) * (n_ - 1)];
+        g
+    }
+
+    /// Whether the ground is the exact sphere with nothing else: looked up by
+    /// [`crate::terrain::SphereGround`], bit for bit as phase 20.3.
+    pub fn is_bare(&self) -> bool {
+        self.n == 0 && self.patch.is_none() && !self.surface_ever
+    }
+
+    pub fn height_count(&self) -> usize {
+        self.heights.len()
+    }
+
+    pub fn cell_count(&self) -> usize {
+        self.cell_material.len()
+    }
+
+    fn cell_step(&self) -> Real {
+        2.0 / (self.n - 1) as Real
+    }
+
+    /// The canonical vertex of vertex `idx` and every face's copy of it (the canonical one first).
+    fn copies(&self, idx: usize) -> ([usize; 3], usize) {
+        let n = self.n as usize;
+        let (f, rest) = (idx / (n * n), idx % (n * n));
+        let (i, j) = (rest % n, rest / n);
+        let last = n - 1;
+        let mut out = [idx; 3];
+        if i != 0 && i != last && j != 0 && j != last {
+            return (out, 1);
+        }
+        let s = self.cell_step();
+        let w = face_w(f, -1.0 + i as Real * s, -1.0 + j as Real * s);
+        let mut count = 0;
+        for g in 0..6 {
+            let (k, sg, a, b) = face_axes(g);
+            if sg * comp(w, k) == 1.0 {
+                // Exact: every part of `w` is ±1 or a grid value.
+                let ig = ((comp(w, a) + 1.0) / s + 0.5).floor() as usize;
+                let jg = ((comp(w, b) + 1.0) / s + 0.5).floor() as usize;
+                out[count] = g * n * n + ig + jg * n;
+                count += 1;
+            }
+        }
+        (out, count)
+    }
+
+    /// Writes height `h` at vertex `idx`: a canonical vertex sets every copy; a copy is left as its
+    /// canonical vertex says.
+    pub fn write_height(&mut self, idx: usize, h: Real) {
+        let (copies, count) = self.copies(idx);
+        if copies[0] != idx {
+            return;
+        }
+        for &c in &copies[..count] {
+            self.heights[c] = h;
+        }
+    }
+
+    /// Writes material row `m` (1 to 7). Caller has checked the numbers.
+    pub fn set_material(&mut self, m: usize, stiffness: Real, damping: Real, friction: Real, bearing: Real, max_depth: Real) {
+        self.surf_stiffness[m] = stiffness;
+        self.surf_damping[m] = damping;
+        self.surf_friction[m] = friction;
+        self.surf_bearing[m] = bearing;
+        self.surf_max_depth[m] = max_depth;
+        self.surface_ever = true;
+    }
+
+    pub fn material_friction(&self, m: u8) -> Real {
+        let m = m as usize;
+        if self.surf_stiffness[m] == 0.0 {
+            self.friction
+        } else {
+            self.surf_friction[m]
+        }
+    }
+
+    /// Height and slopes `(∂h/∂u, ∂h/∂v)` on face `f` at `(u, v)`, and the cell's index.
+    fn face_locate(&self, f: usize, u: Real, v: Real) -> (Real, Real, Real, usize) {
+        if self.n == 0 {
+            return (0.0, 0.0, 0.0, 0);
+        }
+        let n = self.n as usize;
+        let face = &self.heights[f * n * n..(f + 1) * n * n];
+        let (h, hu, hv, cell) = crate::terrain::locate_grid(face, self.n, self.n, -1.0, -1.0, self.cell_step(), u, v);
+        (h, hu, hv, f * (n - 1) * (n - 1) + cell)
+    }
+
+    /// The face grids' height along direction `d` (the patch ignored) and the cell's material.
+    pub fn base_at(&self, d: Vec3) -> (Real, u8) {
+        let f = face_of(d);
+        let (u, v) = face_uv(f, d).unwrap_or((0.0, 0.0));
+        let (h, _, _, cell) = self.face_locate(f, u, v);
+        let m = if self.n == 0 { ROCK } else { self.cell_material[cell] };
+        (h, m)
+    }
+
+    /// The patch vertex `(i, j)`'s base height, from the faces.
+    fn patch_base(&self, face: usize, u: Real, v: Real) -> Real {
+        self.base_at(face_w(face, u, v)).0
+    }
+
+    /// The surface under `p` for a planet centred at `centre` with radius `radius`.
+    pub fn surface_at(&self, centre: Vec3, radius: Real, p: Vec3) -> Surface {
+        let d = p - centre;
+        if let Some(patch) = &self.patch {
+            if let Some((u, v)) = patch.locate(d) {
+                let (h, hu, hv, _) = crate::terrain::locate_grid(&patch.heights, PATCH_N as u32, PATCH_N as u32, patch.u0, patch.v0, patch.du, u, v);
+                let material = self.base_at(d).1;
+                return tangent(centre, radius, patch.face as usize, u, v, h, hu, hv, material);
+            }
+        }
+        let f = face_of(d);
+        let Some((u, v)) = face_uv(f, d) else {
+            // The centre itself: the north pole's plane.
+            let n = Vec3::new(0.0, 1.0, 0.0);
+            return Surface { plane: Plane { normal: n, offset: n.dot(centre) + radius }, material: ROCK };
+        };
+        let (h, hu, hv, cell) = self.face_locate(f, u, v);
+        let material = if self.n == 0 { ROCK } else { self.cell_material[cell] };
+        tangent(centre, radius, f, u, v, h, hu, hv, material)
+    }
+
+    /// The radial height of the ground along `d` (patch first): `|q − c| − R`.
+    pub fn height_along(&self, d: Vec3) -> Real {
+        if let Some(patch) = &self.patch {
+            if let Some((u, v)) = patch.locate(d) {
+                return crate::terrain::locate_grid(&patch.heights, PATCH_N as u32, PATCH_N as u32, patch.u0, patch.v0, patch.du, u, v).0;
+            }
+        }
+        self.base_at(d).0
+    }
+
+    /// Whether `(face, u0, v0, du)` places a patch: spacing as [`patch_spacing_ok`], the corner a
+    /// whole number of spacings, the window inside [`PATCH_REACH`], and a face grid to sample.
+    pub fn patch_ok(&self, face: u32, u0: Real, v0: Real, du: Real) -> bool {
+        let on = |x: Real| x.is_finite() && (x / du) == (x / du).floor();
+        let span = (PATCH_N - 1) as Real * du;
+        face < 6
+            && patch_spacing_ok(du)
+            && on(u0)
+            && on(v0)
+            && u0 >= -PATCH_REACH
+            && v0 >= -PATCH_REACH
+            && u0 + span <= PATCH_REACH
+            && v0 + span <= PATCH_REACH
+    }
+
+    fn sampled_patch(&self, face: usize, u0: Real, v0: Real, du: Real) -> PlanetPatch {
+        let mut heights = Vec::with_capacity(PATCH_N * PATCH_N);
+        for j in 0..PATCH_N {
+            for i in 0..PATCH_N {
+                heights.push(self.patch_base(face, u0 + i as Real * du, v0 + j as Real * du));
+            }
+        }
+        PlanetPatch { face: face as u8, u0, v0, du, heights, pending: vec![NO_STAMP; PATCH_N * PATCH_N] }
+    }
+
+    /// Places a fresh patch, sampled from the faces. Caller has checked [`PlanetGround::patch_ok`].
+    pub fn set_patch(&mut self, face: u32, u0: Real, v0: Real, du: Real) {
+        self.patch = Some(self.sampled_patch(face as usize, u0, v0, du));
+    }
+
+    /// Whether the patch moved by `(di, dj)` whole spacings still fits. False with no patch.
+    pub fn patch_move_ok(&self, di: i64, dj: i64) -> bool {
+        match &self.patch {
+            Some(p) => self.patch_ok(p.face as u32, p.u0 + di as Real * p.du, p.v0 + dj as Real * p.du, p.du),
+            None => false,
+        }
+    }
+
+    /// Shifts the patch by whole spacings; covered vertices keep their heights. Caller has checked
+    /// [`PlanetGround::patch_move_ok`].
+    pub fn move_patch(&mut self, di: i64, dj: i64) {
+        let Some(old) = self.patch.take() else { return };
+        let mut p = self.sampled_patch(old.face as usize, old.u0 + di as Real * old.du, old.v0 + dj as Real * old.du, old.du);
+        let n = PATCH_N as i64;
+        for j in 0..n {
+            for i in 0..n {
+                let (oi, oj) = (i + di, j + dj);
+                if (0..n).contains(&oi) && (0..n).contains(&oj) {
+                    p.heights[(i + j * n) as usize] = old.heights[(oi + oj * n) as usize];
+                }
+            }
+        }
+        self.patch = Some(p);
+    }
+
+    /// The stamp one soft contact asks of the patch (as [`crate::terrain::Terrain::contact_stamp`],
+    /// radially): the sphere at `p`, radius `radius`, normal impulse `jn` over the step. The
+    /// stamp's `x`, `z` are its anchor-face coordinates and its radius is in face units,
+    /// `r_f · |w|² / R`, which covers at least `r_f` metres every way. Heights are radial.
+    pub fn contact_stamp(&self, centre: Vec3, radius_r: Real, material: u8, p: Vec3, radius: Real, jn: Real) -> Option<Stamp> {
+        let patch = self.patch.as_ref()?;
+        let m = material as usize;
+        let k = self.surf_stiffness[m];
+        let depth = self.surf_max_depth[m];
+        if k == 0.0 || depth <= 0.0 || !(jn > 0.0) || !jn.is_finite() {
+            return None;
+        }
+        let d = p - centre;
+        let (u, v) = patch.locate(d)?;
+        let rf = if radius > MIN_FOOTPRINT_RADIUS { radius } else { MIN_FOOTPRINT_RADIUS };
+        let pressure = jn / (STEP_SECONDS * PI * rf * rf);
+        let bottom = d.length() - radius - radius_r;
+        let embed = self.patch_base(patch.face as usize, u, v) - bottom;
+        let embed = if embed > 0.0 { embed } else { 0.0 };
+        let q = self.surf_bearing[m] * (1.0 + embed / (2.0 * rf));
+        if pressure <= q {
+            return None;
+        }
+        let ww = 1.0 + u * u + v * v;
+        Some(Stamp { x: u, z: v, radius: rf * ww / radius_r, target: bottom + q / k, max_depth: depth })
+    }
+
+    /// Applies a step's stamps to the patch, as [`crate::terrain::Terrain::apply_stamps`]: each
+    /// vertex takes the lowest target asked (floored at its material's depth under the base),
+    /// then moves down at most [`MAX_SINK_PER_STEP`]. Order-free.
+    pub fn apply_stamps(&mut self, stamps: &[Stamp]) {
+        let Some(mut patch) = self.patch.take() else { return };
+        let mut touched: Vec<u32> = Vec::new();
+        let last = (PATCH_N - 1) as Real;
+        let range = |offset: Real, r: Real, du: Real| -> (usize, usize) {
+            let lo = ((offset - r) / du).ceil();
+            let hi = ((offset + r) / du).floor();
+            let lo = if lo < 0.0 { 0.0 } else { lo };
+            let hi = if hi > last { last } else { hi };
+            if lo > hi {
+                (1, 0)
+            } else {
+                (lo as usize, hi as usize)
+            }
+        };
+        for st in stamps {
+            let (lo_i, hi_i) = range(st.x - patch.u0, st.radius, patch.du);
+            let (lo_j, hi_j) = range(st.z - patch.v0, st.radius, patch.du);
+            let mut hit = false;
+            for j in lo_j..=hi_j {
+                for i in lo_i..=hi_i {
+                    let (vu, vv) = (patch.u0 + i as Real * patch.du, patch.v0 + j as Real * patch.du);
+                    let (a, b) = (vu - st.x, vv - st.z);
+                    if a * a + b * b <= st.radius * st.radius {
+                        hit = true;
+                        self.stamp_vertex(&mut patch, &mut touched, i, j, st);
+                    }
+                }
+            }
+            if !hit {
+                let ni = ((st.x - patch.u0) / patch.du + 0.5).floor();
+                let nj = ((st.z - patch.v0) / patch.du + 0.5).floor();
+                if ni >= 0.0 && ni <= last && nj >= 0.0 && nj <= last {
+                    self.stamp_vertex(&mut patch, &mut touched, ni as usize, nj as usize, st);
+                }
+            }
+        }
+        for &v in &touched {
+            let v = v as usize;
+            let want = patch.pending[v];
+            if want < NO_STAMP {
+                patch.pending[v] = NO_STAMP;
+                let cur = patch.heights[v];
+                if want < cur {
+                    let floor = cur - MAX_SINK_PER_STEP;
+                    patch.heights[v] = if want > floor { want } else { floor };
+                }
+            }
+        }
+        self.patch = Some(patch);
+    }
+
+    fn stamp_vertex(&self, patch: &mut PlanetPatch, touched: &mut Vec<u32>, i: usize, j: usize, st: &Stamp) {
+        let v = i + j * PATCH_N;
+        let floor = self.patch_base(patch.face as usize, patch.u0 + i as Real * patch.du, patch.v0 + j as Real * patch.du) - st.max_depth;
+        let t = if st.target > floor { st.target } else { floor };
+        if patch.pending[v] == NO_STAMP {
+            touched.push(v as u32);
+        }
+        if t < patch.pending[v] {
+            patch.pending[v] = t;
+        }
+    }
+}
+
+/// The tangent plane of the curved surface at `(u, v)` on face `f`, height `h` and slopes
+/// `(hu, hv)`: `q = c + (R + h) dir`, normal `∂q/∂u × ∂q/∂v` outward, offset `n · c + (R + h)(n · dir)`.
+#[allow(clippy::too_many_arguments)]
+#[inline]
+fn tangent(centre: Vec3, radius: Real, f: usize, u: Real, v: Real, h: Real, hu: Real, hv: Real, material: u8) -> Surface {
+    let (_, _, a, b) = face_axes(f);
+    let w = face_w(f, u, v);
+    let l = w_len(w);
+    let dir = Vec3::new(w.x / l, w.y / l, w.z / l);
+    let rh = radius + h;
+    let l3 = l * l * l;
+    // ∂dir/∂u = e_a / L − w u / L³.
+    let ddu = unit(a) * (1.0 / l) - w * (u / l3);
+    let ddv = unit(b) * (1.0 / l) - w * (v / l3);
+    let qu = dir * hu + ddu * rh;
+    let qv = dir * hv + ddv * rh;
+    let mut n = qu.cross(qv);
+    let len = n.length();
+    n = if len > 0.0 { n / len } else { dir };
+    if n.dot(dir) < 0.0 {
+        n = n * -1.0;
+    }
+    Surface { plane: Plane { normal: n, offset: n.dot(centre) + rh * n.dot(dir) }, material }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn faces_and_their_coordinates() {
+        assert_eq!(face_of(Vec3::new(1.0, 1.0, 1.0)), 0, "a tie goes to +x");
+        assert_eq!(face_of(Vec3::new(-1.0, 1.0, 0.5)), 1);
+        assert_eq!(face_of(Vec3::new(0.2, 1.0, -1.0)), 2, "y wins its tie with z");
+        assert_eq!(face_of(Vec3::new(0.0, 0.0, -2.0)), 5);
+        for f in 0..6 {
+            let w = face_w(f, 0.25, -0.5);
+            assert_eq!(face_of(w), f);
+            assert_eq!(face_uv(f, w * 3.0), Some((0.25, -0.5)));
+        }
+    }
+
+    #[test]
+    fn every_edge_vertex_has_one_height() {
+        let mut g = PlanetGround::with_grid(0.8, 5);
+        for idx in 0..g.height_count() {
+            g.write_height(idx, idx as Real);
+        }
+        // Every copy of a vertex reads its canonical face's value.
+        let n = 5usize;
+        let s = 0.5;
+        for idx in 0..g.height_count() {
+            let (f, r) = (idx / 25, idx % 25);
+            let w = face_w(f, -1.0 + (r % n) as Real * s, -1.0 + (r / n) as Real * s);
+            for idx2 in 0..g.height_count() {
+                let (f2, r2) = (idx2 / 25, idx2 % 25);
+                if face_w(f2, -1.0 + (r2 % n) as Real * s, -1.0 + (r2 / n) as Real * s) == w {
+                    assert_eq!(g.heights[idx], g.heights[idx2], "vertex {idx} and {idx2}");
+                }
+            }
+        }
+        // A cube corner belongs to an x face.
+        let corner = g.copies(2 * 25).0[0];
+        assert!(corner / 25 <= 1, "corner owned by face {}", corner / 25);
+    }
+
+    #[test]
+    fn zero_heights_are_the_sphere_between_vertices() {
+        let g = PlanetGround::with_grid(0.8, 129);
+        let c = Vec3::new(3.0, -250.0, 1.0);
+        for f in 0..6 {
+            for &(u, v) in &[(0.0039, 0.0039), (0.5 + 1.0 / 256.0, -0.3), (0.99, 0.99)] {
+                let w = face_w(f, u, v);
+                let p = c + w * (250.0 / w.length());
+                let s = g.surface_at(c, 250.0, p);
+                assert!(s.plane.distance(p).abs() < 1e-9, "face {f} ({u}, {v}): {}", s.plane.distance(p));
+                assert!((s.plane.normal - w * (1.0 / w.length())).length() < 1e-12);
+            }
+        }
+    }
+}

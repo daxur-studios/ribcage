@@ -742,7 +742,7 @@ impl World {
         }
         self.est.on = true;
         // Contacts: the same range test as `contact::find_contacts`, from the step's start.
-        if let Some(ground) = crate::terrain::ground_of(&self.terrain, &self.planet, self.planet_ground) {
+        if let Some(ground) = crate::terrain::ground_of(&self.terrain, &self.planet, &self.planet_ground) {
             let dt = STEP_SECONDS;
             let mut trig: Vec<(usize, u32, bool)> = Vec::new();
             for i in 0..self.pos.len() {

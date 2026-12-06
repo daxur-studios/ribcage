@@ -27,6 +27,7 @@
 //! and hashes as before (`surface_ever`).
 
 use crate::maths::PI;
+pub use crate::planet_ground::PlanetGround;
 use crate::real::{Real, Vec3};
 use crate::STEP_SECONDS;
 
@@ -155,14 +156,25 @@ impl SphereGround {
 
 /// [`crate::world::World::ground`] from the world's fields, so a caller can hold it while it
 /// borrows other fields mutably.
-pub fn ground_of<'a>(terrain: &'a Option<Terrain>, planet: &Option<crate::planet::Planet>, friction: Option<Real>) -> Option<Ground<'a>> {
+pub fn ground_of<'a>(terrain: &'a Option<Terrain>, planet: &Option<crate::planet::Planet>, ground: &'a Option<PlanetGround>) -> Option<Ground<'a>> {
     if let Some(t) = terrain {
         return Some(Ground::Flat(t));
     }
-    match (planet, friction) {
-        (Some(p), Some(friction)) => Some(Ground::Sphere(SphereGround { centre: p.centre, radius: p.radius, friction })),
+    match (planet, ground) {
+        // A bare sphere keeps phase 20.3's lookup, bit for bit.
+        (Some(p), Some(g)) if g.is_bare() => Some(Ground::Sphere(SphereGround { centre: p.centre, radius: p.radius, friction: g.friction })),
+        (Some(p), Some(g)) => Some(Ground::Planet(PlanetView { centre: p.centre, radius: p.radius, ground: g })),
         _ => None,
     }
+}
+
+/// The planet's ground with height (phase 20.4) as the contacts read it: the grids and the
+/// planet's centre and radius.
+#[derive(Clone, Copy, Debug)]
+pub struct PlanetView<'a> {
+    pub centre: Vec3,
+    pub radius: Real,
+    pub ground: &'a PlanetGround,
 }
 
 /// The ground the contacts and the sleep pass read (phase 20.3): the flat height map, or the
@@ -171,6 +183,7 @@ pub fn ground_of<'a>(terrain: &'a Option<Terrain>, planet: &Option<crate::planet
 pub enum Ground<'a> {
     Flat(&'a Terrain),
     Sphere(SphereGround),
+    Planet(PlanetView<'a>),
 }
 
 impl<'a> Ground<'a> {
@@ -179,6 +192,7 @@ impl<'a> Ground<'a> {
         match self {
             Ground::Flat(t) => t.surface_at(p.x, p.z),
             Ground::Sphere(s) => s.surface_at(p),
+            Ground::Planet(v) => v.ground.surface_at(v.centre, v.radius, p),
         }
     }
 
@@ -197,6 +211,34 @@ impl<'a> Ground<'a> {
                 (t.surf_stiffness, t.surf_damping, f)
             }
             Ground::Sphere(s) => ([0.0; MAX_MATERIALS], [0.0; MAX_MATERIALS], [s.friction; MAX_MATERIALS]),
+            Ground::Planet(v) => {
+                let g = v.ground;
+                let mut f = [0.0; MAX_MATERIALS];
+                for (m, x) in f.iter_mut().enumerate() {
+                    *x = g.material_friction(m as u8);
+                }
+                (g.surf_stiffness, g.surf_damping, f)
+            }
+        }
+    }
+
+    /// Whether this ground has a deformable part (a flat deform grid or a planet patch), so the
+    /// step should ask for stamps.
+    pub fn deforms(&self) -> bool {
+        match self {
+            Ground::Flat(t) => t.grid.is_some(),
+            Ground::Sphere(_) => false,
+            Ground::Planet(v) => v.ground.patch.is_some(),
+        }
+    }
+
+    /// The stamp one soft contact asks: the sphere at `p`, radius `radius`, normal impulse `jn`.
+    /// On flat ground [`Terrain::contact_stamp`] at `(p.x, p.y, p.z)`, as always.
+    pub fn contact_stamp(&self, material: u8, p: Vec3, radius: Real, jn: Real) -> Option<Stamp> {
+        match self {
+            Ground::Flat(t) => t.contact_stamp(material, p.x, p.y, p.z, radius, jn),
+            Ground::Sphere(_) => None,
+            Ground::Planet(v) => v.ground.contact_stamp(v.centre, v.radius, material, p, radius, jn),
         }
     }
 
@@ -204,7 +246,7 @@ impl<'a> Ground<'a> {
     pub fn terrain(&self) -> Option<&'a Terrain> {
         match self {
             Ground::Flat(t) => Some(t),
-            Ground::Sphere(_) => None,
+            Ground::Sphere(_) | Ground::Planet(_) => None,
         }
     }
 }
@@ -239,7 +281,14 @@ fn axis(coord: Real, origin: Real, cell: Real, points: u32) -> Axis {
     Axis { cell: i as usize, frac: t - i, outside }
 }
 
-/// [`Terrain::locate`] on any grid of heights: the base terrain's or the deformable grid's.
+/// [`Terrain::locate`] on any grid of heights (the base terrain's, the deformable grid's, a planet
+/// face's or its patch's): height, the two slopes and the cell's index.
+#[allow(clippy::too_many_arguments)]
+#[inline]
+pub fn locate_grid(heights: &[Real], nx: u32, nz: u32, x0: Real, z0: Real, cell: Real, x: Real, z: Real) -> (Real, Real, Real, usize) {
+    locate_on(heights, nx, nz, x0, z0, cell, x, z)
+}
+
 #[allow(clippy::too_many_arguments)]
 #[inline]
 fn locate_on(heights: &[Real], nx: u32, nz: u32, x0: Real, z0: Real, cell: Real, x: Real, z: Real) -> (Real, Real, Real, usize) {
