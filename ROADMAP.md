@@ -19,7 +19,7 @@ A real-time node-beam physics engine for a KSP-like building game. Rockets, plan
 
 ## Progress
 
-Each milestone has a weight (its share of the whole) and a short list of checks. A check is something that can be seen or tested, never "code written". Milestone progress is ticked checks divided by total checks, never phase counts. Overall progress is the weighted sum divided by the total weight (118 since Plan 019 added milestones 20 and 21 and Plan 026 added milestone 22). A milestone's last check is always "seen on its page, with a narrated video kept local".
+Each milestone has a weight (its share of the whole) and a short list of checks. A check is something that can be seen or tested, never "code written". Milestone progress is ticked checks divided by total checks, never phase counts. Overall progress is the weighted sum divided by the total weight (120 since Plan 019 added milestones 20 and 21, Plan 026 milestone 22 and Plan 027 milestone 23). A milestone's last check is always "seen on its page, with a narrated video kept local".
 
 | # | Milestone | Weight | Done | Status |
 | --- | --- | --- | --- | --- |
@@ -46,7 +46,8 @@ Each milestone has a weight (its share of the whole) and a short list of checks.
 | 20 | Round planets | 8 | 0% | **now**; 20.1 to 20.6 done: gravity toward a centre, the local up everywhere, craft park on an exact sphere and on hilly ground, a round sea a raft parks on, a rover lap with ruts and a far-side hop (core tests; page and video in 20.8) |
 | 21 | Parts from CAD | 6 | 0% | [Plan 018](docs/plans/018_part_authoring_and_cad.md) drafted |
 | 22 | Debug view | 4 | 0% | [Plan 026](docs/plans/026_debug_view.md) drafted; next after 20 |
-| | **Overall** | **118** | **48%** | (55 + 4 x 0.5) / 118 = 48 |
+| 23 | Fast tests | 2 | 0% | [Plan 027](docs/plans/027_fast_tests.md) drafted; Rust suite 774 s in release (debug over 55 min), TypeScript 854 s; target 300 s each; can run beside 20 |
+| | **Overall** | **120** | **48%** | (55 + 4 x 0.5) / 120 = 47.5, shown as 48 |
 
 ## Who plans and builds what
 

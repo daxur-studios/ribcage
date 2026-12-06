@@ -1,0 +1,78 @@
+---
+type: EngineeringRecord
+title: Fast tests
+description: Evidence and decisions for Plan 027 - the 2026-12-06 audit of Rust and TypeScript test times, why each slow test is slow, and what each phase changes.
+timestamp: 2026-12-06T22:30:00.000Z
+plans: [/docs/plans/027_fast_tests.md]
+tags: [milestone-23, tests, performance, tooling]
+---
+
+# ER 027: Fast tests
+
+Append-only. Newest section last.
+
+## 2026-12-06 (audit)
+
+How it was measured: one exclusive queued run, `cargo test --release --no-fail-fast` in `core`, then `pnpm test`, one after the other. The planned `pnpm test:times` was not used: it runs the debug build, which another session had already seen pass 55 minutes. The Rust ran while the Plan 020 files were still uncommitted, so the planet binaries are as of that moment. Full logs stay local in `artifacts/test-times-audit/`.
+
+- **[measurement]** Rust, release: **774 s** in all. TypeScript: **854 s** wall, 813 tests, 787 passed, 3 failed. The per-file times below add up to more than the wall time because files run side by side.
+- **[measurement]** Rust, debug, from the 20.7 run: stopped after 55 minutes; `self_l6` 324 s, `structural_damping` 136 s, `teleport` 71 s, still on `teleport_matrix`.
+
+### Rust binaries, release, slowest first
+
+"Why" is read from the source and is a reading, not a profile; each phase re-measures before changing a file.
+
+| s | binary | why it is slow | idea | phase |
+|---:|---|---|---|---|
+| 216.2 | `teleport_matrix` | replays every part type's teleport recording and the K8 catch recordings step for step, with checkpoints | the same recordings are replayed by `threads.rs` and four TS files | 23.4 |
+| 93.8 | `threads` | every golden recording on 5 thread/order configs, plus 16 hoppers for 600 steps on each | the configs are the point; share decode and the hopper run | 23.2, 23.4 |
+| 67.4 | `mech_scenes` | replays the mechanism recordings, then records again to compare bytes | reuse the replay world | 23.4 |
+| 57.8 | `planet_drive` | rover lap and far-side hop (Plan 020, uncommitted) | leave to Plan 020 | none |
+| 56.0 | `self_l6` | self-collision level 6, long fixed runs (debug 324 s) | stop when settled where the assertion is a rest state | 23.3 |
+| 54.9 | `structural_damping` | long ring-down runs (debug 136 s) | the ring-down length is measured; check the window | 23.3 |
+| 38.6 | `afloat` | rafts to sleep, one run of 3,600 steps | stop once asleep plus the checked window | 23.3 |
+| 24.6 | `flood` | a hull flooding for 60 s and more | stop once flooded and the heel window is read | 23.3 |
+| 18.7 | `ground_shift` | 600 + 300 step landings | not read | 23.3 |
+| 18.7 | `parked` | parked-craft sleep runs (Plan 020, uncommitted) | leave to Plan 020 | none |
+| 16.4 | `flutter` | 10 s runs of several wings | not read | 23.3 |
+| 14.8 | `seam_dump` | planet seam dump | not read | 23.4 |
+| 14.0 | `teleport` | teleport scenes | not read | 23.4 |
+| 13.6 | `plane_flight` | the scripted circuit, compared to a recorded hash | cannot stop early | none |
+| 13.5 | `stability_guard` | not read | | 23.3 |
+
+Every other binary is under 10 s. Ignored tests (`cantilever`, `energy`, the `flutter` reports) are not in the default run.
+
+### TypeScript test files, per-file seconds, slowest first
+
+| s | file | why it is slow | idea | phase |
+|---:|---|---|---|---|
+| 753 | `landing` | 1,200 steps per drop: 30 + 30 scatter drops, 6 rough, 6 air-off/on pairs, pad cases, and the hop recorded four times | stop at rest plus the 2 s window; hop tests keep their length | 23.3, 23.4 |
+| 603 | `effects-wall` | every committed recording replayed three times: layer off, layer on, layer on again | decode once; second layer-on pass on a few recordings | 23.4 |
+| 572 | `pages-scale-browser` | one headless browser launch per scene on software rendering, plus a Node twin | one launch, several scenes | 23.5 |
+| 493 | `strands` | measurement only, nothing asserted beyond finishing: 35 hopper drops at two rates | fewer spots by default, all 35 behind a flag | 23.3 |
+| 369 | `sim-host` | 16 hoppers for 600 steps on 0, 1, 2 and 4 pool lanes in one test (205 s) | one test per lane count, run side by side | 23.2 |
+| 317 | `threads-browser` | worker threads in a browser, fallback, loud failure | see 23.5 | 23.5 |
+| 306 | `planet-r9` | Plan 020, uncommitted, failing | leave to Plan 020 | none |
+| 266 | `equivalence` | each scene run twice (sleeping on and off) to full length | check scene lengths | 23.3 |
+| 249 | `separation-controls` | 120-step scenarios, then checks at several checkpoints | not read | 23.3 |
+| 245, 244, 233, 223 | `teleport-k7-near`, `teleport-k7-far`, `teleport-check`, `teleport-k8` | the same part set replayed in four files | share the replays | 23.4 |
+| 209 | `legs` | many 3 m/s landings of the leg hopper | stop at rest | 23.3 |
+| 202 | `catch-tower` | 900-step scenes and ram scenes | not read | 23.3 |
+| 181 | `assembly-panel` | not read | not read | audit open |
+| 174 | `self-collision-repro` | hard landings at two to four speeds | stop at rest | 23.3 |
+| 133, 132, 131, 130 | `teleport`, `ground-scenes`, `self-collision-l3`, `self-scenes-browser` | not read except l3 (10 s per craft) | | 23.3 to 23.5 |
+
+### Answers to the audit questions
+
+- **Fixed step counts that could stop early:** `landing` (`STEPS = 1200` per drop, touchdown inside the first second, only the last 2 s asserted), `strands` (no assertion), `afloat`, `flood`, `self-collision-l3`. Not stoppable: anything compared to a recorded hash.
+- **Sim time longer than the assertion needs:** the 30-spot scatter claims read a count at 20 s; a run at rest sooner can end sooner. The "creep" test deliberately reads a long window and keeps it.
+- **Debug where release would do:** the whole Rust suite. Debug did not finish in 55 minutes; release took 13.
+- **Scenes replayed more often than needed:** `effects-wall` (three replays per recording); teleport and mechanism recordings (native in `teleport_matrix`, `threads`, `mech_scenes`; WebAssembly in four teleport files and others).
+- **Duplicated work:** `landing` records the hop four times; each browser test builds a Node twin of the page scene.
+
+### Other findings
+
+- **[finding]** `pnpm test` failed 3 tests in this run, none obviously from speed, none touched here: `effects-all` (a "mean cost under 2 ms" timing assertion, run beside other files), `planet-r9` (uncommitted, in progress) and `self-collision-l3` ("every catalogue craft stands 10 s on rock with self-collision on"). Four K7-far "within ten times" tests are marked `todo` and print as failing by design.
+- **[finding]** The queue injects its own `node --test` reporter, so an extra `--test-reporter=tap` makes `node --test` refuse to start (found by the implementation session). Phase 23.2 takes the reporters from one place.
+- **[finding]** `scripts/test-times.mjs` runs the debug `cargo test`; phase 23.1 changes it to `--release` with progress lines.
+- **[decision]** Weights and phase order are a first guess. Milestone 23, weight 2, can run beside milestone 20; 23.4 waits for 20.7 and 20.8.
