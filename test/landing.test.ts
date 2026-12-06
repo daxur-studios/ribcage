@@ -22,6 +22,7 @@ import {
 import { decodeRecording, encodeRecording, Recorder, replayRecording } from "../src/recording.ts";
 import { heightAt } from "../src/terrain.ts";
 import { World } from "../src/world.ts";
+import { Checkpoints, heartbeat } from "./progress.ts";
 
 const WASM_PATH = new URL("../target/wasm32-unknown-unknown/release/beam_core.wasm", import.meta.url);
 const HOPPER = readFileSync(new URL("./fixtures/hopper.craft.json", import.meta.url), "utf8");
@@ -78,6 +79,7 @@ function watch(core: Core, flight: Flight, steps: number, commands?: (batch: Com
     commands?.(batch, s);
     world.apply(batch);
     world.step();
+    heartbeat((s + 1) / 60);
     for (const e of world.events()) {
       if (e.kind === EVENT_YIELD) out.yields++;
       else if (e.kind === EVENT_BREAK) out.broken.add(e.index);
@@ -157,8 +159,10 @@ for (const spot of [PAD, ...ROUGH_SPOTS] as Spot[]) {
 test("a 7 m/s touchdown on the five rough spots loses a leg and tips the craft over, on at least four of five", async (t) => {
   const core = await loadCore();
   let snapped = 0;
+  const cp = new Checkpoints(ROUGH_SPOTS.length, "rough spots");
   for (const spot of ROUGH_SPOTS) {
     const r = watch(core, prepareDrop(HOPPER, spot, 7), STEPS);
+    cp.next(spot.name);
     const lost = r.lost.filter((l) => l).length;
     const tipped = r.tilt > 60;
     t.diagnostic(`${spot.name}: lost ${r.lost.map((l) => (l ? 1 : 0)).join("")} joined ${r.legs.map((j) => (j ? 1 : 0)).join("")} tilt ${r.tilt.toFixed(0)}° broken ${r.broken.size} yields ${r.yields}`);
@@ -174,11 +178,13 @@ test("the rest window with the air on: the creep ER 004 noted is not air's job",
   const core = await loadCore();
   let worstOn = 0;
   let worstOff = 0;
+  const cp = new Checkpoints(1 + ROUGH_SPOTS.length, "spots, air on");
   const restOn: number[] = [];
   const restOff: number[] = [];
   for (const spot of [PAD, ...ROUGH_SPOTS] as Spot[]) {
     const off = watch(core, prepareDrop(HOPPER, spot, 3, undefined, { aero: false }), STEPS);
     const on = watch(core, prepareDrop(HOPPER, spot, 3), STEPS);
+    cp.next(spot.name);
     t.diagnostic(`3 m/s ${spot.name}: body ${off.bodyRest.toFixed(4)} -> ${on.bodyRest.toFixed(4)} m/s, legs ${off.legRest.toFixed(4)} -> ${on.legRest.toFixed(4)} m/s (air off -> on)`);
     worstOn = Math.max(worstOn, on.bodyRest, on.legRest);
     worstOff = Math.max(worstOff, off.bodyRest, off.legRest);
@@ -200,8 +206,10 @@ const SCATTER = 30;
 test("on 30 unchosen spots a 3 m/s touchdown is nearly always clean", async (t) => {
   const core = await loadCore();
   let clean = 0;
+  const cp = new Checkpoints(SCATTER, "unchosen spots");
   for (const spot of scatterSpots(SCATTER)) {
     const r = watch(core, prepareDrop(HOPPER, spot, 3), STEPS);
+    cp.next(spot.name);
     if (r.broken.size === 0 && r.tilt < 15) clean++;
     safetyBands(`3 m/s ${spot.name}`, r);
   }
@@ -213,8 +221,10 @@ test("on 30 unchosen spots a 7 m/s touchdown usually loses a leg", async (t) => 
   const core = await loadCore();
   let lostOne = 0;
   let tipped = 0;
+  const cp = new Checkpoints(SCATTER, "unchosen spots");
   for (const spot of scatterSpots(SCATTER)) {
     const r = watch(core, prepareDrop(HOPPER, spot, 7), STEPS);
+    cp.next(spot.name);
     if (r.lost.some((l) => l)) lostOne++;
     if (r.tilt > 60) tipped++;
     safetyBands(`7 m/s ${spot.name}`, r);
