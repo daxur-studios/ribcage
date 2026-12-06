@@ -2,7 +2,7 @@
 // page is built into dist/, then record and render with stop-motion-ui.
 // Value: an explainer of headless work is re-runnable from the repo like any other scenario, while
 // the clip itself stays local in artifacts/.
-// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|selfcollision> [--no-voice] [--skip-build]
+// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|selfcollision|roundplanets> [--no-voice] [--skip-build]
 // Env: STOP_MOTION_CLI (the stop-motion-ui bin) and STOP_MOTION_LIB (its lib/index.mjs) when the
 // package is not installed in this repo; local paths stay in the environment, never in the repo.
 import { spawnSync } from 'node:child_process';
@@ -74,13 +74,28 @@ const SHORTS = {
   },
 };
 
+SHORTS.roundplanets = {
+  audio: 'round-planets',
+  page: 'planet.html',
+  out: ['artifacts', 'videos', 'round-planets'],
+  segments: [
+    ['north', 'A tiny planet, two hundred and fifty metres across. Its gravity comes from the core, toward the centre, never from the host. This is the north pole: a craft on legs settles, and the label turns to parked.'],
+    ['south', 'The south pole is the same, upside down from here. Down is always toward the centre of the planet.'],
+    ['equator', 'Four more craft rest on the equator: a rover, a catch tower, a stack and a tank. Each parks once it is still, and the tower keeps its four static nodes.'],
+    ['knock', 'Now a knock. One push on the rover, and only the rover wakes. The other five stay parked. Then it settles, and parks again.'],
+    ['lap', 'The rover drives once round the planet. Its wheels cut ruts into the fine patch, which follows it across the seams of the cube sphere.'],
+    ['hop', 'A hopper leaps toward the far side and lands there, still falling toward the centre of the planet.'],
+    ['raft', 'And a raft on a round sea, wrapped around a hundred metre planet. It settles and parks. The hash on the page is the hash Node gets for the same scene.'],
+  ],
+};
+
 const short = SHORTS[name];
 if (!short) {
   console.error(`usage: node scripts/explainers/run.mjs <${Object.keys(SHORTS).join('|')}> [--no-voice] [--skip-build]`);
   process.exit(2);
 }
 
-const outDir = join(root, 'artifacts', 'videos', 'explainers', short.audio);
+const outDir = short.out ? join(root, ...short.out) : join(root, 'artifacts', 'videos', 'explainers', short.audio);
 const audioDir = join(outDir, 'audio');
 mkdirSync(audioDir, { recursive: true });
 

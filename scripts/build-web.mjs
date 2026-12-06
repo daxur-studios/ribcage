@@ -3,9 +3,10 @@
 // Value: the editor runs from static files, so any file server works and nothing is generated
 // that a person must keep in step.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = join(root, 'dist');
@@ -72,6 +73,13 @@ copyFileSync(join(root, 'web', 'separation.html'), join(dist, 'web', 'separation
 copyFileSync(join(root, 'web', 'scaling.html'), join(dist, 'web', 'scaling.html'));
 const rows = join(root, 'artifacts', 'scale', 'rows.jsonl');
 if (existsSync(rows)) copyFileSync(rows, join(dist, 'web', 'scale-rows.jsonl'));
+
+// The tiny planet page (plan 020, phase 20.8): the page and the small tapes it plays (test/fixtures, made by
+// scripts/slim-planet-tapes.ts). The rover lap's tape is too big to commit; it is gzipped here when this machine has recorded it.
+copyFileSync(join(root, 'web', 'planet.html'), join(dist, 'web', 'planet.html'));
+for (const f of ['parked', 'raft', 'hop-vacuum', 'hop-air']) copyFileSync(join(root, 'test', 'fixtures', `planet-${f}.rcrd.gz`), join(dist, 'web', `planet-${f}.rcrd.gz`));
+const lap = join(root, 'artifacts', 'planet-r9', 'drive-lap-250.rcrd');
+if (existsSync(lap)) writeFileSync(join(dist, 'web', 'planet-lap.rcrd.gz'), gzipSync(readFileSync(lap), { level: 9 }));
 
 // The self-collision check page (plan 016, phase 16.7): L3 in the browser, from the committed craft files.
 copyFileSync(join(root, 'web', 'selfcheck.html'), join(dist, 'web', 'selfcheck.html'));

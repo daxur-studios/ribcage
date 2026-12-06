@@ -108,7 +108,7 @@ Order revised after the external review (brief, "Review changes"): the requireme
   - *Observable:*
     - R9: every new scene gives one hash on 1, 2 and 8 threads, natively and in WebAssembly, for radii 100 m, 10 km and 1,000 km.
     - R10: planet mode adds under 5% to B3, and a parked fleet of 16 costs less than the same fleet in rigid sleep, median of 5 through the test queue.
-- [ ] **20.8 The Tiny planet page and video** (weight 12, **Sonnet**; re-records, ticks and indexes **Haiku**).
+- [x] **20.8 The Tiny planet page and video** (weight 12, **Sonnet**; re-records, ticks and indexes **Haiku**).
   - **Change:**
     - A new page, "Tiny planet":
       - the cube-sphere mesh drawn with the render origin subtracted, the patch drawn over it and the camera up following the local up;
