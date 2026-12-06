@@ -292,6 +292,9 @@ pub fn finish_step(world: &mut World, begun: Begun, outs: Vec<crate::task::Islan
     world.step_count += 1;
     profile.after = sw.lap();
     stats.profile = profile;
+    if let Some(tape) = world.tape.as_mut() {
+        tape.push(Vec::new());
+    }
     stats
 }
 

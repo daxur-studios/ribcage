@@ -20,6 +20,8 @@
 mod parts;
 #[path = "support/planet_hills.rs"]
 mod planet_hills;
+#[path = "support/tape.rs"]
+mod tape;
 
 use beam_core::body::NO_BODY;
 use beam_core::command::*;
@@ -145,6 +147,7 @@ fn scene(bytes: &[u8], soft: bool, air: bool) -> (World, u32, Vec<Vec<Command>>)
     }
     cmds.push(cmd(CMD_SET_SLEEPING, 2, 0, &[]));
     let mut w = World::new();
+    tape::on(&mut w);
     apply(&mut w, &cmds);
     (w, nodes, l)
 }
@@ -454,6 +457,7 @@ fn drive(until: Real) -> Lap {
             seam += 1;
         }
     }
+    tape::save(&mut w, if until.is_finite() { "drive-seam-250" } else { "drive-lap-250" });
     Lap { closest, steps, carry_loss, moves: follower.moves, reanchors: follower.reanchors, ruts, max_lateral, hash: state_hash(&w), parks }
 }
 
@@ -805,6 +809,7 @@ fn hop(air: bool) -> Hop {
     if landed_at < 0.0 {
         landed_at += 2.0 * PI;
     }
+    tape::save(&mut w, if air { "hop-air-250" } else { "hop-vacuum-250" });
     Hop { landed_at, flight_steps, max_alt, touchdown_speed, min_stroke, breaks, slept_in_flight: slept, parked_after, hash: state_hash(&w) }
 }
 

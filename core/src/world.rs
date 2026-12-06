@@ -94,6 +94,12 @@ pub struct World {
     /// Threads the island tasks of a step run on (plan 008, phase 8.1). Default 1. Changes no
     /// bit of the result, so it is not in the state hash; WebAssembly always runs one.
     pub threads: u32,
+    /// A command tape (plan 020, phase 20.7): when `Some`, every command the world accepts is
+    /// kept, `[0]` before the first step taken with the tape on and `[k]` before the step after
+    /// that, so a test can save the run as a recording and replay it elsewhere. Off by default;
+    /// not hashed, changes nothing.
+    #[doc(hidden)]
+    pub tape: Option<Vec<Vec<crate::command::Command>>>,
     /// The order island tasks are started in. A test setting: changes no bit, not hashed.
     #[doc(hidden)]
     pub task_order: crate::task::TaskOrder,
@@ -300,6 +306,7 @@ impl Default for World {
             step_count: 0,
             max_speed: DEFAULT_MAX_SPEED,
             threads: 1,
+            tape: None,
             task_order: crate::task::TaskOrder::Longest,
             pool: crate::task::Pool::new(),
             clamped_nodes: 0,

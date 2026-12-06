@@ -104,7 +104,7 @@ Order revised after the external review (brief, "Review changes"): the requireme
     - R7: the rover is back within 5 m of its start, with ruts continuous across seams.
     - The hop never sleeps in flight and lands with no break, its stroke inside its limit.
     - One hash on two runs.
-- [ ] **20.7 Determinism, sizes and cost** (weight 4, **Sonnet**; **Opus** if a hash differs).
+- [x] **20.7 Determinism, sizes and cost** (weight 4, **Sonnet**; **Opus** if a hash differs).
   - *Observable:*
     - R9: every new scene gives one hash on 1, 2 and 8 threads, natively and in WebAssembly, for radii 100 m, 10 km and 1,000 km.
     - R10: planet mode adds under 5% to B3, and a parked fleet of 16 costs less than the same fleet in rigid sleep, median of 5 through the test queue.

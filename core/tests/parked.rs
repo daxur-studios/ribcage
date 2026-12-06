@@ -24,6 +24,8 @@
 mod parts;
 #[path = "support/planet_hills.rs"]
 mod planet_hills;
+#[path = "support/tape.rs"]
+mod tape;
 
 use std::collections::VecDeque;
 use std::sync::OnceLock;
@@ -336,6 +338,7 @@ fn build(ground: Vec<Command>, crafts: &[(&Craft, Option<(Vec3, Vec3)>)]) -> Sce
     }
     cmds.push(cmd(CMD_SET_SLEEPING, 2, 0, &[]));
     let mut w = World::new();
+    tape::on(&mut w);
     let res = apply(&mut w, &cmds);
     // Every placed craft moved: at least one move of its range accepted.
     let moved = cmds.iter().zip(&res).filter(|(c, r)| c.kind == CMD_MOVE_VESSEL && **r == 1).count();
@@ -454,11 +457,11 @@ fn flat_reference() -> &'static Vec<Settle> {
 
 /// R5 on a planet of radius `r`.
 fn r5(r: Real) {
-    r5_on(r, planet_ground(r), places(r));
+    r5_on(r, planet_ground(r), places(r), &format!("parked-sphere-{r}"));
 }
 
 /// R5 on a planet of radius `r` with ground `ground`, the six craft at `pl`.
-fn r5_on(r: Real, ground: Vec<Command>, pl: [Option<(Vec3, Vec3)>; 6]) {
+fn r5_on(r: Real, ground: Vec<Command>, pl: [Option<(Vec3, Vec3)>; 6], tape_name: &str) {
     let flat = flat_reference();
     let all = crafts();
     let list: Vec<_> = all.iter().zip(pl).collect();
@@ -520,6 +523,7 @@ fn r5_on(r: Real, ground: Vec<Command>, pl: [Option<(Vec3, Vec3)>; 6]) {
         assert_eq!(woke.iter().sum::<usize>(), woke[c], "R={r}: the knock on {name} woke another craft");
         assert!(again.is_some(), "R={r}: {name} did not park again within 20 s");
     }
+    tape::save(&mut scene.w, tape_name);
 }
 
 #[test]
@@ -640,13 +644,13 @@ fn zero_grid_ground(r: Real) -> Vec<Command> {
 /// with a grid vertex under each one's middle.
 #[test]
 fn r5_six_craft_park_on_hilly_ground_at_cell_corners() {
-    r5_on(250.0, hilly_ground(250.0), places(250.0));
+    r5_on(250.0, hilly_ground(250.0), places(250.0), "parked-hills-corners-250");
 }
 
 /// R5 on the hills of the 250 m planet, each craft's middle over a cell centre.
 #[test]
 fn r5_six_craft_park_on_hilly_ground_at_cell_centres() {
-    r5_on(250.0, hilly_ground(250.0), cell_centre_places(250.0));
+    r5_on(250.0, hilly_ground(250.0), cell_centre_places(250.0), "parked-hills-centres-250");
 }
 
 /// R6's sag check on ground with height (phase 20.4): the legs hopper over a cell centre of a
@@ -661,6 +665,7 @@ fn r6_grid(r: Real) {
     let ss = settle(&mut sphere)[0].expect("the hopper parks on the sphere");
     let mut grid = build(zero_grid_ground(r), &[(legs, place)]);
     let gs = settle(&mut grid)[0].expect("the hopper parks on the grid");
+    tape::save(&mut grid.w, &format!("grid-hopper-{r}"));
     let off = (gs.steps as Real - ss.steps as Real).abs() / ss.steps as Real;
     let centre = Vec3::new(0.0, -r, 0.0);
     let (mut worst, mut sag): (Real, Real) = (0.0, 0.0);

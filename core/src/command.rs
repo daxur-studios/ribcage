@@ -354,6 +354,9 @@ pub fn apply_commands(world: &mut World, cmds: &[Command], results: &mut Vec<u32
         } else {
             // A parked island wakes for most commands (phase 20.3). No-op until parking was on.
             world.park_after_command(c);
+            if let Some(tape) = world.tape.as_mut() {
+                tape.last_mut().expect("a tape has a list").push(*c);
+            }
         }
         results.push(r);
     }
