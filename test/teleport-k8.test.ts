@@ -23,7 +23,10 @@ import { CommandBatch, MOVE_KEEP, MOVE_ROTATE, MOVE_ZERO } from "../src/commands
 import { EVENT_BREAK, EVENT_CONTACT_BEGAN, EVENT_JOINT_BROKEN, EVENT_YIELD } from "../src/core.ts";
 import { decodeRecording } from "../src/recording.ts";
 import { instantTolerance, type Move, type MoveState, STEP_DT } from "../src/teleport-check.ts";
+import { Checkpoints, heartbeat } from "./progress.ts";
 import { checkRecording, dockScene, FAR, fixture, fixtureText, fromRecording, liveNodes, NEAR, NEAR_TURNED, run, type RunResult, type Scene, STILL } from "./teleport-lib.ts";
+
+const cp = new Checkpoints(11, "cases");
 
 const free = (r: RunResult): RunResult => {
   r.t.world.free();
@@ -74,6 +77,7 @@ function hang(s: MoveState): number {
   return y / BOOSTER.nodes - s.pos[1]!;
 }
 
+heartbeat();
 const catchHome = free(run(catchScene(), [], [CATCH_MOVE, CATCH_END]));
 
 test("K8 group: the catch tower's booster is its own vessel, caught", () => {
@@ -81,10 +85,12 @@ test("K8 group: the catch tower's booster is its own vessel, caught", () => {
   assert.equal(s.pos.length / 3, BOOSTER.node0 + BOOSTER.nodes, "the booster is the last 46 nodes");
   assert.notEqual(s.nodeVessel[0], s.nodeVessel[BOOSTER.node0], "tower and booster are two vessels");
   assert.ok(Math.abs(hang(catchHome.states.get(CATCH_END)!) - hang(s)) < 0.05, "at home the booster stays caught for 60 s");
+  cp.next("catch tower");
 });
 
 for (const [name, m, file] of [["nearby, turned", NEAR_TURNED, "teleport-k8-catch-group.rcrd"], ["far", FAR, "teleport-k8-catch-far.rcrd"]] as const) {
   test(`K8 group ${name}: tower and booster moved in one step, the booster stays caught for 60 s`, () => {
+    heartbeat();
     const r = run(catchScene(), [{ at: CATCH_MOVE, m, mode: MOVE_ROTATE }], [CATCH_MOVE, CATCH_END]);
     try {
       assert.equal(r.instants[0]!.vessels, 2, "two vessels moved");
@@ -96,10 +102,12 @@ for (const [name, m, file] of [["nearby, turned", NEAR_TURNED, "teleport-k8-catc
     } finally {
       r.t.world.free();
     }
+    cp.next(`group ${name}`);
   });
 }
 
 test("K8 group: the tower moved alone drops the booster", () => {
+  heartbeat();
   const r = run(catchScene(), [{ at: CATCH_MOVE, m: NEAR, mode: MOVE_ROTATE, only: [0] }], [CATCH_MOVE, CATCH_MOVE + 1, CATCH_END]);
   try {
     const i = r.instants[0]!;
@@ -113,6 +121,7 @@ test("K8 group: the tower moved alone drops the booster", () => {
   } finally {
     r.t.world.free();
   }
+  cp.next("tower alone");
 });
 
 // ---- split ---------------------------------------------------------------------------------------
@@ -120,6 +129,7 @@ test("K8 group: the tower moved alone drops the booster", () => {
 const TANK_B = 16;
 
 test("K8 split: a docked pair moves as one vessel; cut in the move's batch, one tank moves alone", () => {
+  heartbeat();
   const at = 120;
   const whole = free(run(dockScene(), [{ at, m: NEAR, mode: MOVE_ROTATE, only: [TANK_B] }], [at]));
   const w = whole.instants[0]!;
@@ -144,6 +154,7 @@ test("K8 split: a docked pair moves as one vessel; cut in the move's batch, one 
   } finally {
     r.t.world.free();
   }
+  cp.next("docked pair");
 });
 
 const LANDING_AT = 600;
@@ -154,9 +165,11 @@ function landingPiece(): number {
   assert.equal(vessels.size, 3, "the crashed lander is three pieces");
   return s.nodeVessel.findIndex((v) => v !== 0xffffffff && v !== s.nodeVessel[0]);
 }
+heartbeat();
 const PIECE = landingPiece();
 
 test("K8 split: one piece of the crashed lander moves, the others stay to the bit", () => {
+  heartbeat();
   const r = run(fromRecording("hard-landing-rigid.rcrd"), [{ at: LANDING_AT, m: NEAR, mode: MOVE_ZERO, only: [PIECE] }], [LANDING_AT, LANDING_AT + 60]);
   try {
     const i = r.instants[0]!;
@@ -167,6 +180,7 @@ test("K8 split: one piece of the crashed lander moves, the others stay to the bi
   } finally {
     r.t.world.free();
   }
+  cp.next("lander piece");
 });
 
 // ---- sleep ---------------------------------------------------------------------------------------
@@ -175,10 +189,12 @@ const asleep = (s: MoveState): number[] => [...s.asleep].flatMap((a, i) => (a ? 
 
 for (const [scene, at, label] of [[() => fromRecording("mech-legs.rcrd"), 200, "leg hopper"], [() => fromRecording("hard-landing-rigid.rcrd"), LANDING_AT, "crashed lander"]] as const) {
   test(`K8 sleep: the ${label} moved asleep stays asleep (zero) or sleeps as at home (keep)`, () => {
+    heartbeat();
     const home = free(run(scene(), [], [at, at + 1, at + 30]));
     const before = asleep(home.states.get(at)!);
     assert.ok(before.length > 0, `some of the ${label} is asleep at ${at}`);
     for (const mode of [MOVE_ZERO, MOVE_KEEP]) {
+      heartbeat();
       const r = run(scene(), [{ at, m: NEAR, mode }], [at, at + 1, at + 30]);
       try {
         const i = r.instants[0]!;
@@ -197,6 +213,7 @@ for (const [scene, at, label] of [[() => fromRecording("mech-legs.rcrd"), 200, "
         r.t.world.free();
       }
     }
+    cp.next(`sleep ${label}`);
   });
 }
 
@@ -241,6 +258,7 @@ const RECOVERY = 2;
 const RESOLVE_STEPS = 15;
 
 test("K8 overlap: a tank moved 0.9 m into the one below separates at the recovery cap, no explosion", () => {
+  heartbeat();
   const f = fastest();
   const later = fastest();
   const m: Move = { ...STILL, shift: [0, -0.9, 0] };
@@ -262,6 +280,7 @@ test("K8 overlap: a tank moved 0.9 m into the one below separates at the recover
   } finally {
     r.t.world.free();
   }
+  cp.next("overlap craft");
 });
 
 /**
@@ -280,11 +299,13 @@ const HOME_TOLERANCE = 0.01;
 
 test("K8 overlap: the stack moved 0.3 m into the rock comes out at the recovery cap, no explosion", () => {
   for (const depth of [0.02, 0.05, 0.3]) {
+    heartbeat();
     const g = fastest();
     const a = run(stackScene(), [{ at: OVERLAP_AT, m: { ...STILL, shift: [0, -depth, 0] }, mode: MOVE_ZERO, only: [0] }], [OVERLAP_AT + 120], { probe: (s, t) => s > OVERLAP_AT && g.probe(s, t) });
     console.log(`overlap ground, tank a alone ${depth} m in: fastest node ${g.worst.v.toFixed(3)} m/s at step ${g.worst.step}; ${damage(a, OVERLAP_AT)} yields or breaks`);
     a.t.world.free();
   }
+  heartbeat();
   const home = free(run(stackScene(), [], [OVERLAP_AT + 300]));
   const f = fastest();
   const fa = fastest(TANK_A);
@@ -311,6 +332,7 @@ test("K8 overlap: the stack moved 0.3 m into the rock comes out at the recovery 
   } finally {
     r.t.world.free();
   }
+  cp.next("overlap ground");
 });
 
 // ---- contact after a move ------------------------------------------------------------------------
@@ -345,4 +367,5 @@ test("K8 contact: a tank moved over the stack begins contact, pairs and islands 
   } finally {
     r.t.world.free();
   }
+  cp.next("contact");
 });

@@ -19,6 +19,7 @@ import {
   capture, checkMove, controlTolerance, instantTolerance, movedState, rebuildAt, Tracked,
   type CheckResult, type Move, type MoveState, type Tolerance,
 } from "../src/teleport-check.ts";
+import { Checkpoints, heartbeat } from "./progress.ts";
 import { addSea, atSurface, keelBeam } from "../src/water-scenes.ts";
 import { World } from "../src/world.ts";
 
@@ -70,6 +71,7 @@ function run(
   const out = new Map<number, MoveState>();
   const last = Math.max(...checkpoints);
   for (let step = 0; ; step++) {
+    heartbeat();
     if (checkpoints.includes(step)) out.set(step, capture(t));
     if (step === last) break;
     const b = new CommandBatch();
@@ -99,6 +101,7 @@ const CASES: { scene: string; moves: [string, Move, number?][]; checkpoints: num
 ];
 
 const MEASURE = process.env.TELEPORT_MEASURE === "1";
+const cp = new Checkpoints(CASES.reduce((n, c) => n + c.moves.length, 0) + 3, "checks");
 
 for (const c of CASES) {
   for (const [name, m, until] of c.moves) {
@@ -133,6 +136,7 @@ for (const c of CASES) {
         }
         assert.deepEqual(r.failures, [], `${c.scene} ${name} at step ${k}`);
       }
+      cp.next(`${c.scene} ${name}`);
     });
   }
 }
@@ -147,6 +151,7 @@ test("15.3: the scenes carry what the checker is for", () => {
   assert.ok(legs.events.some((e) => e.split(":")[1] === "5"), "the hopper sleeps");
   const raft = run(SCENES.raft!(), null, [0, 600]).get(600)!;
   assert.ok(raft.flooded.some((f) => f > 0), "the raft floods");
+  cp.next("scenes carry");
 });
 
 test("15.3 negative control: nodes moved, a body's centre left behind, fails", () => {
@@ -160,6 +165,7 @@ test("15.3 negative control: nodes moved, a body's centre left behind, fails", (
   const r = checkMove(a, bad, m, instantTolerance(a, m));
   assert.ok(r.failures.some((f) => f.startsWith("body centre")), r.failures.join("; "));
   assert.ok(r.failures.some((f) => f.startsWith("riding node offset")), r.failures.join("; "));
+  cp.next("negative: centre");
 });
 
 test("15.3 negative control: a rebuild that leaves one node at home fails", () => {
@@ -172,4 +178,5 @@ test("15.3 negative control: a rebuild that leaves one node at home fails", () =
     assert.ok(r.failures.some((f) => f.startsWith("node position")), r.failures.join("; "));
     if (k === 60) assert.ok(r.failures.some((f) => f.startsWith("strain energy") || f.startsWith("beam flags")), r.failures.join("; "));
   }
+  cp.next("negative: node left");
 });

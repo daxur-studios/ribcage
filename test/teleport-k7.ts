@@ -19,6 +19,7 @@ import assert from "node:assert/strict";
 import { MOVE_KEEP, MOVE_ROTATE, MOVE_ZERO } from "../src/commands.ts";
 import { EVENT_BREAK, EVENT_JOINT_BROKEN, EVENT_YIELD } from "../src/core.ts";
 import { type CheckResult, checkMove, controlTolerance, instantTolerance, type Move, type MoveState, movedState, ulp } from "../src/teleport-check.ts";
+import { heartbeat } from "./progress.ts";
 import { checkRecording, FAR, MEASURE, NEAR, NEAR_TURNED, type Part, run, type RunResult, STILL, turnable } from "./teleport-lib.ts";
 
 export type Place = "near" | "far";
@@ -78,7 +79,10 @@ export function k7(part: Part, place: Place): string[] {
   const m = place === "far" ? FAR : turned ? NEAR_TURNED : NEAR;
   const { moveAt: at, checkpoints: cps } = part;
   const label = `${part.key} ${place}`;
-  const one = (mv: Move, mode: number, opts = {}): RunResult => close(run(part.scene(), [{ at, m: mv, mode }], cps, opts));
+  const one = (mv: Move, mode: number, opts = {}): RunResult => {
+    heartbeat();
+    return close(run(part.scene(), [{ at, m: mv, mode }], cps, opts));
+  };
 
   // ---- rotate -------------------------------------------------------------------------------------
   const home = close(run(part.scene(), [], cps));
@@ -91,10 +95,16 @@ export function k7(part: Part, place: Place): string[] {
   // Controls: nudges of the rounding bound at home; at the destination, the moved run nudged (near)
   // or the scene built there from step 0 with one-ulp nudges at that distance, seed against seed (far).
   const destUlp = ulp(reach(movedState(i0.before, m)));
-  const homeCtrl = [0, 1].map((seed) => close(run(part.scene(), [], cps, { jitter: floor.pos, seed })));
+  const homeCtrl = [0, 1].map((seed) => {
+    heartbeat();
+    return close(run(part.scene(), [], cps, { jitter: floor.pos, seed }));
+  });
   const thereCtrl = place === "near"
     ? [0, 1].map((seed) => one(m, MOVE_ROTATE, { jitter: floor.pos, seed }))
-    : [0, 1, 2].map((seed) => close(run(part.scene(), [], cps, { buildAt: FAR, jitter: destUlp, seed })));
+    : [0, 1, 2].map((seed) => {
+        heartbeat();
+        return close(run(part.scene(), [], cps, { buildAt: FAR, jitter: destUlp, seed }));
+      });
   const spread: string[] = [];
   const rotWorst = judge(`${label} rotate`, cps, m, floor, home, moved, homeCtrl, thereCtrl, place === "far", spread);
 

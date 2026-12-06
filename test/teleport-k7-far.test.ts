@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { k7 } from "./teleport-k7.ts";
 import { PARTS } from "./teleport-lib.ts";
+import { Checkpoints } from "./progress.ts";
 
 /**
  * Found by 15.8: far away these parts drift from their run at home by more than ten times the
@@ -20,10 +21,13 @@ const BEYOND_SPREAD: Record<string, string> = {
   legs: "far rotate: body velocity 1.5x its tolerance (15.8 result)",
 };
 
+const cp = new Checkpoints(PARTS.length, "parts");
+
 for (const part of PARTS) {
   let spread: string[] | undefined;
   test(`K7 far: ${part.name}, rotate, zero, keep, there and back`, () => {
     spread = k7(part, "far");
+    cp.next(part.key);
   });
   test(`K7 far: ${part.name} stays within ten times the destination's control spread`, { todo: BEYOND_SPREAD[part.key] }, () => {
     assert.ok(spread, "the matrix ran");
