@@ -1,10 +1,10 @@
 # ribcage roadmap
 
-**Where we are (2026-12-06, Plan 020 phase 20.6).** Overall **50%**, scored by ticked checks only, after the roadmap was re-based on what you can see working and two milestones were added ([Plan 019](docs/plans/019_roadmap_gaps_and_model_allocation.md)).
+**Where we are (2026-12-06, Plan 020 phase 20.6).** Overall **48%**, scored by ticked checks only, after the roadmap was re-based on what you can see working and two milestones were added ([Plan 019](docs/plans/019_roadmap_gaps_and_model_allocation.md)); it fell from 50% on 2026-12-06 when milestone 22, the debug view, was added.
 - Works and has been shown: parts and assembly, aerodynamics, ground and water, craft-against-craft collision, the visual layer, mechanisms, scale and teleport, and self-collision on the page.
 - Not yet shown: gravity toward a planet centre (gravity is still one flat direction); a plane taking off on its gear, flying and landing; no fuel, staging, explosions, gimbal, RCS, parachutes or game events exist.
 - **Now: milestone 20, round planets**, the first requirement of the library: a craft resting on a round planet goes to sleep. The [design brief](docs/research/round-planets-design-brief.md) phases 20.1 (gravity toward a centre, `CMD_SET_PLANET`, ABI 36), 20.2 (no more "down is −y": water, hulls, air and sleep read the local up), 20.3 (parked craft on an exact sphere, ABI 37: R5 and R6 pass in the core at 100 m, 250 m and 1,000 km), 20.4 (ground with height, ABI 38: face grids, seams with no step, a fine patch, hills with landing zones, a TypeScript twin) 20.5 (a round still sea and air by altitude: a raft floats at its flat draft and parks afloat) and 20.6 (a rover drives once round the 250 m planet with ruts across all four seams, and a hopper hops to the far side and lands, with air and without) are done; next is phase 20.7, determinism, sizes and cost ([Plan 020](docs/plans/020_round_planets.md)). Milestones 15 to 19 are also planned ahead (Plans 021 to 025). Milestone 14 ([Plan 017](docs/plans/017_gear_and_full_flight.md)) is paused at its first phase and resumes after 20.
-- Next: 14 landing gear and a full flight, 15 fuel and staging, 16 explosions, 17 control parts, 21 parts from CAD, 18 game hooks, 19 engine leftovers.
+- Next: 22 debug view ([Plan 026](docs/plans/026_debug_view.md), straight after 20 so later pages can show what the physics sees), then 14 landing gear and a full flight, 15 fuel and staging, 16 explosions, 17 control parts, 21 parts from CAD, 18 game hooks, 19 engine leftovers.
 - Rule: every milestone ends in a page scene and a narrated video; passing tests alone never finish one. History: [ER 013 to 017](docs/engineering-records/index.md).
 
 This page is the single answer to "what are we building, and how far along is it?". The design is the [spec](docs/research/node-beam-engine-design-spec.md). The detailed work for the current milestone lives in its plan.
@@ -19,7 +19,7 @@ A real-time node-beam physics engine for a KSP-like building game. Rockets, plan
 
 ## Progress
 
-Each milestone has a weight (its share of the whole) and a short list of checks. A check is something that can be seen or tested, never "code written". Milestone progress is ticked checks divided by total checks, never phase counts. Overall progress is the weighted sum divided by the total weight (114 since Plan 019 added milestones 20 and 21). A milestone's last check is always "seen on its page, with a narrated video kept local".
+Each milestone has a weight (its share of the whole) and a short list of checks. A check is something that can be seen or tested, never "code written". Milestone progress is ticked checks divided by total checks, never phase counts. Overall progress is the weighted sum divided by the total weight (118 since Plan 019 added milestones 20 and 21 and Plan 026 added milestone 22). A milestone's last check is always "seen on its page, with a narrated video kept local".
 
 | # | Milestone | Weight | Done | Status |
 | --- | --- | --- | --- | --- |
@@ -45,7 +45,8 @@ Each milestone has a weight (its share of the whole) and a short list of checks.
 | 19 | Engine leftovers | 6 | 0% | open checks of Plans 013, 015, 016; rails; saving wrecks |
 | 20 | Round planets | 8 | 0% | **now**; 20.1 to 20.6 done: gravity toward a centre, the local up everywhere, craft park on an exact sphere and on hilly ground, a round sea a raft parks on, a rover lap with ruts and a far-side hop (core tests; page and video in 20.8) |
 | 21 | Parts from CAD | 6 | 0% | [Plan 018](docs/plans/018_part_authoring_and_cad.md) drafted |
-| | **Overall** | **114** | **50%** | (55 + 4 x 0.5) / 114 = 50 |
+| 22 | Debug view | 4 | 0% | [Plan 026](docs/plans/026_debug_view.md) drafted; next after 20 |
+| | **Overall** | **118** | **48%** | (55 + 4 x 0.5) / 118 = 48 |
 
 ## Who plans and builds what
 
@@ -74,10 +75,11 @@ A first guess, corrected as each milestone starts. "Plan" means writing that mil
 | 19 | Engine leftovers | Opus ([Plan 025](docs/plans/025_engine_leftovers.md); rails and save a pre-plan) | Opus for B3, the drawn error, the wrong-side guard, rails and world save; Sonnet for benchmarks, the energy monitor, pages and video; Haiku for re-records, ticks and indexes | Numerics and determinism, costly to redo; measurements follow known patterns |
 | 20 | Round planets | [Brief](docs/research/round-planets-design-brief.md) and [Plan 020](docs/plans/020_round_planets.md) done (Opus) | Opus for the frame, gravity toward a centre, sleep on a sphere and round-ground contact; Sonnet for removing the "down is −y" assumptions, the planet ground generator, round water and air, the Tiny planet page and video; Haiku for re-records, ticks and indexes | Touches the solver, contact, sleep, water and air at once, like milestones 5 and 8; every flat scene must keep its hash |
 | 21 | Parts from CAD | Opus ([Plan 018](docs/plans/018_part_authoring_and_cad.md)) | Sonnet for the part contract, the tower reconciliation and consumer notes; Opus for tyre contact and compliance and the custom part's validator; Sonnet for wheel presets, scenes and video; Haiku for re-records, ticks and indexes | The contract and pages follow known patterns; tyre contact and validating a part given as data are new rules in the core |
+| 22 | Debug view | Opus ([Plan 026](docs/plans/026_debug_view.md)) | Opus for the core writer and record layout; Sonnet for the Three.js adapter, cost, page and video; Haiku for re-records and ticks | The layout is ABI and must stay stable for games; the adapter and page follow known patterns |
 
 Every milestone and every worthwhile slice also gets a demo: see the [demo and media plan](docs/research/demo-and-media-plan.md).
 
-Planning has two stages. The costly-to-redo milestones (5 and 8) have an early design brief, and milestone 1 follows the [core layout rules](docs/research/core-data-layout.md) those briefs produced. Every milestone from 14 to 21 now has a phase plan, drafted ahead; each is re-read against the code in its first phase. No Fable planning remains nominated; a new nomination needs the owner's approval.
+Planning has two stages. The costly-to-redo milestones (5 and 8) have an early design brief, and milestone 1 follows the [core layout rules](docs/research/core-data-layout.md) those briefs produced. Every milestone from 14 to 22 now has a phase plan, drafted ahead; each is re-read against the code in its first phase. No Fable planning remains nominated; a new nomination needs the owner's approval.
 
 ## Milestone checks
 
@@ -273,6 +275,12 @@ The first requirement of the library: a craft resting on a round planet goes to 
 - [ ] The catch tower is driven from one parameter set shared with its CAD program, and the conformance test passes at the limits and the defaults. Seen on the craft page, "Catch tower". Narrated video kept local.
 - [ ] A part handed over as data (a grid fin with its skeleton) loads, is refused when it breaks the budget or ring rules, and flies. Seen on the craft page, "Custom part". Narrated video kept local.
 - [ ] The consumer notes give the contract, the conformance recipe and the checklist for adding a part family, and share the aero maths (lifting line, Mach curves, per-planet air) rather than a model.
+
+### 22. Debug view ([Plan 026](docs/plans/026_debug_view.md))
+
+- [ ] One call per frame fills a reused buffer of what the physics sees, chosen per category (colliders, contacts, joints and limits, sleep tier, islands, forces, gravity and up, ground patch, effects), and every mask leaves the hash unchanged on 1, 2 and 8 threads and in WebAssembly.
+- [ ] A documented Three.js adapter draws it with no allocation per frame, exported from the package; off costs nothing measurable, and every category on adds under 1 ms natively and 2 ms in the browser for B3's 16 craft (median of 5 through the test queue).
+- [ ] Seen on its own page, "Debug view", with a checkbox per category over the landing, collision, rover, raft and planet scenes, ending on Node's hash. Narrated video kept local.
 
 ## Known flaky or failing tests
 
