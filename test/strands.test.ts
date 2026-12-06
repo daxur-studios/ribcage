@@ -18,6 +18,7 @@ import { STRUCT_DAMP_DEFAULT } from '../src/parts/part.ts';
 import { preparePlaneFlight } from '../src/plane-flight.ts';
 import { LoadPilot, pullSchedule, trimAt } from '../src/plane-load.ts';
 import { World } from '../src/world.ts';
+import { Checkpoints, heartbeat } from './progress.ts';
 import { loadCore } from './stability-support.ts';
 import { findHangs, type Hang } from './strand-support.ts';
 
@@ -59,6 +60,7 @@ function pull(rate: number): Row {
       pilot.commands(b, world, s);
       world.apply(b);
       world.step();
+      if (s % 60 === 0) heartbeat(s / 60);
     }
     return { scene: 'plane hard pull 180 m/s', rate, broken: brokenCount(world), hangs: hangsOf(world, craft.nodes.map((n) => n.mass)), note: `${world.vessels().ids} vessels` };
   } finally {
@@ -76,6 +78,7 @@ function hopperDrop(spot: Spot, rate: number): Row {
     world.apply(flight.setup);
     for (let s = 0; s < 1200; s++) {
       world.step();
+      if (s % 60 === 0) heartbeat(s / 60);
       for (const e of world.events()) if (e.kind === EVENT_BREAK) broken.add(e.index);
     }
     const lost = lostLegs(craft, broken).map((l) => (l ? 1 : 0)).join('');
@@ -88,6 +91,7 @@ function hopperDrop(spot: Spot, rate: number): Row {
 function collision(scene: Scene): Row {
   let row: Row | null = null;
   runScene(core, scene, (world, s) => {
+    if (s % 60 === 0) heartbeat(s / 60);
     if (s === scene.steps - 1) row = { scene: scene.name, rate: STRUCT_DAMP_DEFAULT, broken: brokenCount(world), hangs: hangsOf(world, scene.mass), note: `${world.vessels().ids} vessels` };
   });
   if (row === null) throw new Error(`${scene.name}: no last step seen`);
@@ -95,6 +99,7 @@ function collision(scene: Scene): Row {
 }
 
 const rows: Row[] = [];
+const cp = new Checkpoints(7, 'stages');
 const fmt = (r: Row): string => {
   const one = r.hangs.filter((h) => h.cut.length === 1).length;
   const two = r.hangs.length - one;
@@ -105,16 +110,24 @@ const fmt = (r: Row): string => {
 };
 
 test('strand holds: the plane hard pull at α 0 and the default', () => {
-  for (const rate of [0, STRUCT_DAMP_DEFAULT]) rows.push(pull(rate));
+  for (const rate of [0, STRUCT_DAMP_DEFAULT]) {
+    rows.push(pull(rate));
+    cp.next(`plane pull, rate ${rate}`);
+  }
 });
 
 test('strand holds: the hopper 7 m/s drops, five rough spots and 30 unchosen, at α 0 and the default', () => {
-  for (const rate of [0, STRUCT_DAMP_DEFAULT]) for (const spot of [...ROUGH_SPOTS, ...scatterSpots(30)]) rows.push(hopperDrop(spot, rate));
+  for (const rate of [0, STRUCT_DAMP_DEFAULT]) {
+    for (const spot of [...ROUGH_SPOTS, ...scatterSpots(30)]) rows.push(hopperDrop(spot, rate));
+    cp.next(`hopper drops, rate ${rate}`);
+  }
 });
 
 test('strand holds: the hopper on the rover and the plane into the rocket', () => {
   rows.push(collision(hopperOnRover(HOPPER)));
+  cp.next('hopper on the rover');
   rows.push(collision(planeIntoRocket(PLANE, fixture('tall-rocket.craft.json'))));
+  cp.next('plane into the rocket');
 });
 
 test('strand holds: the table', () => {
@@ -135,4 +148,5 @@ test('strand holds: the table', () => {
     fam.set(key, f);
   }
   for (const [k, f] of fam) console.log(`${k}: ${f.runs} runs, ${f.broke} broke something, ${f.withHang} left a strand hold, ${f.hangs} holds in all`);
+  cp.next('table');
 });
