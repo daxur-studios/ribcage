@@ -381,7 +381,7 @@ impl World {
         if n == 0 {
             return None;
         }
-        let (mut wsum, mut py, mut vel) = (0.0 as Real, 0.0 as Real, Vec3::ZERO);
+        let (mut wsum, mut py, mut pos, mut vel) = (0.0 as Real, 0.0 as Real, Vec3::ZERO, Vec3::ZERO);
         for k in s..s + n {
             let (i, w) = (el.node[k], el.weight[k]);
             if !self.aero_node_live(i, el.node_gen[k]) {
@@ -389,12 +389,17 @@ impl World {
             }
             wsum += w;
             py += w * self.pos[i as usize].y;
+            if self.planet.is_some() {
+                pos = pos + self.pos[i as usize] * w;
+            }
             vel = vel + self.vel[i as usize] * w;
         }
         if !(wsum > 0.0) {
             return None;
         }
-        let rho = self.air.density(py / wsum);
+        // Phase 20.2 (D7): with a planet, density reads the altitude of the weighted position.
+        let height = if self.planet.is_some() { crate::planet::altitude(&self.planet, pos / wsum) } else { py / wsum };
+        let rho = self.air.density(height);
         let u = self.air.wind - vel * (1.0 / wsum);
         let q = 0.5 * rho * u.length_squared();
         if q.is_finite() { Some((el.node[s], q)) } else { None }
@@ -477,7 +482,9 @@ pub struct ElementState {
     /// Weighted mean position and velocity.
     pub pos: Vec3,
     pub vel: Vec3,
-    /// Weighted mean height (`pos.y`, kept apart so the air pass reads exactly what it always did).
+    /// The height the air density reads: with no planet the weighted mean `y` (summed apart from
+    /// `pos`, so the air pass reads exactly what it always did); with a planet the altitude of
+    /// `pos` above the ground radius (phase 20.2, brief D7).
     pub py: Real,
 }
 
@@ -529,7 +536,9 @@ impl World {
             return None;
         }
         let inv = 1.0 / wsum;
-        Some(ElementState { wsum, pos: pos * inv, vel: vel * inv, py: py / wsum })
+        let pos = pos * inv;
+        let py = if self.planet.is_some() { crate::planet::altitude(&self.planet, pos) } else { py / wsum };
+        Some(ElementState { wsum, pos, vel: vel * inv, py })
     }
 
     /// The wetted fraction of element `e` (plan 007, phase 7.6): `Σ w_i clamp(d_i / 2r_i + ½, 0, 1)
@@ -545,7 +554,7 @@ impl World {
         for k in s..s + n {
             let (i, w) = (el.node[k] as usize, el.weight[k]);
             let p = self.pos[i];
-            let d = self.water.height(p.x, p.z, self.step_count) - p.y;
+            let d = self.water.height(p.x, p.z, self.step_count) - crate::planet::altitude(&self.planet, p);
             let r = self.radius[i];
             let f = if r > 0.0 {
                 let t = d / (2.0 * r) + 0.5;
@@ -691,7 +700,7 @@ pub fn apply_water_drag(world: &mut World) {
             continue;
         }
         let Some(st) = world.element_state(e) else { continue };
-        let depth = world.water.height(st.pos.x, st.pos.z, step) - st.pos.y;
+        let depth = world.water.height(st.pos.x, st.pos.z, step) - crate::planet::altitude(&world.planet, st.pos);
         let orbital = world.water.sample(st.pos.x, st.pos.z, depth, step).velocity;
         let u = orbital - st.vel;
         let Some((f, _)) = world.element_force(e, u, rho, WATER_SOUND_SPEED, false) else { continue };

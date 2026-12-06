@@ -51,7 +51,7 @@ Order revised after the external review (brief, "Review changes"): the requireme
     - The `wire.rs` reply test covers the planet, and R2 gives one hash on 1, 2 and 8 threads and in WebAssembly.
     - A craft placed at the south pole stands upright.
     - One engineering-record line with the measured numbers.
-- [ ] **20.2 No more "down is −y"** (weight 10, **Sonnet**, Opus reviews the diff).
+- [x] **20.2 No more "down is −y"** (weight 10, **Sonnet**, Opus reviews the diff).
   - **Change:** two helpers, `up_at(planet, p)` and `altitude(planet, p)`. With no planet they return `+y` and `p.y` with today's exact arithmetic. They replace:
     - `−gravity_at(ZERO).y` in `water.rs` and `hull.rs`, which becomes `|g(p)|` along `up_at`, taken once per compartment at its centroid (D6);
     - the `y` in aero density, `aero.rs` (D7), and wind in the local tangent frame;

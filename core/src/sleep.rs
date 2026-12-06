@@ -37,7 +37,9 @@
 //! through its estimate reading. A vessel *in flight* (no node of it in contact range or pinned,
 //! and the largest dynamic pressure on one of its elements over [`FLIGHT_Q`]) wakes once with
 //! [`WAKE_FLIGHT`] and none of its segments sleeps until it is grounded again; see
-//! `sleep_flight`. The thresholds above are unchanged by it.
+//! `sleep_flight`. The thresholds above are unchanged by it. With a planet set (plan 020, phase
+//! 20.2, brief D4) a vessel not grounded is in flight whatever the dynamic pressure, so an
+//! airless coast cannot fall asleep in mid-air; with none the old rule stands, bit for bit.
 //!
 //! **Afloat (plan 007, phase 7.7).** A vessel with a hull node under the local water surface at
 //! the step's start is *afloat*, and afloat counts as grounded: entering water clears the flight
@@ -581,7 +583,7 @@ impl World {
     /// Never-live segments are not asleep, so they stay rigid. An element belongs to the vessel of
     /// its first node. Integer work and `+ - * /` in ascending index order.
     fn sleep_flight(&mut self, wake: &mut [u32]) {
-        if self.aero_el.kind.is_empty() && !self.sleep.flight_ever && !self.water.ever {
+        if self.aero_el.kind.is_empty() && !self.sleep.flight_ever && !self.water.ever && self.planet.is_none() {
             return;
         }
         let segs = self.seg_parent.len();
@@ -632,7 +634,9 @@ impl World {
         }
         for s in 0..segs {
             let v = self.segment_vessel(s as u32) as usize;
-            let fly = v < nv && !grounded[v] && (latched[v] || q[v] > FLIGHT_Q);
+            // Phase 20.2 (D4): with a planet, a vessel not grounded is in flight whatever the
+            // dynamic pressure, so an airless coast cannot fall asleep in mid-air.
+            let fly = v < nv && !grounded[v] && (self.planet.is_some() || latched[v] || q[v] > FLIGHT_Q);
             self.sleep.flying[s] = fly as u32;
             if fly {
                 self.sleep.flight_ever = true;
@@ -662,7 +666,7 @@ impl World {
         (0..self.pos.len() as u32)
             .filter(|&i| {
                 let p = self.pos[i as usize];
-                hull[i as usize] && p.y < self.water.sample(p.x, p.z, 0.0, step).height
+                hull[i as usize] && crate::planet::altitude(&self.planet, p) < self.water.sample(p.x, p.z, 0.0, step).height
             })
             .collect()
     }

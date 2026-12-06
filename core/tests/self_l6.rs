@@ -11,7 +11,8 @@ use beam_core::task::TaskOrder;
 use beam_core::world::World;
 
 const HEADER_BYTES: usize = 40;
-const ABI_35: u32 = 35;
+/// The fixtures carry the current ABI (their header is patched on each bump).
+use beam_core::ffi::ABI_VERSION;
 
 fn u32_at(b: &[u8], o: usize) -> u32 {
     u32::from_le_bytes(b[o..o + 4].try_into().unwrap())
@@ -68,7 +69,7 @@ const CONFIGS: [(u32, TaskOrder); 6] = [
 
 fn replay(name: &str, bytes: &[u8]) {
     let rec = read_recording(bytes);
-    assert_eq!(rec.abi, ABI_35, "{name}");
+    assert_eq!(rec.abi, ABI_VERSION, "{name}");
     let selfs = rec.lists.iter().flatten().filter(|c| c.kind == CMD_SET_SELF_COLLIDE).count();
     assert!(selfs > 0, "{name} turns self-collision on");
     for &(threads, order) in CONFIGS.iter() {

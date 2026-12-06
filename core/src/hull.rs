@@ -46,7 +46,7 @@
 
 use crate::event::{Event, EVENT_COMPARTMENT_BREACHED};
 use crate::real::{Real, Vec3};
-use crate::sim::gravity_at;
+use crate::planet::{altitude, down_gravity};
 use crate::water::ITERATIONS;
 use crate::world::World;
 
@@ -318,7 +318,6 @@ impl World {
         if !self.water.ever || self.hull.opened.iter().all(|&o| o == 0) {
             return;
         }
-        let g = -gravity_at(Vec3::ZERO).y;
         for c in 0..self.hull.volume.len() {
             if self.hull.opened[c] == 0 || self.hull.flooded[c] >= 1.0 {
                 continue;
@@ -327,8 +326,11 @@ impl World {
             if !(area > 0.0) {
                 continue;
             }
+            // Phase 20.2: gravity and height at the opening, along the local up. The water lookup
+            // itself stays flat until phase 20.5 makes the sea round.
+            let g = down_gravity(&self.planet, centre);
             let surface = self.water.sample(centre.x, centre.z, 0.0, step).height;
-            let d = surface - centre.y;
+            let d = surface - altitude(&self.planet, centre);
             if !(d > 0.0) {
                 continue;
             }
@@ -375,7 +377,10 @@ pub fn apply_buoyancy_with(world: &mut World, iterations: u32) {
         return;
     }
     let rho = world.water.density;
-    let g = -gravity_at(Vec3::ZERO).y;
+    // Phase 20.2 (D6): with a planet, each compartment takes one gravity, `|g|` at its centroid,
+    // for the step; with none, the flat `g` every triangle always read.
+    let planet = world.planet;
+    let g_flat = down_gravity(&None, Vec3::ZERO);
     let step = world.step_count;
     let lead = world.buoyancy_lead * crate::STEP_SECONDS;
     let tris = world.hull.a.len();
@@ -387,6 +392,9 @@ pub fn apply_buoyancy_with(world: &mut World, iterations: u32) {
     // Each compartment's summed vector area and summed area: zero and positive for a closed one.
     let mut sum_s = vec![Vec3::ZERO; comps];
     let mut sum_a = vec![0.0 as Real; comps];
+    // With a planet: each compartment's area-weighted centroid sum, and each triangle's centroid.
+    let mut sum_c = vec![Vec3::ZERO; if planet.is_some() { comps } else { 0 }];
+    let mut tri_c = vec![Vec3::ZERO; if planet.is_some() { tris } else { 0 }];
     for t in 0..tris {
         let c = world.hull.compartment[t];
         if c == NO_COMPARTMENT {
@@ -412,11 +420,18 @@ pub fn apply_buoyancy_with(world: &mut World, iterations: u32) {
         let d = [s.normal.dot(plane - p[0]), s.normal.dot(plane - p[1]), s.normal.dot(plane - p[2])];
         corners[t] = p;
         depths[t] = d;
+        if planet.is_some() {
+            tri_c[t] = centroid;
+        }
         if c < comps {
             top[c] = top[c].min(d[0]).min(d[1]).min(d[2]);
             let area = (p[1] - p[0]).cross(p[2] - p[0]) * 0.5;
             sum_s[c] = sum_s[c] + area;
-            sum_a[c] += area.length();
+            let a = area.length();
+            sum_a[c] += a;
+            if planet.is_some() {
+                sum_c[c] = sum_c[c] + centroid * a;
+            }
         }
     }
     // Second pass: the pressure above each closed compartment's shallowest corner is uniform over
@@ -427,6 +442,11 @@ pub fn apply_buoyancy_with(world: &mut World, iterations: u32) {
             top[c] = Real::NEG_INFINITY;
         }
     }
+    let comp_g: Vec<Real> = if planet.is_some() {
+        (0..comps).map(|c| if sum_a[c] > 0.0 { down_gravity(&planet, sum_c[c] / sum_a[c]) } else { g_flat }).collect()
+    } else {
+        Vec::new()
+    };
     for t in 0..tris {
         let c = world.hull.compartment[t];
         if c == NO_COMPARTMENT || !world.hull_tri_live(t) {
@@ -444,6 +464,11 @@ pub fn apply_buoyancy_with(world: &mut World, iterations: u32) {
             continue;
         }
         let nodes = [world.hull.a[t], world.hull.b[t], world.hull.c[t]];
+        let g = match planet {
+            None => g_flat,
+            Some(_) if (c as usize) < comps => comp_g[c as usize],
+            Some(_) => down_gravity(&planet, tri_c[t]),
+        };
         let (out, n) = pieces(corners[t], d, rho, g);
         for piece in &out[..n] {
             for k in 0..3 {

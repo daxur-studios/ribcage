@@ -95,6 +95,53 @@ pub fn gravity_at(planet: &Option<Planet>, pos: Vec3) -> Vec3 {
     }
 }
 
+/// The local up at `pos` (plan 020, phase 20.2): the unit vector from the centre, or `+y` with no
+/// planet. At the centre itself, where there is no direction, `+y`.
+#[inline]
+pub fn up_at(planet: &Option<Planet>, pos: Vec3) -> Vec3 {
+    const UP: Vec3 = Vec3 { x: 0.0, y: 1.0, z: 0.0 };
+    match planet {
+        None => UP,
+        Some(p) => {
+            let d = pos - p.centre;
+            let r = d.dot(d).sqrt();
+            if r > 0.0 { d / r } else { UP }
+        }
+    }
+}
+
+/// Height above the reference surface, metres (D7): `|p − c| − R`, or `p.y` with no planet.
+#[inline]
+pub fn altitude(planet: &Option<Planet>, pos: Vec3) -> Real {
+    match planet {
+        None => pos.y,
+        Some(p) => {
+            let d = pos - p.centre;
+            d.dot(d).sqrt() - p.radius
+        }
+    }
+}
+
+/// The size of gravity along the local down at `pos`, m/s² (D6): `−g(p) · up_at(p)`, which is
+/// `|g(p)|` with a planet, and `9.81` with none, read as `−FLAT_GRAVITY.y` exactly as the flat
+/// buoyancy, flooding and wave paths always have.
+#[inline]
+pub fn down_gravity(planet: &Option<Planet>, pos: Vec3) -> Real {
+    match planet {
+        None => -FLAT_GRAVITY.y,
+        Some(p) => p.gravity(pos).length(),
+    }
+}
+
+/// `pos` moved `h` metres along the local up: `(x, y + h, z)` with no planet, so flat bits stay.
+#[inline]
+pub fn lift(planet: &Option<Planet>, pos: Vec3, h: Real) -> Vec3 {
+    match planet {
+        None => Vec3 { x: pos.x, y: pos.y + h, z: pos.z },
+        Some(_) => pos + up_at(planet, pos) * h,
+    }
+}
+
 /// Whether `CMD_SHIFT_GROUND` with a planet set takes `(dx, dy, dz)`: every part finite, below
 /// [`crate::terrain::MAX_GROUND_SHIFT`] in size and a whole multiple of [`PLANET_SHIFT_STEP`].
 pub fn planet_shift_ok(dx: Real, dy: Real, dz: Real) -> bool {
@@ -183,5 +230,56 @@ mod tests {
         assert!(!planet_shift_ok(0.25, 0.0, 0.0));
         assert!(!planet_shift_ok(0.0, 512.0, 0.0));
         assert!(!planet_shift_ok(Real::NAN, 0.0, 0.0));
+    }
+
+    #[test]
+    fn with_no_planet_the_helpers_are_the_flat_world_bit_for_bit() {
+        let p = Vec3::new(3.25, -7.5, 0.125);
+        assert_eq!(up_at(&None, p), Vec3::new(0.0, 1.0, 0.0));
+        assert_eq!(altitude(&None, p).to_bits(), p.y.to_bits());
+        assert_eq!(down_gravity(&None, p).to_bits(), (-FLAT_GRAVITY.y).to_bits());
+        let l = lift(&None, p, 0.3);
+        assert_eq!((l.x.to_bits(), l.y.to_bits(), l.z.to_bits()), (p.x.to_bits(), (p.y + 0.3).to_bits(), p.z.to_bits()));
+    }
+
+    #[test]
+    fn up_at_points_away_from_the_centre_everywhere() {
+        let c = Vec3::new(0.0, -100.0, 0.0);
+        let pl = Some(Planet::new(c, 100.0, 9.81, 0.0).unwrap());
+        assert_eq!(up_at(&pl, Vec3::ZERO), Vec3::new(0.0, 1.0, 0.0));
+        let south = up_at(&pl, Vec3::new(0.0, -200.0, 0.0));
+        assert!((south.y + 1.0).abs() < 1e-15 && south.x == 0.0 && south.z == 0.0, "{south:?}");
+        let q = Vec3::new(60.0, -100.0 + 80.0, 0.0);
+        let u = up_at(&pl, q);
+        assert!((u.x - 0.6).abs() < 1e-15 && (u.y - 0.8).abs() < 1e-15 && (u.length() - 1.0).abs() < 1e-15, "{u:?}");
+        assert_eq!(up_at(&pl, c), Vec3::new(0.0, 1.0, 0.0), "no direction at the centre");
+    }
+
+    #[test]
+    fn altitude_is_distance_above_the_ground_radius() {
+        let pl = Some(Planet::new(Vec3::new(0.0, -100.0, 0.0), 100.0, 9.81, 0.0).unwrap());
+        assert_eq!(altitude(&pl, Vec3::ZERO), 0.0);
+        assert!((altitude(&pl, Vec3::new(60.0, -20.0, 0.0)) - 0.0).abs() < 1e-12);
+        assert!((altitude(&pl, Vec3::new(0.0, -250.0, 0.0)) - 50.0).abs() < 1e-12, "south pole, 50 m up");
+        assert!((altitude(&pl, Vec3::new(0.0, -100.0, 0.0)) + 100.0).abs() < 1e-12, "the centre is −R");
+    }
+
+    #[test]
+    fn down_gravity_is_g0_at_the_surface_and_inverse_square_above() {
+        let pl = Some(Planet::new(Vec3::new(0.0, -100.0, 0.0), 100.0, 9.81, 0.0).unwrap());
+        assert!((down_gravity(&pl, Vec3::new(80.0, -40.0, 0.0)) - 9.81).abs() < 1e-12);
+        assert!((down_gravity(&pl, Vec3::new(0.0, 100.0, 0.0)) - 9.81 / 4.0).abs() < 1e-12);
+        let p = Vec3::new(13.0, 7.0, -5.0);
+        let along = -pl.unwrap().gravity(p).dot(up_at(&pl, p));
+        assert!((down_gravity(&pl, p) - along).abs() < 1e-12, "it is |g| along the local down");
+    }
+
+    #[test]
+    fn lift_moves_along_the_local_up() {
+        let pl = Some(Planet::new(Vec3::new(0.0, -100.0, 0.0), 100.0, 9.81, 0.0).unwrap());
+        let p = Vec3::new(0.0, -200.0, 0.0);
+        let l = lift(&pl, p, 2.0);
+        assert!((l.y + 202.0).abs() < 1e-12 && l.x == 0.0, "{l:?}");
+        assert!((altitude(&pl, lift(&pl, Vec3::new(60.0, -20.0, 0.0), 0.5)) - 0.5).abs() < 1e-12);
     }
 }

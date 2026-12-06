@@ -10,8 +10,8 @@ use crate::task::{run_tasks_timed, Shared, Substeps};
 use crate::thrust::apply_thrust;
 use crate::world::{World, NODE_FROZEN};
 
-/// The flat world's gravity, `(0, −9.81, 0)`, for callers with no planet (tests and the flat-only
-/// buoyancy paths). Code that runs on a planet calls [`crate::planet::gravity_at`] with the world's
+/// The flat world's gravity, `(0, −9.81, 0)`, for callers on a path that has already checked
+/// there is no planet (the flat body prediction, the flat energy) and for tests. Code that runs on a planet calls [`crate::planet::gravity_at`] with the world's
 /// or the island's planet.
 pub fn gravity_at(_pos: Vec3) -> Vec3 {
     crate::planet::FLAT_GRAVITY

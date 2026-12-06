@@ -34,3 +34,22 @@ Append-only. Newest section last.
 - **[finding]** The node speed clamp (`DEFAULT_MAX_SPEED`, 1,000 m/s) is below orbital speed on the 1,000 km planet (3,132 m/s); the orbit tests raise `max_speed`. A planet's clamp should follow its orbital speed (milestone 19 or 20.7).
 - **[finding]** The three orbit runs take about 25 s of the debug `cargo test` (1.2 million steps at 1,000 km); kept, since 10 orbits are the check.
 - **[result]** ABI 36 changed only the version field of the 39 committed `.rcrd` fixtures. They were patched in place (header word 35 to 36, nothing else). Every fixture test then re-records the committed bytes and replays to its hash, which proves R1. The 15.7 refusal test now refuses 1.001 π, because exactly π is accepted. Full run: `cargo test` is green. `pnpm test` fails only on known tests: the L3 plane misses, the K7 far todo rows, and the effects timing test under load. The self-collision page test timed out under load and passes alone.
+
+- **[result]** Phase 20.2 done: `planet::up_at`, `altitude`, `down_gravity` (`|g|` along the local down) and `lift` (a point moved along the local up). With no planet they are `+y`, `p.y`, `−FLAT_GRAVITY.y` and `(x, y + h, z)`, bit for bit (unit test). Moved to them: hull buoyancy (one `|g|` per compartment at its area-weighted centroid, D6; a triangle with no compartment takes its own centroid), the flood rate and opening depth, the afloat test, the wetted fraction and water-drag depth, air density (the altitude of the element's weighted position, D7), and the wheel stamp offset. With a planet, a vessel not grounded is in flight whatever the dynamic pressure (D4). Measured (`core/tests/planet.rs`): an 80 kg hopper burning 1 s on a 100 m airless planet coasts 361 steps after the cut, none asleep, and lands awake. The same hop with no planet sleeps 155 of its 268 steps aloft under the old rule. Full run: `cargo test` green once the four recording tests read `ffi::ABI_VERSION`; `pnpm typecheck` clean; `pnpm test` fails only on known tests (L3, K7 far, effects timing under load). The collide and headon page tests failed to start the browser under load and pass when run alone (2 of 2).
+- 2026-12-06 finding: four recording tests (ground shift, self L6, teleport, teleport matrix) hardcoded ABI 35, so they failed after 20.1 took 36; 20.1's full run missed them. They now read the crate constant.
+- **[decision]** R3 moved onto the ground. Under D4 the 20.1 scene, which slept in free fall 50 m up, can no longer sleep. So the craft now rests on flat ground at the north pole of the 100 m planet, sleeps there as one body, and a throttle step wakes it. Every switch check still passes.
+- **[decision]** Wind stays one world vector (D7). Setting it in the local tangent frame of the action point is the host's job (D10), together with the waves (20.6). The core has no action point until the patch lands in 20.4.
+- **[decision]** The water lookups stay flat in this phase. The height they return is compared against `altitude`, which reads the flat sea's level as a height above the ground radius until 20.5 makes the sea round. Wave dispersion keeps the flat `g`, because the waves live on the flat plane (D6, 20.6).
+- **[finding]** The `\.y\b` grep over `core/src` after the change. The only remaining reads of `.y` as a height are the flat branches:
+  - the weighted `py` in `aero.rs`, used only with no planet;
+  - the energy `m g y` in `sim.rs`, used only with no planet;
+  - the `None` arms in `planet.rs`.
+  Every other hit is one of these:
+  - vector or quaternion algebra: `maths.rs`, `real.rs`, `body.rs`, `solver.rs` (rotation update), `segment.rs` (inertia), `estimate.rs` (matrix rows), `teleport.rs`, `water.rs` (normal);
+  - bounding boxes and grid cells: `collide.rs`;
+  - finite checks: `bench.rs`, `solver.rs`, `planet.rs`;
+  - packing and hashing: `wire.rs`, `sim.rs`;
+  - render and host output: `ffi.rs`;
+  - whole 3D points handed to the ground stamp, which stays flat until 20.3 and 20.4: `sim.rs`, `task.rs`, `wheel.rs`;
+  - tests: `sim.rs`, `solver.rs`.
+  The ground lookups still take `(x, z)` (`contact.rs`, `sleep.rs`, `wheel.rs`, `terrain.rs`); 20.3 moves them to `surface_at(p)`.

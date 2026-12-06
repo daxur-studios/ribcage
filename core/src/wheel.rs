@@ -320,10 +320,9 @@ pub fn wheel_stamps(isl: &Island, terrain: &Terrain, pos: &dyn Fn(usize) -> Vec3
             continue;
         };
         // `contact_stamp` takes the sphere's centre and radius: the footprint disc sits `patch`
-        // above the point.
-        if let Some(st) =
-            terrain.contact_stamp(isl.wheel_material[c], p.x, p.y + spec.patch, p.z, spec.patch, isl.wheel_jn[c])
-        {
+        // above the point, along the local up (phase 20.2).
+        let q = crate::planet::lift(&isl.planet, p, spec.patch);
+        if let Some(st) = terrain.contact_stamp(isl.wheel_material[c], q.x, q.y, q.z, spec.patch, isl.wheel_jn[c]) {
             stamps.push(st);
         }
     }

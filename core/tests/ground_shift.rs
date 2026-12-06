@@ -284,4 +284,5 @@ fn the_rebase_recording_replays_on_every_thread_count_and_order() {
     }
 }
 
-const ABI_VERSION: u32 = 35;
+/// The fixtures carry the current ABI (their header is patched on each bump).
+use beam_core::ffi::ABI_VERSION;

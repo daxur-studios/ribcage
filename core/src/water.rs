@@ -47,7 +47,7 @@
 
 use crate::maths::{exp, sin_cos, TAU};
 use crate::real::{Real, Vec3};
-use crate::sim::gravity_at;
+use crate::planet::down_gravity;
 use crate::STEP_SECONDS;
 
 /// Waves a world can hold.
@@ -163,7 +163,9 @@ impl Water {
             return false;
         }
         let k = TAU / length;
-        let g = -gravity_at(Vec3::ZERO).y;
+        // The waves live on the flat sea plane, so their dispersion uses the flat `g`. Waves on a
+        // round sea take the action point's gravity in phase 20.6 (brief D6).
+        let g = down_gravity(&None, Vec3::ZERO);
         let natural = (g * k).sqrt();
         let periods = TAU / natural / STEP_SECONDS;
         if !(periods >= MIN_PERIOD as Real && periods < MAX_PERIOD as Real) {

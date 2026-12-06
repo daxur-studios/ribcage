@@ -3,8 +3,12 @@
 //! - R2: a lone node falls from 10 m like the scheme says and within one substep of the analytic
 //!   radial fall time; a circular orbit keeps its radius within 0.1% over 10 orbits; the energy
 //!   (kinetic plus `−μ m / r`) gains nothing over 10 minutes. Planets of 100 m, 10 km and 1,000 km.
-//! - R3: the milestone 5 sleep scene (cube and tetrahedron, thrust cut) on a 100 m planet: every
-//!   switch keeps momentum and spin to 1e-12 and adds no energy.
+//! - R3: the milestone 5 sleep scene (cube and tetrahedron) on a 100 m planet: every switch keeps
+//!   momentum and spin to 1e-12 and adds no energy. Since phase 20.2 (brief D4) a vessel not
+//!   grounded never sleeps on a planet, so the craft rests on flat ground at the north pole and a
+//!   throttle step wakes it, where phase 20.1 let it sleep in free fall and woke it by a cut.
+//! - Phase 20.2: on a planet with no air, a hopper coasting after engine cut stays awake until it
+//!   lands; the same hop on flat ground falls asleep in mid-air under the old flight rule.
 //! - A craft moved to the south pole by a rotation of exactly π stands upright: its up points away
 //!   from the centre, and gravity at every node points down it.
 //! - `CMD_SET_PLANET` refuses bad values and is hashed from the first set; `CMD_SHIFT_GROUND`
@@ -14,8 +18,9 @@
 
 use beam_core::command::{
     apply_commands, Command, CMD_ADD_BEAM, CMD_ADD_NODE, CMD_ADD_SEGMENT, CMD_ADD_THRUSTER, CMD_MOVE_VESSEL, CMD_SET_MOVE,
-    CMD_SET_NODE_SEGMENT, CMD_SET_PLANET, CMD_SET_SLEEPING, CMD_SET_THROTTLE, CMD_SHIFT_GROUND, REJECTED,
+    CMD_SET_NODE_SEGMENT, CMD_SET_PLANET, CMD_SET_SLEEPING, CMD_SET_TERRAIN, CMD_SET_THROTTLE, CMD_SHIFT_GROUND, REJECTED,
 };
+use beam_core::sleep::QUIET_STEPS;
 use beam_core::planet::Planet;
 use beam_core::real::{Real, Vec3};
 use beam_core::sim::{state_hash, step, total_energy};
@@ -162,19 +167,26 @@ fn an_orbit_gains_no_energy_in_ten_minutes() {
 
 // ---- R3: the milestone 5 switch test on a 100 m planet ---------------------------------------
 
-/// The sleep scene of `tests/sleep.rs`, put on a 100 m planet whose centre is 150 m below the
-/// scene: the craft falls toward it under gravity that changes along it, sleeps and wakes.
+/// Flat ground through the north pole of the planets here (`y = 0`, tangent there), friction 0.8.
+/// The ground lookup stays flat until phase 20.3.
+fn flat_ground() -> Command {
+    rec(CMD_SET_TERRAIN, 2, 2, [-100.0, -100.0, 200.0, 0.8, 0.0, 0.0])
+}
+
+/// The sleep scene of `tests/sleep.rs`, lowered 49.4 m onto flat ground at the north pole of a
+/// 100 m planet, with its thruster off: the craft settles, sleeps, and a throttle step wakes it.
 fn sleep_scene_on_planet() -> Vec<Command> {
     let beam = |a, b, rest| rec(CMD_ADD_BEAM, a, b, [rest, 1e-5, 20.0, 5.0, 10.0, 0.0]);
-    let mut cmds = vec![set_planet(Vec3::new(0.0, -100.0, 0.0), 100.0, G0, 0.0)];
+    let mut cmds = vec![set_planet(Vec3::new(0.0, -100.0, 0.0), 100.0, G0, 0.0), flat_ground()];
+    let lower = 49.4;
     for k in 0..8u32 {
         let x = if k & 1 != 0 { 0.5 } else { -0.5 };
         let y = if k & 2 != 0 { 50.5 } else { 49.5 };
         let z = if k & 4 != 0 { 0.5 } else { -0.5 };
-        cmds.push(rec(CMD_ADD_NODE, 0, 0, [x, y, z, 0.1, 0.1, 0.0]));
+        cmds.push(rec(CMD_ADD_NODE, 0, 0, [x, y - lower, z, 0.1, 0.1, 0.0]));
     }
     for [x, y, z] in [[2.0, 50.0, 0.0], [3.0, 50.0, 0.0], [2.5, 50.0, 0.8660254037844386], [2.5, 50.816496580927726, 0.28867513459481287]] {
-        cmds.push(rec(CMD_ADD_NODE, 0, 0, [x, y, z, 0.2, 0.1, 0.0]));
+        cmds.push(rec(CMD_ADD_NODE, 0, 0, [x, y - lower, z, 0.2, 0.1, 0.0]));
     }
     for i in 0..8u32 {
         for bit in [1u32, 2, 4] {
@@ -193,7 +205,6 @@ fn sleep_scene_on_planet() -> Vec<Command> {
         cmds.push(rec(CMD_SET_NODE_SEGMENT, n, if n < 8 { 0 } else { 1 }, [0.0; 6]));
     }
     cmds.push(rec(CMD_ADD_THRUSTER, 0, 1, [300.0, 0.0, 0.0, 0.0, 0.0, 0.0]));
-    cmds.push(rec(CMD_SET_THROTTLE, 0, 0, [1.0, 0.0, 0.0, 0.0, 0.0, 0.0]));
     cmds.push(rec(CMD_SET_SLEEPING, 1, 0, [0.0; 6]));
     cmds
 }
@@ -220,9 +231,8 @@ fn check_switch(c: &SwitchCheck, step: u32) {
     }
 }
 
-/// R3: both segments sleep into one body on the planet, the cut wakes them, every switch passes.
-/// While asleep, the body's path follows the summed per-rider gravity (D3): its centre moves like a
-/// free point under the planet within the tidal spread of the 3 m craft.
+/// R3: both segments sleep into one body on the planet's ground, a throttle step wakes them, and
+/// every switch passes.
 #[test]
 fn the_sleep_switch_test_passes_on_a_100_m_planet() {
     let mut w = World::new();
@@ -232,7 +242,7 @@ fn the_sleep_switch_test_passes_on_a_100_m_planet() {
     let mut was_one_body = false;
     for s in 0..200u32 {
         if s == 150 {
-            apply(&mut w, &[rec(CMD_SET_THROTTLE, 0, 0, [0.0; 6])]);
+            apply(&mut w, &[rec(CMD_SET_THROTTLE, 0, 0, [1.0, 0.0, 0.0, 0.0, 0.0, 0.0])]);
         }
         step(&mut w);
         for c in &w.sleep.checks {
@@ -248,9 +258,95 @@ fn the_sleep_switch_test_passes_on_a_100_m_planet() {
         }
     }
     println!("R3: {sleeps} sleep passes, {wakes} wake passes, one body before the cut: {was_one_body}");
-    assert!(was_one_body, "both segments sleep into one body before the cut");
+    assert!(was_one_body, "both segments sleep into one body before the throttle step");
     assert!(sleeps >= 1 && wakes >= 1);
-    assert_eq!(w.body_count(), 0, "awake after the cut");
+    assert_eq!(w.body_count(), 0, "awake after the throttle step");
+}
+
+// ---- Phase 20.2: no sleep in mid-air on a planet (D4) ----------------------------------------
+
+/// A hopper: a 1 m cube of eight 10 kg nodes (radius 0.1) resting on flat ground at the origin,
+/// one segment, 2,000 N of thrust pointing up, sleeping on; no air. On `planet`, if any.
+fn hopper(planet: bool) -> Vec<Command> {
+    let mut cmds = Vec::new();
+    if planet {
+        cmds.push(set_planet(Vec3::new(0.0, -100.0, 0.0), 100.0, G0, 0.0));
+    }
+    cmds.push(flat_ground());
+    for k in 0..8u32 {
+        let x = if k & 1 != 0 { 0.5 } else { -0.5 };
+        let y = if k & 2 != 0 { 1.1 } else { 0.1 };
+        let z = if k & 4 != 0 { 0.5 } else { -0.5 };
+        cmds.push(rec(CMD_ADD_NODE, 0, 0, [x, y, z, 0.1, 0.1, 0.0]));
+    }
+    for i in 0..8u32 {
+        for bit in [1u32, 2, 4] {
+            if i & bit == 0 {
+                cmds.push(rec(CMD_ADD_BEAM, i, i | bit, [1.0, 1e-5, 20.0, 5.0, 10.0, 0.0]));
+            }
+        }
+    }
+    for (a, b) in [(0, 7), (1, 6), (2, 5), (3, 4)] {
+        cmds.push(rec(CMD_ADD_BEAM, a, b, [Real::sqrt(3.0), 1e-5, 20.0, 5.0, 10.0, 0.0]));
+    }
+    cmds.push(rec(CMD_ADD_SEGMENT, u32::MAX, 0, [0.0; 6]));
+    for n in 0..8u32 {
+        cmds.push(rec(CMD_SET_NODE_SEGMENT, n, 0, [0.0; 6]));
+    }
+    // One 500 N thruster up each vertical edge (bottom node to the top node above it), so the
+    // push goes through the centre of mass and the cube rises without turning.
+    for (t, h) in [(0, 2), (1, 3), (4, 6), (5, 7)] {
+        cmds.push(rec(CMD_ADD_THRUSTER, t, h, [500.0, 0.0, 0.0, 0.0, 0.0, 0.0]));
+    }
+    cmds.push(rec(CMD_SET_SLEEPING, 1, 0, [0.0; 6]));
+    cmds
+}
+
+/// Burn from step 30 to step 90, then coast. Returns, over the steps the hopper is clear of the
+/// ground (every node more than 0.5 m above its rest height) after the cut, how many had its
+/// segment asleep, how many there were, and the step it was back within 0.05 m of the ground.
+fn hop(planet: bool) -> (u32, u32, u32) {
+    let mut w = World::new();
+    let res = apply(&mut w, &hopper(planet));
+    assert!(!res.contains(&REJECTED), "a record was rejected: {res:?}");
+    let (mut asleep_aloft, mut aloft, mut landed) = (0, 0, u32::MAX);
+    let mut was_clear = false;
+    for s in 0..600u32 {
+        if s == 30 {
+            apply(&mut w, &(0..4).map(|t| rec(CMD_SET_THROTTLE, t, 0, [1.0, 0.0, 0.0, 0.0, 0.0, 0.0])).collect::<Vec<_>>());
+        }
+        if s == 90 {
+            apply(&mut w, &(0..4).map(|t| rec(CMD_SET_THROTTLE, t, 0, [0.0; 6])).collect::<Vec<_>>());
+        }
+        step(&mut w);
+        let low = (0..8).map(|i| w.pos[i].y - if i & 2 != 0 { 1.1 } else { 0.1 }).fold(Real::INFINITY, Real::min);
+        if s >= 90 && low > 0.5 {
+            was_clear = true;
+            aloft += 1;
+            if w.sleep.asleep[0] != 0 {
+                asleep_aloft += 1;
+            }
+        }
+        if was_clear && low < 0.05 && landed == u32::MAX {
+            landed = s;
+        }
+    }
+    (asleep_aloft, aloft, landed)
+}
+
+/// Phase 20.2 (D4): on a planet with no air, the hopper stays awake for its whole coast after the
+/// engine cut and lands awake. The same hop with no planet falls asleep in mid-air (the old flight
+/// rule needs dynamic pressure), which is the case the planet rule closes.
+#[test]
+fn a_hopper_coasting_on_an_airless_planet_stays_awake_until_it_lands() {
+    let (asleep, aloft, landed) = hop(true);
+    println!("planet: {aloft} steps aloft after the cut, {asleep} of them asleep, landed at step {landed}");
+    assert!(aloft > 2 * QUIET_STEPS, "a coast long enough to fall asleep under the old rule: {aloft} steps");
+    assert!(landed != u32::MAX, "it lands within the run");
+    assert_eq!(asleep, 0, "never asleep in mid-air on a planet");
+    let (asleep_flat, aloft_flat, _) = hop(false);
+    println!("flat: {aloft_flat} steps aloft after the cut, {asleep_flat} of them asleep");
+    assert!(asleep_flat > 0, "the flat hop sleeps in mid-air under the old rule");
 }
 
 // ---- South pole ------------------------------------------------------------------------------
