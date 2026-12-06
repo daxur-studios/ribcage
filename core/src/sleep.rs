@@ -707,7 +707,12 @@ impl World {
         (0..self.pos.len() as u32)
             .filter(|&i| {
                 let p = self.pos[i as usize];
-                hull[i as usize] && crate::planet::altitude(&self.planet, p) < self.water.sample(p.x, p.z, 0.0, step).height
+                hull[i as usize]
+                    && match crate::water::round_depth(&self.planet, p) {
+                        // Phase 20.5: on a planet, under the round sea.
+                        Some(d) => d > 0.0,
+                        None => crate::planet::altitude(&self.planet, p) < self.water.sample(p.x, p.z, 0.0, step).height,
+                    }
             })
             .collect()
     }

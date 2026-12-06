@@ -85,7 +85,7 @@ Order revised after the external review (brief, "Review changes"): the requireme
     - R5 repeated on the hilly ground's landing zones, cell centres and cell corners.
     - The twin matches the core within 1e-9 on 10,000 random points.
     - A rut stamped across a patch edge and across a face seam stays continuous.
-- [ ] **20.5 Round water and air** (weight 8, **Sonnet**, Opus reviews).
+- [x] **20.5 Round water and air** (weight 8, **Sonnet**, Opus reviews).
   - **Change:**
     - A round still sea with depth along the local up (D6).
     - Buoyancy, water drag, flooding and the afloat test read it.

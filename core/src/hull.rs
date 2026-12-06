@@ -9,7 +9,9 @@
 //! **Buoyancy** ([`apply_buoyancy`]) runs once a step after the air, in ascending triangle order.
 //! For each triangle of a compartment:
 //!
-//! 1. the water plane at the triangle's centroid (height and up normal, [`Water::sample`]);
+//! 1. the water plane at the triangle's centroid (height and up normal, [`Water::sample`]); on a
+//!    planet (phase 20.5, D6), the round sea's tangent plane over the compartment's centroid, one
+//!    plane and one gravity for the whole compartment;
 //! 2. the depth of each vertex below that plane, measured along the plane's normal;
 //! 3. the triangle clipped to its submerged part ([`clip`]), a polygon of at most four corners in
 //!    barycentric coordinates, fanned into at most two sub-triangles;
@@ -46,8 +48,8 @@
 
 use crate::event::{Event, EVENT_COMPARTMENT_BREACHED};
 use crate::real::{Real, Vec3};
-use crate::planet::{altitude, down_gravity};
-use crate::water::ITERATIONS;
+use crate::planet::{altitude, down_gravity, up_at};
+use crate::water::{round_depth, ITERATIONS};
 use crate::world::World;
 
 /// How far ahead, in steps, buoyancy reads the positions by default ([`World::buoyancy_lead`]):
@@ -326,11 +328,13 @@ impl World {
             if !(area > 0.0) {
                 continue;
             }
-            // Phase 20.2: gravity and height at the opening, along the local up. The water lookup
-            // itself stays flat until phase 20.5 makes the sea round.
+            // Phase 20.2: gravity at the opening along the local down; phase 20.5: on a planet, the
+            // depth under the round sea.
             let g = down_gravity(&self.planet, centre);
-            let surface = self.water.sample(centre.x, centre.z, 0.0, step).height;
-            let d = surface - altitude(&self.planet, centre);
+            let d = match round_depth(&self.planet, centre) {
+                Some(d) => d,
+                None => self.water.sample(centre.x, centre.z, 0.0, step).height - altitude(&self.planet, centre),
+            };
             if !(d > 0.0) {
                 continue;
             }
@@ -378,13 +382,45 @@ pub fn apply_buoyancy_with(world: &mut World, iterations: u32) {
     }
     let rho = world.water.density;
     // Phase 20.2 (D6): with a planet, each compartment takes one gravity, `|g|` at its centroid,
-    // for the step; with none, the flat `g` every triangle always read.
+    // for the step; with none, the flat `g` every triangle always read. Phase 20.5: with a planet,
+    // each compartment also takes one water plane, the round sea's tangent plane over its centroid.
     let planet = world.planet;
+    if let Some(pl) = planet {
+        if !(pl.sea_radius > 0.0) {
+            return;
+        }
+    }
     let g_flat = down_gravity(&None, Vec3::ZERO);
     let step = world.step_count;
     let lead = world.buoyancy_lead * crate::STEP_SECONDS;
     let tris = world.hull.a.len();
     let comps = world.hull.volume.len();
+    let at = |i: u32| {
+        let i = i as usize;
+        if lead == 0.0 { world.pos[i] } else { world.pos[i] + world.vel[i] * lead }
+    };
+    // With a planet: each compartment's area-weighted centroid and summed area, from the same
+    // predicted corners the depths use.
+    let mut comp_c = vec![Vec3::ZERO; if planet.is_some() { comps } else { 0 }];
+    let mut comp_a = vec![0.0 as Real; if planet.is_some() { comps } else { 0 }];
+    if planet.is_some() {
+        for t in 0..tris {
+            let c = world.hull.compartment[t];
+            if c == NO_COMPARTMENT || c as usize >= comps || !world.hull_tri_live(t) {
+                continue;
+            }
+            let p = [at(world.hull.a[t]), at(world.hull.b[t]), at(world.hull.c[t])];
+            let centroid = (p[0] + p[1] + p[2]) / 3.0;
+            let a = ((p[1] - p[0]).cross(p[2] - p[0]) * 0.5).length();
+            comp_c[c as usize] = comp_c[c as usize] + centroid * a;
+            comp_a[c as usize] += a;
+        }
+        for c in 0..comps {
+            if comp_a[c] > 0.0 {
+                comp_c[c] = comp_c[c] / comp_a[c];
+            }
+        }
+    }
     // First pass: each live triangle's corners and depths, and each compartment's shallowest corner.
     let mut corners = vec![[Vec3::ZERO; 3]; tris];
     let mut depths = vec![[0.0 as Real; 3]; tris];
@@ -392,8 +428,7 @@ pub fn apply_buoyancy_with(world: &mut World, iterations: u32) {
     // Each compartment's summed vector area and summed area: zero and positive for a closed one.
     let mut sum_s = vec![Vec3::ZERO; comps];
     let mut sum_a = vec![0.0 as Real; comps];
-    // With a planet: each compartment's area-weighted centroid sum, and each triangle's centroid.
-    let mut sum_c = vec![Vec3::ZERO; if planet.is_some() { comps } else { 0 }];
+    // With a planet: each triangle's centroid.
     let mut tri_c = vec![Vec3::ZERO; if planet.is_some() { tris } else { 0 }];
     for t in 0..tris {
         let c = world.hull.compartment[t];
@@ -409,15 +444,20 @@ pub fn apply_buoyancy_with(world: &mut World, iterations: u32) {
             continue;
         }
         let nodes = [world.hull.a[t], world.hull.b[t], world.hull.c[t]];
-        let at = |i: u32| {
-            let i = i as usize;
-            if lead == 0.0 { world.pos[i] } else { world.pos[i] + world.vel[i] * lead }
-        };
         let p = [at(nodes[0]), at(nodes[1]), at(nodes[2])];
         let centroid = (p[0] + p[1] + p[2]) / 3.0;
-        let s = world.water.sample_with(centroid.x, centroid.z, 0.0, step, iterations);
-        let plane = Vec3::new(centroid.x, s.height, centroid.z);
-        let d = [s.normal.dot(plane - p[0]), s.normal.dot(plane - p[1]), s.normal.dot(plane - p[2])];
+        let (normal, plane) = match planet {
+            None => {
+                let s = world.water.sample_with(centroid.x, centroid.z, 0.0, step, iterations);
+                (s.normal, Vec3::new(centroid.x, s.height, centroid.z))
+            }
+            Some(pl) => {
+                let over = if c < comps && comp_a[c] > 0.0 { comp_c[c] } else { centroid };
+                let up = up_at(&planet, over);
+                (up, pl.centre + up * pl.sea_radius)
+            }
+        };
+        let d = [normal.dot(plane - p[0]), normal.dot(plane - p[1]), normal.dot(plane - p[2])];
         corners[t] = p;
         depths[t] = d;
         if planet.is_some() {
@@ -427,11 +467,7 @@ pub fn apply_buoyancy_with(world: &mut World, iterations: u32) {
             top[c] = top[c].min(d[0]).min(d[1]).min(d[2]);
             let area = (p[1] - p[0]).cross(p[2] - p[0]) * 0.5;
             sum_s[c] = sum_s[c] + area;
-            let a = area.length();
-            sum_a[c] += a;
-            if planet.is_some() {
-                sum_c[c] = sum_c[c] + centroid * a;
-            }
+            sum_a[c] += area.length();
         }
     }
     // Second pass: the pressure above each closed compartment's shallowest corner is uniform over
@@ -443,7 +479,7 @@ pub fn apply_buoyancy_with(world: &mut World, iterations: u32) {
         }
     }
     let comp_g: Vec<Real> = if planet.is_some() {
-        (0..comps).map(|c| if sum_a[c] > 0.0 { down_gravity(&planet, sum_c[c] / sum_a[c]) } else { g_flat }).collect()
+        (0..comps).map(|c| if comp_a[c] > 0.0 { down_gravity(&planet, comp_c[c]) } else { g_flat }).collect()
     } else {
         Vec::new()
     };

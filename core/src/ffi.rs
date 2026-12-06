@@ -1105,8 +1105,9 @@ pub unsafe extern "C" fn rc_deform_grid_corner(h: *const Host, axis: u32) -> Rea
 
 /// The water at `(x, z)` now (plan 007, phase 7.4), seven `Real`: height, the surface normal
 /// (three), then the orbital velocity (three) at `depth` metres below the surface. With no water
-/// set the height is NaN, the normal is up and the velocity zero. A reader only: it changes no
-/// state and no hash.
+/// set the height is NaN, the normal is up and the velocity zero. The flat sea only: on a planet
+/// the sea is the still sphere of the planet's sea radius (`water::round_depth`, phase 20.5). A
+/// reader only: it changes no state and no hash.
 ///
 /// # Safety
 /// `h` is a live host pointer.

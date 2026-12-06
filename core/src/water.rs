@@ -82,6 +82,24 @@ pub fn wrap_phase(theta: Real) -> Real {
     (theta - n * TAU_HI) - n * TAU_LO
 }
 
+/// The still round sea of a planet (plan 020, phase 20.5; brief D6): the sphere of radius
+/// `sea_radius` about the planet's centre. Returns the depth of `p` below it along the local up,
+/// `R_sea − |p − c|` (negative above it), or `None` with no planet, where the flat sea applies.
+/// A planet with a sea radius of zero has no sea: the depth is minus infinity. On a planet the
+/// water's level and waves are not read (waves on a round sea are the optional slice, not done);
+/// `CMD_SET_WATER` still sets the density and switches the water on.
+#[inline]
+pub fn round_depth(planet: &Option<crate::planet::Planet>, p: Vec3) -> Option<Real> {
+    match planet {
+        None => None,
+        Some(pl) if pl.sea_radius > 0.0 => {
+            let d = p - pl.centre;
+            Some(pl.sea_radius - d.dot(d).sqrt())
+        }
+        Some(_) => Some(Real::NEG_INFINITY),
+    }
+}
+
 /// One Gerstner wave, as set by `CMD_ADD_WAVE`.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct Wave {

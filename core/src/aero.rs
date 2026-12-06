@@ -554,7 +554,11 @@ impl World {
         for k in s..s + n {
             let (i, w) = (el.node[k] as usize, el.weight[k]);
             let p = self.pos[i];
-            let d = self.water.height(p.x, p.z, self.step_count) - crate::planet::altitude(&self.planet, p);
+            // Phase 20.5: on a planet, the depth under the round sea.
+            let d = match crate::water::round_depth(&self.planet, p) {
+                Some(d) => d,
+                None => self.water.height(p.x, p.z, self.step_count) - crate::planet::altitude(&self.planet, p),
+            };
             let r = self.radius[i];
             let f = if r > 0.0 {
                 let t = d / (2.0 * r) + 0.5;
@@ -700,8 +704,13 @@ pub fn apply_water_drag(world: &mut World) {
             continue;
         }
         let Some(st) = world.element_state(e) else { continue };
-        let depth = world.water.height(st.pos.x, st.pos.z, step) - crate::planet::altitude(&world.planet, st.pos);
-        let orbital = world.water.sample(st.pos.x, st.pos.z, depth, step).velocity;
+        // Phase 20.5: a planet's round sea is still, so the water there does not move.
+        let orbital = if world.planet.is_some() {
+            Vec3::ZERO
+        } else {
+            let depth = world.water.height(st.pos.x, st.pos.z, step) - crate::planet::altitude(&world.planet, st.pos);
+            world.water.sample(st.pos.x, st.pos.z, depth, step).velocity
+        };
         let u = orbital - st.vel;
         let Some((f, _)) = world.element_force(e, u, rho, WATER_SOUND_SPEED, false) else { continue };
         let mut f = f * wet;

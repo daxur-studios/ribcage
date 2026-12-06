@@ -34,7 +34,7 @@ pub struct Planet {
     pub mu: Real,
     /// The ground (reference) radius `R`, metres.
     pub radius: Real,
-    /// The sea radius, metres; zero for no sea. Read from phase 20.5.
+    /// The sea radius, metres; zero for no sea. The round sea of phase 20.5 ([`crate::water::round_depth`]).
     pub sea_radius: Real,
     /// Below this distance from the centre gravity is a solid ball's: `R / 2`.
     pub r_min: Real,

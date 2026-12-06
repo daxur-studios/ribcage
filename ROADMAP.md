@@ -1,9 +1,9 @@
 # ribcage roadmap
 
-**Where we are (2026-12-06, Plan 020 phase 20.4).** Overall **50%**, scored by ticked checks only, after the roadmap was re-based on what you can see working and two milestones were added ([Plan 019](docs/plans/019_roadmap_gaps_and_model_allocation.md)).
+**Where we are (2026-12-06, Plan 020 phase 20.5).** Overall **50%**, scored by ticked checks only, after the roadmap was re-based on what you can see working and two milestones were added ([Plan 019](docs/plans/019_roadmap_gaps_and_model_allocation.md)).
 - Works and has been shown: parts and assembly, aerodynamics, ground and water, craft-against-craft collision, the visual layer, mechanisms, scale and teleport, and self-collision on the page.
 - Not yet shown: gravity toward a planet centre (gravity is still one flat direction); a plane taking off on its gear, flying and landing; no fuel, staging, explosions, gimbal, RCS, parachutes or game events exist.
-- **Now: milestone 20, round planets**, the first requirement of the library: a craft resting on a round planet goes to sleep. The [design brief](docs/research/round-planets-design-brief.md) phases 20.1 (gravity toward a centre, `CMD_SET_PLANET`, ABI 36), 20.2 (no more "down is −y": water, hulls, air and sleep read the local up), 20.3 (parked craft on an exact sphere, ABI 37: R5 and R6 pass in the core at 100 m, 250 m and 1,000 km) and 20.4 (ground with height, ABI 38: face grids, seams with no step, a fine patch, hills with landing zones, a TypeScript twin) are done; next is phase 20.5, round water and air ([Plan 020](docs/plans/020_round_planets.md)). Milestones 15 to 19 are also planned ahead (Plans 021 to 025). Milestone 14 ([Plan 017](docs/plans/017_gear_and_full_flight.md)) is paused at its first phase and resumes after 20.
+- **Now: milestone 20, round planets**, the first requirement of the library: a craft resting on a round planet goes to sleep. The [design brief](docs/research/round-planets-design-brief.md) phases 20.1 (gravity toward a centre, `CMD_SET_PLANET`, ABI 36), 20.2 (no more "down is −y": water, hulls, air and sleep read the local up), 20.3 (parked craft on an exact sphere, ABI 37: R5 and R6 pass in the core at 100 m, 250 m and 1,000 km) 20.4 (ground with height, ABI 38: face grids, seams with no step, a fine patch, hills with landing zones, a TypeScript twin) and 20.5 (a round still sea and air by altitude: a raft floats at its flat draft and parks afloat) are done; next is phase 20.6, driving round and landing on the far side ([Plan 020](docs/plans/020_round_planets.md)). Milestones 15 to 19 are also planned ahead (Plans 021 to 025). Milestone 14 ([Plan 017](docs/plans/017_gear_and_full_flight.md)) is paused at its first phase and resumes after 20.
 - Next: 14 landing gear and a full flight, 15 fuel and staging, 16 explosions, 17 control parts, 21 parts from CAD, 18 game hooks, 19 engine leftovers.
 - Rule: every milestone ends in a page scene and a narrated video; passing tests alone never finish one. History: [ER 013 to 017](docs/engineering-records/index.md).
 
@@ -43,7 +43,7 @@ Each milestone has a weight (its share of the whole) and a short list of checks.
 | 17 | Control parts: gimbal, RCS, parachutes, airbrakes, moving surfaces, grid fins | 6 | 0% | not started |
 | 18 | Game hooks: events and API | 4 | 0% | core events exist; no game-facing layer or page |
 | 19 | Engine leftovers | 6 | 0% | open checks of Plans 013, 015, 016; rails; saving wrecks |
-| 20 | Round planets | 8 | 0% | **now**; 20.1 to 20.4 done: gravity toward a centre, the local up everywhere, craft park on an exact sphere and on hilly ground (core tests; page and video in 20.8); sea still flat |
+| 20 | Round planets | 8 | 0% | **now**; 20.1 to 20.5 done: gravity toward a centre, the local up everywhere, craft park on an exact sphere and on hilly ground, a round sea a raft parks on (core tests; page and video in 20.8) |
 | 21 | Parts from CAD | 6 | 0% | [Plan 018](docs/plans/018_part_authoring_and_cad.md) drafted |
 | | **Overall** | **114** | **50%** | (55 + 4 x 0.5) / 114 = 50 |
 
