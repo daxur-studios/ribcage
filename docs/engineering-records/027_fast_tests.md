@@ -76,3 +76,8 @@ Every other binary is under 10 s. Ignored tests (`cantilever`, `energy`, the `fl
 - **[finding]** The queue injects its own `node --test` reporter, so an extra `--test-reporter=tap` makes `node --test` refuse to start (found by the implementation session). Phase 23.2 takes the reporters from one place.
 - **[finding]** `scripts/test-times.mjs` runs the debug `cargo test`; phase 23.1 changes it to `--release` with progress lines.
 - **[decision]** Weights and phase order are a first guess. Milestone 23, weight 2, can run beside milestone 20; 23.4 waits for 20.7 and 20.8.
+
+## 2026-12-06 (phase 23.1, first half)
+
+- **[decision]** Release is the rule, not a `[profile.test]` change: `AGENTS.md` now names `cargo test --release`, and `scripts/test-times.mjs` runs `--release` and prints a progress line as each step starts. A profile edit would rebuild every test binary under the Plan 020 work in progress, for no gain over the rule.
+- **[open]** The debug against release pass-list comparison is not done; a full debug run is over an hour. 23.1 stays unticked until it is, using the 20.7 run's debug per-binary results where they exist.

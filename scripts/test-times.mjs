@@ -1,6 +1,8 @@
 // Purpose: measure the whole test suite once and refresh the local test-times list.
 // Value: one command to see which tests are slowest, Rust binaries and TypeScript files together.
 // Usage: node scripts/test-times.mjs [--rust-only | --ts-only]
+// Rust runs in release (debug takes over an hour); one progress line goes to stdout as each step
+// starts, so the test queue's ticket shows where it is.
 // Runs the steps one after another (never at the same time, so the times are not distorted), prints
 // one summary line per step, and writes the full output to artifacts/test-times/*.log.
 import { spawn } from 'node:child_process';
@@ -14,8 +16,11 @@ const logDir = join(root, 'artifacts', 'test-times');
 mkdirSync(logDir, { recursive: true });
 const args = process.argv.slice(2);
 
+const total = (args.includes('--ts-only') ? 0 : 1) + (args.includes('--rust-only') ? 0 : 1);
+let started = 0;
 function run(name, cmd, cmdArgs, cwd) {
   return new Promise((resolve) => {
+    console.log(JSON.stringify({ type: 'progress', done: started++, total, unit: 'steps', message: `steps: ${name}` }));
     const log = join(logDir, `${name}.log`);
     const out = createWriteStream(log);
     const t0 = Date.now();
@@ -32,7 +37,7 @@ function run(name, cmd, cmdArgs, cwd) {
 }
 
 if (!args.includes('--ts-only')) {
-  const r = await run('rust', 'cargo', ['test', '--no-fail-fast'], join(root, 'core'));
+  const r = await run('rust', 'cargo', ['test', '--release', '--no-fail-fast'], join(root, 'core'));
   // "Running tests\foo.rs" is followed (after the tests) by "test result: ... finished in 12.34s".
   const entries = {};
   let current = null;
