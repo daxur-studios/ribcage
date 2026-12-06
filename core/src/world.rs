@@ -235,6 +235,10 @@ pub struct World {
     pub vessel: crate::vessel::Vessel,
     /// The air (phase 6.1): settings and density. In the state hash once `CMD_SET_AIR` has run.
     pub air: crate::aero::Air,
+    /// The planet (plan 020, phase 20.1): gravity toward its centre. `None` is the flat world.
+    pub planet: Option<crate::planet::Planet>,
+    /// Whether `CMD_SET_PLANET` has ever run: from then on the planet is in the state hash.
+    pub planet_ever: bool,
     /// The water surface (plan 007, phase 7.4): level, density and up to four Gerstner waves. In
     /// the state hash once `CMD_SET_WATER` has run. Nothing acts on nodes from it yet.
     pub water: crate::water::Water,
@@ -367,6 +371,8 @@ impl Default for World {
             sleep: crate::sleep::Sleep::default(),
             vessel: crate::vessel::Vessel::default(),
             air: crate::aero::Air::default(),
+            planet: None,
+            planet_ever: false,
             water: crate::water::Water::default(),
             hull: crate::hull::Hull::default(),
             aero_el: crate::aero::Elements::default(),

@@ -33,7 +33,7 @@ Roadmap milestone 20. Weight 8. It is worked now, ahead of milestone 14 (owner, 
 
 Order revised after the external review (brief, "Review changes"): the requirement, sleep on a sphere, is proven on an exact sphere before the ground has any height, so ground bugs and sleep bugs never mix. Sizes and threads are checked from the first phase, not only at the end.
 
-- [ ] **20.1 Gravity toward a centre, placement and the shift** (weight 16, **Opus**).
+- [x] **20.1 Gravity toward a centre, placement and the shift** (weight 16, **Opus**).
   - **Change:**
     - Add `Planet` (centre, `μ`, ground radius, sea radius, `R_min`) and `World.planet: Option<Planet>`.
     - Add `CMD_SET_PLANET` (ABI 36). It refuses a radius that is not finite or not above zero, and a surface gravity below zero.

@@ -48,7 +48,7 @@
 use crate::body::NO_BODY;
 use crate::island::Island;
 use crate::real::{Real, Vec3};
-use crate::sim::gravity_at;
+use crate::planet::gravity_at;
 use crate::solver::{apply_correction, push_ground_contact_rec, Endpoint, Mass, Pose, Soil};
 use crate::terrain::{Stamp, Terrain};
 use crate::world::World;
@@ -186,7 +186,7 @@ pub fn find_wheel_contacts(isl: &mut Island, terrain: &Terrain) {
         let gap = plane.distance(p);
         let b = ba as usize;
         let v = isl.body_vel[b].length() + isl.body_omega[b].length() * spec.radius;
-        let margin = v * dt + 0.5 * gravity_at(p).length() * dt * dt + crate::contact::CONTACT_SKIN;
+        let margin = v * dt + 0.5 * gravity_at(&isl.planet, p).length() * dt * dt + crate::contact::CONTACT_SKIN;
         if gap < margin {
             isl.wheel_contact.push(k as u32);
             isl.wheel_normal.push(plane.normal);

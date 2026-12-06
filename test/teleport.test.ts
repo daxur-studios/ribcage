@@ -247,7 +247,7 @@ test("15.7: refusals return 0 and change nothing; the staging ends with its step
   const b = new CommandBatch();
   b.moveVessel(0, [0, 0, 0], MOVE_KEEP); // nothing staged
   b.setMove([NaN, 0, 0], [0, 0, 0]); // not finite
-  b.setMove([0, 0, 0], [Math.PI, 0, 0]); // not below pi
+  b.setMove([0, 0, 0], [Math.PI * 1.001, 0, 0]); // above pi (exactly pi is accepted since ABI 36)
   const r = w.apply(b);
   assert.deepEqual(Array.from(r.results), [0, 0, 0]);
   assert.equal(r.rejected, 0, "a refusal is a result of 0, not a rejected record");

@@ -3,7 +3,7 @@
 **Where we are (2026-12-05, reset, then Plan 019).** Overall **50%**, scored by ticked checks only, after the roadmap was re-based on what you can see working and two milestones were added ([Plan 019](docs/plans/019_roadmap_gaps_and_model_allocation.md)).
 - Works and has been shown: parts and assembly, aerodynamics, ground and water, craft-against-craft collision, the visual layer, mechanisms, scale and teleport, and self-collision on the page.
 - Not yet shown: gravity toward a planet centre (gravity is still one flat direction); a plane taking off on its gear, flying and landing; no fuel, staging, explosions, gimbal, RCS, parachutes or game events exist.
-- **Now: milestone 20, round planets**, the first requirement of the library: a craft resting on a round planet goes to sleep. The [design brief](docs/research/round-planets-design-brief.md) is done; next is phase 20.1, gravity toward a centre ([Plan 020](docs/plans/020_round_planets.md)). Milestones 15 to 19 are also planned ahead (Plans 021 to 025). Milestone 14 ([Plan 017](docs/plans/017_gear_and_full_flight.md)) is paused at its first phase and resumes after 20.
+- **Now: milestone 20, round planets**, the first requirement of the library: a craft resting on a round planet goes to sleep. The [design brief](docs/research/round-planets-design-brief.md) and phase 20.1 (gravity toward a centre, `CMD_SET_PLANET`, ABI 36) are done; next is phase 20.2, no more "down is −y" ([Plan 020](docs/plans/020_round_planets.md)). Milestones 15 to 19 are also planned ahead (Plans 021 to 025). Milestone 14 ([Plan 017](docs/plans/017_gear_and_full_flight.md)) is paused at its first phase and resumes after 20.
 - Next: 14 landing gear and a full flight, 15 fuel and staging, 16 explosions, 17 control parts, 21 parts from CAD, 18 game hooks, 19 engine leftovers.
 - Rule: every milestone ends in a page scene and a narrated video; passing tests alone never finish one. History: [ER 013 to 017](docs/engineering-records/index.md).
 
@@ -43,7 +43,7 @@ Each milestone has a weight (its share of the whole) and a short list of checks.
 | 17 | Control parts: gimbal, RCS, parachutes, airbrakes, moving surfaces, grid fins | 6 | 0% | not started |
 | 18 | Game hooks: events and API | 4 | 0% | core events exist; no game-facing layer or page |
 | 19 | Engine leftovers | 6 | 0% | open checks of Plans 013, 015, 016; rails; saving wrecks |
-| 20 | Round planets | 8 | 0% | **now**; the per-node gravity hook exists but returns one flat direction |
+| 20 | Round planets | 8 | 0% | **now**; 20.1 done: gravity toward a centre in the solver, bodies, estimator and energy; water, hulls and air still flat |
 | 21 | Parts from CAD | 6 | 0% | [Plan 018](docs/plans/018_part_authoring_and_cad.md) drafted |
 | | **Overall** | **114** | **50%** | (55 + 4 x 0.5) / 114 = 50 |
 

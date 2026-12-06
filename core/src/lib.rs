@@ -19,6 +19,7 @@ pub mod ffi;
 pub mod island;
 pub mod joint;
 pub mod maths;
+pub mod planet;
 pub mod real;
 pub mod rest;
 pub mod segment;

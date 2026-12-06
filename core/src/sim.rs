@@ -10,9 +10,11 @@ use crate::task::{run_tasks_timed, Shared, Substeps};
 use crate::thrust::apply_thrust;
 use crate::world::{World, NODE_FROZEN};
 
-/// Standard gravity as a per-node acceleration (a function so it can vary later).
+/// The flat world's gravity, `(0, −9.81, 0)`, for callers with no planet (tests and the flat-only
+/// buoyancy paths). Code that runs on a planet calls [`crate::planet::gravity_at`] with the world's
+/// or the island's planet.
 pub fn gravity_at(_pos: Vec3) -> Vec3 {
-    Vec3::new(0.0, -9.81, 0.0)
+    crate::planet::FLAT_GRAVITY
 }
 
 /// Advances the world by one fixed step in deterministic mode: each island gets its
@@ -321,9 +323,10 @@ fn check_stamps_match_world(world: &World, islands: &[crate::island::Island], st
 }
 
 /// Kinetic plus gravitational plus elastic energy of the live world, in joules: for each
-/// movable node `0.5 m v^2 + m g y` (zero of potential at `y = 0`), for each live beam with
-/// nonzero compliance `0.5 (length - rest)^2 / compliance`. Pinned nodes carry none. Read-only
-/// (debug traces and the stability tests); not part of the solve.
+/// movable node `0.5 m v^2 + m g y` (zero of potential at `y = 0`), or on a planet
+/// `0.5 m v^2 + m U(p)` with the planet's potential `U` (`−μ / r` outside `R_min`, brief D8);
+/// for each live beam with nonzero compliance `0.5 (length - rest)^2 / compliance`. Pinned nodes
+/// carry none. Read-only (debug traces and the stability tests); not part of the solve.
 pub fn total_energy(w: &World) -> Real {
     let mut e = 0.0;
     for i in 0..w.node_count() {
@@ -332,7 +335,11 @@ pub fn total_energy(w: &World) -> Real {
             continue;
         }
         let m = 1.0 / w.inv_mass[u];
-        e += 0.5 * m * w.vel[u].length_squared() - m * gravity_at(w.pos[u]).y * w.pos[u].y;
+        let pot = match &w.planet {
+            None => -m * gravity_at(w.pos[u]).y * w.pos[u].y,
+            Some(p) => m * p.potential(w.pos[u]),
+        };
+        e += 0.5 * m * w.vel[u].length_squared() + pot;
     }
     for b in 0..w.beam_count() {
         let u = b as usize;
@@ -661,6 +668,21 @@ fn physics_hash_state(world: &World) -> u64 {
         mix_real(&mut h, a.scale_height);
         mix_vec(&mut h, a.wind);
         mix_real(&mut h, a.sound_speed);
+    }
+    // Planet (plan 020, phase 20.1), only once `CMD_SET_PLANET` has run: a world that never sent
+    // it hashes as before. A flag then the fields, so a removed planet hashes apart from one set.
+    if world.planet_ever {
+        match &world.planet {
+            None => mix(&mut h, 0),
+            Some(p) => {
+                mix(&mut h, 1);
+                mix_vec(&mut h, p.centre);
+                mix_real(&mut h, p.mu);
+                mix_real(&mut h, p.radius);
+                mix_real(&mut h, p.sea_radius);
+                mix_real(&mut h, p.r_min);
+            }
+        }
     }
     // Water (plan 007, phase 7.4), only once `CMD_SET_WATER` has run: level, density and waves.
     if world.water.ever {

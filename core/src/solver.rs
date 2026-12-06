@@ -20,7 +20,7 @@ use crate::joint::{
 };
 use crate::maths::{Quat, Sym3, PI};
 use crate::real::{Real, Vec3};
-use crate::sim::gravity_at;
+use crate::planet::gravity_at;
 use crate::terrain::{MAX_MATERIALS, MIN_FOOTPRINT_RADIUS};
 use crate::world::BEAM_YIELDED;
 use crate::STEP_SECONDS;
@@ -1342,7 +1342,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             if w == 0.0 {
                 continue;
             }
-            let acc = gravity_at(isl.pos[i]) + isl.force[i] * w;
+            let acc = gravity_at(&isl.planet, isl.pos[i]) + isl.force[i] * w;
             isl.vel[i] = isl.vel[i] + acc * h;
             isl.pos[i] = isl.pos[i] + isl.vel[i] * h;
         }

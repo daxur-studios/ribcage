@@ -12,7 +12,7 @@
 use crate::body::NO_BODY;
 use crate::island::Island;
 use crate::real::Real;
-use crate::sim::gravity_at;
+use crate::planet::gravity_at;
 use crate::terrain::{Terrain, MAX_MATERIALS};
 use crate::STEP_SECONDS;
 
@@ -64,7 +64,7 @@ pub fn find_contacts(isl: &mut Island, terrain: &Terrain) {
         let surface = terrain.surface_at(p.x, p.z);
         let plane = surface.plane;
         let gap = plane.distance(p) - isl.radius[i];
-        let margin = isl.vel[i].length() * dt + 0.5 * gravity_at(p).length() * dt * dt + CONTACT_SKIN;
+        let margin = isl.vel[i].length() * dt + 0.5 * gravity_at(&isl.planet, p).length() * dt * dt + CONTACT_SKIN;
         if gap < margin {
             isl.contact_node.push(i as u32);
             isl.contact_normal.push(plane.normal);
@@ -89,7 +89,7 @@ pub fn find_contacts(isl: &mut Island, terrain: &Terrain) {
         let surface = terrain.surface_at(p.x, p.z);
         let plane = surface.plane;
         let gap = plane.distance(p) - radius;
-        let margin = v.length() * dt + 0.5 * gravity_at(p).length() * dt * dt + CONTACT_SKIN;
+        let margin = v.length() * dt + 0.5 * gravity_at(&isl.planet, p).length() * dt * dt + CONTACT_SKIN;
         if gap < margin {
             isl.beam_contact.push(k as u32);
             isl.beam_contact_normal.push(plane.normal);

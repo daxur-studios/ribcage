@@ -243,10 +243,10 @@ pub const CMD_SET_UNIT: u32 = 44;
 /// joint, a joint that is not a wheel unit, a negative cap, or a non-finite number. Result: 1.
 pub const CMD_SET_UNIT_SPIN: u32 = 45;
 /// Stages a rigid move for this step (plan 015, phase 15.7; ABI 32; see [`crate::teleport`]):
-/// `f[0..3]` = shift in metres, `f[3..6]` = rotation vector (axis times angle, radians, below π).
+/// `f[0..3]` = shift in metres, `f[3..6]` = rotation vector (axis times angle, radians, at most π).
 /// Replaces any transform staged earlier in the step, and clears its list of moved vessels; the
 /// staged transform is cleared at the end of the step. Result: 1, or 0 refused with nothing
-/// changed (a value not finite, a rotation not below π).
+/// changed (a value not finite, a rotation above π).
 pub const CMD_SET_MOVE: u32 = 46;
 /// Moves the vessel holding node `a` by the staged transform (plan 015, phase 15.7; ABI 32):
 /// `x' = R (x - pivot) + pivot + shift`, pivot `f[0..3]`, `b` = velocity mode (0 rotate with the
@@ -264,6 +264,10 @@ pub const CMD_MOVE_VESSEL: u32 = 47;
 /// Water and air are not moved. Rejected, and nothing changed, when there is no terrain, a part is
 /// not finite or not below 1e9 m in size, or `f[0]` or `f[2]` is not a whole multiple of the grid
 /// cell (0.25 m), which keeps the corners exact. Result: 1.
+///
+/// With a planet set (plan 020, phase 20.1; ABI 36) the planet's centre moves with the ground on
+/// all three axes, terrain or none; then every part must be a whole multiple of 1,024 m (exact
+/// steps, brief D1), and a terrain present shifts too.
 pub const CMD_SHIFT_GROUND: u32 = 48;
 /// Tags a run of nodes with a part (plan 016, phase 16.1; ABI 34): `a` = first node, `b` = count,
 /// `f[0]` = tag, a whole number below 2^32 − 1 (the assembler sends its tree entry). Dead slots in
@@ -279,6 +283,14 @@ pub const CMD_SET_PART: u32 = 49;
 /// but start no ghost and no contact event. Hashed (with every part tag) from the first one on.
 /// Sending 1 while already 1 changes nothing. Rejected for any other mode. Result: 1.
 pub const CMD_SET_SELF_COLLIDE: u32 = 50;
+/// Sets or removes the planet (plan 020, phase 20.1; ABI 36; brief D2): `a` = 0 sets it with
+/// `f[0..3]` = centre (world metres), `f[3]` = ground radius `R`, `f[4]` = surface gravity `g0`
+/// (m/s²), `f[5]` = sea radius (0 for none); `a` = 1 removes it (flat gravity again). Gravity is
+/// then `−μ (p − c) / r³` with `μ = g0 R²`, a solid ball inside `R / 2`. Hashed from the first one
+/// on. Rejected, and nothing changed, for a radius not finite or not above zero, a surface gravity
+/// not finite or below zero, a sea radius not finite or below zero, a centre not finite, or `a`
+/// above 1. Result: 1.
+pub const CMD_SET_PLANET: u32 = 51;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -835,16 +847,46 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
         }
         CMD_MOVE_VESSEL => w.move_vessel(c.a, Vec3::new(c.f[0], c.f[1], c.f[2]), c.b) as u32,
         CMD_SHIFT_GROUND => {
+            let [dx, dy, dz, ..] = c.f;
+            if w.planet.is_some() {
+                if !crate::planet::planet_shift_ok(dx, dy, dz) {
+                    return REJECTED;
+                }
+                if let Some(t) = w.terrain.as_mut() {
+                    if !Terrain::ground_shift_ok(dx, dy, dz) {
+                        return REJECTED;
+                    }
+                    t.shift(dx, dy, dz);
+                }
+                w.shift_planet(dx, dy, dz);
+                return 1;
+            }
             let Some(t) = w.terrain.as_mut() else {
                 return REJECTED;
             };
-            let [dx, dy, dz, ..] = c.f;
             if !Terrain::ground_shift_ok(dx, dy, dz) {
                 return REJECTED;
             }
             t.shift(dx, dy, dz);
             1
         }
+        CMD_SET_PLANET => match c.a {
+            0 => {
+                let [x, y, z, radius, g0, sea] = c.f;
+                match crate::planet::Planet::new(Vec3::new(x, y, z), radius, g0, sea) {
+                    Some(p) => {
+                        w.set_planet(Some(p));
+                        1
+                    }
+                    None => REJECTED,
+                }
+            }
+            1 => {
+                w.set_planet(None);
+                1
+            }
+            _ => REJECTED,
+        },
         CMD_SET_PART => {
             let tag = c.f[0];
             if !(tag.is_finite() && tag >= 0.0 && tag < 4.0e9 && tag == tag.floor()) {

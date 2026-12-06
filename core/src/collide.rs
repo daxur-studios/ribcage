@@ -1484,7 +1484,7 @@ impl World {
             let (va, vb) = (self.node_vessel(ra), self.node_vessel(rb));
             let (ca, ma, pa) = self.vessel_centre(va);
             let (cb, mb, pb) = self.vessel_centre(vb);
-            let dir = ghost_direction(ca, cb);
+            let dir = ghost_direction_on(&self.planet, ca, cb);
             let (sa, sb) = match (pa, pb) {
                 (true, true) => continue,
                 (true, false) => (0.0, deep),
@@ -1550,7 +1550,13 @@ impl World {
 /// step and stalls, and one pressed down meets the ground's own recovery, so a vertical ghost
 /// would not separate. Without gravity, the plain line (x when the centres coincide).
 pub fn ghost_direction(ca: Vec3, cb: Vec3) -> Vec3 {
-    let g = crate::sim::gravity_at((ca + cb) * 0.5);
+    ghost_direction_on(&None, ca, cb)
+}
+
+/// [`ghost_direction`] under `planet`'s gravity (plan 020, phase 20.1): level means across the
+/// local down at the midpoint.
+pub fn ghost_direction_on(planet: &Option<crate::planet::Planet>, ca: Vec3, cb: Vec3) -> Vec3 {
+    let g = crate::planet::gravity_at(planet, (ca + cb) * 0.5);
     let gl = g.length();
     let flat = |v: Vec3| if gl > 0.0 { let u = g * (1.0 / gl); v - u * u.dot(v) } else { v };
     let d = flat(cb - ca);

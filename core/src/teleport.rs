@@ -1,7 +1,7 @@
 //! Teleport (plan 015, phase 15.7): a rigid move of whole vessels, as frozen in 15.4.
 //!
 //! **Two commands.** `CMD_SET_MOVE` stages a transform: a shift and a rotation vector (axis times
-//! angle, below π), turned into a quaternion with the core's own sine and cosine.
+//! angle, at most π), turned into a quaternion with the core's own sine and cosine.
 //! `CMD_MOVE_VESSEL` applies it to the vessel holding a node, about a pivot, with a velocity mode
 //! (0 rotate, 1 zero, 2 keep). Several moves under one staged transform in one step move a group.
 //! The staged transform is cleared at the end of the step, so a stale one never applies.
@@ -26,7 +26,7 @@
 //! share kept.
 //!
 //! **Refusals** (result 0, nothing changed): no staged transform, node `a` dead or out of range,
-//! mode above 2, a value not finite, a rotation not below π, a vessel already moved under this
+//! mode above 2, a value not finite, a rotation above π, a vessel already moved under this
 //! staged transform, and a live beam or joint between a moved and an unmoved node (it cannot
 //! happen after the check; the guard stays).
 //!
@@ -41,8 +41,11 @@ use crate::maths::{sin_cos, Quat};
 use crate::real::{Real, Vec3};
 use crate::world::{World, NODE_ALIVE};
 
-/// A rotation vector's angle must be below this, radians.
+/// A rotation vector's angle may be at most this, radians (plan 020, phase 20.1: exactly π is
+/// taken, so a craft can be turned upside down to the far pole). A few ulps of slack let a vector
+/// whose length rounds just above π through.
 pub const MAX_MOVE_ANGLE: Real = core::f64::consts::PI as Real;
+const MAX_MOVE_ANGLE_SLACK: Real = MAX_MOVE_ANGLE * (1.0 + 4.0 * Real::EPSILON);
 
 /// Velocity mode of a move: velocities and spins turned with the craft.
 pub const MOVE_ROTATE: u32 = 0;
@@ -95,14 +98,14 @@ pub fn move_quat(rot: Vec3) -> Quat {
 
 impl World {
     /// `CMD_SET_MOVE`: stages a shift and a rotation vector for this step's moves. `false` and
-    /// nothing changed for a value that is not finite or a rotation not below π.
+    /// nothing changed for a value that is not finite or a rotation above π.
     pub fn set_move(&mut self, shift: Vec3, rot: Vec3) -> bool {
         let ok = |v: Vec3| v.x.is_finite() && v.y.is_finite() && v.z.is_finite();
         if !ok(shift) || !ok(rot) {
             return false;
         }
         let angle = rot.dot(rot).sqrt();
-        if !(angle < MAX_MOVE_ANGLE) {
+        if !(angle <= MAX_MOVE_ANGLE_SLACK) {
             return false;
         }
         let tp = &mut self.teleport;
@@ -180,7 +183,13 @@ impl World {
             let b = b as usize;
             self.body_centre[b] = point(self.body_centre[b]);
             self.body_prev_centre[b] = point(self.body_prev_centre[b]);
-            if turned {
+            if turned && self.planet.is_some() {
+                // On a planet the composed rotation is normalised (plan 020, phase 20.1), so
+                // repeated turns about the centre never drift off unit length. Flat worlds keep
+                // the plain product, so their recorded teleports hash as before.
+                self.body_rot[b] = st.q.mul(self.body_rot[b]).normalize();
+                self.body_prev_rot[b] = st.q.mul(self.body_prev_rot[b]).normalize();
+            } else if turned {
                 self.body_rot[b] = st.q.mul(self.body_rot[b]);
                 self.body_prev_rot[b] = st.q.mul(self.body_prev_rot[b]);
             }

@@ -123,7 +123,11 @@ use crate::world::{BeamSpec, World};
 /// (35, plan 016, phase 16.4, no bump) the wrong-side guard (plan 016, phase 16.4): a self pair keeps the side it came from
 /// and is pushed back along it once it has crossed the other's centre line; the record is hashed
 /// while a self pair is listed. Older recordings without a listed self pair replay unchanged.
-pub const ABI_VERSION: u32 = 35;
+/// 36 adds the round planet (plan 020, phase 20.1): `CMD_SET_PLANET` (kind 51) sets gravity toward
+/// a centre, and with a planet `CMD_SHIFT_GROUND` moves the centre in whole 1,024 m steps on all
+/// three axes, with or without terrain; `CMD_SET_MOVE` takes an angle of exactly π. The planet is
+/// hashed only once that command has run. Every older recording replays unchanged.
+pub const ABI_VERSION: u32 = 36;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

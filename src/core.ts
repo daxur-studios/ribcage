@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 35;
+export const ABI_VERSION = 36;
 
 /** Self-collision readouts (plan 016): see `Core.selfStats`. */
 export interface SelfStats {

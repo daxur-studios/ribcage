@@ -391,7 +391,12 @@ impl World {
 pub(crate) fn predict_body(isl: &mut Island, b: usize, h: Real) {
     let mass = isl.body_mass[b];
     let c = isl.body_centre[b];
-    let vel = isl.body_vel[b] + (gravity_at(c) + isl.body_force[b] / mass) * h;
+    // On a planet the riders' weights are already in `body_force` (summed once per step at the
+    // step's start positions, brief D3); flat, the body's gravity is the constant at its centre.
+    let vel = match isl.planet {
+        None => isl.body_vel[b] + (gravity_at(c) + isl.body_force[b] / mass) * h,
+        Some(_) => isl.body_vel[b] + (isl.body_force[b] / mass) * h,
+    };
     let centre = c + vel * h;
     let q = isl.body_rot[b];
     let (inertia, inv) = (isl.body_inertia[b], isl.body_inv_inertia[b]);

@@ -112,7 +112,7 @@ fn compute(world: &World, est: &mut Estimate) {
     let segs = world.seg_parent.len();
     let seams = world.seam_a.len();
     let dt = STEP_SECONDS;
-    let g = crate::sim::gravity_at(Vec3::ZERO);
+    // Gravity is per node, at its end-of-step position (plan 020, phase 20.1); flat, the constant.
 
     // Per segment: the force and the moment about the origin the rest of the craft puts on it.
     let mut force = vec![Vec3::ZERO; segs];
@@ -131,6 +131,7 @@ fn compute(world: &World, est: &mut Estimate) {
         }
         let m = 1.0 / w;
         let accel = (world.vel[i] - est.prev_vel[i]) * (m / dt);
+        let g = crate::planet::gravity_at(&world.planet, world.pos[i]);
         let outside = g * m + est.ext_force[i] + est.contact[i] / dt;
         let r = accel - outside;
         force[s as usize] = force[s as usize] + r;

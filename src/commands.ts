@@ -95,6 +95,8 @@ export const CMD_SHIFT_GROUND = 48;
 export const CMD_SET_PART = 49;
 /** Sets the self-collision mode (plan 016, phase 16.1). See `CommandBatch.setSelfCollide`. */
 export const CMD_SET_SELF_COLLIDE = 50;
+/** Sets or removes the round planet (plan 020, phase 20.1). See `CommandBatch.setPlanet`. */
+export const CMD_SET_PLANET = 51;
 /**
  * Self-collision modes: off (the core's default), on with activation (16.3: damaged, folded and
  * driven parts collide with the rest of their craft; the assembler's default), or every tagged
@@ -637,6 +639,9 @@ export class CommandBatch {
    * so the dents move with the ground (`moveDeformGrid` keeps them at their world place). `x` and
    * `z` must be whole multiples of 0.25 m, each part finite and below 1e9 m. Water and air are not
    * moved. Result: 1, or rejected with nothing changed (also when there is no terrain).
+   *
+   * With a planet set (ABI 36) the planet's centre moves too, on all three axes, terrain or none;
+   * then every part must be a whole multiple of 1,024 m.
    */
   shiftGround(shift: readonly [number, number, number]): number {
     return this.#push(CMD_SHIFT_GROUND, 0, 0, [shift[0], shift[1], shift[2]]);
@@ -670,6 +675,19 @@ export class CommandBatch {
    */
   setSelfCollide(mode: number): number {
     return this.#push(CMD_SET_SELF_COLLIDE, mode, 0, []);
+  }
+
+  /**
+   * Sets the round planet (plan 020, phase 20.1, ABI 36): gravity toward `centre` (world metres),
+   * `g0` m/s² at ground radius `radius`, inverse square outside half the radius and a solid ball
+   * inside it; `seaRadius` 0 for no sea. `null` removes it (flat gravity again). Hashed from the
+   * first one on. Result: 1, or rejected for a radius not above zero, a negative gravity or sea
+   * radius, or a value not finite.
+   */
+  setPlanet(planet: { centre: readonly [number, number, number]; radius: number; g0: number; seaRadius?: number } | null): number {
+    if (planet === null) return this.#push(CMD_SET_PLANET, 1, 0, []);
+    const c = planet.centre;
+    return this.#push(CMD_SET_PLANET, 0, 0, [c[0], c[1], c[2], planet.radius, planet.g0, planet.seaRadius ?? 0]);
   }
 
   /** Every cell's material id as records of 96, in index order. */

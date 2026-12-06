@@ -1080,3 +1080,63 @@ fn a_damaged_packet_is_refused() {
     bad[0] ^= 1;
     assert!(run_task(&bad, &mut reply).is_err(), "magic");
 }
+
+/// Phase 20.1: the planet travels in the island settings. Six lone nodes falling toward a 100 m
+/// planet, a dumbbell, and a rigid cube (its riders' gravity summed per step, brief D3), stepped
+/// through copies on 2 lanes with every copied island checked byte for byte: the hash of the same
+/// scene stepped in place, and different from the flat run.
+#[test]
+fn a_planet_scene_solved_from_copies_gives_the_same_hash() {
+    use beam_core::command::{CMD_ADD_BEAM, CMD_ADD_NODE, CMD_ADD_SEGMENT, CMD_MAKE_RIGID, CMD_SET_NODE_SEGMENT, CMD_SET_PLANET};
+    let rec = |kind, a, b, f| Command { kind, a, b, reserved: 0, f };
+    let scene = |planet: bool| {
+        let mut cmds = Vec::new();
+        if planet {
+            cmds.push(rec(CMD_SET_PLANET, 0, 0, [0.0, -100.0, 0.0, 100.0, 9.81, 0.0]));
+        }
+        for k in 0..6u32 {
+            let x = 30.0 * k as f64 - 75.0;
+            cmds.push(rec(CMD_ADD_NODE, 0, 0, [x, 20.0 + 5.0 * k as f64, 0.0, 1.0, 0.1, 0.0]));
+        }
+        cmds.push(rec(CMD_ADD_NODE, 0, 0, [-1.0, 10.0, 5.0, 0.5, 0.1, 0.0]));
+        cmds.push(rec(CMD_ADD_NODE, 0, 0, [1.0, 10.5, 5.0, 0.5, 0.1, 0.0]));
+        cmds.push(rec(CMD_ADD_BEAM, 6, 7, [4.25_f64.sqrt(), 1e-6, 5.0, 5.0, 10.0, 0.0]));
+        for k in 0..8u32 {
+            let x = if k & 1 != 0 { 20.5 } else { 19.5 };
+            let y = if k & 2 != 0 { 30.5 } else { 29.5 };
+            let z = if k & 4 != 0 { 0.5 } else { -0.5 };
+            cmds.push(rec(CMD_ADD_NODE, 0, 0, [x, y, z, 0.1, 0.1, 0.0]));
+        }
+        for i in 0..8u32 {
+            for bit in [1u32, 2, 4] {
+                if i & bit == 0 {
+                    cmds.push(rec(CMD_ADD_BEAM, 8 + i, 8 + (i | bit), [1.0, 1e-5, 20.0, 5.0, 10.0, 0.0]));
+                }
+            }
+        }
+        cmds.push(rec(CMD_ADD_SEGMENT, u32::MAX, 0, [0.0; 6]));
+        for n in 8..16u32 {
+            cmds.push(rec(CMD_SET_NODE_SEGMENT, n, 0, [0.0; 6]));
+        }
+        cmds.push(rec(CMD_MAKE_RIGID, 0, u32::MAX, [0.0; 6]));
+        cmds
+    };
+    let run = |planet: bool, copied: bool| {
+        let mut world = World::new();
+        let mut results = Vec::new();
+        apply_commands(&mut world, &scene(planet), &mut results);
+        assert!(!results.contains(&u32::MAX), "a record was rejected: {results:?}");
+        assert_eq!(world.body_count(), 1, "the cube is a rigid body");
+        for _ in 0..300 {
+            if copied {
+                step_copied(&mut world, 2, true);
+            } else {
+                step(&mut world);
+            }
+        }
+        state_hash(&world)
+    };
+    let in_place = run(true, false);
+    assert_eq!(run(true, true), in_place, "solved from copies on a planet");
+    assert_ne!(run(false, false), in_place, "the planet changes the run");
+}

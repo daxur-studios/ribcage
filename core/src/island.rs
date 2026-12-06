@@ -94,6 +94,8 @@ pub struct Island {
     /// The world's spin integrator and angular speed limit, for the bodies' prediction.
     pub spin_form: SpinForm,
     pub max_angular_speed: Real,
+    /// The world's planet (plan 020, phase 20.1), so the solve on any worker reads one gravity.
+    pub planet: Option<crate::planet::Planet>,
     // Per packed joint (phase 5.5), ascending world index. Ends are packed node positions in the
     // order `[a0, a1, ra, b0, b1, rb]`. The solve writes the angle at the step's end, the last
     // substep's drive torque, the step's peak drive torque and whether the angle moved.
@@ -434,6 +436,7 @@ fn pack(world: &World, nodes: &[u32], beams: &[u32], root: u32) -> Island {
         root,
         spin_form: world.spin_form,
         max_angular_speed: world.max_angular_speed,
+        planet: world.planet,
         ..Island::default()
     };
     let mut slots: Vec<u32> = nodes
@@ -473,8 +476,14 @@ fn pack(world: &World, nodes: &[u32], beams: &[u32], root: u32) -> Island {
             island.offset.push(Vec3::ZERO);
         } else {
             // A rider: its mass is in its body, which takes its force and the force's torque.
+            // On a planet the rider's own weight `m g(p)` joins it, so a body spanning a curved
+            // field feels the summed pull and its torque (brief D3); with no planet the body's
+            // gravity is added once at its centre in `predict_body`, as before.
             let b = slots.binary_search(&s).expect("a rider's body is packed");
-            let f = world.force[u];
+            let f = match &world.planet {
+                Some(p) if world.inv_mass[u] != 0.0 => world.force[u] + p.gravity(world.pos[u]) * (1.0 / world.inv_mass[u]),
+                _ => world.force[u],
+            };
             island.inv_mass.push(0.0);
             island.node_body.push(b as u32);
             island.offset.push(world.node_offset[u]);

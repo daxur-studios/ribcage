@@ -77,7 +77,7 @@ use crate::body::NO_BODY;
 use crate::event::{Event, EVENT_SLEEP, EVENT_WAKE};
 use crate::real::{Real, Vec3};
 use crate::segment::{NO_SEGMENT, SEG_NEVER_LIVE, SEG_NEVER_SLEEP};
-use crate::sim::gravity_at;
+use crate::planet::gravity_at;
 use crate::world::{World, BEAM_ALIVE, BEAM_BROKEN, NODE_ALIVE, NODE_FROZEN};
 use crate::STEP_SECONDS;
 
@@ -709,7 +709,7 @@ impl World {
                 let v = self.sleep_node_vel(i);
                 let plane = terrain.plane_at(p.x, p.z);
                 let gap = plane.distance(p) - self.radius[i];
-                let margin = v.length() * dt + 0.5 * gravity_at(p).length() * dt * dt + crate::contact::CONTACT_SKIN;
+                let margin = v.length() * dt + 0.5 * gravity_at(&self.planet, p).length() * dt * dt + crate::contact::CONTACT_SKIN;
                 let near = gap < margin;
                 if self.sleep.primed && near {
                     let closing = -v.dot(plane.normal);
@@ -762,7 +762,7 @@ impl World {
             let s = self.node_segment[i];
             if s != NO_SEGMENT && self.inv_mass[i] > 0.0 && self.node_flags[i] & NODE_ALIVE != 0 {
                 let d = now - self.sleep.pushed[i];
-                let w = gravity_at(self.pos[i]).length() / self.inv_mass[i];
+                let w = gravity_at(&self.planet, self.pos[i]).length() / self.inv_mass[i];
                 if d.dot(d) > w * w {
                     self.sleep_spread_body(s as usize, WAKE_FORCE, &mut wake);
                 }
@@ -786,7 +786,7 @@ impl World {
         let v = self.sleep_node_vel(i);
         let plane = terrain.plane_at(p.x, p.z);
         let gap = plane.distance(p) - self.radius[i];
-        let margin = v.length() * dt + 0.5 * gravity_at(p).length() * dt * dt + crate::contact::CONTACT_SKIN;
+        let margin = v.length() * dt + 0.5 * gravity_at(&self.planet, p).length() * dt * dt + crate::contact::CONTACT_SKIN;
         Some(gap < margin)
     }
 

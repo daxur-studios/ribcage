@@ -301,6 +301,30 @@ impl Wire for SpinForm {
     }
 }
 
+impl Wire for Option<crate::planet::Planet> {
+    fn put(&self, o: &mut Out) {
+        self.is_some().put(o);
+        if let Some(p) = self {
+            p.centre.put(o);
+            for v in [p.mu, p.radius, p.sea_radius, p.r_min] {
+                v.put(o);
+            }
+        }
+    }
+    fn get(i: &mut In) -> Result<Option<crate::planet::Planet>, WireError> {
+        if !bool::get(i)? {
+            return Ok(None);
+        }
+        Ok(Some(crate::planet::Planet {
+            centre: Vec3::get(i)?,
+            mu: Real::get(i)?,
+            radius: Real::get(i)?,
+            sea_radius: Real::get(i)?,
+            r_min: Real::get(i)?,
+        }))
+    }
+}
+
 impl<T: Wire> Wire for Vec<T> {
     fn put(&self, o: &mut Out) {
         (self.len() as u32).put(o);
@@ -334,7 +358,7 @@ macro_rules! island_fields {
             beam_contact_material, beam_contact_jn, mat_stiffness, mat_damping, mat_friction,
             body_world, body_centre, body_rot, body_vel, body_omega, body_mass, body_inv_mass,
             body_inertia, body_inv_inertia, body_force, body_torque, body_pred_centre,
-            body_pred_rot, spin_form, max_angular_speed, joint_world, joint_ends, joint_spec,
+            body_pred_rot, spin_form, max_angular_speed, planet, joint_world, joint_ends, joint_spec,
             joint_angle, joint_torque, joint_peak, joint_moved, joint_broke, wheel_world, wheel_ends,
             wheel_spec, wheel_contact, wheel_normal, wheel_offset, wheel_material, wheel_jn,
             contact_impulse, damp_dv, mean_lambda, craft_a, craft_b,
