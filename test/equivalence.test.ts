@@ -18,6 +18,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { Core } from "../src/core.ts";
 import { compareRuns, equivalenceScenes, runScene, type SceneRun } from "../src/equivalence.ts";
+import { Checkpoints, heartbeat } from "./progress.ts";
 
 const WASM_PATH = new URL("../target/wasm32-unknown-unknown/release/beam_core.wasm", import.meta.url);
 const HOPPER = readFileSync(new URL("./fixtures/hopper.craft.json", import.meta.url), "utf8");
@@ -60,8 +61,11 @@ test("sleeping on tells the same story as everything live: breaks, yields, legs,
   const core = await Core.load(new Uint8Array(readFileSync(WASM_PATH)));
   const scenes = equivalenceScenes(HOPPER);
   assert.equal(scenes.length, 16);
+  const cp = new Checkpoints(scenes.length, "scenes");
   for (const scene of scenes) {
+    heartbeat();
     const off = runScene(core, scene, false);
+    heartbeat();
     const on = runScene(core, scene, true);
     const c = compareRuns(on, off);
     const legs = (r: SceneRun) => r.lost.map((l) => (l ? 1 : 0)).join("");
@@ -90,5 +94,6 @@ test("sleeping on tells the same story as everything live: breaks, yields, legs,
     assert.ok(w.wakeEnergy <= 1e-12, `${scene.name}: a wake changed energy (${w.wakeEnergy})`);
     if (NEVER_SLEEPS.has(scene.name)) assert.equal(on.sleeps, 0, `${scene.name}: now sleeps; drop it from NEVER_SLEEPS`);
     else assert.ok(on.sleeps > 0, `${scene.name}: nothing ever slept`);
+    cp.next(scene.name);
   }
 });
