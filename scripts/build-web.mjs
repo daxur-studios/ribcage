@@ -30,7 +30,8 @@ copyFileSync(join(root, 'web', 'site.css'), join(dist, 'web', 'site.css'));
 // The site icon: one PNG, linked as the favicon on every page and shown on the home page.
 copyFileSync(join(root, 'web', 'logo.png'), join(dist, 'web', 'logo.png'));
 // The site root: a file server that gives `/` an index (the local-apps gateway does) lands on the home page.
-writeFileSync(join(dist, 'index.html'), '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=web/home.html"><a href="web/home.html">ribcage</a>\n');
+// The absolute icon href is what the local-apps host reads from this index to give the app its icon.
+writeFileSync(join(dist, 'index.html'), '<!doctype html><meta charset="utf-8"><link rel="icon" type="image/png" href="/web/logo.png"><meta http-equiv="refresh" content="0; url=web/home.html"><a href="web/home.html">ribcage</a>\n');
 copyFileSync(wasm, join(dist, 'web', 'beam_core.wasm'));
 
 // Three.js, copied from node_modules (pinned to one exact version in package.json) so the page
