@@ -160,7 +160,7 @@ pub fn wheel_frame(pa: Vec3, pb: Vec3, radius: Real, n: Vec3) -> Option<(Vec3, V
 /// Lists the wheels that may touch the ground this step ([`Island::wheel_contact`]), in ascending
 /// wheel order, with the plane and material under the lowest point. Read from the hubs' places at
 /// the step's start (the island's packed positions, current for riders at a step's start).
-pub fn find_wheel_contacts(isl: &mut Island, terrain: &Terrain) {
+pub fn find_wheel_contacts(isl: &mut Island, ground: crate::terrain::Ground) {
     isl.wheel_contact.clear();
     isl.wheel_normal.clear();
     isl.wheel_offset.clear();
@@ -177,11 +177,11 @@ pub fn find_wheel_contacts(isl: &mut Island, terrain: &Terrain) {
         let c = (pa + pb) * 0.5;
         // The plane under the centre first, for the direction to the lowest point; then the plane
         // under that point, which is the one the wheel rolls on.
-        let first = terrain.surface_at(c.x, c.z);
+        let first = ground.surface_at(c);
         let Some((_, p, _, _)) = wheel_frame(pa, pb, spec.radius, first.plane.normal) else {
             continue;
         };
-        let surface = terrain.surface_at(p.x, p.z);
+        let surface = ground.surface_at(p);
         let plane = surface.plane;
         let gap = plane.distance(p);
         let b = ba as usize;

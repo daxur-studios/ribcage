@@ -104,7 +104,7 @@ fn step_inner(world: &mut World, choice: Choice) -> StepStats {
     let mut begun = begin_step(world, choice.substeps());
     let outs = {
         let shared = Shared {
-            terrain: world.terrain.as_ref(),
+            ground: crate::terrain::ground_of(&world.terrain, &world.planet, world.planet_ground),
             max_speed: world.max_speed,
             estimate: world.est.on,
             substeps: begun.substeps,
@@ -147,6 +147,9 @@ pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
     let done = world.step_count + 1;
     // Sleep and wake (phase 5.8): the wakes that cannot wait for the estimate, before anything
     // reads the step's start. No-op unless sleeping was ever switched on.
+    // The parked tier (phase 20.3): forces, thrust and commands wake parked islands before the
+    // sleep pass reads the step. No-op unless parking was ever on.
+    world.park_before_solve(done);
     world.sleep_before_solve(done);
     crate::estimate::begin_step(world);
     // Thrust goes in as ordinary external force, from the positions the step starts with.
@@ -198,6 +201,8 @@ pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
             .iter()
             .any(|&i| world.node_flags[i as usize] & NODE_FROZEN != 0);
     }
+    // Parked islands are skipped too; islands at rest on the ground park (phase 20.3).
+    world.park_islands(&mut islands, done);
     profile.build = sw.lap();
     Begun { islands, substeps, done, craft_pairs, search_nanos, profile }
 }
@@ -272,6 +277,7 @@ pub fn finish_step(world: &mut World, begun: Begun, outs: Vec<crate::task::Islan
     world.act_after_step();
     crate::estimate::finish_step(world);
     world.sleep_after_step(done);
+    world.park_after_step();
     for f in world.force.iter_mut() {
         *f = Vec3::ZERO;
     }
@@ -306,7 +312,8 @@ fn check_stamps_match_world(world: &World, islands: &[crate::island::Island], st
         }
         for c in 0..isl.beam_contact.len() {
             let k = isl.beam_contact[c] as usize;
-            let (a, b) = (isl.beam_a[k] as usize, isl.beam_b[k] as usize);
+            let (a, b) = isl.beam_ends(k);
+            let (a, b) = (a as usize, b as usize);
             let p = (world.pos[isl.node_world[a] as usize] + world.pos[isl.node_world[b] as usize]) * 0.5;
             let r = if isl.radius[a] < isl.radius[b] { isl.radius[a] } else { isl.radius[b] };
             if let Some(s) = terrain.contact_stamp(isl.beam_contact_material[c], p.x, p.y, p.z, r, isl.beam_contact_jn[c]) {
@@ -682,6 +689,28 @@ fn physics_hash_state(world: &World) -> u64 {
                 mix_real(&mut h, p.sea_radius);
                 mix_real(&mut h, p.r_min);
             }
+        }
+    }
+    // The planet's ground (phase 20.3), only once `CMD_SET_PLANET_GROUND` has run.
+    if world.planet_ground_ever {
+        match world.planet_ground {
+            None => mix(&mut h, 0),
+            Some(mu) => {
+                mix(&mut h, 1);
+                mix_real(&mut h, mu);
+            }
+        }
+    }
+    // The parked tier (phase 20.3), only once sleeping mode 2 was sent: the switch and each node's
+    // still count and anchor. The parked flag is a node flag, hashed with the others.
+    if world.park.ever {
+        mix(&mut h, world.park.on as u64);
+        mix(&mut h, world.park.still.len() as u64);
+        for &s in &world.park.still {
+            mix(&mut h, s as u64);
+        }
+        for &p in &world.park.last {
+            mix_vec(&mut h, p);
         }
     }
     // Water (plan 007, phase 7.4), only once `CMD_SET_WATER` has run: level, density and waves.

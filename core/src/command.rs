@@ -77,9 +77,11 @@ pub const CMD_ADD_JOINT: u32 = 15;
 /// rate in rad/s, finite and zero or more, `f[2]` = torque cap in newton-metres, finite and zero or
 /// more. Result: 1.
 pub const CMD_SET_JOINT_TARGET: u32 = 16;
-/// Switches sleeping on or off (plan 005, phase 5.8; see [`crate::sleep`]): `a` = 1 on, 0 off
-/// (anything else rejects the record). On also switches the stress estimate on, which it reads.
-/// Off wakes every segment it put to sleep at the start of the next step. Result: 1.
+/// Switches sleeping on or off (plan 005, phase 5.8; see [`crate::sleep`]): `a` = 1 on, 0 off,
+/// 2 on with parking (ABI 37, plan 020, phase 20.3; see [`crate::park`]); anything else rejects
+/// the record. On also switches the stress estimate on, which it reads. Off wakes every segment it
+/// put to sleep at the start of the next step; leaving mode 2 wakes every parked island then too.
+/// Result: 1.
 pub const CMD_SET_SLEEPING: u32 = 17;
 /// Breaks a beam as if it had snapped (plan 005, phase 5.10): `a` = beam. It stays in its slot,
 /// flagged broken, and carries nothing; the coming step checks whether the structure fell into
@@ -291,6 +293,12 @@ pub const CMD_SET_SELF_COLLIDE: u32 = 50;
 /// not finite or below zero, a sea radius not finite or below zero, a centre not finite, or `a`
 /// above 1. Result: 1.
 pub const CMD_SET_PLANET: u32 = 51;
+/// Sets or removes the planet's ground (plan 020, phase 20.3; ABI 37): an exact sphere at the
+/// planet's ground radius, rock with friction `f[0]`. `a` = 0 sets it, `a` = 1 removes it. It acts
+/// only while a planet is set and no flat terrain is; flat terrain wins. Hashed from the first one
+/// on. Rejected, and nothing changed, for a friction not finite or below zero, setting it with no
+/// planet or with flat terrain, or `a` above 1. Result: 1.
+pub const CMD_SET_PLANET_GROUND: u32 = 52;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -322,6 +330,9 @@ pub fn apply_commands(world: &mut World, cmds: &[Command], results: &mut Vec<u32
         let r = apply_one(world, c);
         if r == REJECTED {
             rejected += 1;
+        } else {
+            // A parked island wakes for most commands (phase 20.3). No-op until parking was on.
+            world.park_after_command(c);
         }
         results.push(r);
     }
@@ -551,10 +562,11 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             }
         }
         CMD_SET_SLEEPING => {
-            if c.a > 1 {
+            if c.a > 2 {
                 return REJECTED;
             }
-            w.set_sleeping(c.a == 1);
+            w.set_sleeping(c.a >= 1);
+            w.set_parking(c.a == 2);
             1
         }
         CMD_BREAK_BEAM => {
@@ -883,6 +895,23 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             }
             1 => {
                 w.set_planet(None);
+                1
+            }
+            _ => REJECTED,
+        },
+        CMD_SET_PLANET_GROUND => match c.a {
+            0 => {
+                let mu = c.f[0];
+                if !(mu.is_finite() && mu >= 0.0) || w.planet.is_none() || w.terrain.is_some() {
+                    return REJECTED;
+                }
+                w.planet_ground = Some(mu);
+                w.planet_ground_ever = true;
+                1
+            }
+            1 => {
+                w.planet_ground = None;
+                w.planet_ground_ever = true;
                 1
             }
             _ => REJECTED,

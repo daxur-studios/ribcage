@@ -24,7 +24,7 @@ use crate::event::Event;
 use crate::island::Island;
 use crate::real::{Real, Vec3};
 use crate::solver::{solve_island, substep_count_with, SubstepRule};
-use crate::terrain::{Stamp, Terrain};
+use crate::terrain::{Ground, Stamp, Terrain};
 
 /// How each island's substep count is chosen this step.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -38,8 +38,9 @@ pub enum Substeps {
 /// What every island task of one step reads and nothing writes during the solve phase.
 #[derive(Clone, Copy)]
 pub struct Shared<'a> {
-    /// The ground as it was at the step's start (deform grid included), if there is one.
-    pub terrain: Option<&'a Terrain>,
+    /// The ground as it was at the step's start (deform grid included), if there is one: flat
+    /// terrain or the planet's sphere (phase 20.3).
+    pub ground: Option<Ground<'a>>,
     /// The world's speed limit for the movement clamp.
     pub max_speed: Real,
     /// The stress estimate is on: each task records its nodes' contact impulses.
@@ -82,7 +83,7 @@ pub fn solve_island_task(isl: &mut Island, shared: &Shared) -> IslandOut {
     }
     prepare_island(isl, shared);
     let mut out = solve_prepared(isl, shared.max_speed, shared.substeps);
-    out.stamps = match shared.terrain {
+    out.stamps = match shared.ground.and_then(|g| g.terrain()) {
         Some(terrain) if terrain.grid.is_some() => stamp_requests(isl, terrain),
         _ => Vec::new(),
     };
@@ -94,8 +95,8 @@ pub fn solve_island_task(isl: &mut Island, shared: &Shared) -> IslandOut {
 /// [`solve_prepared`], reads only the island, so a worker can run it on a copy without the
 /// terrain.
 pub fn prepare_island(isl: &mut Island, shared: &Shared) {
-    if let Some(terrain) = shared.terrain {
-        find_contacts(isl, terrain);
+    if let Some(ground) = shared.ground {
+        find_contacts(isl, ground);
     }
     if shared.estimate {
         // Asks the solver to read off each node's contact impulse (output only).
@@ -143,7 +144,8 @@ pub fn stamp_requests(isl: &Island, terrain: &Terrain) -> Vec<Stamp> {
     }
     for c in 0..isl.beam_contact.len() {
         let k = isl.beam_contact[c] as usize;
-        let (a, b) = (isl.beam_a[k] as usize, isl.beam_b[k] as usize);
+        let (a, b) = isl.beam_ends(k);
+        let (a, b) = (a as usize, b as usize);
         let p = (isl.pos[a] + isl.pos[b]) * 0.5;
         let r = if isl.radius[a] < isl.radius[b] { isl.radius[a] } else { isl.radius[b] };
         if let Some(s) = terrain.contact_stamp(isl.beam_contact_material[c], p.x, p.y, p.z, r, isl.beam_contact_jn[c]) {

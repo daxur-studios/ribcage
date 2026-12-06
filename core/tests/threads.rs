@@ -944,7 +944,7 @@ fn craft_that_never_touch_give_the_same_hash_as_each_alone() {
 fn step_copied(world: &mut World, lanes: usize, check: bool) -> u32 {
     use beam_core::wire::{pack_island, pack_task, run_task, unpack_island, unpack_reply, In, Out};
     let mut b = beam_core::sim::begin_step(world, beam_core::task::Substeps::Rule(beam_core::solver::SubstepRule::DEFAULT));
-    let shared = Shared { terrain: world.terrain.as_ref(), max_speed: world.max_speed, estimate: world.est.on, substeps: b.substeps };
+    let shared = Shared { ground: world.ground(), max_speed: world.max_speed, estimate: world.est.on, substeps: b.substeps };
     let mut outs = Vec::new();
     for (i, isl) in b.islands.iter_mut().enumerate() {
         if isl.skipped {

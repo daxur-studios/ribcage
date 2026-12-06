@@ -97,6 +97,8 @@ export const CMD_SET_PART = 49;
 export const CMD_SET_SELF_COLLIDE = 50;
 /** Sets or removes the round planet (plan 020, phase 20.1). See `CommandBatch.setPlanet`. */
 export const CMD_SET_PLANET = 51;
+/** Sets or removes the planet's sphere of rock (plan 020, phase 20.3). See `CommandBatch.setPlanetGround`. */
+export const CMD_SET_PLANET_GROUND = 52;
 /**
  * Self-collision modes: off (the core's default), on with activation (16.3: damaged, folded and
  * driven parts collide with the rest of their craft; the assembler's default), or every tagged
@@ -398,10 +400,12 @@ export class CommandBatch {
   /**
    * Switches sleeping on or off (plan 005, phase 5.8): barely loaded segments go rigid and wake
    * under load or on a trigger. On also switches the stress estimate on. Off wakes every sleeping
-   * segment at the start of the next step. Off by default.
+   * segment at the start of the next step. Off by default. `'park'` is on with parking (ABI 37,
+   * plan 020, phase 20.3): a grounded island at rest is frozen whole and skipped until a force, a
+   * throttle, a joint command, a touch or another command wakes it.
    */
-  setSleeping(on: boolean): number {
-    return this.#push(CMD_SET_SLEEPING, on ? 1 : 0, 0, []);
+  setSleeping(on: boolean | 'park'): number {
+    return this.#push(CMD_SET_SLEEPING, on === 'park' ? 2 : on ? 1 : 0, 0, []);
   }
 
   /**
@@ -688,6 +692,16 @@ export class CommandBatch {
     if (planet === null) return this.#push(CMD_SET_PLANET, 1, 0, []);
     const c = planet.centre;
     return this.#push(CMD_SET_PLANET, 0, 0, [c[0], c[1], c[2], planet.radius, planet.g0, planet.seaRadius ?? 0]);
+  }
+
+  /**
+   * Puts an exact sphere of rock at the planet radius with this friction (plan 020, phase 20.3,
+   * ABI 37); `null` removes it. Acts only with a planet and no flat terrain. Result: 1, or
+   * rejected with no planet, with flat terrain, or for a friction below zero or not finite.
+   */
+  setPlanetGround(friction: number | null): number {
+    if (friction === null) return this.#push(CMD_SET_PLANET_GROUND, 1, 0, []);
+    return this.#push(CMD_SET_PLANET_GROUND, 0, 0, [friction]);
   }
 
   /** Every cell's material id as records of 96, in index order. */

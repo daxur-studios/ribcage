@@ -384,6 +384,19 @@ pub const PATCH_SPREAD: Real = 0.9;
 /// the hopper's late leg wakes moved past their bands (ER 008, the 8.8 walk cured).
 pub const PATCH_CORNERS: u32 = 3;
 
+/// Extra ground friction passes per substep with parking on (phase 20.3, [`Island::hold`]):
+/// six left the legged hopper creeping, twelve park it.
+pub const HOLD_PASSES: u32 = 12;
+
+/// Rolling resistance with parking on (phase 20.3, [`Island::hold`]): the lever arm, in metres,
+/// of the couple a rigid body's ground points may set against its turn about any axis along the
+/// ground, `ROLL_ARM` times their summed push. Friction stops slip only, and a rigid tank's flat
+/// base on the 250 m planet rests on the bulge at its centre and rolls on it without slipping,
+/// with no beam left to damp it: the two-tank stack rocked its top 1 mm for 530 steps after its
+/// sleep. A centimetre is a contact patch of a few centimetres, small against any part, and it
+/// holds the stack still (decided against the stated goals, ER 020).
+pub const ROLL_ARM: Real = 0.01;
+
 /// One ground contact for one substep: the push, then friction (plan 003, phases 3.2 and 3.3).
 ///
 /// The contact holds the plane `normal · p = offset` for the whole step. The contact point is
@@ -573,9 +586,20 @@ pub fn push_ground_contact_from(
     (dl_n, p0, rec)
 }
 
-/// An island's node ground contacts, as [`patch_push`] reads them.
+/// A beam's midpoint as a contact end: [`Endpoint::Point`], or for two riders of one body (an
+/// inner beam under a planet, phase 20.3) the body point between them. Split in halves over one
+/// body, a push would move it by about twice what the point's weight says.
+#[inline(always)]
+fn midpoint(m: &Mass, a: u32, b: u32) -> Endpoint {
+    match (m.end(a), m.end(b)) {
+        (Endpoint::Riding(ba, oa), Endpoint::Riding(bb, ob)) if ba == bb => Endpoint::Riding(ba, (oa + ob) * 0.5),
+        _ => Endpoint::Point(a, b, 0.5),
+    }
+}
+
+/// An island's ground points, as [`patch_push`] reads them: each contact's end and radius.
 struct Ground<'a> {
-    node: &'a [u32],
+    end: &'a [Endpoint],
     normal: &'a [Vec3],
     offset: &'a [Real],
     material: &'a [u8],
@@ -608,11 +632,10 @@ fn patch_push(
     for q in patch.iter_mut() {
         *q = (0.0, Vec3::ZERO, Vec3::ZERO, Real::INFINITY, 0);
     }
-    for c in 0..g.node.len() {
+    for c in 0..g.end.len() {
         fresh[c] = 0.0;
         pushes[c] = (0.0, Vec3::ZERO);
-        let i = g.node[c];
-        let Endpoint::Riding(b, off) = m.end(i) else { continue };
+        let Endpoint::Riding(b, off) = g.end[c] else { continue };
         let b = b as usize;
         if g.stiffness[g.material[c] as usize] != 0.0 {
             patch[b].3 = -1.0;
@@ -620,7 +643,7 @@ fn patch_push(
         }
         let end = Endpoint::Riding(b as u32, off);
         let n = g.normal[c];
-        let r = g.radius[i as usize];
+        let r = g.radius[c];
         let d = r - (n.dot(end.place(m, s.pos, s.centre, s.rot)) - g.offset[c]);
         let d0 = r - (n.dot(end.place(m, start.pos, start.centre, start.rot)) - g.offset[c]);
         let f = d - if d0 > 0.0 { d0 } else { 0.0 };
@@ -647,11 +670,11 @@ fn patch_push(
     // The push: a unit push along `n` at the mean point moves touching corner `c` along its
     // normal by `u`, so the push may be at most `fresh / u` (zero for a touching corner with no
     // fresh overlap) for every touching corner it moves out.
-    for c in 0..g.node.len() {
+    for c in 0..g.end.len() {
         if fresh[c] == 0.0 {
             continue;
         }
-        let Endpoint::Riding(b, off) = m.end(g.node[c]) else { continue };
+        let Endpoint::Riding(b, off) = g.end[c] else { continue };
         let b = b as usize;
         let (sum, poff, nrm, most, _) = patch[b];
         if most <= 0.0 {
@@ -672,11 +695,11 @@ fn patch_push(
             apply_correction(s, m, Endpoint::Fixed, Endpoint::Riding(b as u32, poff / sum), nrm / nrm.length(), dl);
         }
     }
-    for c in 0..g.node.len() {
+    for c in 0..g.end.len() {
         if fresh[c] <= 0.0 {
             continue;
         }
-        if let Endpoint::Riding(b, _) = m.end(g.node[c]) {
+        if let Endpoint::Riding(b, _) = g.end[c] {
             let (sum, _, _, dl, _) = patch[b as usize];
             if dl > 0.0 && dl.is_finite() {
                 pushes[c].0 = dl * (fresh[c] / sum);
@@ -1251,22 +1274,94 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     let start_rest = isl.rest.clone();
     let start_lambda = isl.last_lambda.clone();
     let mut was_clamped = vec![false; nodes];
-    let mut pushes = vec![(0.0 as Real, Vec3::ZERO); isl.contact_node.len()];
+    // Ground points (phase 20.3): the node contacts, then under a planet the midpoint of each
+    // body's inner beam in ground contact, one more point of its body ([`Island::inner_a`]). A
+    // body meets a curve where its live beams did (a tank ring's cross beams under the rim's
+    // sag), and every point of it takes the shared push, the friction batch and the hold
+    // together: pushed one by one after the corners, a rigid stack rocked on its centre for
+    // 500 steps on the 250 m planet. Off a planet the list is the node contacts alone, the same
+    // values in the same order.
+    let nc = isl.contact_node.len();
+    let nb = isl.beam_a.len();
+    let planet = isl.planet.is_some();
+    let mut g_end: Vec<Endpoint> = Vec::with_capacity(nc);
+    let mut g_radius: Vec<Real> = Vec::with_capacity(nc);
+    let mut g_normal: Vec<Vec3> = isl.contact_normal.clone();
+    let mut g_offset: Vec<Real> = isl.contact_offset.clone();
+    let mut g_material: Vec<u8> = isl.contact_material.clone();
+    // Per inner ground point: its beam contact, and its two packed nodes.
+    let mut g_inner: Vec<(usize, u32, u32)> = Vec::new();
+    {
+        let m = mass!(isl);
+        for c in 0..nc {
+            let i = isl.contact_node[c];
+            g_end.push(m.end(i));
+            g_radius.push(isl.radius[i as usize]);
+        }
+        for c in 0..isl.beam_contact.len() {
+            let k = isl.beam_contact[c] as usize;
+            if k < nb && !planet {
+                continue;
+            }
+            let (a, b) = if k < nb { (isl.beam_a[k], isl.beam_b[k]) } else { (isl.inner_a[k - nb], isl.inner_b[k - nb]) };
+            let (ra, rb) = (isl.radius[a as usize], isl.radius[b as usize]);
+            g_end.push(midpoint(&m, a, b));
+            g_radius.push(if ra < rb { ra } else { rb });
+            g_normal.push(isl.beam_contact_normal[c]);
+            g_offset.push(isl.beam_contact_offset[c]);
+            g_material.push(isl.beam_contact_material[c]);
+            g_inner.push((c, a, b));
+        }
+    }
+    let ng = g_end.len();
+    let mut pushes = vec![(0.0 as Real, Vec3::ZERO); ng];
     // Scratch for [`patch_push`]: per body, then each contact's fresh overlap.
     let mut patch = vec![(0.0 as Real, Vec3::ZERO, Vec3::ZERO, 0.0 as Real, 0u32); bodies];
-    let mut fresh = vec![0.0 as Real; isl.contact_node.len()];
+    let mut fresh = vec![0.0 as Real; ng];
     // Each node and beam contact's overlap at the substep's start, read before any contact
     // drains (phase 15.13): the recovery cap holds per end, not once per contact touching it.
-    let mut base = vec![0.0 as Real; isl.contact_node.len()];
+    let mut base = vec![0.0 as Real; ng];
     let mut beam_base = vec![0.0 as Real; isl.beam_contact.len()];
     // Scratch for the shared friction pass (plan 013): per body, its touching corners; then each
     // contact's friction step, found before any is applied.
     let mut touching = vec![0u32; bodies];
-    let mut stick = vec![(Vec3::ZERO, 0.0 as Real); isl.contact_node.len()];
+    // Scratch for rolling resistance: per body, its ground points' summed push, and their
+    // push-weighted normal and place.
+    let mut roll = vec![(0.0 as Real, Vec3::ZERO, Vec3::ZERO); if isl.hold { bodies } else { 0 }];
+    // The bodies no live beam, joint or wheel ties to anything: rolling resistance turns only
+    // these. A body held by live structure (a foot pad under its leg) is damped through it, and
+    // pinning its turn there made the legged hopper's pads creep under their legs' pull.
+    let mut alone = vec![isl.hold; if isl.hold { bodies } else { 0 }];
+    if isl.hold && bodies > 0 {
+        let mut tie = |i: u32| {
+            if let Some(&b) = isl.node_body.get(i as usize) {
+                if b != NO_BODY {
+                    alone[b as usize] = false;
+                }
+            }
+        };
+        for k in 0..isl.beam_a.len() {
+            tie(isl.beam_a[k]);
+            tie(isl.beam_b[k]);
+        }
+        for ends in &isl.joint_ends {
+            for &i in ends {
+                tie(i);
+            }
+        }
+        for ends in &isl.wheel_ends {
+            for &i in ends {
+                tie(i);
+            }
+        }
+    }
+    let mut stick = vec![(Vec3::ZERO, 0.0 as Real); ng];
+    let mut used = vec![0.0 as Real; if isl.hold { ng } else { 0 }];
+    let mut craft_used: Vec<Real> = Vec::new();
     // The stress estimate (phase 5.7) asks for each node's contact impulse over the step by
     // sizing `contact_impulse`; empty, nothing is recorded. Read off only, never fed back.
     let record = !isl.contact_impulse.is_empty();
-    let mut recovered = vec![0.0 as Real; if record { isl.contact_node.len() } else { 0 }];
+    let mut recovered = vec![0.0 as Real; if record { ng } else { 0 }];
     // Each contact's normal impulse summed over the substeps, for the deform stamp (phase 7.2).
     // Read off only, never fed back.
     isl.contact_jn.clear();
@@ -1498,12 +1593,14 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             // body onto the others and the load lands by order, which kept a resting rigid body
             // rocking at centimetres per second and walking millimetres per second. The
             // per-corner pass below then takes whatever overlap the shared push left.
-            for c in 0..isl.contact_node.len() {
-                let i = isl.contact_node[c];
-                base[c] = start_overlap(&start, &m, m.end(i), isl.radius[i as usize], isl.contact_normal[c], isl.contact_offset[c]);
+            for c in 0..ng {
+                base[c] = start_overlap(&start, &m, g_end[c], g_radius[c], g_normal[c], g_offset[c]);
             }
             for c in 0..isl.beam_contact.len() {
                 let k = isl.beam_contact[c] as usize;
+                if k >= nb || planet {
+                    continue; // a ground point above
+                }
                 let (a, b) = (isl.beam_a[k], isl.beam_b[k]);
                 let (ra, rb) = (isl.radius[a as usize], isl.radius[b as usize]);
                 let r = if ra < rb { ra } else { rb };
@@ -1511,27 +1608,29 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             }
             if bodies > 0 {
                 let ground = Ground {
-                    node: &isl.contact_node,
-                    normal: &isl.contact_normal,
-                    offset: &isl.contact_offset,
-                    material: &isl.contact_material,
+                    end: &g_end[..nc],
+                    normal: &g_normal[..nc],
+                    offset: &g_offset[..nc],
+                    material: &g_material[..nc],
                     stiffness: &isl.mat_stiffness,
-                    radius: &isl.radius,
+                    radius: &g_radius[..nc],
                 };
                 patch_push(&mut s, &start, &m, &ground, &mut patch, &mut fresh, &mut pushes);
+                for p in &mut pushes[nc..] {
+                    *p = (0.0, Vec3::ZERO);
+                }
             }
-            for c in 0..isl.contact_node.len() {
-                let i = isl.contact_node[c];
+            for c in 0..ng {
                 let (dl_n, p0, rec) = push_ground_contact_from(
                     &mut s,
                     &mut start,
                     &mut pred,
                     &m,
-                    m.end(i),
-                    isl.radius[i as usize],
-                    isl.contact_normal[c],
-                    isl.contact_offset[c],
-                    soil_of(&isl.mat_stiffness, &isl.mat_damping, isl.contact_material[c]),
+                    g_end[c],
+                    g_radius[c],
+                    g_normal[c],
+                    g_offset[c],
+                    soil_of(&isl.mat_stiffness, &isl.mat_damping, g_material[c]),
                     h,
                     Some(base[c]),
                 );
@@ -1539,7 +1638,11 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                 // friction limit, its normal impulse and its stress.
                 let dl_n = if bodies > 0 { dl_n + pushes[c].0 } else { dl_n };
                 pushes[c] = (dl_n, p0);
-                isl.contact_jn[c] += (dl_n - rec) / h;
+                if c < nc {
+                    isl.contact_jn[c] += (dl_n - rec) / h;
+                } else {
+                    isl.beam_contact_jn[g_inner[c - nc].0] += (dl_n - rec) / h;
+                }
                 if record {
                     recovered[c] = rec;
                 }
@@ -1552,17 +1655,17 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             // the whole `mu` of every corner. A free node has `n` one: what it did before.
             if bodies > 0 {
                 touching.fill(0);
-                for c in 0..isl.contact_node.len() {
-                    if let Endpoint::Riding(b, _) = m.end(isl.contact_node[c]) {
+                for c in 0..ng {
+                    if let Endpoint::Riding(b, _) = g_end[c] {
                         if pushes[c].0 != 0.0 {
                             touching[b as usize] += 1;
                         }
                     }
                 }
             }
-            for c in 0..isl.contact_node.len() {
+            for c in 0..ng {
                 let (dl_n, p0) = pushes[c];
-                let end = m.end(isl.contact_node[c]);
+                let end = g_end[c];
                 let n = match end {
                     Endpoint::Riding(b, _) => touching[b as usize].max(1),
                     _ => 1,
@@ -1572,28 +1675,161 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                     &start,
                     &m,
                     end,
-                    isl.contact_normal[c],
+                    g_normal[c],
                     dl_n,
                     p0,
-                    isl.mat_friction[isl.contact_material[c] as usize],
+                    isl.mat_friction[g_material[c] as usize],
                     n as Real,
                 );
             }
-            for c in 0..isl.contact_node.len() {
+            for c in 0..ng {
                 let (along, dl_t) = stick[c];
                 if dl_t != 0.0 {
-                    apply_correction(&mut s, &m, Endpoint::Fixed, m.end(isl.contact_node[c]), along, -dl_t);
+                    apply_correction(&mut s, &m, Endpoint::Fixed, g_end[c], along, -dl_t);
                 }
                 let fr = along * -dl_t;
                 let dl_n = pushes[c].0;
                 if record {
-                    let i = isl.contact_node[c] as usize;
-                    let j = (isl.contact_normal[c] * (dl_n - recovered[c]) + fr) / h;
-                    isl.contact_impulse[i] = isl.contact_impulse[i] + j;
+                    let j = (g_normal[c] * (dl_n - recovered[c]) + fr) / h;
+                    if c < nc {
+                        let i = isl.contact_node[c] as usize;
+                        isl.contact_impulse[i] = isl.contact_impulse[i] + j;
+                    } else {
+                        let (_, a, b) = g_inner[c - nc];
+                        isl.contact_impulse[a as usize] = isl.contact_impulse[a as usize] + j * 0.5;
+                        isl.contact_impulse[b as usize] = isl.contact_impulse[b as usize] + j * 0.5;
+                    }
+                }
+            }
+            // Parking on (phase 20.3): the pass above takes back `1/n` of each corner's slip from
+            // one pose, and a body's turn leaves part of it, so a rigid foot pad on two corners
+            // under a steady sideways load crept 3.7 mm/s and its hopper never parked. More passes
+            // take back what is left (about two thirds a pass), each within what remains of the
+            // corner's `mu * dl_n`; six still let it creep 8 mm in 800 steps, twelve hold it.
+            if isl.hold {
+                for c in 0..ng {
+                    used[c] = stick[c].1;
+                }
+                for _ in 0..HOLD_PASSES {
+                    for c in 0..ng {
+                        let (dl_n, p0) = pushes[c];
+                        let end = g_end[c];
+                        let n = match end {
+                            Endpoint::Riding(b, _) => touching[b as usize].max(1),
+                            _ => 1,
+                        };
+                        let mu = isl.mat_friction[g_material[c] as usize];
+                        let left = if mu > 0.0 { dl_n - used[c] / mu } else { 0.0 };
+                        stick[c] = if left > 0.0 {
+                            ground_friction_step(&s, &start, &m, end, g_normal[c], left, p0, mu, n as Real)
+                        } else {
+                            (Vec3::ZERO, 0.0)
+                        };
+                    }
+                    for c in 0..ng {
+                        let (along, dl_t) = stick[c];
+                        if dl_t != 0.0 {
+                            apply_correction(&mut s, &m, Endpoint::Fixed, g_end[c], along, -dl_t);
+                            used[c] += dl_t;
+                            if record {
+                                let j = along * (-dl_t / h);
+                                if c < nc {
+                                    let i = isl.contact_node[c] as usize;
+                                    isl.contact_impulse[i] = isl.contact_impulse[i] + j;
+                                } else {
+                                    let (_, a, b) = g_inner[c - nc];
+                                    isl.contact_impulse[a as usize] = isl.contact_impulse[a as usize] + j * 0.5;
+                                    isl.contact_impulse[b as usize] = isl.contact_impulse[b as usize] + j * 0.5;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // Rolling resistance ([`ROLL_ARM`]): each touching body's turn this substep about the
+            // ground's axes is taken back, up to the couple its ground points can give.
+            // A beam on the ground at its midpoint resists see-sawing about it the same way: the
+            // change this substep in how far its ends sit apart along the normal is taken back,
+            // up to a couple of `ROLL_ARM` times its push (a live tank ring rolled on the bulge
+            // under its centre from its landing until its sleep).
+            if isl.hold {
+                for c in nc..ng {
+                    let Endpoint::Point(a, b, _) = g_end[c] else { continue };
+                    let dl_n = pushes[c].0;
+                    if !(dl_n > 0.0) {
+                        continue;
+                    }
+                    let (ea, eb) = (m.end(a), m.end(b));
+                    let n = g_normal[c];
+                    let (pa, pb) = (ea.place(&m, s.pos, s.centre, s.rot), eb.place(&m, s.pos, s.centre, s.rot));
+                    let (qa, qb) = (ea.place(&m, start.pos, start.centre, start.rot), eb.place(&m, start.pos, start.centre, start.rot));
+                    let len = (pb - pa).length();
+                    let w = ea.weight(&m, s.rot, n) + eb.weight(&m, s.rot, n);
+                    if !(len > 0.0) || !(w > 0.0) {
+                        continue;
+                    }
+                    let mut dl = ((qb - qa).dot(n) - (pb - pa).dot(n)) / w;
+                    let cap = ROLL_ARM * dl_n / len;
+                    if dl > cap {
+                        dl = cap;
+                    } else if dl < -cap {
+                        dl = -cap;
+                    }
+                    if dl != 0.0 {
+                        apply_correction(&mut s, &m, ea, eb, n, dl);
+                    }
+                }
+            }
+            if isl.hold && bodies > 0 {
+                roll.fill((0.0, Vec3::ZERO, Vec3::ZERO));
+                for c in 0..ng {
+                    if let Endpoint::Riding(b, _) = g_end[c] {
+                        let dl_n = pushes[c].0;
+                        if dl_n > 0.0 {
+                            let at = g_end[c].place(&m, s.pos, s.centre, s.rot);
+                            let r = &mut roll[b as usize];
+                            *r = (r.0 + dl_n, r.1 + g_normal[c] * dl_n, r.2 + at * dl_n);
+                        }
+                    }
+                }
+                for b in 0..bodies {
+                    let (sum, nrm, at) = roll[b];
+                    if !alone[b] || !(sum > 0.0) {
+                        continue;
+                    }
+                    let q = s.rot[b];
+                    let mut turned = q.delta_vec(start.rot[b]) * 2.0;
+                    if q.delta_w(start.rot[b]) < 0.0 {
+                        turned = turned * -1.0;
+                    }
+                    let n = nrm * (1.0 / nrm.length());
+                    let t = turned - n * n.dot(turned);
+                    let angle = t.length();
+                    if !(angle > 0.0) {
+                        continue;
+                    }
+                    let axis = t * (1.0 / angle);
+                    let w = turn(&m, q, b, axis).dot(axis);
+                    if !(w > 0.0) {
+                        continue;
+                    }
+                    let cap = ROLL_ARM * sum;
+                    let dl = if angle / w < cap { angle / w } else { cap };
+                    let dt = turn(&m, q, b, axis * -dl);
+                    let d = Quat::new(0.0, dt.x, dt.y, dt.z).mul(q);
+                    let turned_to = Quat::new(q.w + 0.5 * d.w, q.x + 0.5 * d.x, q.y + 0.5 * d.y, q.z + 0.5 * d.z).normalize();
+                    // About the points' push-weighted centre, so the turn moves no ground point
+                    // along the ground (about the body's centre it slid them, and friction fought it).
+                    let pivot = at * (1.0 / sum);
+                    s.centre[b] = pivot + turned_to.rotate(q.inv_rotate(s.centre[b] - pivot));
+                    s.rot[b] = turned_to;
                 }
             }
             for c in 0..isl.beam_contact.len() {
                 let k = isl.beam_contact[c] as usize;
+                if k >= nb || planet {
+                    continue; // a ground point, solved with the node contacts
+                }
                 let (a, b) = (isl.beam_a[k], isl.beam_b[k]);
                 let (ra, rb) = (isl.radius[a as usize], isl.radius[b as usize]);
                 // `solve_ground_contact` spelled out, so the impulse can be read off.
@@ -1673,10 +1909,17 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                     isl.craft_self.get(c).copied().unwrap_or(false),
                 );
             }
+            if isl.hold {
+                craft_used.clear();
+                craft_used.resize(crafts, 0.0);
+            }
             for c in 0..crafts {
                 let (a, b) = craft_ends[c];
                 let (dl_n, dir, rec) = craft_push[c];
                 let fr = craft_friction(&mut s, &start, &m, a, b, dir, dl_n - rec, isl.craft_mu);
+                if isl.hold {
+                    craft_used[c] = fr.length();
+                }
                 if isl.craft_self.get(c).copied().unwrap_or(false) {
                     let jn = (dl_n - rec) / h;
                     self_impulse += if jn < 0.0 { -jn } else { jn };
@@ -1692,6 +1935,38 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                             let (i0, i1) = (n0 as usize, n1 as usize);
                             isl.contact_impulse[i0] = isl.contact_impulse[i0] + j * (sign * (1.0 - t));
                             isl.contact_impulse[i1] = isl.contact_impulse[i1] + j * (sign * t);
+                        }
+                    }
+                }
+            }
+            // Parking on (phase 20.3): the craft contacts' friction again, as the ground's above,
+            // each within what remains of its `mu * dl_n`. One pass, one contact after another,
+            // left the catch tower's booster sliding on the arms under the 1,000 km planet's
+            // sideways pull of 5e-5 m/s² 5 m off the axis, and it never parked.
+            if isl.hold && isl.craft_mu > 0.0 {
+                for _ in 0..HOLD_PASSES {
+                    for c in 0..crafts {
+                        let (a, b) = craft_ends[c];
+                        let (dl_n, dir, rec) = craft_push[c];
+                        let left = (dl_n - rec) - craft_used[c] / isl.craft_mu;
+                        if !(left > 0.0) {
+                            continue;
+                        }
+                        let fr = craft_friction(&mut s, &start, &m, a, b, dir, left, isl.craft_mu);
+                        craft_used[c] += fr.length();
+                        if record {
+                            let j = fr / h;
+                            for (side, sign) in [(craft_sides[c].0, -1.0), (craft_sides[c].1, 1.0)] {
+                                let (n0, n1, t) = side;
+                                if n1 == crate::island::NO_NODE {
+                                    let i = n0 as usize;
+                                    isl.contact_impulse[i] = isl.contact_impulse[i] + j * sign;
+                                } else {
+                                    let (i0, i1) = (n0 as usize, n1 as usize);
+                                    isl.contact_impulse[i0] = isl.contact_impulse[i0] + j * (sign * (1.0 - t));
+                                    isl.contact_impulse[i1] = isl.contact_impulse[i1] + j * (sign * t);
+                                }
+                            }
                         }
                     }
                 }

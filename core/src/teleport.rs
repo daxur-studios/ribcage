@@ -269,7 +269,7 @@ impl World {
                     self.sleep.pushed[i] = st.q.rotate(self.sleep.pushed[i]);
                 }
             }
-            if self.terrain.is_some() {
+            if self.ground().is_some() {
                 for i in 0..self.pos.len() {
                     if moved[i] {
                         if let Some(near) = self.sleep_near_now(i) {

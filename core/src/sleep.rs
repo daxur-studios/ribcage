@@ -279,6 +279,27 @@ impl World {
                 }
             }
         }
+        // With parking on (mode 2), no segment of a jointed group sleeps: it rests live until the
+        // whole group parks (`crate::park`, brief D4: "asleep or idle"). Its live leg segments
+        // wake a rigid root every 61 steps, and each switch drops the hopper's hull 5 mm on its
+        // legs, so it never came to rest. Modes 0 and 1 keep the old rule, bit for bit.
+        if self.park.on && !self.joint_nodes.is_empty() {
+            let group = self.park_groups();
+            let mut jointed = vec![false; self.pos.len()];
+            for j in 0..self.joint_nodes.len() {
+                if self.joint_nodes_live(j) {
+                    for &n in &self.joint_nodes[j] {
+                        jointed[group[n as usize] as usize] = true;
+                    }
+                }
+            }
+            for i in 0..self.pos.len() {
+                let s = self.node_segment[i];
+                if s != NO_SEGMENT && jointed[group[i] as usize] {
+                    ok[s as usize] = false;
+                }
+            }
+        }
         for s in 0..segs {
             ok[s] = ok[s] && mass[s];
         }
@@ -433,8 +454,10 @@ impl World {
     /// Wakes every sleeping segment with a reason in `wake`, then re-forms the bodies. One pass,
     /// one check record, one event per woken segment in segment order.
     fn sleep_wake_pass(&mut self, wake: &[u32], step: u64) {
+        // A parked segment is woken by the park (`crate::park`) first, never here.
+        let parked = self.parked_segments();
         let list: Vec<u32> = (0..wake.len())
-            .filter(|&s| wake[s] != 0 && self.sleep.asleep[s] != 0)
+            .filter(|&s| wake[s] != 0 && self.sleep.asleep[s] != 0 && !parked[s])
             .map(|s| s as u32)
             .collect();
         if list.is_empty() {
@@ -610,6 +633,24 @@ impl World {
                 grounded[v] = true;
             }
         }
+        // Phase 20.3: with a planet, a vessel resting on a grounded one is grounded too, through
+        // any chain of touching vessels (the last search's pairs), so the catch tower's booster,
+        // held on the tower's arms with no node near the ground, is not in flight and may sleep.
+        // Without a planet the flight test reads the dynamic pressure instead, as before.
+        if self.planet.is_some() {
+            let mut changed = true;
+            while changed {
+                changed = false;
+                for &(a, b) in &self.collide.touching {
+                    let (a, b) = (a as usize, b as usize);
+                    if a < nv && b < nv && grounded[a] != grounded[b] {
+                        grounded[a] = true;
+                        grounded[b] = true;
+                        changed = true;
+                    }
+                }
+            }
+        }
         self.sleep.afloat.clear();
         self.sleep.afloat.resize(segs, 0);
         for s in 0..segs {
@@ -701,7 +742,7 @@ impl World {
         }
         self.est.on = true;
         // Contacts: the same range test as `contact::find_contacts`, from the step's start.
-        if let Some(terrain) = &self.terrain {
+        if let Some(ground) = crate::terrain::ground_of(&self.terrain, &self.planet, self.planet_ground) {
             let dt = STEP_SECONDS;
             let mut trig: Vec<(usize, u32, bool)> = Vec::new();
             for i in 0..self.pos.len() {
@@ -711,7 +752,7 @@ impl World {
                 }
                 let p = self.pos[i];
                 let v = self.sleep_node_vel(i);
-                let plane = terrain.plane_at(p.x, p.z);
+                let plane = ground.plane_at(p);
                 let gap = plane.distance(p) - self.radius[i];
                 let margin = v.length() * dt + 0.5 * gravity_at(&self.planet, p).length() * dt * dt + crate::contact::CONTACT_SKIN;
                 let near = gap < margin;
@@ -781,14 +822,14 @@ impl World {
     /// no mass) or with no terrain. The same arithmetic as that pass (plan 015, phase 15.7: a move
     /// recomputes it at the destination).
     pub(crate) fn sleep_near_now(&self, i: usize) -> Option<bool> {
-        let terrain = self.terrain.as_ref()?;
+        let ground = self.ground()?;
         if self.node_segment[i] == NO_SEGMENT || self.node_flags[i] & NODE_ALIVE == 0 || self.inv_mass[i] == 0.0 {
             return None;
         }
         let dt = STEP_SECONDS;
         let p = self.pos[i];
         let v = self.sleep_node_vel(i);
-        let plane = terrain.plane_at(p.x, p.z);
+        let plane = ground.plane_at(p);
         let gap = plane.distance(p) - self.radius[i];
         let margin = v.length() * dt + 0.5 * gravity_at(&self.planet, p).length() * dt * dt + crate::contact::CONTACT_SKIN;
         Some(gap < margin)
@@ -840,6 +881,8 @@ impl World {
                 measured[s]
             };
         }
+        // A parked segment keeps its counters as they were when it parked (`crate::park`).
+        let parked = self.parked_segments();
         let mut wake = vec![0u32; segs];
         for s in 0..segs {
             if s < self.seg_triggered.len() && self.seg_triggered[s] {
@@ -853,6 +896,9 @@ impl World {
         }
         // Counters for the step just taken.
         for s in 0..segs {
+            if parked[s] {
+                continue;
+            }
             let sl = &mut self.sleep;
             if sl.damp_left[s] > 0 {
                 sl.damp_left[s] -= 1;
@@ -871,6 +917,7 @@ impl World {
         let sleepers: Vec<bool> = (0..segs)
             .map(|s| {
                 ok[s]
+                    && !parked[s]
                     && wake[s] == 0
                     && self.sleep.flying[s] == 0
                     && self.sleep.live_steps[s] >= MIN_LIVE_STEPS

@@ -65,7 +65,7 @@ Order revised after the external review (brief, "Review changes"): the requireme
     - A unit test per helper.
     - On a planet with no air, a hopper coasting after engine cut stays awake until it lands.
     - The grep list is logged, with every remaining `.y` justified (bounding boxes, render output).
-- [ ] **20.3 Parked craft on an exact sphere** (weight 20, **Opus**).
+- [x] **20.3 Parked craft on an exact sphere** (weight 20, **Opus**).
   - **Change:**
     - The ground is option A first: an exact sphere with materials, `surface_at(p: Vec3)` for both kinds of ground, `Ground { Flat(Terrain), Planet(PlanetGround) }`, with every caller moved to the 3D lookup.
     - The parked tier (D4): park rule, frozen nodes, skipped islands, the wake list, a new mode of `CMD_SET_SLEEPING`. Joints may park.

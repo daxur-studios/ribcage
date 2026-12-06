@@ -53,3 +53,16 @@ Append-only. Newest section last.
   - whole 3D points handed to the ground stamp, which stays flat until 20.3 and 20.4: `sim.rs`, `task.rs`, `wheel.rs`;
   - tests: `sim.rs`, `solver.rs`.
   The ground lookups still take `(x, z)` (`contact.rs`, `sleep.rs`, `wheel.rs`, `terrain.rs`); 20.3 moves them to `surface_at(p)`.
+
+- 2026-12-06 **[result]** Phase 20.3 done (ABI 37): sphere ground through a 3D `surface_at(p)`; the parked tier as mode 2 of `CMD_SET_SLEEPING`; six craft (legs A, legs B, rover, catch tower, a stack of two tanks, a tank) centred on the six places. `core/tests/parked.rs`. Steps to park after the last command (flat / limit 1.2x / R 100 m / 250 m / 1,000 km):
+  - legs A and B: 172 / 207 / 154 / 153 / 172;
+  - rover: 108 / 130 / 108 / 110 / 108;
+  - catch tower: 559 / 671 / 645 / 630 / 526;
+  - stack: 69 / 83 / 68 / 69 / 69;
+  - tank: 63 / 76 / 63 / 63 / 63.
+  Drift before parking 2.5e-4 to 8.4e-4 m; 60 s parked: 0 wakes, 0 nodes moved at every radius. A knock wakes only the knocked craft (catch and stack at 100 m count 2 wakes, both the knocked craft), which parks again in 61 steps (rover 85). R6 (1,000 km against flat): 172 against 172 steps, rest within 3.4e-6 m, sag 2.7e-6 m. Switch test: parked at step 182, throttle at 212 wakes it, 3 sleep and 2 wake passes.
+- **[decision]** Park rule: drift under `PARK_DRIFT` 1 mm for `PARK_STEPS` 60. Jointed groups park in mode 2 without rigid sleep first. Grounded hold passes `HOLD_PASSES` 12 over the vessels touching the ground under a planet.
+- **[decision]** Under a planet every beam contact, and the midpoint of each body inner beam, is a ground point solved with the node contacts (friction and hold passes over all of them); the shared body push (`patch_push`) takes the node contacts only, because with the inner points in it the legs never parked. Flat scenes keep the old beam path, so every flat hash is unchanged.
+- **[decision]** Rolling resistance `ROLL_ARM` 0.01 m, only while a craft is being held to park: a body tied to nothing (no live beam, joint or wheel) has its turn about the ground tangents taken back up to `ROLL_ARM x` its ground push, turned about the centroid of its ground points; a live beam on the ground has its see-saw taken back the same way. Without it the stack rocked its top 1 mm for 530 steps at 250 m and the live tank and stack took 121 and 135 steps.
+- **[finding]** Full run: `cargo test` and typecheck green; `pnpm test` fails only on the known effects-all timing and L3 tests and the K7 far notes (15.8), as in 20.2, plus the far-100 page test timing out at 280 s once under load; rerun alone, all 18 page tests pass (far-100 in 3.5 s).
+

@@ -47,6 +47,15 @@ pub const EVENT_CONTACT_BEGAN: u32 = 9;
 /// the end of that step.
 pub const EVENT_JOINT_BROKEN: u32 = 10;
 
+/// An island parked (ABI 37, plan 020, phase 20.3; see [`crate::park`]). `index` is its lowest
+/// movable node; `value` its movable node count. After the step's wake and sleep events of the
+/// step start, in island order.
+pub const EVENT_PARK: u32 = 11;
+
+/// A parked island woke (ABI 37; see [`crate::park`]). `index` is its lowest movable node;
+/// `value` the reason, a `sleep::WAKE_*` or [`crate::park::WAKE_COMMAND`].
+pub const EVENT_UNPARK: u32 = 12;
+
 /// One event. `index` is a world index (a beam for yield and break, a node for freeze), never a
 /// packed one.
 /// `step` is the world's step count after the step that produced the event. `value` is the

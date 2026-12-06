@@ -62,6 +62,12 @@ pub struct Island {
     // Beam-midpoint ground contacts (phase 3.3): packed beam index in ascending order, and the
     // plane under the beam's midpoint at the step's start.
     pub beam_contact: Vec<u32>,
+    /// Under a planet (phase 20.3), the beams inside a body as packed node pairs, ascending world
+    /// beam order: never solved, they only meet the ground at their midpoints, so a body keeps the
+    /// support its live beams had on a curve (a crate's cross beams under the rim's sag). Beam
+    /// contact index `k` past `beam_a.len()` names entry `k - beam_a.len()` here.
+    pub inner_a: Vec<u32>,
+    pub inner_b: Vec<u32>,
     pub beam_contact_normal: Vec<Vec3>,
     pub beam_contact_offset: Vec<Real>,
     pub beam_contact_material: Vec<u8>,
@@ -96,6 +102,9 @@ pub struct Island {
     pub max_angular_speed: Real,
     /// The world's planet (plan 020, phase 20.1), so the solve on any worker reads one gravity.
     pub planet: Option<crate::planet::Planet>,
+    /// Parking is on (sleeping mode 2, phase 20.3): ground friction holds a body's corners still
+    /// ([`crate::solver`]'s extra friction passes). Off, the solve is the recorded one, bit for bit.
+    pub hold: bool,
     // Per packed joint (phase 5.5), ascending world index. Ends are packed node positions in the
     // order `[a0, a1, ra, b0, b1, rb]`. The solve writes the angle at the step's end, the last
     // substep's drive torque, the step's peak drive torque and whether the angle moved.
@@ -168,6 +177,20 @@ impl Island {
     #[inline(always)]
     pub fn rides(&self, i: usize) -> bool {
         self.node_body.get(i).is_some_and(|&b| b != NO_BODY)
+    }
+
+    /// The two packed nodes of beam contact index `k`: a packed beam, or past them a body's inner
+    /// beam ([`Island::inner_a`]).
+    #[inline(always)]
+    pub fn beam_ends(&self, k: usize) -> (u32, u32) {
+        let n = self.beam_a.len();
+        if k < n { (self.beam_a[k], self.beam_b[k]) } else { (self.inner_a[k - n], self.inner_b[k - n]) }
+    }
+
+    /// How many beams meet the ground at their midpoints: the packed ones, then the inner ones.
+    #[inline(always)]
+    pub fn contact_beams(&self) -> usize {
+        self.beam_a.len() + self.inner_a.len()
     }
 }
 
@@ -298,6 +321,7 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
     let mut beams: Vec<Vec<u32>> = vec![Vec::new(); count as usize];
     let mut fixed_beams: Vec<u32> = Vec::new();
     let mut fixed_nodes: Vec<u32> = Vec::new();
+    let mut inner: Vec<Vec<u32>> = vec![Vec::new(); count as usize];
     for i in 0..n {
         if movable(i) {
             let r = find(&mut parent, i as u32);
@@ -310,7 +334,13 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
         }
         let (a, c) = (world.beam_a[b as usize], world.beam_b[b as usize]);
         if inside(a as usize, c as usize) {
-            continue; // the body is rigid: a beam inside it carries nothing
+            // The body is rigid: a beam inside it carries nothing. Under a planet it still meets
+            // the ground (phase 20.3); with none the island is the recorded one, bit for bit.
+            if world.planet.is_some() && movable(a as usize) {
+                let r = find(&mut parent, a);
+                inner[island_of_root[r as usize] as usize].push(b);
+            }
+            continue;
         }
         let home = if movable(a as usize) {
             Some(a)
@@ -396,6 +426,10 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
             pack_joints(world, &mut isl, &joints[id], ns);
             pack_wheels(world, &mut isl, &wheels[id], ns);
             pack_crafts(world, &mut isl, &crafts[id], ns);
+            for &b in &inner[id] {
+                isl.inner_a.push(local(ns, world.beam_a[b as usize]));
+                isl.inner_b.push(local(ns, world.beam_b[b as usize]));
+            }
             isl
         } else {
             pack(world, &fixed_nodes, &fixed_beams, u32::MAX)
@@ -437,6 +471,7 @@ fn pack(world: &World, nodes: &[u32], beams: &[u32], root: u32) -> Island {
         spin_form: world.spin_form,
         max_angular_speed: world.max_angular_speed,
         planet: world.planet,
+        hold: world.park.on,
         ..Island::default()
     };
     let mut slots: Vec<u32> = nodes

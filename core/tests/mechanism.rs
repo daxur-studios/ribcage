@@ -465,7 +465,7 @@ fn variant_step(w: &mut World, k: &Knobs, cycles: u32, knock: &[Vec3], measure: 
         None => Substeps::Rule(SubstepRule::DEFAULT),
     };
     let mut begun = begin_step(w, subs);
-    let shared = Shared { terrain: w.terrain.as_ref(), max_speed: w.max_speed, estimate: w.est.on, substeps: subs };
+    let shared = Shared { ground: w.ground(), max_speed: w.max_speed, estimate: w.est.on, substeps: subs };
     let mut outs = Vec::new();
     for isl in begun.islands.iter_mut() {
         if isl.skipped {

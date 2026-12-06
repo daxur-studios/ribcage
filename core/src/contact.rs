@@ -13,7 +13,7 @@ use crate::body::NO_BODY;
 use crate::island::Island;
 use crate::real::Real;
 use crate::planet::gravity_at;
-use crate::terrain::{Terrain, MAX_MATERIALS};
+use crate::terrain::Ground;
 use crate::STEP_SECONDS;
 
 /// Extra gap, in metres, under which a node gets a contact even if its speed and gravity alone
@@ -28,7 +28,7 @@ pub const CONTACT_SKIN: Real = 0.01;
 /// node further than that; the next step catches it, and the push removes any new overlap at
 /// once. Pinned nodes get no contact (the ground cannot move them). The plane is taken under the
 /// node's position at the step's start and kept for the whole step.
-pub fn find_contacts(isl: &mut Island, terrain: &Terrain) {
+pub fn find_contacts(isl: &mut Island, ground: Ground) {
     isl.contact_node.clear();
     isl.contact_normal.clear();
     isl.contact_offset.clear();
@@ -39,11 +39,8 @@ pub fn find_contacts(isl: &mut Island, terrain: &Terrain) {
     isl.beam_contact_material.clear();
     // The surface table for this step (plan 007, phase 7.1). A hard row (rock, or never written)
     // keeps stiffness zero and the terrain's friction, so rock contacts read exactly what they did.
-    for m in 0..MAX_MATERIALS {
-        isl.mat_stiffness[m] = terrain.surf_stiffness[m];
-        isl.mat_damping[m] = terrain.surf_damping[m];
-        isl.mat_friction[m] = terrain.material_friction(m as u8);
-    }
+    // The sphere (phase 20.3) is all hard rock with its one friction.
+    (isl.mat_stiffness, isl.mat_damping, isl.mat_friction) = ground.materials();
     let dt = STEP_SECONDS;
     // A body that carries a wheel (phase 14.3) meets the ground as the wheel's circle, not as
     // its rim nodes: its riders get no node or beam-midpoint ground contact.
@@ -61,7 +58,7 @@ pub fn find_contacts(isl: &mut Island, terrain: &Terrain) {
             continue;
         }
         let p = isl.pos[i];
-        let surface = terrain.surface_at(p.x, p.z);
+        let surface = ground.surface_at(p);
         let plane = surface.plane;
         let gap = plane.distance(p) - isl.radius[i];
         let margin = isl.vel[i].length() * dt + 0.5 * gravity_at(&isl.planet, p).length() * dt * dt + CONTACT_SKIN;
@@ -75,8 +72,10 @@ pub fn find_contacts(isl: &mut Island, terrain: &Terrain) {
     // Beam midpoints (phase 3.3), after all node contacts, in ascending beam order. The same
     // test as for a node, with the midpoint's position and speed and the smaller end radius.
     // A beam between two pinned nodes cannot be pushed and gets none.
-    for k in 0..isl.beam_a.len() {
-        let (a, b) = (isl.beam_a[k] as usize, isl.beam_b[k] as usize);
+    // Under a planet a body's inner beams follow (phase 20.3, [`Island::inner_a`]).
+    for k in 0..isl.contact_beams() {
+        let (a, b) = isl.beam_ends(k);
+        let (a, b) = (a as usize, b as usize);
         if isl.inv_mass[a] == 0.0 && !isl.rides(a) && isl.inv_mass[b] == 0.0 && !isl.rides(b) {
             continue;
         }
@@ -86,7 +85,7 @@ pub fn find_contacts(isl: &mut Island, terrain: &Terrain) {
         let p = (isl.pos[a] + isl.pos[b]) * 0.5;
         let v = (isl.vel[a] + isl.vel[b]) * 0.5;
         let radius = if isl.radius[a] < isl.radius[b] { isl.radius[a] } else { isl.radius[b] };
-        let surface = terrain.surface_at(p.x, p.z);
+        let surface = ground.surface_at(p);
         let plane = surface.plane;
         let gap = plane.distance(p) - radius;
         let margin = v.length() * dt + 0.5 * gravity_at(&isl.planet, p).length() * dt * dt + CONTACT_SKIN;
@@ -97,5 +96,5 @@ pub fn find_contacts(isl: &mut Island, terrain: &Terrain) {
             isl.beam_contact_material.push(surface.material);
         }
     }
-    crate::wheel::find_wheel_contacts(isl, terrain);
+    crate::wheel::find_wheel_contacts(isl, ground);
 }

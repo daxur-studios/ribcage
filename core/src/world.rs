@@ -230,6 +230,8 @@ pub struct World {
     /// Sleep and wake (phase 5.8): the switch and its per-segment state. Off by default; in the
     /// state hash once `CMD_SET_SLEEPING` has run.
     pub sleep: crate::sleep::Sleep,
+    /// The parked tier (plan 020, phase 20.3): sleeping mode 2. Hashed once mode 2 was sent.
+    pub park: crate::park::Park,
     /// Splitting into vessels (phase 5.10): which vessel each node and segment is in. In the state
     /// hash once the first split happened.
     pub vessel: crate::vessel::Vessel,
@@ -239,6 +241,10 @@ pub struct World {
     pub planet: Option<crate::planet::Planet>,
     /// Whether `CMD_SET_PLANET` has ever run: from then on the planet is in the state hash.
     pub planet_ever: bool,
+    /// The planet's ground (phase 20.3): an exact sphere at the planet radius, with this friction.
+    /// Only with a planet and no flat terrain. In the state hash once `CMD_SET_PLANET_GROUND` ran.
+    pub planet_ground: Option<Real>,
+    pub planet_ground_ever: bool,
     /// The water surface (plan 007, phase 7.4): level, density and up to four Gerstner waves. In
     /// the state hash once `CMD_SET_WATER` has run. Nothing acts on nodes from it yet.
     pub water: crate::water::Water,
@@ -373,6 +379,9 @@ impl Default for World {
             air: crate::aero::Air::default(),
             planet: None,
             planet_ever: false,
+            planet_ground: None,
+            planet_ground_ever: false,
+            park: Default::default(),
             water: crate::water::Water::default(),
             hull: crate::hull::Hull::default(),
             aero_el: crate::aero::Elements::default(),
@@ -388,6 +397,12 @@ impl Default for World {
 impl World {
     pub fn new() -> World {
         World::default()
+    }
+
+    /// The ground contacts read (phase 20.3): the flat terrain if there is one, else the planet's
+    /// sphere if one is set, else none.
+    pub fn ground(&self) -> Option<crate::terrain::Ground<'_>> {
+        crate::terrain::ground_of(&self.terrain, &self.planet, self.planet_ground)
     }
 
     pub fn node_frozen(&self, i: u32) -> bool {

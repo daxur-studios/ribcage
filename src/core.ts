@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 36;
+export const ABI_VERSION = 37;
 
 /** Self-collision readouts (plan 016): see `Core.selfStats`. */
 export interface SelfStats {
@@ -253,6 +253,8 @@ export function beamIsLive(flags: number): boolean {
 export const NODE_ALIVE = 1;
 export const NODE_PINNED = 2;
 export const NODE_FROZEN = 4;
+/** Parked (ABI 37, plan 020, phase 20.3): its island is frozen at rest until woken. */
+export const NODE_PARKED = 8;
 
 /** One event record (`event::Event`: 24 bytes, little endian). */
 export interface CoreEvent {
@@ -289,6 +291,10 @@ export const EVENT_CONTACT_BEGAN = 9;
  * break torque in newton-metres. After the island's beam events, ascending joint.
  */
 export const EVENT_JOINT_BROKEN = 10;
+/** An island parked (ABI 37): `index` its lowest movable node, `value` its movable node count. */
+export const EVENT_PARK = 11;
+/** A parked island woke (ABI 37): `index` its lowest movable node, `value` the wake reason. */
+export const EVENT_UNPARK = 12;
 /** No vessel: a dead node slot, a node added since the last check (`vessel::NO_VESSEL`). */
 export const NO_VESSEL = 0xffff_ffff;
 /** Wake reasons (`sleep::WAKE_*`). */

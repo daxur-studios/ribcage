@@ -133,6 +133,82 @@ pub struct Surface {
     pub material: u8,
 }
 
+/// Plan 020, phase 20.3 (brief D5, option A): the planet's ground as an exact sphere of the
+/// planet's radius, all rock, one friction coefficient. The plane under a point is the tangent
+/// plane at the point's foot on the sphere, so its signed distance is `|p − c| − R`. Only
+/// `+ − × ÷` and `sqrt`. At the centre itself the normal is `+y`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SphereGround {
+    pub centre: Vec3,
+    pub radius: Real,
+    pub friction: Real,
+}
+
+impl SphereGround {
+    pub fn surface_at(&self, p: Vec3) -> Surface {
+        let d = p - self.centre;
+        let r = d.length();
+        let normal = if r > 0.0 { d / r } else { Vec3::new(0.0, 1.0, 0.0) };
+        Surface { plane: Plane { normal, offset: normal.dot(self.centre) + self.radius }, material: ROCK }
+    }
+}
+
+/// [`crate::world::World::ground`] from the world's fields, so a caller can hold it while it
+/// borrows other fields mutably.
+pub fn ground_of<'a>(terrain: &'a Option<Terrain>, planet: &Option<crate::planet::Planet>, friction: Option<Real>) -> Option<Ground<'a>> {
+    if let Some(t) = terrain {
+        return Some(Ground::Flat(t));
+    }
+    match (planet, friction) {
+        (Some(p), Some(friction)) => Some(Ground::Sphere(SphereGround { centre: p.centre, radius: p.radius, friction })),
+        _ => None,
+    }
+}
+
+/// The ground the contacts and the sleep pass read (phase 20.3): the flat height map, or the
+/// planet's sphere. Never both: setting one clears the other.
+#[derive(Clone, Copy, Debug)]
+pub enum Ground<'a> {
+    Flat(&'a Terrain),
+    Sphere(SphereGround),
+}
+
+impl<'a> Ground<'a> {
+    /// The plane and the material under `p`. On flat ground, the lookup at `(p.x, p.z)`, as always.
+    pub fn surface_at(&self, p: Vec3) -> Surface {
+        match self {
+            Ground::Flat(t) => t.surface_at(p.x, p.z),
+            Ground::Sphere(s) => s.surface_at(p),
+        }
+    }
+
+    pub fn plane_at(&self, p: Vec3) -> Plane {
+        self.surface_at(p).plane
+    }
+
+    /// The surface table as contacts read it: stiffness, damping and friction per material.
+    pub fn materials(&self) -> ([Real; MAX_MATERIALS], [Real; MAX_MATERIALS], [Real; MAX_MATERIALS]) {
+        match self {
+            Ground::Flat(t) => {
+                let mut f = [0.0; MAX_MATERIALS];
+                for (m, x) in f.iter_mut().enumerate() {
+                    *x = t.material_friction(m as u8);
+                }
+                (t.surf_stiffness, t.surf_damping, f)
+            }
+            Ground::Sphere(s) => ([0.0; MAX_MATERIALS], [0.0; MAX_MATERIALS], [s.friction; MAX_MATERIALS]),
+        }
+    }
+
+    /// The flat terrain, for what only it has (the deform grid and its stamps).
+    pub fn terrain(&self) -> Option<&'a Terrain> {
+        match self {
+            Ground::Flat(t) => Some(t),
+            Ground::Sphere(_) => None,
+        }
+    }
+}
+
 /// One axis of a lookup: the cell index, the position in the cell (0 to 1) and whether the
 /// point was past the grid on this axis.
 struct Axis {

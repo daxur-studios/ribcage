@@ -127,7 +127,11 @@ use crate::world::{BeamSpec, World};
 /// a centre, and with a planet `CMD_SHIFT_GROUND` moves the centre in whole 1,024 m steps on all
 /// three axes, with or without terrain; `CMD_SET_MOVE` takes an angle of exactly π. The planet is
 /// hashed only once that command has run. Every older recording replays unchanged.
-pub const ABI_VERSION: u32 = 36;
+/// 37 adds the planet's ground and the parked tier (plan 020, phase 20.3): `CMD_SET_PLANET_GROUND`
+/// (kind 52) puts an exact sphere of rock at the planet radius, and `CMD_SET_SLEEPING` mode 2 parks
+/// grounded islands at rest (events 11 park and 12 unpark, node flag 8 parked). Both are hashed only
+/// once sent. Every older recording replays unchanged.
+pub const ABI_VERSION: u32 = 37;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -1159,7 +1163,7 @@ pub unsafe extern "C" fn rc_step_begin(h: *mut Host) -> u32 {
     assert!(h.begun.is_none(), "a step is already begun");
     let mut b = crate::sim::begin_step(&mut h.world, crate::task::Substeps::Rule(crate::solver::SubstepRule::DEFAULT));
     let shared = crate::task::Shared {
-        terrain: h.world.terrain.as_ref(),
+        ground: crate::terrain::ground_of(&h.world.terrain, &h.world.planet, h.world.planet_ground),
         max_speed: h.world.max_speed,
         estimate: h.world.est.on,
         substeps: b.substeps,

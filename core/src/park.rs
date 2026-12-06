@@ -1,0 +1,388 @@
+//! The parked tier (plan 020, phase 20.3; brief D4): a whole island at rest on the ground is frozen
+//! in place with zero velocity and skipped by the solve, the estimate and the sleep pass, until
+//! something wakes it.
+//!
+//! **Switched on** by `CMD_SET_SLEEPING` mode 2 (sleeping on, with parking; ABI 37). Modes 0 and 1
+//! are what they always were, so a world that never sent mode 2 hashes as before. Parking is
+//! offered on flat ground too, but no recorded flat scene sends mode 2.
+//!
+//! **The park rule**, checked on each island when the islands are built, for an island with no
+//! parked node: every movable node has stayed within [`PARK_DRIFT`] of one spot for [`PARK_STEPS`]
+//! steps in a row, no host force or thrust acts on it, no wake is pending, and it is grounded: a movable
+//! node within [`PARK_GAP`] of the ground (flat terrain or the planet's sphere), a pinned node, or
+//! a hull node afloat. With no ground and no water nothing parks. The island's movable nodes get
+//! [`NODE_PARKED`], their velocities and their bodies' velocities become zero, and the island is
+//! skipped from that step on. Joints may park: the whole island freezes together, and no rigid
+//! body spans a joint.
+//!
+//! **Wakes.** A parked island wakes whole, with zero velocity, so waking adds no energy, and goes
+//! back to what its segments were (rigid sleep or live):
+//! - a host force on one of its nodes, or a thruster on one of them with a throttle above zero
+//!   (checked at the start of a step, before the sleep pass);
+//! - a joint target or lock command on one of its joints, or a mass command on one of its nodes;
+//! - an island that holds parked and unparked movable nodes (a live craft touching it, the 8.6
+//!   touch rule, or a node joined to it);
+//! - any other accepted command but the read-only ones, a staged move, a force or a throttle: it
+//!   wakes every parked island (the host changed the world);
+//! - sleeping switched off or back to mode 1.
+//!
+//! Each wake is one [`EVENT_UNPARK`] per island, `index` its lowest movable node and `value` the
+//! reason (a `sleep::WAKE_*`). Each park is one [`EVENT_PARK`], `value` its movable node count.
+//!
+//! **Hash.** Once mode 2 has been sent: the switch and each node's still count; the parked flag is
+//! a node flag, hashed with them. Each node's anchor is hashed too.
+
+use crate::body::NO_BODY;
+use crate::event::{Event, EVENT_PARK, EVENT_UNPARK};
+use crate::island::Island;
+use crate::real::{Real, Vec3};
+use crate::segment::NO_SEGMENT;
+use crate::sleep::{SETTLE_STEPS, WAKE_CRAFT, WAKE_FORCE, WAKE_JOINT, WAKE_OFF, WAKE_THRUST};
+use crate::world::{World, NODE_ALIVE};
+
+/// Set on every movable node of a parked island. Part of the state hash with the other flags.
+pub const NODE_PARKED: u32 = 8;
+
+/// A node within this of its anchor, m, counts as still; leaving it moves the anchor there and
+/// restarts the count. Measured from position, not stored velocity: a resting node's stored
+/// velocity keeps the contact solve's per-substep push, and a resting craft's nodes jitter by up
+/// to 0.02 mm a step in a cycle of a few steps (more than any per-step speed bound under 1 mm/s
+/// allows) while staying in place, and one resting on a slope creeps by well under 1 mm/s.
+/// One millimetre over [`PARK_STEPS`] is R5's drift bound before parking.
+pub const PARK_DRIFT: Real = 0.001;
+/// Still steps in a row before an island may park: one second, the sleep pass's quiet run.
+pub const PARK_STEPS: u32 = crate::sleep::QUIET_STEPS;
+/// A movable node with its gap to the ground under this, m, grounds its island.
+pub const PARK_GAP: Real = crate::contact::CONTACT_SKIN;
+
+/// A wake from a command other than a joint's, a force or a throttle.
+pub const WAKE_COMMAND: u32 = 11;
+
+#[derive(Clone, Debug, Default)]
+pub struct Park {
+    /// Parking is on (sleeping mode 2).
+    pub on: bool,
+    /// Mode 2 has been sent at least once: the state below is hashed from then.
+    pub ever: bool,
+    /// Per node: steps in a row within [`PARK_DRIFT`] of its anchor (saturating), zero while parked.
+    pub still: Vec<u32>,
+    /// Per node: its anchor, where its still run began.
+    pub last: Vec<Vec3>,
+    /// Wakes asked for since the last step: (node, reason). Not hashed: emptied by the next step.
+    pub pending: Vec<(u32, u32)>,
+    /// A wake of every parked island asked for since the last step (its reason), or 0.
+    pub wake_all: u32,
+}
+
+impl World {
+    /// `CMD_SET_SLEEPING` mode 2 (`park` true) or modes 0 and 1.
+    pub(crate) fn set_parking(&mut self, park: bool) {
+        if park {
+            self.park.ever = true;
+        } else if self.park.on {
+            self.park.wake_all = WAKE_OFF;
+        }
+        self.park.on = park;
+    }
+
+    pub fn node_parked(&self, i: u32) -> bool {
+        self.node_flags[i as usize] & NODE_PARKED != 0
+    }
+
+    /// Per segment: a node of it is parked. All false before parking was ever on.
+    pub(crate) fn parked_segments(&self) -> Vec<bool> {
+        let mut out = vec![false; self.seg_parent.len()];
+        if !self.park.ever {
+            return out;
+        }
+        for i in 0..self.pos.len() {
+            let s = self.node_segment[i];
+            if s != NO_SEGMENT && self.node_flags[i] & NODE_PARKED != 0 {
+                out[s as usize] = true;
+            }
+        }
+        out
+    }
+
+    /// After an accepted command: the wake it asks for, if any.
+    pub(crate) fn park_after_command(&mut self, c: &crate::command::Command) {
+        use crate::command::*;
+        if !self.park.ever {
+            return;
+        }
+        match c.kind {
+            // Read at the start of the step, or nothing that moves a node.
+            CMD_ADD_FORCE | CMD_SET_THROTTLE | CMD_SET_MOVE | CMD_SET_SLEEPING => {}
+            CMD_SET_JOINT_TARGET | CMD_SET_JOINT_LOCK => {
+                if let Some(ns) = self.joint_nodes.get(c.a as usize) {
+                    self.park.pending.push((ns[0], WAKE_JOINT));
+                }
+            }
+            // One node's mass: its own craft wakes. A node pinned until now wakes a parked craft it
+            // touches by the touch rule when the islands are next built.
+            CMD_SET_INV_MASS => self.park.pending.push((c.a, WAKE_COMMAND)),
+            _ => {
+                if self.park.wake_all == 0 {
+                    self.park.wake_all = WAKE_COMMAND;
+                }
+            }
+        }
+    }
+
+    fn park_size(&mut self) {
+        let n = self.pos.len();
+        self.park.still.resize(n, 0);
+        let have = self.park.last.len().min(n);
+        self.park.last.truncate(have);
+        self.park.last.extend_from_slice(&self.pos[have..]);
+    }
+
+    fn park_movable(&self, i: usize) -> bool {
+        self.node_flags[i] & NODE_ALIVE != 0 && (self.node_body[i] != NO_BODY || self.inv_mass[i] != 0.0)
+    }
+
+    /// Clears one movable node's park, with what a wake resets: its still count, and its
+    /// segment's estimate settling if the segment sleeps rigid (the estimate skipped it).
+    fn unpark_node(&mut self, i: usize) {
+        self.node_flags[i] &= !NODE_PARKED;
+        self.park.still[i] = 0;
+        let s = self.node_segment[i];
+        if s != NO_SEGMENT && (s as usize) < self.sleep.asleep.len() {
+            // A rigid sleeper settles its estimate again; a live segment starts a new quiet run.
+            if self.sleep.asleep[s as usize] != 0 {
+                self.sleep.settle_left[s as usize] = SETTLE_STEPS;
+            } else {
+                self.sleep.quiet_steps[s as usize] = 0;
+            }
+        }
+    }
+
+    /// The connected groups an island is built from (the same joining rule as
+    /// [`crate::island::build_islands_on`], without craft contacts): each node's lowest node.
+    pub(crate) fn park_groups(&self) -> Vec<u32> {
+        let n = self.pos.len();
+        let mut root: Vec<u32> = (0..n as u32).collect();
+        fn find(root: &mut [u32], mut x: u32) -> u32 {
+            while root[x as usize] != x {
+                let up = root[root[x as usize] as usize];
+                root[x as usize] = up;
+                x = up;
+            }
+            x
+        }
+        fn join(root: &mut [u32], a: u32, b: u32) {
+            let (ra, rb) = (find(root, a), find(root, b));
+            if ra != rb {
+                root[ra.max(rb) as usize] = ra.min(rb);
+            }
+        }
+        let mut first = vec![u32::MAX; self.body_slot_count() as usize];
+        for i in 0..n {
+            let b = self.node_body[i];
+            if b != NO_BODY && self.park_movable(i) {
+                if first[b as usize] == u32::MAX {
+                    first[b as usize] = i as u32;
+                } else {
+                    join(&mut root, first[b as usize], i as u32);
+                }
+            }
+        }
+        for k in 0..self.beam_count() {
+            if self.beam_alive(k) {
+                let (a, b) = (self.beam_a[k as usize], self.beam_b[k as usize]);
+                if self.park_movable(a as usize) && self.park_movable(b as usize) {
+                    join(&mut root, a, b);
+                }
+            }
+        }
+        for j in 0..self.joint_nodes.len() {
+            if self.joint_nodes_live(j) {
+                let ns = self.joint_nodes[j];
+                for &x in &ns[1..] {
+                    if self.park_movable(ns[0] as usize) && self.park_movable(x as usize) {
+                        join(&mut root, ns[0], x);
+                    }
+                }
+            }
+        }
+        (0..n as u32).map(|i| find(&mut root, i)).collect()
+    }
+
+    /// At the start of a step, before the sleep pass: the wakes that need no island. No-op until
+    /// parking was ever on.
+    pub(crate) fn park_before_solve(&mut self, step: u64) {
+        if !self.park.ever {
+            return;
+        }
+        self.park_size();
+        let n = self.pos.len();
+        let mut all = core::mem::take(&mut self.park.wake_all);
+        if !self.park.on || !self.sleep.on {
+            all = if all != 0 { all } else { WAKE_OFF };
+        }
+        let mut why = vec![0u32; n];
+        for (i, r) in core::mem::take(&mut self.park.pending) {
+            if (i as usize) < n && why[i as usize] == 0 {
+                why[i as usize] = r;
+            }
+        }
+        let mut any = false;
+        for i in 0..n {
+            if self.node_flags[i] & NODE_PARKED == 0 {
+                why[i] = 0;
+                continue;
+            }
+            if all != 0 {
+                why[i] = all;
+            } else if why[i] == 0 && self.force[i] != Vec3::ZERO {
+                why[i] = WAKE_FORCE;
+            }
+            any |= why[i] != 0;
+        }
+        for t in 0..self.thr_throttle.len() {
+            if self.thr_throttle[t] != 0.0 {
+                for x in [self.thr_tail[t], self.thr_head[t]] {
+                    let x = x as usize;
+                    if self.node_flags[x] & NODE_PARKED != 0 && why[x] == 0 {
+                        why[x] = WAKE_THRUST;
+                        any = true;
+                    }
+                }
+            }
+        }
+        if !any {
+            return;
+        }
+        // Whole groups wake, each with the reason of its lowest woken node.
+        let group = self.park_groups();
+        let mut reason = vec![0u32; n];
+        for i in 0..n {
+            let g = group[i] as usize;
+            if why[i] != 0 && reason[g] == 0 {
+                reason[g] = why[i];
+            }
+        }
+        let mut told = vec![false; n];
+        for i in 0..n {
+            let g = group[i] as usize;
+            if reason[g] != 0 && self.node_flags[i] & NODE_PARKED != 0 {
+                self.unpark_node(i);
+                if !told[g] {
+                    told[g] = true;
+                    self.events.push(Event { kind: EVENT_UNPARK, index: i as u32, step, value: reason[g] as Real });
+                }
+            }
+        }
+    }
+
+    /// After the islands are built: the touch wake, then the park rule, then each island holding
+    /// a parked node is marked skipped. No-op until parking was ever on.
+    pub(crate) fn park_islands(&mut self, islands: &mut [Island], step: u64) {
+        if !self.park.ever {
+            return;
+        }
+        self.park_size();
+        let afloat: Vec<u32> = if self.park.on { self.sleep_afloat_nodes() } else { Vec::new() };
+        let stamps = self.terrain.as_ref().is_some_and(|t| t.grid.is_some());
+        for isl in islands.iter_mut() {
+            let movable = |w: &World, i: u32| w.park_movable(i as usize);
+            let mut parked = 0usize;
+            let mut live = 0usize;
+            for &i in &isl.node_world {
+                if movable(self, i) {
+                    if self.node_flags[i as usize] & NODE_PARKED != 0 {
+                        parked += 1;
+                    } else {
+                        live += 1;
+                    }
+                }
+            }
+            if parked > 0 && live > 0 {
+                let mut first = true;
+                for &i in &isl.node_world {
+                    if self.node_flags[i as usize] & NODE_PARKED != 0 {
+                        self.unpark_node(i as usize);
+                        if first {
+                            first = false;
+                            self.events.push(Event { kind: EVENT_UNPARK, index: i, step, value: WAKE_CRAFT as Real });
+                        }
+                    }
+                }
+                continue;
+            }
+            if parked > 0 {
+                isl.skipped = true;
+                continue;
+            }
+            // The park rule. A deform grid is never parked on: a stamp could move the ground under it.
+            if !self.park.on || !self.sleep.on || live == 0 || stamps {
+                continue;
+            }
+            let ground = crate::terrain::ground_of(&self.terrain, &self.planet, self.planet_ground);
+            let mut grounded = false;
+            let mut ok = true;
+            for &i in &isl.node_world {
+                let u = i as usize;
+                if self.node_flags[u] & NODE_ALIVE == 0 {
+                    continue;
+                }
+                if !movable(self, i) {
+                    grounded = true;
+                    continue;
+                }
+                if self.park.still[u] < PARK_STEPS || self.force[u] - self.env_force[u] != Vec3::ZERO {
+                    ok = false;
+                    break;
+                }
+                if !grounded {
+                    if let Some(g) = &ground {
+                        let p = self.pos[u];
+                        grounded = g.plane_at(p).distance(p) - self.radius[u] < PARK_GAP;
+                    }
+                    grounded |= afloat.binary_search(&i).is_ok();
+                }
+            }
+            if !ok || !grounded {
+                continue;
+            }
+            let mut first = u32::MAX;
+            let mut count = 0u32;
+            for &i in &isl.node_world {
+                let u = i as usize;
+                if !movable(self, i) {
+                    continue;
+                }
+                self.node_flags[u] |= NODE_PARKED;
+                self.vel[u] = Vec3::ZERO;
+                let b = self.node_body[u];
+                if b != NO_BODY {
+                    self.body_vel[b as usize] = Vec3::ZERO;
+                    self.body_omega[b as usize] = Vec3::ZERO;
+                }
+                first = first.min(i);
+                count += 1;
+            }
+            self.events.push(Event { kind: EVENT_PARK, index: first, step, value: count as Real });
+            isl.skipped = true;
+        }
+    }
+
+    /// At the end of a step: each unparked movable node's still count. No-op until parking was
+    /// ever on.
+    pub(crate) fn park_after_step(&mut self) {
+        if !self.park.ever {
+            return;
+        }
+        self.park_size();
+        let limit = PARK_DRIFT * PARK_DRIFT;
+        for i in 0..self.pos.len() {
+            let d = self.pos[i] - self.park.last[i];
+            if !self.park_movable(i) || self.node_flags[i] & NODE_PARKED != 0 || d.dot(d) >= limit {
+                self.park.last[i] = self.pos[i];
+                self.park.still[i] = 0;
+                continue;
+            }
+            self.park.still[i] = self.park.still[i].saturating_add(1);
+        }
+    }
+}
