@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { frameOf, measure, type CauseClass, type InvariantId, type Measure } from './separation/invariants.ts';
 import { allHidden, frameFromTrace, goodCut, nearestStraddlers, withCorner, withUncut } from './separation/fixtures.ts';
+import { Checkpoints, heartbeat } from './progress.ts';
 import { CHECKPOINTS, nodePieces, runScenario, s1, s2, s3, s4, s5, s6, s7, uncutMesh, type Scenario } from './separation/scenarios.ts';
 
 const failed = (m: Measure): string => [...m.failed].sort().join(',');
@@ -73,8 +74,10 @@ test('fixtures: a face over the gap that a thread keeps in one vessel fails as a
 const SCENARIOS: readonly (() => Scenario)[] = [s1, s2, s3, s4, s6, s7];
 
 test('sensitivity gate: the uncut layer-off binding of every cut scenario fails I1, I2 and I5; the control S5 cannot fail', async () => {
+  const cp = new Checkpoints(SCENARIOS.length + 1, 'scenarios');
   for (const make of SCENARIOS) {
     const sc = make();
+    heartbeat();
     const run = await runScenario(sc, { layer: 'off' });
     const lines: string[] = [];
     let admitted: number | null = null;
@@ -84,17 +87,23 @@ test('sensitivity gate: the uncut layer-off binding of every cut scenario fails 
       if (admitted === null && m.failed.has('I1') && m.failed.has('I2') && m.failed.has('I5')) admitted = step;
     }
     assert.notEqual(admitted, null, `${sc.id}: the layer-off mesh never fails I1, I2 and I5, so the scenario cannot detect the bug\n${lines.join('\n')}`);
+    cp.next(sc.id);
   }
   const c = s5();
+  heartbeat();
   const run = await runScenario(c, { layer: 'off' });
   for (const step of CHECKPOINTS) assert.equal(failed(measure(c, frameFromTrace(c, run.trace, step, uncutMesh(c)))), '', `S5 step ${step}: the control cannot fail`);
+  cp.next(c.id);
 });
 
 test('knobs: the test-only options leave the defaults and the hashes alone; with the rules off the old failures come back, with them on nothing fails', async () => {
   const off = { maxWeightSum: Infinity, stretchHide: Infinity };
+  const cp = new Checkpoints(3, 'scenarios');
   for (const make of [s1, s3, s4]) {
     const sc = make();
+    heartbeat();
     const a = await runScenario(sc);
+    heartbeat();
     const b = await runScenario(sc, { tear: off });
     assert.equal(a.hash, b.hash, `${sc.id}: the core never sees the options`);
     for (const step of [75, 120, 300]) {
@@ -105,20 +114,26 @@ test('knobs: the test-only options leave the defaults and the hashes alone; with
       assert.equal(failed(measure(sc, frameOf(ca))), '', `${sc.id} ${step}`);
       assert.ok(measure(sc, frameOf(cb)).failed.has('I5'), `${sc.id} ${step}: rules off draw faces into the gap`);
     }
+    cp.next(sc.id);
   }
 });
 
 test('knobs: the stretch rule alone does the work (the weight-sum rule off changes nothing, the stretch rule off brings the failures back)', async () => {
+  const cp = new Checkpoints(2, 'scenarios');
   for (const make of [s1, s3]) {
     const sc = make();
+    heartbeat();
     const ref = await runScenario(sc);
+    heartbeat();
     const noWeight = await runScenario(sc, { tear: { maxWeightSum: Infinity } });
+    heartbeat();
     const noStretch = await runScenario(sc, { tear: { stretchHide: Infinity } });
     for (const step of [120, 300]) {
       assert.equal(failed(measure(sc, frameOf(noWeight.checkpoints.get(step)!))), '', `${sc.id} ${step}`);
       assert.equal(noWeight.checkpoints.get(step)!.hidden, ref.checkpoints.get(step)!.hidden);
       assert.ok(measure(sc, frameOf(noStretch.checkpoints.get(step)!)).failed.has('I5'), `${sc.id} ${step}`);
     }
+    cp.next(sc.id);
   }
 });
 
@@ -136,14 +151,18 @@ test('knobs: a weight-sum limit below 1 hides every rebound face of the cut laye
 });
 
 test('seam-only: with the vessel read withheld the stretch rule still keeps the faces out of the gap; with it off too they stretch in S1 and S3', async () => {
+  const cp = new Checkpoints(2, 'scenarios');
   for (const make of [s1, s3]) {
     const sc = make();
+    heartbeat();
     const held = await runScenario(sc, { seamOnly: true });
     assert.equal(failed(measure(sc, frameOf(held.checkpoints.get(120)!))), '', `${sc.id} seam-only with the stretch rule`);
+    heartbeat();
     const run = await runScenario(sc, { seamOnly: true, tear: { stretchHide: Infinity, maxWeightSum: Infinity } });
     const m = measure(sc, frameOf(run.checkpoints.get(120)!));
     for (const id of ['I1', 'I2', 'I5'] as const) assert.ok(m.failed.has(id), `${sc.id} seam-only without the rules fails ${id}`);
     const cause: CauseClass[] = ['two-vessels', 'torn-tet', 'one-vessel'];
     assert.ok(cause.some((c) => m.causes[c] > 0));
+    cp.next(sc.id);
   }
 });
