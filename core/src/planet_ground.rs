@@ -33,7 +33,9 @@
 //! exact). Its window may overhang the anchor face's edge, up to `|u|, |v| ≤` [`PATCH_REACH`]
 //! (gnomonic coordinates are smooth there), and it is looked up before the face is chosen: inside
 //! the window the patch is the ground, on the anchor face's coordinates. Its heights are sampled
-//! from the faces when it is placed and only ever go down after (stamps). The host moves it.
+//! from the faces when it is placed and only ever go down after (stamps). The host moves it, and
+//! re-anchors it on the next face as a craft crosses a seam, carrying the dents it overlaps
+//! ([`PlanetGround::reanchor_patch`], phase 20.6).
 //!
 //! Only `+ − × ÷`, `sqrt` and `floor`.
 
@@ -377,6 +379,46 @@ impl PlanetGround {
     /// Places a fresh patch, sampled from the faces. Caller has checked [`PlanetGround::patch_ok`].
     pub fn set_patch(&mut self, face: u32, u0: Real, v0: Real, du: Real) {
         self.patch = Some(self.sampled_patch(face as usize, u0, v0, du));
+    }
+
+    /// Places a fresh patch as [`PlanetGround::set_patch`], then carries the old patch's dents
+    /// (phase 20.6). A dent is how far an old vertex lies below its own base height. Each new
+    /// vertex inside the old window sinks below its base by the deepest dent among the four old
+    /// vertices around it. A dent is never made shallower, though it may widen by one old spacing;
+    /// interpolating heights instead would halve a rut one cell wide, since the two grids do not
+    /// line up. Carrying depths, not heights, adds no false dent on a slope. This re-anchors the
+    /// patch on another face, or at another spacing, without losing the ruts it overlaps. With no
+    /// old patch it is `set_patch`. Caller has checked [`PlanetGround::patch_ok`].
+    pub fn reanchor_patch(&mut self, face: u32, u0: Real, v0: Real, du: Real) {
+        let mut p = self.sampled_patch(face as usize, u0, v0, du);
+        if let Some(old) = &self.patch {
+            let n = PATCH_N;
+            let mut dent = Vec::with_capacity(n * n);
+            for j in 0..n {
+                for i in 0..n {
+                    let base = self.patch_base(old.face as usize, old.u0 + i as Real * old.du, old.v0 + j as Real * old.du);
+                    let e = base - old.heights[i + j * n];
+                    dent.push(if e > 0.0 { e } else { 0.0 });
+                }
+            }
+            let last = (n - 2) as Real;
+            for j in 0..n {
+                for i in 0..n {
+                    let d = face_w(face as usize, u0 + i as Real * du, v0 + j as Real * du);
+                    let Some((u, v)) = old.locate(d) else { continue };
+                    let fi = ((u - old.u0) / old.du).floor();
+                    let fj = ((v - old.v0) / old.du).floor();
+                    let i0 = (if fi < 0.0 { 0.0 } else if fi > last { last } else { fi }) as usize;
+                    let j0 = (if fj < 0.0 { 0.0 } else if fj > last { last } else { fj }) as usize;
+                    let a = i0 + j0 * n;
+                    let e = dent[a].max(dent[a + 1]).max(dent[a + n]).max(dent[a + n + 1]);
+                    if e > 0.0 {
+                        p.heights[i + j * n] -= e;
+                    }
+                }
+            }
+        }
+        self.patch = Some(p);
     }
 
     /// Whether the patch moved by `(di, dj)` whole spacings still fits. False with no patch.

@@ -96,7 +96,7 @@ Order revised after the external review (brief, "Review changes"): the requireme
     - The raft parks afloat.
     - A sealed tank held under water gains no net spin.
     - Density at five altitudes matches the formula to 1e-12.
-- [ ] **20.6 Driving round and landing on the far side** (weight 10, **Opus** for the feel and the patch-following rule, **Sonnet** for the scenes).
+- [x] **20.6 Driving round and landing on the far side** (weight 10, **Opus** for the feel and the patch-following rule, **Sonnet** for the scenes).
   - **Change:**
     - The rover drives a great circle on the 250 m planet, crossing four seams, with the host moving the fine patch ahead of it.
     - A hopper on compact legs hops to the far side and lands, with air and without.
@@ -124,7 +124,7 @@ Weights add up to 100. Tick a phase only when its observable is seen.
 
 1. **Is the page planet 250 m in radius right?** Default: yes. It is small enough to see the curve and big enough that gravity at the tower top is still 0.57 g.
 2. **Waves on a round sea in this milestone?** Default: no. A still sea meets the check, and waves are the optional slice of 20.5.
-3. **Should the core move the fine patch itself?** Default: no, the host moves it, as it moves the deform grid today. 20.6 revisits it.
+3. **Should the core move the fine patch itself?** Default: no, the host moves it, as it moves the deform grid today. Answered in 20.6: no. The host follows the craft; the core only adds a carry flag (b = 1 of `CMD_SET_DEFORM_GRID`) so a re-anchor onto the next face keeps the ruts.
 4. **Does the parked tier help flat scenes too?** Default: not in this milestone. It is switched on only with a planet, so flat hashes stay unchanged; a later plan may offer it to flat scenes as an opt-in.
 
 ## Rules this plan keeps

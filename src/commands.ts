@@ -722,10 +722,12 @@ export class CommandBatch {
   /**
    * Places the planet ground's fine patch (phase 20.4): 128 by 128 radial heights on face `face`
    * from `(u0, v0)`, `du` apart in face coordinates (a power of two; the corner whole spacings;
-   * the window inside |u|, |v| ≤ 1.25). Sampled from the faces; stamps lower it.
+   * the window inside |u|, |v| ≤ 1.25). Sampled from the faces; stamps lower it. With `carry`
+   * (phase 20.6) the old patch's dents are kept where the two windows overlap, for re-anchoring
+   * the patch on the next face as a craft crosses a seam.
    */
-  setPlanetPatch(face: number, u0: number, v0: number, du: number): number {
-    return this.#push(CMD_SET_DEFORM_GRID, face, 0, [u0, v0, du]);
+  setPlanetPatch(face: number, u0: number, v0: number, du: number, carry = false): number {
+    return this.#push(CMD_SET_DEFORM_GRID, face, carry ? 1 : 0, [u0, v0, du]);
   }
 
   /** Shifts the planet's fine patch by whole spacings; covered vertices keep their heights. */

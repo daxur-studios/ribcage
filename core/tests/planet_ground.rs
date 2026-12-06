@@ -353,6 +353,70 @@ fn a_rut_across_a_face_seam_and_a_patch_edge_is_continuous() {
     assert!(seam <= 1e-9 && edge <= 1e-9, "the rut steps: {seam} m at the seam, {edge} m at the old edge");
 }
 
+/// A re-anchor onto the next face (`CMD_SET_DEFORM_GRID` with `b = 1`, phase 20.6) carries the rut:
+/// no point of it gets shallower, ground away from it keeps its base height on the hills, and the
+/// seam has no step.
+#[test]
+fn a_reanchor_onto_the_next_face_carries_the_rut() {
+    let mut w = hilly_world();
+    let g = w.planet_ground.as_mut().unwrap();
+    g.set_material(1, MUD[0], MUD[1], MUD[2], MUD[3], MUD[4]);
+    for m in g.cell_material.iter_mut() {
+        *m = 1;
+    }
+    g.surface_ever = true;
+    let du = 1.0 / 1024.0;
+    let c = centre();
+    g.set_patch(2, 1.0 - 64.0 * du, -64.0 * du, du);
+    // A sphere 0.1 m in radius pressed 0.1 m into the hills along v = 0, from 30 spacings before
+    // the seam to 30 past it.
+    for _ in 0..10 {
+        let mut stamps = Vec::new();
+        let mut u = 1.0 - 30.0 * du;
+        while u <= 1.0 + 30.0 * du {
+            let d = unit(face_w(2, u, 0.0));
+            let p = c + d * (R + g.base_at(d).0 + 0.1 - 0.1);
+            stamps.extend(g.contact_stamp(c, R, 1, p, 0.1, 1.0e4));
+            u += 0.25 * du;
+        }
+        assert!(!stamps.is_empty());
+        g.apply_stamps(&stamps);
+    }
+    // Along the rut, an eighth of a spacing apart, and a line beside it that was never pressed.
+    let along = |v: Real| -> Vec<Vec3> { (0..=480).map(|k| face_w(2, 1.0 - 30.0 * du + k as Real * du / 8.0, v)).collect() };
+    let rut = along(0.0);
+    let beside = along(20.0 * du);
+    let depth = |g: &PlanetGround, d: Vec3| g.base_at(d).0 - g.height_along(d);
+    let before: Vec<Real> = rut.iter().map(|d| depth(g, *d)).collect();
+    let least = before.iter().cloned().fold(Real::INFINITY, Real::min);
+    let at = before.iter().position(|x| *x == least).unwrap();
+    assert!(least > 0.01, "the rut was pressed: {least} m at sample {at}, most {}", before.iter().cloned().fold(0.0, Real::max));
+    assert!(beside.iter().all(|d| depth(g, *d) == 0.0));
+    // Re-anchor on the next face, the window round where the seam crosses v = 0.
+    let next = face_of(face_w(2, 1.0 + 1e-9, 0.0));
+    assert_ne!(next, 2);
+    let (su, sv) = beam_core::planet_ground::face_uv(next, face_w(2, 1.0, 0.0)).unwrap();
+    let corner = |x: Real| ((x / du).floor() - 64.0) * du;
+    let (u0, v0) = (corner(su), corner(sv));
+    assert!(g.patch_ok(next as u32, u0, v0, du));
+    g.reanchor_patch(next as u32, u0, v0, du);
+    let mut loss: Real = 0.0;
+    let mut covered = 0;
+    for (d, b) in rut.iter().zip(&before) {
+        if g.patch.as_ref().unwrap().locate(*d).is_some() {
+            covered += 1;
+            loss = loss.max(b - depth(g, *d));
+        }
+    }
+    let false_dent = beside.iter().map(|d| depth(g, *d).abs()).fold(0.0, Real::max);
+    let seam = (g.height_along(face_w(2, 1.0 - 1e-12, 0.0)) - g.height_along(face_w(2, 1.0 + 1e-12, 0.0))).abs();
+    println!("re-anchor onto face {next}: {covered} of {} rut points covered, made shallower by {loss:.1e} m at most, a false dent beside it of {false_dent:.1e} m, step at the seam {seam:.1e} m", rut.len());
+    assert!(covered > 400, "the new window covers {covered} rut points");
+    assert!(loss <= 1e-12, "the re-anchor made the rut {loss} m shallower");
+    assert!(false_dent <= 1e-12, "the re-anchor dented untouched ground by {false_dent} m");
+    assert!(seam <= 1e-9, "the rut steps {seam} m at the seam");
+}
+
 // ---- Commands ---------------------------------------------------------------------------------
 
 #[test]
@@ -392,6 +456,10 @@ fn planet_ground_commands_refuse_what_they_must() {
     assert_eq!(one(&mut w, cmd(CMD_MOVE_DEFORM_GRID, 0, 0, &[1.0, 0.0])), REJECTED);
     assert_eq!(one(&mut w, cmd(CMD_MOVE_DEFORM_GRID, 0, 0, &[0.5, 0.0])), REJECTED);
     assert_ne!(one(&mut w, cmd(CMD_MOVE_DEFORM_GRID, 0, 0, &[-1.0, 0.0])), REJECTED);
+    // The carry flag: 1 re-anchors (with or without a patch to carry), anything else is refused.
+    assert_eq!(one(&mut w, cmd(CMD_SET_DEFORM_GRID, 2, 2, &[0.0, 0.0, du])), REJECTED);
+    assert_ne!(one(&mut w, cmd(CMD_SET_DEFORM_GRID, 3, 1, &[0.0, 0.0, du])), REJECTED);
+    assert_eq!(w.planet_ground.as_ref().unwrap().patch.as_ref().unwrap().face, 3);
 }
 
 /// The Rust copy of the host's hills gives the heights `planetHills` gives (its checksum is

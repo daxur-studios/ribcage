@@ -307,7 +307,9 @@ pub const CMD_SET_PLANET: u32 = 51;
 /// planet ground's table and its face cells (cell `f·(n − 1)² + i + j·(n − 1)`), and the deform
 /// grid commands place and move its fine patch: `CMD_SET_DEFORM_GRID` with `a` = anchor face,
 /// `f[0..3]` = `u0`, `v0`, `du` (rejected unless a face grid exists, `du` a power of two, the
-/// corner whole spacings and the window inside `|u|, |v| ≤ 1.25`); `CMD_MOVE_DEFORM_GRID` by
+/// corner whole spacings and the window inside `|u|, |v| ≤ 1.25`; `b` = 0 a fresh patch, `b` = 1
+/// carries the old patch's dents where the windows overlap (phase 20.6, for re-anchoring on the
+/// next face), any other `b` rejected); `CMD_MOVE_DEFORM_GRID` by
 /// `f[0..2]` whole spacings, rejected if the window would leave that range.
 pub const CMD_SET_PLANET_GROUND: u32 = 52;
 /// Writes up to six radial heights of the planet ground's face grids (phase 20.4, ABI 38): `a` =
@@ -702,10 +704,14 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                     return REJECTED;
                 };
                 let [u0, v0, du, ..] = c.f;
-                if g.n == 0 || !finite(&c.f[0..3]) || !g.patch_ok(c.a, u0, v0, du) {
+                if g.n == 0 || c.b > 1 || !finite(&c.f[0..3]) || !g.patch_ok(c.a, u0, v0, du) {
                     return REJECTED;
                 }
-                g.set_patch(c.a, u0, v0, du);
+                if c.b == 1 {
+                    g.reanchor_patch(c.a, u0, v0, du);
+                } else {
+                    g.set_patch(c.a, u0, v0, du);
+                }
                 return 1;
             };
             let (x0, z0) = (c.f[0], c.f[1]);
