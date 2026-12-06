@@ -14,6 +14,7 @@ import { readFrameInput } from "../src/effect-feed.ts";
 import { EffectLayer, StubEffect } from "../src/effects/index.ts";
 import { decodeRecording, Player, replayRecording } from "../src/recording.ts";
 import { World } from "../src/world.ts";
+import { Checkpoints, heartbeat } from "./progress.ts";
 
 const WASM_PATH = new URL("../target/wasm32-unknown-unknown/release/beam_core.wasm", import.meta.url);
 const FIXTURES = new URL("./fixtures/", import.meta.url);
@@ -33,6 +34,7 @@ function replayWithLayer(core: Core, name: string, on: boolean) {
       player.advance();
       // The page's side of the wall reads the world every frame, with the layer on or off.
       if (on) layer.frame(readFrameInput(world));
+      heartbeat();
     }
     return { rec, hash: world.stateHash, mismatch: player.mismatch, rejected: player.rejected, stub, layer };
   } finally {
@@ -46,7 +48,9 @@ test("there are committed recordings to guard", () => {
 
 test("every committed recording ends on its hash with the layer off and with a stub effect on", async () => {
   const core = await Core.load(new Uint8Array(readFileSync(WASM_PATH)));
+  const cp = new Checkpoints(NAMES.length, "recordings");
   for (const name of NAMES) {
+    heartbeat();
     const off = replayRecording(() => new World(core), decodeRecording(new Uint8Array(readFileSync(new URL(name, FIXTURES)))));
     assert.equal(off.ok, true, `${name} layer off: ${JSON.stringify(off.mismatch)}`);
     const on = replayWithLayer(core, name, true);
@@ -59,6 +63,7 @@ test("every committed recording ends on its hash with the layer off and with a s
     const again = replayWithLayer(core, name, true);
     assert.equal(again.stub.digest, on.stub.digest, `${name}: the stub's fold is the same twice`);
     assert.deepEqual(again.stub.pool, on.stub.pool, `${name}: the stub's pool is the same twice`);
+    cp.next(name);
   }
 });
 
