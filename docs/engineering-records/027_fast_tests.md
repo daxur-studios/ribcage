@@ -127,3 +127,10 @@ Every other binary is under 10 s. Ignored tests (`cantilever`, `energy`, the `fl
 - `pages-scale-browser` (202 s, 18 page checks run one after another in one file) is now three files that deal the cases round-robin from `test/pages-scale-lib.ts`. Same assertions, same hashes. Wall time is measured once the queue runs it.
 - `collision-browser` (two scenes) is two files from `test/collision-browser-lib.ts`.
 - `threads-browser` is left as it is: one page runs all 20 pool runs, the fallback and the kill checks inside a single browser, so there is nothing to split from the test side. Cutting it would mean changing the page, which is `src/` territory (another session's).
+
+## 2026-12-07 phase 23.4/23.5, planet-r9 in four files and the browser splits measured
+
+- **[verified]** `planet-r9` (one test, every saved planet tape replayed in WebAssembly) is now four files from `test/planet-r9-lib.ts`, tapes dealt longest in steps first to the lightest shard, plus a guard that the shards cover every tape once. Same replay, same hash check; all 15 tapes end on the same hashes as the 20.7 log.
+- **[measured]** One queued exclusive run, each group's files side by side: `planet-r9` x4 60 s wall (was 208 s in the suite, about 141 s alone); slowest shard 60 s holds `hop-air` (46 s alone), so that tape is the floor. `pages-scale-browser` x3 68 s wall, 18 of 18 pass (was 202 s). `collision-browser` x2 6 s, 2 of 2 pass (first real run after the split; before only type-checked). Logs local in `artifacts/test-times-23/`.
+- **[finding]** Steps are a poor proxy for cost here (`drive-lap` 12k steps in 9 s, `hop-air` 8.5k in 46 s), but the floor is one tape either way, so the deal stays by steps.
+- **[finding]** A queued `bash -c "..."` with `;` and `|` is broken by the Windows shell; run a script file instead. The queue adds its own node test reporter, so an extra `--test-reporter` needs its own `--test-reporter-destination`.
