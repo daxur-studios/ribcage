@@ -31,6 +31,7 @@ function run(mask) {
   let step = 0;
   let upd = 0;
   let segs = 0;
+  let sph = 0;
   for (let s = 0; s < rec.steps; s++) {
     const list = rec.lists[s + 1];
     if (list.length > 0) world.apply(CommandBatch.fromBytes(list));
@@ -41,8 +42,9 @@ function run(mask) {
     view.update();
     upd += performance.now() - t;
     segs += view.segments;
+    sph += view.sphereCount;
   }
-  const out = { step: step / rec.steps, update: upd / rec.steps, segments: segs / rec.steps, capacity: view.capacity };
+  const out = { step: step / rec.steps, update: upd / rec.steps, segments: segs / rec.steps, spheres: sph / rec.steps, capacity: view.capacity };
   view.dispose();
   world.free();
   return out;
@@ -50,7 +52,7 @@ function run(mask) {
 
 run(DEBUG.core); // warm-up
 const off = [], on = [], none = [];
-let segments = 0, capacity = 0;
+let segments = 0, spheres = 0, capacity = 0;
 progress(0, runs);
 for (let r = 0; r < runs; r++) {
   const a = run(0);
@@ -59,6 +61,7 @@ for (let r = 0; r < runs; r++) {
   const b = run(DEBUG.core);
   on.push(b.update);
   segments = b.segments;
+  spheres = b.spheres;
   capacity = b.capacity;
   progress(r + 1, runs);
 }
@@ -67,4 +70,6 @@ console.log(`26.3 wasm (Node) B3, ${rec.steps} steps, median of ${runs}`);
 console.log(`  step: ${median(none).toFixed(3)} ms`);
 console.log(`  update() mask 0: ${median(off).toFixed(5)} ms (runs ${f(off)})`);
 console.log(`  update() every core category: ${median(on).toFixed(4)} ms (runs ${f(on)}), ${segments.toFixed(0)} line segments a frame, buffer ${capacity} segments`);
-console.log(`  upload bytes a frame: ${(segments * 2 * 3 * 4 * 2).toFixed(0)} (positions and colours)`);
+console.log(`  spheres a frame: ${spheres.toFixed(0)} instanced (matrix and colour arrays ${(spheres * 19 * 4).toFixed(0)} bytes)`);
+const bytes = segments * 2 * 3 * 4 * 2 + spheres * 19 * 4;
+console.log(`  upload bytes a frame: ${bytes.toFixed(0)} (${(bytes / 1048576).toFixed(3)} MB: line positions and colours, sphere matrices and colours)`);

@@ -12,7 +12,7 @@
  * is the package's `ribcage/three` entry. `three` is an optional peer dependency.
  */
 
-import { BufferAttribute, BufferGeometry, DynamicDrawUsage, LineBasicMaterial, LineSegments } from 'three';
+import { BufferAttribute, BufferGeometry, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, LineBasicMaterial, LineSegments, MeshBasicMaterial, SphereGeometry } from 'three';
 import type { Scene } from 'three';
 import { DEBUG, DEBUG_KIND, DEBUG_RECORD_F32 } from './core.ts';
 import type { Core, HostPtr } from './core.ts';
@@ -34,6 +34,8 @@ export interface DebugViewOptions {
   effects?: () => DebugLines | null;
   /** Line segments the buffers hold at creation; doubled when a frame needs more. Default 4096. */
   initialSegments?: number;
+  /** Collider spheres the instance buffers hold at creation; doubled when a frame needs more. Default 1024. */
+  initialSpheres?: number;
   /** Draw over the scene (no depth test). Default true. */
   overlay?: boolean;
 }
@@ -45,8 +47,12 @@ export interface DebugView {
   update(origin?: readonly [number, number, number]): void;
   /** Removes the mesh from the scene and frees its geometry and material. */
   dispose(): void;
-  /** The mesh, for layers, ordering or tests. */
+  /** The line mesh (lines, circles, arrows), for layers, ordering or tests. */
   readonly mesh: LineSegments;
+  /** The collider spheres: one instanced wireframe sphere each. */
+  readonly spheres: InstancedMesh;
+  /** Spheres drawn by the last update. */
+  readonly sphereCount: number;
   /** Line segments drawn by the last update. */
   readonly segments: number;
   /** Segments the buffers hold now (grows by doubling). */
@@ -55,8 +61,9 @@ export interface DebugView {
 
 /** Segments of a drawn circle. */
 export const DEBUG_CIRCLE_SEGMENTS = 16;
-/** Segments of each of a sphere's three great circles. */
-export const DEBUG_SPHERE_SEGMENTS = 12;
+/** Width and height segments of the instanced wireframe sphere. */
+export const DEBUG_SPHERE_WIDTH = 8;
+export const DEBUG_SPHERE_HEIGHT = 6;
 /** Head barbs of an arrow (each a segment from the tip back to the head ring). */
 export const DEBUG_ARROW_BARBS = 4;
 /** Arrow head length as a share of the arrow, capped at `DEBUG_ARROW_HEAD_MAX` metres. */
@@ -97,7 +104,6 @@ function ring(n: number): { cos: Float32Array; sin: Float32Array } {
   return { cos, sin };
 }
 const CIRCLE_RING = ring(DEBUG_CIRCLE_SEGMENTS);
-const SPHERE_RING = ring(DEBUG_SPHERE_SEGMENTS);
 
 export function createDebugView(scene: Scene, engine: DebugEngine, options: DebugViewOptions = {}): DebugView {
   let cap = Math.max(64, options.initialSegments ?? 4096); // segments
@@ -116,6 +122,44 @@ export function createDebugView(scene: Scene, engine: DebugEngine, options: Debu
   mesh.visible = false;
   if (overlay) mesh.renderOrder = 999;
   scene.add(mesh);
+
+  // Spheres: one instanced wireframe sphere each; the matrix is written straight into the
+  // instance array (uniform scale = radius, translation = centre), the colour into instanceColor.
+  let sphereCap = Math.max(4, options.initialSpheres ?? 1024);
+  const sphereGeometry = new SphereGeometry(1, DEBUG_SPHERE_WIDTH, DEBUG_SPHERE_HEIGHT);
+  const sphereMaterial = new MeshBasicMaterial({ wireframe: true, depthTest: !overlay, transparent: overlay });
+  const spheres = new InstancedMesh(sphereGeometry, sphereMaterial, sphereCap);
+  spheres.instanceMatrix.setUsage(DynamicDrawUsage);
+  spheres.instanceColor = new InstancedBufferAttribute(new Float32Array(sphereCap * 3), 3).setUsage(DynamicDrawUsage);
+  spheres.count = 0;
+  spheres.frustumCulled = false;
+  spheres.visible = false;
+  if (overlay) spheres.renderOrder = 999;
+  scene.add(spheres);
+  let ns = 0; // spheres written this update
+
+  const growSpheres = (): void => {
+    sphereCap *= 2;
+    const m = new Float32Array(sphereCap * 16);
+    const c = new Float32Array(sphereCap * 3);
+    m.set((spheres.instanceMatrix.array as Float32Array).subarray(0, ns * 16));
+    c.set((spheres.instanceColor!.array as Float32Array).subarray(0, ns * 3));
+    spheres.instanceMatrix = new InstancedBufferAttribute(m, 16).setUsage(DynamicDrawUsage);
+    spheres.instanceColor = new InstancedBufferAttribute(c, 3).setUsage(DynamicDrawUsage);
+  };
+
+  const sphere = (x: number, y: number, z: number, rad: number, r: number, g: number, b: number): void => {
+    if (ns >= sphereCap) growSpheres();
+    const m = spheres.instanceMatrix.array as Float32Array;
+    const o = ns * 16;
+    m[o] = rad; m[o + 1] = 0; m[o + 2] = 0; m[o + 3] = 0;
+    m[o + 4] = 0; m[o + 5] = rad; m[o + 6] = 0; m[o + 7] = 0;
+    m[o + 8] = 0; m[o + 9] = 0; m[o + 10] = rad; m[o + 11] = 0;
+    m[o + 12] = x; m[o + 13] = y; m[o + 14] = z; m[o + 15] = 1;
+    const c = spheres.instanceColor!.array as Float32Array;
+    c[ns * 3] = r; c[ns * 3 + 1] = g; c[ns * 3 + 2] = b;
+    ns++;
+  };
 
   let mask = 0;
   let coreWasOn = false;
@@ -268,13 +312,9 @@ export function createDebugView(scene: Scene, engine: DebugEngine, options: Debu
         case DEBUG_KIND.arrow:
           arrow(ax, ay, az, rec[k + 5]!, rec[k + 6]!, rec[k + 7]!, r, g, b);
           break;
-        case DEBUG_KIND.sphere: {
-          const rad = rec[k + 8]!;
-          circle(SPHERE_RING, DEBUG_SPHERE_SEGMENTS, ax, ay, az, 1, 0, 0, 0, 1, 0, rad, r, g, b);
-          circle(SPHERE_RING, DEBUG_SPHERE_SEGMENTS, ax, ay, az, 0, 1, 0, 0, 0, 1, rad, r, g, b);
-          circle(SPHERE_RING, DEBUG_SPHERE_SEGMENTS, ax, ay, az, 0, 0, 1, 1, 0, 0, rad, r, g, b);
+        case DEBUG_KIND.sphere:
+          sphere(ax, ay, az, rec[k + 8]!, r, g, b);
           break;
-        }
         case DEBUG_KIND.circle: {
           // b is the unit axis; build two unit vectors across it.
           const nx = rec[k + 5]!, ny = rec[k + 6]!, nz = rec[k + 7]!;
@@ -328,11 +368,15 @@ export function createDebugView(scene: Scene, engine: DebugEngine, options: Debu
           coreWasOn = false;
         }
         n = 0;
+        ns = 0;
         geometry.setDrawRange(0, 0);
         mesh.visible = false;
+        spheres.count = 0;
+        spheres.visible = false;
         return;
       }
       n = 0;
+      ns = 0;
       if (coreMask !== 0) {
         coreWasOn = true;
         drawRecords(engine.core.writeDebugView(engine.host, coreMask, origin));
@@ -345,15 +389,27 @@ export function createDebugView(scene: Scene, engine: DebugEngine, options: Debu
       colAttr.needsUpdate = true;
       geometry.setDrawRange(0, n * 2);
       mesh.visible = n > 0;
+      spheres.count = ns;
+      spheres.instanceMatrix.needsUpdate = true;
+      spheres.instanceColor!.needsUpdate = true;
+      spheres.visible = ns > 0;
     },
     dispose(): void {
       if (disposed) return;
       disposed = true;
       scene.remove(mesh);
+      scene.remove(spheres);
       geometry.dispose();
       material.dispose();
+      spheres.dispose();
+      sphereGeometry.dispose();
+      sphereMaterial.dispose();
     },
     mesh,
+    spheres,
+    get sphereCount(): number {
+      return ns;
+    },
     get segments(): number {
       return n;
     },

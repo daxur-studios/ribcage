@@ -57,7 +57,7 @@ Roadmap milestone 22. Owner decision 2026-12-06: its own milestone, worked strai
     - Typecheck passes.
     - A test confirms nothing is allocated per frame after warm-up.
     - The consumer notes document every category, its colour and an example.
-- [ ] **26.3 Cost** (weight 15, **Sonnet**). Median of 5 through the test queue.
+- [x] **26.3 Cost** (weight 15, **Sonnet**). Median of 5 through the test queue.
   - *Observable:*
     - With the mask at 0, the cost is within run noise.
     - With every category on, B3's 16 craft add under 1 ms per frame natively and under 2 ms in the browser, write and upload included. Any miss is stated with its cause.

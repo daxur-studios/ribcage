@@ -69,11 +69,29 @@ test("no allocation per frame after warm-up, and growth doubles", async () => {
     const posArray = pos.array;
     const colArray = col.array;
     const cap = view.capacity;
+    const inst = view.spheres.instanceMatrix;
+    const instCol = view.spheres.instanceColor!;
+    const instArray = inst.array;
+    const instColArray = instCol.array;
     let max = 0;
+    let maxSpheres = 0;
     for (let i = 0; i < 120 && !player.done; i++) {
       player.advance();
       view.update([0, 0, 0]);
       max = Math.max(max, view.segments);
+      maxSpheres = Math.max(maxSpheres, view.sphereCount);
+    }
+    assert.ok(maxSpheres > 0, "colliders draw as instanced spheres");
+    assert.equal(view.spheres.count, view.sphereCount);
+    assert.equal(view.spheres.instanceMatrix, inst, "instance buffers are not replaced after warm-up");
+    assert.equal(view.spheres.instanceColor, instCol);
+    assert.equal(view.spheres.instanceMatrix.array, instArray);
+    assert.equal(view.spheres.instanceColor!.array, instColArray);
+    const m = instArray as Float32Array;
+    for (let i = 0; i < view.sphereCount; i++) {
+      const o = i * 16;
+      assert.ok(m[o]! > 0 && m[o]! === m[o + 5] && m[o]! === m[o + 10] && m[o + 15] === 1, "uniform scale, unit w");
+      assert.ok(Number.isFinite(m[o + 12]!) && Number.isFinite(m[o + 13]!) && Number.isFinite(m[o + 14]!));
     }
     assert.ok(max > 100, `drew ${max} segments`);
     if (max <= cap) {
@@ -115,9 +133,32 @@ test("effects lines are drawn for the effects bit, shifted by the origin, with t
     const c = (view.mesh.geometry.getAttribute("color") as BufferAttribute).array as Float32Array;
     assert.deepEqual([...p.subarray(0, 6)], [6, 0, 0, 7, 0, 0]);
     assert.deepEqual([...c.subarray(0, 6)], [1, 0, 0, 0, 0, 1]);
-    view.setMask(DEBUG.colliders);
+    view.setMask(DEBUG.joints | DEBUG.gravity);
     view.update();
-    assert.ok(view.segments > 1, "colliders replace the effects line");
+    assert.ok(view.segments > 1, "joints and gravity replace the effects line");
+    view.dispose();
+  } finally {
+    world.free();
+  }
+});
+
+test("sphere instance buffers double on overflow and then stay put", async () => {
+  const { world, player } = await playing();
+  try {
+    const view = createDebugView(new Scene(), world, { initialSpheres: 4 });
+    view.setMask(DEBUG.colliders);
+    for (let i = 0; i < 5; i++) {
+      player.advance();
+      view.update([0, 0, 0]);
+    }
+    const count = view.sphereCount;
+    assert.ok(count > 4, `drew ${count} spheres from a buffer of 4`);
+    const buf = view.spheres.instanceMatrix.array;
+    assert.equal(buf.length % (4 * 16), 0);
+    assert.ok(Math.log2(buf.length / (4 * 16)) % 1 === 0, "capacity only doubles");
+    const inst = view.spheres.instanceMatrix;
+    for (let i = 0; i < 20; i++) view.update([0, 0, 0]);
+    assert.equal(view.spheres.instanceMatrix, inst);
     view.dispose();
   } finally {
     world.free();
