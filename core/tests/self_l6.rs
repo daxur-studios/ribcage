@@ -67,12 +67,15 @@ const CONFIGS: [(u32, TaskOrder); 6] = [
     (8, TaskOrder::Permuted(0x5eed_0802)),
 ];
 
-fn replay(name: &str, bytes: &[u8]) {
+// Plan 027 phase 23.3: one test per scene and config, so the test harness runs them side by side.
+// Every scene still runs on every config and ends on the same checkpoints and hash.
+fn replay(name: &str, bytes: &[u8], config: usize) {
     let rec = read_recording(bytes);
     assert_eq!(rec.abi, ABI_VERSION, "{name}");
     let selfs = rec.lists.iter().flatten().filter(|c| c.kind == CMD_SET_SELF_COLLIDE).count();
     assert!(selfs > 0, "{name} turns self-collision on");
-    for &(threads, order) in CONFIGS.iter() {
+    {
+        let (threads, order) = CONFIGS[config];
         let mut w = World::new();
         w.threads = threads;
         w.task_order = order;
@@ -109,9 +112,27 @@ const SCENES: [(&str, &[u8]); 8] = [
     fixture!("self-slide.rcrd"),
 ];
 
-#[test]
-fn every_self_collision_scene_replays_to_one_hash_on_any_thread_count() {
-    for (name, bytes) in SCENES {
-        replay(name, bytes);
-    }
+macro_rules! scene_tests {
+    ($($test:ident => $idx:literal),* $(,)?) => {
+        $(
+            #[test]
+            fn $test() {
+                let (name, bytes) = SCENES[$idx];
+                for config in 0..CONFIGS.len() {
+                    replay(name, bytes, config);
+                }
+            }
+        )*
+    };
+}
+
+scene_tests! {
+    self_leg_replays_to_one_hash_on_any_thread_count => 0,
+    self_wing_replays_to_one_hash_on_any_thread_count => 1,
+    self_hopper_replays_to_one_hash_on_any_thread_count => 2,
+    self_seam_replays_to_one_hash_on_any_thread_count => 3,
+    self_crush_replays_to_one_hash_on_any_thread_count => 4,
+    self_fold_replays_to_one_hash_on_any_thread_count => 5,
+    self_gear_replays_to_one_hash_on_any_thread_count => 6,
+    self_slide_replays_to_one_hash_on_any_thread_count => 7,
 }

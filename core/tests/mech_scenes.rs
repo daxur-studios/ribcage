@@ -88,19 +88,35 @@ fn replay(name: &str, bytes: &[u8], threads: u32, order: TaskOrder) {
     println!("{name} on {threads} threads, {order:?}: hash {:016x}", state_hash(&world));
 }
 
-#[test]
-fn the_mechanism_scenes_end_on_one_hash_on_every_thread_count_and_order() {
-    let configs = [
-        (1, TaskOrder::Forward),
-        (2, TaskOrder::Forward),
-        (8, TaskOrder::Forward),
-        (1, TaskOrder::Reversed),
-        (1, TaskOrder::Permuted(0x5eed_1407)),
-        (8, TaskOrder::Permuted(0x5eed_1408)),
-    ];
-    for (name, bytes) in SCENES {
-        for (threads, order) in configs {
-            replay(name, bytes, threads, order);
-        }
+// Plan 027 phase 23.3: one test per scene, so the harness runs them side by side. Each scene still
+// runs on all six configurations and ends on the recorded checkpoints and hash.
+const CONFIGS: [(u32, TaskOrder); 6] = [
+    (1, TaskOrder::Forward),
+    (2, TaskOrder::Forward),
+    (8, TaskOrder::Forward),
+    (1, TaskOrder::Reversed),
+    (1, TaskOrder::Permuted(0x5eed_1407)),
+    (8, TaskOrder::Permuted(0x5eed_1408)),
+];
+
+fn every_config(idx: usize) {
+    let (name, bytes) = SCENES[idx];
+    for (threads, order) in CONFIGS {
+        replay(name, bytes, threads, order);
     }
+}
+
+macro_rules! scene_tests {
+    ($($test:ident => $idx:literal),* $(,)?) => { $( #[test] fn $test() { every_config($idx); } )* };
+}
+
+scene_tests! {
+    mechanism_scene_0_ends_on_one_hash_on_every_thread_count_and_order => 0,
+    mechanism_scene_1_ends_on_one_hash_on_every_thread_count_and_order => 1,
+    mechanism_scene_2_ends_on_one_hash_on_every_thread_count_and_order => 2,
+    mechanism_scene_3_ends_on_one_hash_on_every_thread_count_and_order => 3,
+    mechanism_scene_4_ends_on_one_hash_on_every_thread_count_and_order => 4,
+    mechanism_scene_5_ends_on_one_hash_on_every_thread_count_and_order => 5,
+    mechanism_scene_6_ends_on_one_hash_on_every_thread_count_and_order => 6,
+    mechanism_scene_7_ends_on_one_hash_on_every_thread_count_and_order => 7,
 }

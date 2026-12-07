@@ -131,18 +131,28 @@ const K8: [(&str, &[u8]); 6] = [
     fixture!("teleport-k8-contact.rcrd"),
 ];
 
-#[test]
-fn every_part_types_teleport_recording_replays() {
-    for (name, bytes) in K7 {
-        replay(name, bytes, |_, _| {});
-    }
+// Plan 027 phase 23.3: one test per recording, so the harness runs them side by side. Each recording
+// still runs on every configuration and ends on the same checkpoints and hash.
+macro_rules! one_test_each {
+    ($table:ident: $($test:ident => $idx:literal),* $(,)?) => {
+        $(
+            #[test]
+            fn $test() {
+                let (name, bytes) = $table[$idx];
+                replay(name, bytes, |_, _| {});
+            }
+        )*
+    };
 }
 
-#[test]
-fn the_hard_cases_replay() {
-    for (name, bytes) in K8 {
-        replay(name, bytes, |_, _| {});
-    }
+one_test_each! { K7:
+    k7_arm_replays => 0, k7_slider_replays => 1, k7_unit_replays => 2, k7_legs_replays => 3,
+    k7_gear_replays => 4, k7_rotor_replays => 5, k7_catch_replays => 6, k7_dock_replays => 7,
+}
+
+one_test_each! { K8:
+    k8_dock_split_replays => 0, k8_landing_split_replays => 1, k8_legs_sleep_replays => 2,
+    k8_overlap_craft_replays => 3, k8_overlap_ground_replays => 4, k8_contact_replays => 5,
 }
 
 /// The catch tower's booster: its last 46 nodes, moved at step 400 of 4000.
@@ -167,11 +177,21 @@ fn catch_drop(name: &str, bytes: &[u8]) -> Real {
 }
 
 #[test]
-fn the_catch_group_stays_caught_and_the_tower_alone_drops_the_booster() {
-    for name_bytes in [fixture!("teleport-k8-catch-group.rcrd"), fixture!("teleport-k8-catch-far.rcrd")] {
-        let drop = catch_drop(name_bytes.0, name_bytes.1);
-        assert!(drop.abs() < 0.05, "{}: the booster moved {drop} m against the tower in 60 s", name_bytes.0);
-    }
+fn the_catch_group_stays_caught() {
+    let (name, bytes) = fixture!("teleport-k8-catch-group.rcrd");
+    let drop = catch_drop(name, bytes);
+    assert!(drop.abs() < 0.05, "{name}: the booster moved {drop} m against the tower in 60 s");
+}
+
+#[test]
+fn the_catch_far_stays_caught() {
+    let (name, bytes) = fixture!("teleport-k8-catch-far.rcrd");
+    let drop = catch_drop(name, bytes);
+    assert!(drop.abs() < 0.05, "{name}: the booster moved {drop} m against the tower in 60 s");
+}
+
+#[test]
+fn the_tower_alone_drops_the_booster() {
     let (name, bytes) = fixture!("teleport-k8-catch-alone.rcrd");
     let drop = catch_drop(name, bytes);
     assert!(drop > 5.0, "{name}: the booster fell only {drop} m");
