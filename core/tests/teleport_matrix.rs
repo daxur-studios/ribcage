@@ -76,7 +76,10 @@ fn replay(name: &str, bytes: &[u8], mut probe: impl FnMut(usize, &World)) {
     assert_eq!(rec.abi, ABI_VERSION, "{name}");
     let moves = rec.lists.iter().flatten().filter(|c| c.kind == CMD_MOVE_VESSEL).count();
     assert!(moves > 0, "{name} moves a craft");
-    for (n, &(threads, order)) in CONFIGS.iter().enumerate() {
+    // Plan 027 phase 23.3: the configurations are independent worlds. The first runs here (it feeds
+    // `probe`); the rest run side by side with it.
+    let one = |n: usize, probe: &mut dyn FnMut(usize, &World)| {
+        let (threads, order) = CONFIGS[n];
         let mut w = World::new();
         w.threads = threads;
         w.task_order = order;
@@ -91,16 +94,21 @@ fn replay(name: &str, bytes: &[u8], mut probe: impl FnMut(usize, &World)) {
                 }
             }
             step(&mut w);
-            if n == 0 {
-                probe(k, &w);
-            }
+            probe(k, &w);
             if k % rec.interval == 0 {
                 cps.push(state_hash(&w));
             }
         }
         assert_eq!(cps, rec.checkpoints, "{name}: checkpoints on {threads} threads, {order:?}");
         assert_eq!(state_hash(&w), rec.hash, "{name}: final hash on {threads} threads, {order:?}");
-    }
+    };
+    std::thread::scope(|s| {
+        let handles: Vec<_> = (1..CONFIGS.len()).map(|n| s.spawn(move || one(n, &mut |_, _| {}))).collect();
+        one(0, &mut probe);
+        for h in handles {
+            h.join().expect("a replay panicked");
+        }
+    });
 }
 
 macro_rules! fixture {

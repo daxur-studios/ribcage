@@ -82,23 +82,35 @@ fn read_recording(bytes: &[u8]) -> Recording {
 
 fn replay_on(name: &str, bytes: &[u8]) {
     let rec = read_recording(bytes);
-    for (threads, order) in CONFIGS {
-        let mut world = World::new();
-        world.threads = threads;
-        world.task_order = order;
-        let mut results = Vec::new();
-        apply_commands(&mut world, &rec.lists[0], &mut results);
-        let mut checkpoints = Vec::new();
-        for (k, list) in rec.lists.iter().enumerate().skip(1) {
-            apply_commands(&mut world, list, &mut results);
-            step(&mut world);
-            if k % rec.interval == 0 {
-                checkpoints.push(state_hash(&world));
-            }
+    // Plan 027 phase 23.3: the configurations are independent worlds, so they run side by side.
+    std::thread::scope(|s| {
+        let handles: Vec<_> = CONFIGS
+            .iter()
+            .map(|&(threads, order)| {
+                let rec = &rec;
+                s.spawn(move || {
+                    let mut world = World::new();
+                    world.threads = threads;
+                    world.task_order = order;
+                    let mut results = Vec::new();
+                    apply_commands(&mut world, &rec.lists[0], &mut results);
+                    let mut checkpoints = Vec::new();
+                    for (k, list) in rec.lists.iter().enumerate().skip(1) {
+                        apply_commands(&mut world, list, &mut results);
+                        step(&mut world);
+                        if k % rec.interval == 0 {
+                            checkpoints.push(state_hash(&world));
+                        }
+                    }
+                    assert_eq!(checkpoints, rec.checkpoints, "{name}: checkpoints differ on {threads} threads, {order:?}");
+                    assert_eq!(state_hash(&world), rec.hash, "{name}: final hash differs on {threads} threads, {order:?}");
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().expect("a replay panicked");
         }
-        assert_eq!(checkpoints, rec.checkpoints, "{name}: checkpoints differ on {threads} threads, {order:?}");
-        assert_eq!(state_hash(&world), rec.hash, "{name}: final hash differs on {threads} threads, {order:?}");
-    }
+    });
 }
 
 #[test]
