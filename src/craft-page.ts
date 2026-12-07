@@ -480,7 +480,8 @@ export function scenarioFor(kind: ScenarioKind, craftText: string, opts: Scenari
     case 'drop':
       return { kind, flight: prepareDrop(craftText, opts.spot ?? PAD, opts.speed ?? 7, undefined, { sleeping }), script: null, steps: null };
     case 'part':
-      return { kind, flight: prepareDrop(galleryCraft(opts.part ?? 'tank'), PAD, 0, undefined, { sleeping }), script: null, steps: null };
+      // A lone gallery part need not stand (a leg falls over), so no stance check (src/pose.ts).
+      return { kind, flight: prepareDrop(galleryCraft(opts.part ?? 'tank'), PAD, 0, undefined, { sleeping, stance: false }), script: null, steps: null };
     case 'collide':
     case 'headon':
     case 'dock':

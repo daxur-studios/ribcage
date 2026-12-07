@@ -23,7 +23,7 @@ const dropPitch = (t: string) => { const f = JSON.parse(t); delete f.place.pitch
 const text = process.argv[5] === 'nopitch' ? dropPitch(raw) : raw;
 const core = await Core.load(new Uint8Array(readFileSync(new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url))));
 const field = flatTerrain(2, 2, -100, -100, 200, 0.8);
-const flight = prepareDrop(text, { name: 'rock', x: 0, z: 0, yaw: 0 }, 0, field);
+const flight = prepareDrop(text, { name: 'rock', x: 0, z: 0, yaw: 0 }, 0, field, { stance: process.argv[5] !== 'nopitch' });
 const craft = flight.loaded.craft;
 const setup = new CommandBatch();
 compileTerrain(setup, field);

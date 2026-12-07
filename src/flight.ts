@@ -85,6 +85,12 @@ export interface FlightOptions {
   collide?: boolean;
   /** With `collide`: `false` leaves self-collision off (the page's toggle). Default: on with `collide`. */
   selfCollide?: boolean;
+  /**
+   * `prepareDrop` only: check the craft can stand as placed (`assertStance`, src/pose.ts) and throw
+   * a `StanceError` with its pose if not. Default true; `false` for a scene that means to drop a
+   * craft on its side or its nose. Sends nothing, so no setup changes.
+   */
+  stance?: boolean;
 }
 
 /** Loads a craft file and builds its setup on the landing field. Throws what `loadCraft` throws. */

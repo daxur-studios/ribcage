@@ -289,6 +289,7 @@ export const STAND_GAP = 0.004;
 /** Height of the root that stands the craft on the pad (lowest point `STAND_GAP` above it), to six decimal places: the hopper's is 2.499576. */
 export function standHeight(loaded: LoadedCraft, place: RootPlacement): number {
   const text = saveCraft(loaded.file);
-  const dropped = prepareDrop(text, { ...PAD, x: place.x, z: place.z, yaw: place.yaw }, 0);
+  // A half-built craft need not stand, so no stance check (src/pose.ts).
+  const dropped = prepareDrop(text, { ...PAD, x: place.x, z: place.z, yaw: place.yaw }, 0, undefined, { stance: false });
   return round6(dropped.loaded.file.place.y + STAND_GAP);
 }

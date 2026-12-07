@@ -14,6 +14,7 @@ import type { CommandBatch } from './commands.ts';
 import { loadCraft, type LoadedCraft } from './parts/craft-file.ts';
 import { prepareFlight, type Flight, type FlightOptions } from './flight.ts';
 import { heightAt, landingField, type Terrain } from './terrain.ts';
+import { assertStance } from './pose.ts';
 
 /** Standard gravity of the core's default world (`core/src/world.rs`), metres per second squared. */
 export const GRAVITY = 9.81;
@@ -106,12 +107,16 @@ function craftPositions(craft: LoadedCraft['craft']): Float64Array {
 /**
  * A flight whose craft stands above `spot` at rest, so that it touches down at about `speed` m/s
  * (`speed` 0 puts it just touching). Its lowest point, over the terrain under the nodes as they
- * start, is `dropHeight(speed)` above the ground.
+ * start, is `dropHeight(speed)` above the ground. Unless `options.stance` is false, it first checks
+ * the craft can stand the way it is turned (`assertStance` on flat ground) and throws if not: a
+ * craft the wrong way up fails here, not seconds later as a broken beam (Plan 017, 17.0).
  */
 export function prepareDrop(craftText: string, spot: Spot, speed: number, field: Terrain = landingField(), options: FlightOptions = {}): Flight {
   const base = loadCraft(craftText).file.place;
   const first = loadCraft(placeCraft(craftText, { x: spot.x, y: base.y, z: spot.z, yaw: spot.yaw }));
-  const c0 = clearance(first.craft, craftPositions(first.craft), field);
+  const at = craftPositions(first.craft);
+  if (options.stance ?? true) assertStance(first.craft, at, null);
+  const c0 = clearance(first.craft, at, field);
   const y = base.y + dropHeight(speed) - c0;
   return prepareFlight(placeCraft(craftText, { x: spot.x, y, z: spot.z, yaw: spot.yaw }), field, options);
 }
