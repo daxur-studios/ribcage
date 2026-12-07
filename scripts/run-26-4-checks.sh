@@ -37,6 +37,7 @@ v=0
 node scripts/explainers/run.mjs debugview --skip-build > "$out/video.log" 2>&1 || v=1
 [ $v = 0 ] || status=1
 echo "video: exit $v"
+grep -aE "^frames" "$out/video.log"
 
 mp4=$(ls -t artifacts/videos/debug-view/run-*/demo.mp4 2>/dev/null | head -1)
 progress 5 "audio stream"

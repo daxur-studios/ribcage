@@ -6,7 +6,7 @@
 // Env: STOP_MOTION_CLI (the stop-motion-ui bin) and STOP_MOTION_LIB (its lib/index.mjs) when the
 // package is not installed in this repo; local paths stay in the environment, never in the repo.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -151,4 +151,10 @@ const args = [...cmd.slice(1), 'run', recipe, '--out', outDir, '--fps', '30', '-
 const r = spawnSync(cmd[0], args, { cwd: root, stdio: 'inherit', env: process.env });
 if (r.error) throw r.error;
 if (r.status !== 0) throw new Error(`stop-motion-ui failed (status ${r.status})`);
-console.log(`clip: ${join(outDir, 'run-*', 'demo.mp4')}`);
+// The newest run is the one just recorded: check no segment shows an empty scene before anyone watches it.
+const runs = readdirSync(outDir).filter((d) => d.startsWith('run-')).map((d) => join(outDir, d)).filter((d) => existsSync(join(d, 'demo.mp4')));
+const latest = runs.sort((a, b) => statSync(join(b, 'demo.mp4')).mtimeMs - statSync(join(a, 'demo.mp4')).mtimeMs)[0];
+if (!latest) throw new Error(`no demo.mp4 under ${outDir}`);
+console.log(`clip: ${join(latest, 'demo.mp4')}`);
+const frames = spawnSync(process.execPath, [join(root, 'scripts', 'check-video-frames.mjs'), latest], { cwd: root, stdio: 'inherit' });
+if (frames.status !== 0) throw new Error(`the clip has an empty segment (scripts/check-video-frames.mjs ${latest})`);

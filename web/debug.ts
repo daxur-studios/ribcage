@@ -11,7 +11,7 @@
  * Notes: the effects category is drawn from a visual layer, which runs on the Craft page's plane flights; these scenes have none.
  */
 
-import { DirectionalLight, GridHelper, HemisphereLight, Light, Mesh, MeshStandardMaterial, SphereGeometry } from 'three/webgpu';
+import { DirectionalLight, GridHelper, HemisphereLight, Light, Mesh, MeshStandardMaterial, SphereGeometry, Vector3 } from 'three/webgpu';
 import { DEFORM_GRID_CELL, DEFORM_GRID_N } from '../src/commands.ts';
 import { Core, DEBUG } from '../src/core.ts';
 import { createDebugView } from '../src/debug-view.ts';
@@ -214,11 +214,26 @@ async function openScene(def: DebugSceneInfo): Promise<boolean> {
     const grid = new GridHelper(80, 80, 0x3a4558, 0x232a36);
     addExtra(grid);
   }
-  const c = centroid(p0);
-  const ext = extent(p0, c);
+  // On the planet the six craft sit all round it, so their joint centre is near the planet's centre: frame the first
+  // craft instead, from above its local up, or the camera ends up inside the planet and the screen is empty.
+  focusCount = r.planet ? r.planet.crafts[0]![1] + 1 : nodes;
+  const fp = p0.subarray(0, 3 * focusCount);
+  const c = centroid(fp);
+  const ext = extent(fp, c);
   const look: [number, number, number] = [c[0] - origin[0], c[1] - origin[1], c[2] - origin[2]];
   const dist = r.planet ? 16 : Math.max(8, ext * 3.2);
-  stage.setView([look[0] + dist * 0.7, look[1] + dist * 0.45, look[2] + dist * 0.7], look);
+  lastCentre = null;
+  if (r.planet) {
+    const k = r.planet.centre;
+    const up = new Vector3(c[0] - k[0], c[1] - k[1], c[2] - k[2]).normalize();
+    const side = new Vector3(Math.abs(up.y) < 0.9 ? 0 : 1, Math.abs(up.y) < 0.9 ? 1 : 0, 0).cross(up).normalize();
+    stage.camera.up.copy(up);
+    const from = new Vector3(...look).addScaledVector(up, dist * 0.45).addScaledVector(side, dist * 0.9);
+    stage.setView([from.x, from.y, from.z], look);
+  } else {
+    stage.camera.up.set(0, 1, 0);
+    stage.setView([look[0] + dist * 0.7, look[1] + dist * 0.45, look[2] + dist * 0.7], look);
+  }
   owed = 0;
   sameHeightsSeen = null;
   speedEl.value = params.get('speed') ?? '1';
@@ -229,6 +244,8 @@ async function openScene(def: DebugSceneInfo): Promise<boolean> {
 // ----------------------------------------------------------------------------------------------------------------- drawing
 
 let lastCentre: [number, number, number] | null = null;
+/** How many nodes, from the first, the camera follows: the first craft on the planet, every node elsewhere. */
+let focusCount = 0;
 
 /** Draws the world as it is now: the craft, the ground, the water, then the debug view. */
 function draw(timing?: { write: number }): void {
@@ -246,7 +263,7 @@ function draw(timing?: { write: number }): void {
   }
   if (info.id === 'raft') stage.drawWater(packSea(seaWater(), r.step, origin));
   // Follow the craft: the camera moves by the amount the middle of the craft did.
-  const c = centroid(snap.positions);
+  const c = centroid(snap.positions.subarray(0, 3 * focusCount));
   if (lastCentre !== null) {
     const d: [number, number, number] = [c[0] - lastCentre[0], c[1] - lastCentre[1], c[2] - lastCentre[2]];
     stage.camera.position.set(stage.camera.position.x + d[0], stage.camera.position.y + d[1], stage.camera.position.z + d[2]);
