@@ -11,6 +11,10 @@
       "types": "./pkg/index.d.ts",
       "default": "./pkg/index.js"
     },
+    "./three": {
+      "types": "./pkg/debug-view.d.ts",
+      "default": "./pkg/debug-view.js"
+    },
     "./sim-worker.js": "./pkg/sim-worker.js",
     "./pool-worker.js": "./pkg/pool-worker.js",
     "./beam_core.wasm": "./pkg/beam_core.wasm",
@@ -32,6 +36,14 @@
     "test": "pnpm build:web && pnpm build:package && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/time-reporter.mjs --test-reporter-destination=stdout \"test/**/*.test.ts\"",
     "test:times": "node scripts/test-times.mjs",
     "build:package": "pnpm build:wasm && node scripts/build-package.mjs"
+  },
+  "peerDependencies": {
+    "three": ">=0.170.0"
+  },
+  "peerDependenciesMeta": {
+    "three": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

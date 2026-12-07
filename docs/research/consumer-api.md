@@ -1,6 +1,6 @@
 # Consumer API
 
-What a game (or any host) may import from the package entry, `src/index.ts`. Anything not listed here is internal and may change without notice. Plan: [Plan 012](/docs/plans/012_installable_package.md). The package has no runtime dependency: nothing in `src/` imports Three.js.
+What a game (or any host) may import from the package entry, `src/index.ts`. Anything not listed here is internal and may change without notice. Plan: [Plan 012](/docs/plans/012_installable_package.md). The package has no runtime dependency: the entry imports no Three.js (the debug view adapter, `ribcage/three`, is the one module that does; `three` is an optional peer dependency).
 
 ## Entry points and what they hold
 
@@ -36,6 +36,37 @@ Added by Plan 016. Once a craft is damaged, its own parts push each other instea
 - **Cost.** An intact craft with no driven joint costs nothing measurable. A craft with active parts adds the grid stage for those parts' neighbourhood only; see the cost table in [Plan 016's engineering record](/docs/engineering-records/016_self_collision.md) for the measured figures against the B3 scene.
 - **Limits.** The step is fixed at 60 Hz (4 to 32 substeps by stiffness), so a very fast fold can still push a thin capsule past another: the soft wing crash is held to 0.065 m of excess at 60 Hz and 0.0845 m at twice the speed. Self-collision is for crash damage, not for a wing folding on purpose against its own hinge.
 - **Page.** The Craft lab has a Self-collision group (the leg driven into the hull, the soft wing crash) with an on/off toggle and the self pair counts on the status line; the Checks menu has a Self-collision page that runs the 10-second seam stand of every catalogue craft in the browser.
+
+## Debug view (what the physics sees)
+
+Added by Plan 026. `core.writeDebug(host, mask, origin)` returns flat 12-number records (`DEBUG_RECORD_F32`: kind, category bit index, point `a` (3), point or axis `b` (3), radius, value, index, sub; layout in `core/src/debug.rs`); points are relative to the render origin. No mask changes the state hash. `createDebugView` draws the records with Three.js. It imports `three`, so it is not in the package entry: import it from `ribcage/three` (`three` is an optional peer dependency).
+
+```ts
+import { DEBUG } from 'ribcage';
+import { createDebugView } from 'ribcage/three';
+
+const view = createDebugView(scene, world, { effects: () => fx.debugLines(positions) });
+view.setMask(DEBUG.colliders | DEBUG.contacts | DEBUG.effects); // 0 = off, nothing is read
+// each frame, after the step, with the same origin as world.snapshot(origin):
+view.update(origin);
+// view.dispose() when done
+```
+
+`engine` is a `World` (or any `{ core, host }`). Mask 0 hides the mesh and does not call the core (one call on the frame the core bits go off, so the core stops keeping forces). One `LineSegments` holds everything; its buffers are sized at creation (`initialSegments`, default 4,096 segments), doubled when a frame needs more, and drawn with a draw range, so after warm-up an update allocates nothing in the adapter. Drawing is over the scene (`overlay: false` for a depth test). A circle is 16 segments, a sphere three great circles of 12, an arrow a shaft and four barbs.
+
+| Category | Bit | Colour | What is drawn |
+| --- | --- | --- | --- |
+| `colliders` | 0 | green; dim green for a node not flagged for craft contact | node spheres, collide-flagged beams (as lines), wheel circles, coarse shapes |
+| `contacts` | 1 | red when overlapping, yellow when inside the skin but not touching; magenta for a craft pair | arrows along the ground normal at node, beam and wheel contacts; a line between the nearest points of each craft pair |
+| `joints` | 2 | cyan axis, blue reference arms, orange limits, pale cyan slide travel | axis lines, arms, hinge limit arms, slider and unit travel |
+| `sleep` | 3 | yellow awake, blue rigid sleep, grey parked | a sphere round each island |
+| `islands` | 4 | a hue per island (golden-ratio steps of its ordinal) | the same sphere |
+| `forces` | 5 | orange applied, light blue environment (air, water), purple weight | arrows, 0.1 m per kN, capped at 5 m; they appear from the step after the bit is first on |
+| `gravity` | 6 | pink gravity, green up | per island at its centre of mass |
+| `groundPatch` | 7 | tan | the deformable patch's outline |
+| `effects` | 8 | the effects rig's own per-vertex colours | `FxRig.debugLines` (seams, gaps, wake, debris, balls, dust); host-side, taken from the `effects` option |
+
+`DEBUG.core` is bits 0 to 7. Colours are per category in `src/debug-view.ts`.
 
 ## Reading the world to draw it
 

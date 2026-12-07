@@ -51,7 +51,7 @@ Roadmap milestone 22. Owner decision 2026-12-06: its own milestone, worked strai
     - A unit test per category reads known primitives from a stated scene.
     - The hash is unchanged with every mask, on 1, 2 and 8 threads and in WebAssembly.
     - With the mask at 0, step time is within noise of no call.
-- [ ] **26.2 Three.js adapter and API** (weight 25, **Sonnet**).
+- [x] **26.2 Three.js adapter and API** (weight 25, **Sonnet**).
   - `createDebugView` as above, exported from the package, with the effects lines folded in.
   - *Observable:*
     - Typecheck passes.
