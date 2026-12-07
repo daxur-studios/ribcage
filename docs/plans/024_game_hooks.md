@@ -34,6 +34,7 @@ Roadmap milestone 18. Drafted before the milestone started. If milestones 15–1
 - [ ] **24.4 Sound and effects example** (weight 15, **Sonnet**). An example module plays thuds, scrapes, snaps and splashes scaled by the event size, and spawns sparks and dust. It is outside the core and never feeds back. *Observable:* the hash is unchanged with the example on and off; the example's cost per step is stated.
 - [ ] **24.5 Package and consumer notes** (weight 10, **Sonnet**). The public exports and the version rule: an ABI change bumps the version, and old event kinds never change meaning. *Observable:* a consumer test that imports only the public package builds and runs a scene.
 - [ ] **24.6 Events page and video** (weight 15, **Sonnet**; ticks **Haiku**). *Observable:* an Events page with a live log, filters and sound on or off; a narrated video kept local, with audio checked; the roadmap's checks ticked.
+- [ ] **24.7 World save** (moved from [Plan 025](025_engine_leftovers.md), 25.5, on 2026-12-07; **Opus** for the format, **Sonnet** for the host; weight set when 24.0 re-reads the code). The brief is 25.5's: a versioned snapshot of the full core state that holds wrecks (broken and bent beams, split vessels, the dented ground) and loads to the same hash; a design step first decides the format and how it survives an ABI bump. *Observable:* the roadmap check, milestone 18 "Saving wrecks", with "Save world" and "Load world" in the craft page's Recording menu.
 
 ## Open questions
 

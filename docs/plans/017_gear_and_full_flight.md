@@ -88,6 +88,7 @@ Re-check what your phase touches.
   - The page replays the recorded flight to its hash.
   - *Observable:* in a headless browser every new scene ends on Node's hash with no page errors; by eye in the browser pane: the plane rolls, lifts, the gear folds, it flies, the gear drops and it lands. Screenshots for the record.
 - [ ] **17.6 Narrated video and wrap** (weight 10, **Sonnet**; ticks, re-records and indexes **Haiku**).
+  - Scope since 2026-12-07: the wing-root crash check moved back to milestone 13 (check 1), so this phase closes milestone 14 on its four other checks; the Wing fold scene stays on the page and may appear in the video, but proves nothing here.
   - A video, about 3 min, landscape: the take-off, the gear folding, the circuit, the landing, then the three crash cases. One Kokoro clip per segment (`daxur tts --engine kokoro --voice af_heart --out <abs.wav> "<text>"`), never `--narration off`, audio stream checked non-silent, kept in `artifacts/videos/gear-flight/`. Shortcuts named in the narration.
   - Suite green through the queue (`cargo test --release`, `pnpm typecheck`, `pnpm test`), the known flaky rows listed.
   - Roadmap checks ticked by what was proven, the two percentages updated, consumer notes updated if anything the game reads changed.

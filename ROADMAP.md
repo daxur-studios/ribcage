@@ -5,7 +5,7 @@
 - Not yet shown: a plane taking off on its gear, flying and landing; no fuel, staging, explosions, gimbal, RCS, parachutes or game events exist.
 - **Last finished: milestone 22, the debug view** ([Plan 026](docs/plans/026_debug_view.md)): `rc_write_debug` (ABI 39) writes colliders, contacts, joints, sleep, islands, forces, gravity and the ground patch with no hash moved; `createDebugView` draws it in Three.js; the Debug page and a narrated video show it. Before that, milestone 20, round planets ([Plan 020](docs/plans/020_round_planets.md)): a craft resting on a round planet goes to sleep, with the Tiny planet page and a narrated video.
 - **Now: milestone 14, landing gear and a full flight** ([Plan 017](docs/plans/017_gear_and_full_flight.md)), 17.0 (the fin), 17.1 (take-off and climb), 17.2 (a full flight with the gear down, landed and braked to a stop) and 17.3 (a belly landing and a hard landing that snaps a gear leg off) and 17.4 (one hash on 1, 2 and 8 threads natively and in WebAssembly; cost 4.7 to 7.0 ms per step against 2.2, a miss logged) and 17.5 (the Flight scenes on the craft page, each recorded one ending on its hash in a headless browser) are done; next is 17.6, the narrated video and wrap.
-- Next after 14: 15 fuel and staging, 16 explosions, 17 control parts, 21 parts from CAD, 18 game hooks, 19 engine leftovers.
+- Next after 14 (reordered 2026-12-07 so a consuming game can build on the library sooner): 18 game hooks, with saving wrecks moved in from 19; 15 fuel and staging; 21 parts from CAD, its contract and custom-part checks (1, 4, 5) first; 19's cost and warp checks (B3, rails); 17 control parts, gimbal, RCS and parachutes first; then 16 explosions, 13 self-collision, the rest of 12, 19 and 21.
 - Rule: every milestone ends in a page scene and a narrated video; passing tests alone never finish one. History: [ER 013 to 017](docs/engineering-records/index.md).
 
 This page is the single answer to "what are we building, and how far along is it?". The design is the [spec](docs/research/node-beam-engine-design-spec.md). The detailed work for the current milestone lives in its plan.
@@ -37,13 +37,13 @@ Each milestone has a weight (its share of the whole) and a short list of checks.
 | 10 | UI cleanup and the growth video | 2 | 100% | done |
 | 11 | Mechanisms, wheels and legs | 5 | 100% | done |
 | 12 | Scale, far scenes and teleport | 4 | 50% | 2 of 4 checks; budget and drawn error moved to 19 |
-| 13 | Self-collision inside a craft | 3 | 0% | 0 of 3 checks; wing fold and rest moved to 14, cost and 30 Hz to 19 |
+| 13 | Self-collision inside a craft | 3 | 0% | 0 of 3 checks; rest moved to 14, cost and 30 Hz to 19; the wing-root fold is proved here again (moved back from 14 on 2026-12-07) |
 | 14 | Landing gear and a full flight | 8 | 0% | 17.0 done: the fin snap was the plane spawned on its nose (the file's pitch dropped on a move), fixed, L3 passes on both planes; check 1 waits for its page scene and video; 17.1: the retuned gear plane takes off in 254 m of a 400 m runway, folds its gear and climbs to 150 m, recorded; 17.2: a full flight standstill to standstill, gear down, lands at 0.56 m/s and stops 310 m later with nothing broken, recorded; the gear cycle in the circuit is not yet stable, so check 2 stays open; 17.3: a belly landing slides 164 m to a stop unbroken and a 6.2 m/s hard landing snaps the main leg off as its own vessel, both recorded; check 3 waits for its page scenes and video; 17.4: the flight and crash recordings end on one hash on 1, 2 and 8 threads natively and in WebAssembly (the browser half of the last check is met in 17.5), cost 4.7 to 7.0 ms per step, self-collision off; 17.5: the Flight group on the craft page, four recorded scenes end on their hash in a headless browser (so the last check's browser half holds), the video still open for every check |
 | 15 | Fuel and staging | 7 | 0% | not started |
 | 16 | Explosions | 7 | 0% | not started |
 | 17 | Control parts: gimbal, RCS, parachutes, airbrakes, moving surfaces, grid fins | 6 | 0% | not started |
-| 18 | Game hooks: events and API | 4 | 0% | core events exist; no game-facing layer or page |
-| 19 | Engine leftovers | 6 | 0% | open checks of Plans 013, 015, 016; rails; saving wrecks |
+| 18 | Game hooks: events and API | 4 | 0% | core events exist; no game-facing layer or page; next after 14; saving wrecks moved in from 19 |
+| 19 | Engine leftovers | 6 | 0% | open checks of Plans 013, 015, 016; rails; saving wrecks moved to 18 |
 | 20 | Round planets | 8 | 100% | done (5 of 5 checks); 20.1 to 20.6 done: gravity toward a centre, the local up everywhere, craft park on an exact sphere and on hilly ground, a round sea a raft parks on, a rover lap with ruts and a far-side hop; 20.7 one hash on 1, 2, 8 threads and WebAssembly at 100 m to 1,000 km, cost within 5% ; 20.8 the Tiny planet page, its headless test and a narrated video (kept local) |
 | 21 | Parts from CAD | 6 | 0% | [Plan 018](docs/plans/018_part_authoring_and_cad.md) drafted |
 | 22 | Debug view | 4 | 100% | done (3 of 3 checks); 26.1 the core writer (ABI 39), hash unchanged on every mask; 26.2 and 26.3 the Three.js adapter and its cost; 26.4 the Debug page (every category over six scenes, hash equal to Node with all on, B3 browser cost 1.6 ms a frame on the GPU backend) and a narrated video |
@@ -202,7 +202,7 @@ Moved in the 2026-12-05 reset (counted once, here; proved there): the step-time 
 
 ### 13. Self-collision inside a craft ([Plan 016](docs/plans/016_self_collision.md))
 
-Moved in the 2026-12-05 reset (counted once, here; proved there): check 1 to milestone 14 (the landing and 240 Hz half) and 19 (the 30 Hz half, Plan 016 phase 16.4); check 2 to 14 (the plane fin that snaps at about step 280 blocks L3); check 3 to 19 (the two cost rows).
+Moved in the 2026-12-05 reset (counted once, here; proved there): check 1 to milestone 14 (the landing and 240 Hz half; moved back here on 2026-12-07, so 14 can close on its gear checks, with the Wing fold scene from 17.5 as the starting point) and 19 (the 30 Hz half, Plan 016 phase 16.4); check 2 to 14 (the plane fin that snaps at about step 280 blocks L3); check 3 to 19 (the two cost rows).
 
 - [ ] A hopper leg hanging on by one beam does not fall through the belly, and a wing with a broken root folds against the fuselage, not through it, with the deepest self penetration under half a node radius at 30 Hz and 240 Hz.
 - [ ] Every catalogue craft with every part forced to collide with itself stands 10 s with no self-contact impulse, energy drift or yield beyond the feature-off run; a seam with one of six beams cut loads the other five under 1% more.
@@ -210,12 +210,13 @@ Moved in the 2026-12-05 reset (counted once, here; proved there): check 1 to mil
 
 ### 14. Landing gear and a full flight ([Plan 017](docs/plans/017_gear_and_full_flight.md))
 
+The wing-root crash check moved back to milestone 13, check 1, on 2026-12-07; the reorder note is in ER 017.
+
 Every check below is also seen on the named page, in a headless browser ending on Node's hash, and shown in the milestone's narrated video.
 
 - [ ] The plane stands 10 s on rock with no beam broken: the fin no longer snaps off at about step 280, and Plan 016's L3 passes on both planes. Seen on the craft page, Flight group, "Plane on the runway". Narrated video kept local.
 - [ ] The plane starts at rest on its gear on a runway, takes off, retracts the gear, flies a circuit, deploys it and lands to a stop with nothing broken and the stroke inside its limit. Seen on the craft page, Flight group, "Take-off and landing", with Retract and Deploy buttons and a keyboard. Narrated video kept local.
 - [ ] Gear crash cases: a hard landing snaps a gear leg, and a gear-up landing slides on the belly. Seen on the craft page, Flight group, "Hard landing" and "Belly landing". Narrated video kept local.
-- [ ] A soft crash landing that breaks one wing root folds the wing against the fuselage, not through it, deepest self penetration under half a node radius at 240 Hz. Seen on the craft page, Flight group, "Wing root crash", with the self-collision toggle. Narrated video kept local.
 - [ ] Every new scene ends on one hash on 1, 2 and 8 threads and in WebAssembly, and the recorded flight replays on the page from the Recording menu. Narrated video kept local.
 
 ### 15. Fuel and staging ([Plan 021](docs/plans/021_fuel_and_staging.md))
@@ -249,8 +250,9 @@ Every check below is also seen on the named page, in a headless browser ending o
 - [ ] The same recording gives the same event list on 1, 2 and 8 threads and in WebAssembly, byte for byte. Seen on the Events page replaying a crash twice. Narrated video kept local.
 - [ ] A documented example drives sound and effects from the events (a sound per break, a thud per crash scaled by impulse, a splash, a boom). Seen and heard on the Events page. Narrated video kept local.
 - [ ] The consumer notes and package version list the events and fields; the Events page runs from the packed package. Narrated video kept local.
+- [ ] Saving wrecks (moved from 19 on 2026-12-07): a world with broken, bent and split craft and a dented ground saves and loads, and the loaded run ends on the same hash. Seen on the craft page, Recording menu, "Save world" and "Load world". Narrated video kept local.
 
-### 19. Engine leftovers ([Plan 025](docs/plans/025_engine_leftovers.md); rails and world save are a pre-plan)
+### 19. Engine leftovers ([Plan 025](docs/plans/025_engine_leftovers.md); rails are a pre-plan; world save moved to 18 on 2026-12-07)
 
 Carried from 12 and 13, scored there and not again here: B3 and the drawn error, the 30 Hz wing fold with the wrong-side guard (16.4) and the cost rows.
 
@@ -258,7 +260,6 @@ Carried from 12 and 13, scored there and not again here: B3 and the drawn error,
 - [ ] What is drawn stays within 0.1 mm of the core within 2 km of the render origin at 1 km, and the wrong-side guard is proven (L2 under half a radius at 30 Hz). Seen on the craft page, Far and Self-collision groups. Narrated video kept local.
 - [ ] Plan 013, 13.7: the damping benchmark, the debug energy monitor and the regression guards green. Seen on the stability check page, with the pinned wing and the tower before and after. Narrated video kept local.
 - [ ] Time warp on rails: a craft packs into one rigid body, moves on a path or warps at 10x to 1000x, and unpacks with no energy gain, no joint break and its shape within a stated tolerance. Seen on the craft page, "Warp" buttons. Narrated video kept local.
-- [ ] Saving wrecks: a world with broken, bent and split craft and a dented ground saves and loads, and the loaded run ends on the same hash. Seen on the craft page, Recording menu, "Save world" and "Load world". Narrated video kept local.
 
 ### 20. Round planets ([Plan 020](docs/plans/020_round_planets.md); [design brief](docs/research/round-planets-design-brief.md))
 
@@ -318,5 +319,5 @@ Kept in the [spec](docs/research/node-beam-engine-design-spec.md#open-questions)
 
 - Can the reference plane lift off inside 400 m as it is? (Plan 017, 17.1.)
 - Multiplayer model: after version 1, but it sets how strict determinism must stay.
-- Wrecks in saves and planet rotation: decided as milestone 19 (wrecks in version 1) and Later (rotation).
+- Wrecks in saves and planet rotation: decided as milestone 18 (wrecks in version 1, moved from 19 on 2026-12-07) and Later (rotation).
 - Round-planet frame and planet sizes: decided in the [design brief](docs/research/round-planets-design-brief.md) (local origin, planet centre as a world point; radius 100 m to 1,000 km). Plan 020's own open questions remain.

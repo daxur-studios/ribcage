@@ -37,7 +37,7 @@ Before starting, re-read Plans 013, 015 and 016: any of these may have been done
     - what the hash covers while packed.
   - *Observable for the design:* the brief and the build phases written into this plan.
   - *Observable for the build (once written):* the roadmap check. A craft packs into one rigid body, moves on its path or warps at 10× to 1000×, and unpacks with no energy gain, no joint break and its shape within a stated tolerance. An orbit is kept for 100 orbits with drift under a stated bound. One hash on replay.
-- [ ] **25.5 World save** (weight 20, **Opus** for the format, **Sonnet** for the host).
+- [ ] **25.5 World save** (moved to [Plan 024](024_game_hooks.md), phase 24.7, on 2026-12-07, so a consuming game gets saves with the API; the text below is kept as its brief) (weight 20, **Opus** for the format, **Sonnet** for the host).
   - A snapshot of the full core state, versioned and loading to the same hash. It serialises every persistent field: warm starts, sleep timers and the parked list, latches, pool state, fuel, the deform grid and patch, the planet, and every counter that feeds a later step (review, 2026-12-05). A test lists the `World` fields and fails when a new one is not saved.
   - It differs from a recording, which replays commands from the start.
   - Pre-plan: decide whether the snapshot is the core's own byte layout or a stated format, and how it survives an ABI bump.

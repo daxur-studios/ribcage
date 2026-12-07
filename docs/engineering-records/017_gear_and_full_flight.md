@@ -148,3 +148,7 @@ Append-only. Newest section last.
 - **[finding]** After a `jump=1` run the chase camera used to stand where it began, because it glides frame by frame and a hidden pane draws no frames; the hook now places it at once. Live playback in the pane ran at a few steps a second (software rendering), so the 4.6-minute flight was not watched in real time.
 - **[result]** G6's headless-browser half now holds for the four recorded scenes. G7 stays open for the video (17.6).
 - **[deviation]** None against the plan's observable beyond what is stated: the gear folding is shown only through Retract in Fly it yourself, and only as a status line reading, not in flight.
+
+## 2026-12-07 - roadmap reorder
+
+- **[decision]** Order after milestone 14 changed so a consuming game can build on the library sooner: 18 game hooks, 15 fuel and staging, 21's contract and custom-part checks, 19's cost and warp checks, 17 (gimbal, RCS, chutes first), then 16, 13 and the remaining leftovers. Saving wrecks moved from 19 to 18 (Plan 025 25.5 becomes Plan 024 24.7). Milestone 14's wing-root crash check moved back to 13's check 1, which already counts it, so 17.6 closes 14 on four checks. No weights changed; overall stays 58%.
