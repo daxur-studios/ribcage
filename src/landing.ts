@@ -69,10 +69,16 @@ export function dropHeight(speed: number): number {
   return (speed * speed) / (2 * GRAVITY);
 }
 
-/** `craftText` with its root's place replaced (whole 15° yaw steps); the text stays a valid craft file. */
+/**
+ * `craftText` with its root's place replaced (whole 15° yaw steps); the text stays a valid craft file.
+ * The file's `pitch` (quarter turns that lay an upright root down, as the plane's fuselage) is kept:
+ * a move changes where the craft stands, never which way up it is (Plan 017, 17.0: dropping it stood
+ * the plane on its nose, it toppled, and the fin snapped on the rock).
+ */
 export function placeCraft(craftText: string, place: { x: number; y: number; z: number; yaw: number }): string {
-  const file = JSON.parse(craftText) as { place: { x: number; y: number; z: number; yaw: number } };
-  file.place = { x: place.x, y: place.y, z: place.z, yaw: place.yaw };
+  const file = JSON.parse(craftText) as { place: { x: number; y: number; z: number; yaw: number; pitch?: number } };
+  const pitch = file.place.pitch;
+  file.place = { x: place.x, y: place.y, z: place.z, yaw: place.yaw, ...(pitch !== undefined ? { pitch } : {}) };
   return JSON.stringify(file, null, 2);
 }
 

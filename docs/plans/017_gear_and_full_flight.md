@@ -3,7 +3,7 @@ type: Plan
 title: Landing gear and a full flight
 description: Milestone 14 - the reference plane takes off on its gear, retracts it, flies a circuit, deploys it and lands, plus gear crash cases and a wing broken at the root that folds against the fuselage, all on a page scene with a narrated video.
 timestamp: 2026-12-05T12:00:00.000Z
-status: planned
+status: active
 record: /docs/engineering-records/017_gear_and_full_flight.md
 tags: [milestone-14, gear, flight, plane, demo]
 ---
@@ -58,7 +58,7 @@ Re-check what your phase touches.
 
 ## Phases
 
-- [ ] **17.0 The fin** (weight 12, **Opus**).
+- [x] **17.0 The fin** (weight 12, **Opus**). Done 2026-12-07: `placeCraft` dropped the file's pitch, so the plane stood on its nose, toppled and landed on its fin; fixed in the host, L3 passes on both planes, no hash moved ([ER 017](/docs/engineering-records/017_gear_and_full_flight.md)).
   - Reproduce the snap at about step 280 on the reference plane and on the gear plane, 10 s on rock, feature off and on.
   - Find the cause (a beam under load at rest, a trim or damping pass, a gear mount, a break group) with the force on the failing beam against its yield, and fix it in the craft file or the core.
   - Re-run Plan 016's L3 plane rows. List every moved hash old to new, re-recorded once.
