@@ -91,3 +91,9 @@ Every other binary is under 10 s. Ignored tests (`cantilever`, `energy`, the `fl
 ## 2026-12-07 (phase 23.2 measured)
 
 - **[measurement]** Queued exclusive `pnpm test`, builds not counted: pass 1 (side by side, 12 files at once) 518 s, 829 tests, 769 pass, 0 fail; pass 2 (four timing files alone) 49 s, 23 of 23 pass. Total about 567 s against 854 s before, under the 600 s target. The only ✖ lines are the four K7-far `todo` tests, as before. `effects-all` now passes (it failed beside other files before), and `planet-r9` and `self-collision-l3` passed in this run. This includes the strands cut, so the two are not separated. One run, not a median of 3. Log local in `artifacts/test-times-23/`.
+
+## 2026-12-07 (23.3, Rust per-recording split)
+
+- **[decision]** `self_l6`, `teleport_matrix` and `mech_scenes` now have one `#[test]` per recording (macro-generated), so libtest runs them side by side. Each recording still runs on all six thread/order configs and asserts the same checkpoints and final hash; the catch test became three tests with the same asserts. No hash, fixture or threshold changed.
+- **[measurement]** Queued exclusive `cargo test --release --no-fail-fast`: every binary ok, none failed; test time summed over binaries **380 s** (was 774 s; the 774 s may have included contention from uncommitted Plan 020 work, so the gain is not all from the split). Per binary: `self_l6` 56 to 13 s, `mech_scenes` 67 to 15 s, `teleport_matrix` 216 to 61 s. Slowest now: `threads` 62, `teleport_matrix` 61, `planet_drive` 41, `structural_damping` 32, `afloat` 24. Log local in `artifacts/test-times-23/`.
+- **[open]** 23.3 stays unticked: `landing` and `sim-host` (TypeScript) and the stop-at-rest cuts are not done. Rust target of 300 s is within reach by splitting `threads` and `teleport_matrix`'s catch recordings.
