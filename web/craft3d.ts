@@ -16,7 +16,7 @@ import { CommandBatch } from '../src/commands.ts';
 import { atSurface, SEA } from '../src/water-scenes.ts';
 import { packSea } from '../src/water-f32.ts';
 import { COLLIDE_KINDS, COLLIDE_RUN, concatBytes, contactLines, dropSpot, type CollideKind, type ContactLines } from '../src/collision-page.ts';
-import { Core, EVENT_BREAK, EVENT_YIELD, type AeroView, type BodyView, type CoreEvent, type CraftPairView, type SegmentView, type SleepView, type VesselProps, type VesselView } from '../src/core.ts';
+import { Core, DEBUG, EVENT_BREAK, EVENT_YIELD, type AeroView, type BodyView, type CoreEvent, type CraftPairView, type SegmentView, type SleepView, type VesselProps, type VesselView } from '../src/core.ts';
 import {
   CIRCUIT_STEPS,
   craftCentre,
@@ -64,6 +64,7 @@ import { startPageSim } from '../src/sim-page.ts';
 import { WorldView, type ViewData } from '../src/world-view.ts';
 import { createBuilder } from './assemble3d.ts';
 import { Stage } from './stage3d.ts';
+import { createDebugView } from '../src/debug-view.ts';
 import { FxRig } from '../src/fx-rig.ts';
 import { RenderOrigin, WORLD_ORIGIN } from '../src/render-origin.ts';
 import { isScalePageKind, type Jump } from '../src/scale-page.ts';
@@ -237,6 +238,29 @@ interface Run {
 const stage = new Stage(canvas, new URLSearchParams(location.search).get('webgl') === '1');
 const { camera, controls } = stage;
 
+/**
+ * The debug view (plan 026): the contact lines and the effects-debug lines come through it. This page's
+ * core runs in a worker, so the view has no engine of its own here; both sources are host-side, read
+ * from the run on screen, and the view only draws them.
+ */
+let debugRun: Run | null = null;
+const debugView = createDebugView(
+  stage.scene,
+  { core: { writeDebugView: () => new Float32Array(0) } as unknown as Core, host: 0 },
+  {
+    overlay: false,
+    effects: () => (debugRun?.fx ? debugRun.fx.debugLines(debugRun.pos) : null),
+    contacts: () => debugRun?.lines ?? null,
+  },
+);
+
+/** Sets the debug view's categories from the two boxes and draws it for the run on screen. */
+function drawDebug(r: Run): void {
+  debugRun = r;
+  debugView.setMask((fxDebugBox.checked ? DEBUG.effects : 0) | (r.scenario.collide && contactsBox.checked ? DEBUG.contacts : 0));
+  debugView.update(renderOrigin.origin);
+}
+
 let core: Core;
 /** The simulation every run uses, and where it runs (for the status line). */
 let sim: SimClient;
@@ -409,7 +433,6 @@ function drawFx(r: Run): void {
   stage.drawDebris(fx.debris, step);
   stage.drawBalls(fx.balls, step);
   stage.drawDust(fx.dust, step);
-  stage.drawFxDebug(fxDebugBox.checked ? fx.debugLines(r.pos) : null);
 }
 
 function drawRun(r: Run): void {
@@ -424,10 +447,10 @@ function drawRun(r: Run): void {
   const plane = r.scenario.plane;
   if (plane && arrowsBox.checked && !r.player) {
     stage.drawArrows(r.aero ? arrowLines(elementArrows(plane.flight, positions, r.aero), arrowScale(plane.flight.mass)) : null);
-  } else if (r.scenario.collide && contactsBox.checked && r.lines) stage.drawArrows(r.lines);
-  else stage.drawArrows(null);
+  } else stage.drawArrows(null);
   stage.drawPanels(positions);
   drawFx(r);
+  drawDebug(r);
   if (r.scenario.ground) {
     const g = r.grid;
     if (g && (r.gridSeen === null || !sameHeights(g.heights, r.gridSeen))) {

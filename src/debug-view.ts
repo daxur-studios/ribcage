@@ -32,6 +32,12 @@ export interface DebugLines {
 export interface DebugViewOptions {
   /** Called each update while `DEBUG.effects` is on; return null for nothing. Typically `() => fx.debugLines(positions)`. */
   effects?: () => DebugLines | null;
+  /**
+   * Host-side contact lines for a host whose core runs elsewhere (a worker), called each update while `DEBUG.contacts` is on and
+   * drawn after the core's own contacts. Unlike `effects`, the positions are already relative to the origin given to `update`
+   * (as `contactLines(pairs, max, origin)` writes them). Return null for nothing.
+   */
+  contacts?: () => DebugLines | null;
   /** Line segments the buffers hold at creation; doubled when a frame needs more. Default 4096. */
   initialSegments?: number;
   /** Collider spheres the instance buffers hold at creation; doubled when a frame needs more. Default 1024. */
@@ -336,8 +342,8 @@ export function createDebugView(scene: Scene, engine: DebugEngine, options: Debu
     }
   };
 
-  const drawEffects = (ox: number, oy: number, oz: number): void => {
-    const lines = options.effects?.() ?? null;
+  /** Segments from a host-side source, six numbers each (world coordinates less `ox, oy, oz`), each vertex keeping its own colour. */
+  const drawHostLines = (lines: DebugLines | null, ox: number, oy: number, oz: number): void => {
     if (lines === null) return;
     const p = lines.positions;
     const c = lines.colours;
@@ -384,7 +390,8 @@ export function createDebugView(scene: Scene, engine: DebugEngine, options: Debu
         engine.core.writeDebugView(engine.host, 0);
         coreWasOn = false;
       }
-      if ((mask & DEBUG.effects) !== 0) drawEffects(origin[0], origin[1], origin[2]);
+      if ((mask & DEBUG.contacts) !== 0 && options.contacts) drawHostLines(options.contacts(), 0, 0, 0);
+      if ((mask & DEBUG.effects) !== 0 && options.effects) drawHostLines(options.effects(), origin[0], origin[1], origin[2]);
       posAttr.needsUpdate = true;
       colAttr.needsUpdate = true;
       geometry.setDrawRange(0, n * 2);

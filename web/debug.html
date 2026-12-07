@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ribcage debug view</title>
+<link rel="icon" href="./logo.png" type="image/png">
+<link rel="stylesheet" href="./site.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three.webgpu.js",
+    "three/webgpu": "./vendor/three.webgpu.js",
+    "three/tsl": "./vendor/three.tsl.js",
+    "three/addons/": "./vendor/addons/"
+  }
+}
+</script>
+<style>
+  html, body { margin:0; background:var(--bg); color:var(--fg); font:13px/1.45 var(--font); }
+  body { display:block; height:auto; }
+  .head { padding:8px 16px 0; }
+  h1 { font-size:15px; margin:0 0 4px; }
+  p { margin:0 0 8px; color:var(--dim); }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:0 0 8px; }
+  .row label { color:var(--dim); }
+  .row select, .row button { max-width:100%; min-width:0; font:inherit; }
+  #cats label { display:inline-flex; gap:4px; align-items:center; color:var(--fg); }
+  #cats .sw { display:inline-block; width:10px; height:10px; border-radius:2px; }
+  #caption { color:var(--fg); }
+  #stage { position:relative; width:min(1100px, 100%); aspect-ratio:16/9; flex:none; overflow:hidden; background:#0b0e13; }
+  canvas#canvas { position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+  details#more { padding:6px 16px 12px; }
+  #readout { font-family:ui-monospace, Consolas, monospace; color:var(--fg); }
+  #readout span { color:var(--dim); }
+</style>
+</head>
+<body>
+<div class="head">
+<h1>Debug view</h1>
+<p id="intro">Pick a scene and switch on what you want to see drawn over it: contacts, joints, sleep, forces and more.</p>
+<p class="row">
+  <label for="scene">Scene</label><select id="scene"></select>
+  <label for="speed">Speed</label><select id="speed"><option value="1">1x</option><option value="2">2x</option><option value="4">4x</option><option value="16">16x</option><option value="0">Fastest</option></select>
+  <button id="pause" type="button">Pause</button>
+</p>
+<p class="row" id="cats" role="group" aria-label="What to draw"></p>
+<p id="caption"></p>
+</div>
+<div id="stage"><canvas id="canvas"></canvas></div>
+<details id="more"><summary>Details</summary>
+<div id="readout"><span>step</span> <b id="step">0</b> &nbsp; <span>hash</span> <b id="hash">0x0000000000000000</b> &nbsp; <span id="state">loading</span> &nbsp; <span id="backend"></span> &nbsp; <span id="counts"></span></div>
+</details>
+<script type="module" src="./debug.js"></script>
+<script type="module">import { writeNav } from "./nav.js"; writeNav("debug");</script>
+</body>
+</html>

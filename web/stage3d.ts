@@ -57,7 +57,6 @@ import type { Snapshot } from '../src/world.ts';
 const MAX_BOXES = 64;
 /** Line segments the arrow layer holds (three per arrow: shaft and two barbs). */
 const MAX_ARROW_SEGMENTS = 4096;
-const FX_DEBUG_SEGMENTS = 16384;
 /** The 12 edges of a box, as pairs of corner numbers (bit 0 is x, bit 1 y, bit 2 z). */
 const BOX_EDGES: readonly (readonly [number, number])[] = [
   [0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7],
@@ -103,8 +102,6 @@ export class Stage {
   vesselLines: LineSegments | null = null;
   /** The lift and drag arrows of the plane view. */
   arrowLines: LineSegments | null = null;
-  /** The visual layer's debug lines (plan 009 page wiring). */
-  fxLines: LineSegments | null = null;
 
   readonly #place = newPlacement();
   readonly #m = new Matrix4();
@@ -711,36 +708,6 @@ export class Stage {
     l.visible = n > 0;
   }
 
-  /** Draws the visual layer's debug lines (vertex-coloured segments, six numbers each); null hides them. */
-  drawFxDebug(lines: { positions: Float32Array; colours: Float32Array } | null): void {
-    let l = this.fxLines;
-    if (!l) {
-      if (lines === null || lines.positions.length === 0) return;
-      const g = new BufferGeometry();
-      g.setAttribute('position', new BufferAttribute(new Float32Array(FX_DEBUG_SEGMENTS * 6), 3));
-      g.setAttribute('color', new BufferAttribute(new Float32Array(FX_DEBUG_SEGMENTS * 6), 3));
-      g.setDrawRange(0, 0);
-      l = new LineSegments(g, new LineBasicMaterial({ vertexColors: true }));
-      l.frustumCulled = false;
-      this.scene.add(l);
-      this.fxLines = l;
-    }
-    // The debug lines are in world coordinates (a debug view, cast to 32 bits as they come): the mesh
-    // sits at minus the render origin.
-    l.position.set(-this.#origin[0], -this.#origin[1], -this.#origin[2]);
-    const n = lines === null ? 0 : Math.min(FX_DEBUG_SEGMENTS, lines.positions.length / 6);
-    if (lines !== null && n > 0) {
-      const p = l.geometry.getAttribute('position') as BufferAttribute;
-      const c = l.geometry.getAttribute('color') as BufferAttribute;
-      (p.array as Float32Array).set(lines.positions.subarray(0, n * 6));
-      (c.array as Float32Array).set(lines.colours.subarray(0, n * 6));
-      p.needsUpdate = true;
-      c.needsUpdate = true;
-    }
-    l.geometry.setDrawRange(0, n * 2);
-    l.visible = n > 0;
-  }
-
   /** Takes the cell attributes of a re-bound panel mesh (a torn seam changes which nodes a copy follows). */
   rebindPanels(a: { nodes: Float32Array; weights: Float32Array; restNormal: Float32Array }): void {
     const g = this.panelMesh?.geometry;
@@ -758,11 +725,6 @@ export class Stage {
       const m = (this as unknown as Record<string, InstancedMesh | null>)[k];
       if (m) this.#dispose(m);
       (this as unknown as Record<string, InstancedMesh | null>)[k] = null;
-    }
-    if (this.fxLines) {
-      this.scene.remove(this.fxLines);
-      this.fxLines.geometry.dispose();
-      this.fxLines = null;
     }
   }
 

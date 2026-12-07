@@ -77,6 +77,12 @@ if (existsSync(rows)) copyFileSync(rows, join(dist, 'web', 'scale-rows.jsonl'));
 // The tiny planet page (plan 020, phase 20.8): the page and the small tapes it plays (test/fixtures, made by
 // scripts/slim-planet-tapes.ts). The rover lap's tape is too big to commit; it is gzipped here when this machine has recorded it.
 copyFileSync(join(root, 'web', 'planet.html'), join(dist, 'web', 'planet.html'));
+// The debug view page (plan 026, phase 26.4): the scenes are committed recordings (the raft's is copied here); the sixteen-craft
+// scene of the timing study is copied beside them when this machine has it, and the page offers it only then.
+copyFileSync(join(root, 'web', 'debug.html'), join(dist, 'web', 'debug.html'));
+copyFileSync(join(root, 'test', 'fixtures', 'raft-breach.rcrd'), join(dist, 'web', 'raft-breach.rcrd'));
+const b3 = join(root, 'artifacts', 'timing-m8', 'b3.rcrd');
+if (existsSync(b3)) copyFileSync(b3, join(dist, 'web', 'debug-b3.rcrd'));
 for (const f of ['parked', 'raft', 'hop-vacuum', 'hop-air']) copyFileSync(join(root, 'test', 'fixtures', `planet-${f}.rcrd.gz`), join(dist, 'web', `planet-${f}.rcrd.gz`));
 const lap = join(root, 'artifacts', 'planet-r9', 'drive-lap-250.rcrd');
 if (existsSync(lap)) writeFileSync(join(dist, 'web', 'planet-lap.rcrd.gz'), gzipSync(readFileSync(lap), { level: 9 }));

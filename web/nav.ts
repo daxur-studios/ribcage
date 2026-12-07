@@ -22,6 +22,7 @@ export const PAGES: readonly NavEntry[] = [
   { key: 'terrain', label: 'Terrain', href: './terrain.html' },
   { key: 'craft', label: 'Craft lab', href: './craft.html' },
   { key: 'planet', label: 'Tiny planet', href: './planet.html' },
+  { key: 'debug', label: 'Debug view', href: './debug.html' },
 ];
 
 /** The developer check pages, under the Checks menu. */
