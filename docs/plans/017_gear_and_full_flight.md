@@ -68,7 +68,7 @@ Re-check what your phase touches.
   - A throttle, rotation and climb script; retune the craft if the roll cannot lift off (logged with the reason).
   - Retract the gear in the climb and hold a climb to a stated altitude.
   - *Observable:* G2 and the retract half of G3: a recording that ends in a climb with the gear up, no break or yield, with the roll length, lift-off speed and altitude in the record.
-- [ ] **17.2 Circuit, approach and landing** (weight 22, **Opus**).
+- [x] **17.2 Circuit, approach and landing** (weight 22, **Opus**). Done 2026-12-07: a full flight standstill to standstill with the gear down (`test/fixtures/flight.rcrd`): touchdown at 0.56 m/s, stroke 0.029 m, stopped 310 m later, nothing broken; the gear cycle in the circuit is not yet stable and is logged as a deviation ([ER 017](/docs/engineering-records/017_gear_and_full_flight.md)).
   - A scripted circuit with the gear up, then the deploy, a glide path, a flare and a touchdown on the runway.
   - Brakes or reverse of thrust for the rollout (whichever the parts support; a parking brake on the wheels if they have none).
   - Tune against the stated sink rate and rollout. The full flight is one recording from standstill to standstill.
