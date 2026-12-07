@@ -109,3 +109,10 @@ Every other binary is under 10 s. Ignored tests (`cantilever`, `energy`, the `fl
 
 - **[decision]** `landing.test.ts` `watch` gets `untilAsleep`: the run ends once every segment is asleep (after step 20). A sleeping craft cannot move, break, yield or freeze until woken and nothing wakes it in a drop, so the skipped steps hold no information; `steps` stays nominal so the rest-window checks read as before. Used by the pad 0 and 2 m/s, 3 m/s rough, 7 m/s rough and both 30-spot scatter families; the air on/off creep test, the pad 7 m/s case and the hop recordings keep their full length. `LANDING_FULL=1` runs every step.
 - **[measurement]** Same file run both ways: all 18 tests pass in both and the test output (every diagnostic line, ignoring heartbeats and times) is identical. Wall time 383 s early against 500 s full (file alone). Less than hoped: many drops do not sleep inside 20 s.
+
+## 2026-12-07 phase 23.4, first cut: effects-wall in four files
+
+- **[verified]** `test/effects-wall.test.ts` was one test of 417 s (48 recordings, three replays each). Node runs tests inside one file one after another, so the recordings are now dealt over four files (`effects-wall.test.ts`, `-2`, `-3`, `-4`) from `test/effects-wall-lib.ts`, longest in steps first to the lightest shard. A guard test checks the shards cover every recording exactly once.
+- **[verified]** The third replay (the stub's own fold twice) now runs on every 8th recording by name (6 of 48), as the plan allows. Layer off and layer on still replay every recording and end on its hash.
+- **[measured]** Four files side by side: 267 s for the slowest (two runs on a busy machine: 329 s then 267 s; shards 130–267 s), against 417 s. Shard 1 stays the longest, so it is not yet even. All 6 tests pass; no hash changed.
+- **[open]** Still to do in 23.4: the "recording × test" table for the native and WebAssembly teleport and mechanism replays, and the `landing` hop recorded four times.
