@@ -81,3 +81,9 @@ Every other binary is under 10 s. Ignored tests (`cantilever`, `energy`, the `fl
 
 - **[decision]** Release is the rule, not a `[profile.test]` change: `AGENTS.md` now names `cargo test --release`, and `scripts/test-times.mjs` runs `--release` and prints a progress line as each step starts. A profile edit would rebuild every test binary under the Plan 020 work in progress, for no gain over the rule.
 - **[open]** The debug against release pass-list comparison is not done; a full debug run is over an hour. 23.1 stays unticked until it is, using the 20.7 run's debug per-binary results where they exist.
+
+## 2026-12-07 (phases 23.2 and 23.3, first cuts)
+
+- **[decision]** `pnpm test` now runs `scripts/run-ts-tests.mjs`: reporters and `--test-concurrency` live in that one file (default three quarters of the cores, 12 here; `RIBCAGE_TEST_CONCURRENCY` overrides). Pass 1 runs every file side by side except four timing files (`debris`, `dust`, `effects-all`, `wheel-units`, the ones that assert a measured cost); pass 2 runs those alone. The old glob `test/**/*.test.ts` matched 122 files; the script finds the same set. The script prints one progress line per pass.
+- **[decision]** `strands.test.ts` (measurement only) runs the five rough spots and the first 6 of the 30 scatter spots by default; `RIBCAGE_STRANDS_ALL=1` runs all 30 (`scatterSpots(6)` is a prefix of `scatterSpots(30)`). No assertion changes.
+- **[open]** No new totals yet: the queued `pnpm test` run that measures 23.2 and the strands cut has not been done, so neither phase is ticked. Next: 23.3 on `landing`, `sim-host` split per lane count, then 23.4 and 23.5.

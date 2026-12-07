@@ -116,9 +116,13 @@ test('strand holds: the plane hard pull at α 0 and the default', () => {
   }
 });
 
-test('strand holds: the hopper 7 m/s drops, five rough spots and 30 unchosen, at α 0 and the default', () => {
+// Plan 027 phase 23.3: this is measurement only (nothing is asserted beyond the runs finishing), so
+// by default it runs the five rough spots and 6 of the 30 unchosen ones; RIBCAGE_STRANDS_ALL=1 runs all 30.
+const SCATTER = process.env.RIBCAGE_STRANDS_ALL === '1' ? 30 : 6;
+
+test(`strand holds: the hopper 7 m/s drops, five rough spots and ${SCATTER} unchosen, at α 0 and the default`, () => {
   for (const rate of [0, STRUCT_DAMP_DEFAULT]) {
-    for (const spot of [...ROUGH_SPOTS, ...scatterSpots(30)]) rows.push(hopperDrop(spot, rate));
+    for (const spot of [...ROUGH_SPOTS, ...scatterSpots(SCATTER)]) rows.push(hopperDrop(spot, rate));
     cp.next(`hopper drops, rate ${rate}`);
   }
 });

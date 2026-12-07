@@ -33,7 +33,7 @@
     "serve": "node scripts/serve.mjs",
     "explainer": "node scripts/explainers/run.mjs",
     "replay": "node scripts/replay.mjs",
-    "test": "pnpm build:web && pnpm build:package && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/time-reporter.mjs --test-reporter-destination=stdout \"test/**/*.test.ts\"",
+    "test": "pnpm build:web && pnpm build:package && node scripts/run-ts-tests.mjs",
     "test:times": "node scripts/test-times.mjs",
     "build:package": "pnpm build:wasm && node scripts/build-package.mjs"
   },
