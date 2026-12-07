@@ -194,6 +194,94 @@ impl Island {
     }
 }
 
+/// The union-find behind [`build_islands_on`]: one parent per node slot, joined by riders of one
+/// body, live beams, live joints and the last search's craft pairs, the smaller index always the
+/// root. Resolve a node's island root with [`find_root`]. Read-only; the debug view (plan 026)
+/// reads islands from it without building them.
+pub fn components(world: &World) -> Vec<u32> {
+    let n = world.node_count() as usize;
+    let movable = |i: usize| {
+        world.node_flags[i] & NODE_ALIVE != 0
+            && (world.node_body[i] != NO_BODY || world.inv_mass[i] != 0.0)
+    };
+    let inside = |a: usize, c: usize| {
+        world.node_body[a] != NO_BODY && world.node_body[a] == world.node_body[c]
+    };
+    let mut parent: Vec<u32> = (0..n as u32).collect();
+    fn union(parent: &mut [u32], a: u32, c: u32) {
+        let (ra, rc) = (find_root(parent, a), find_root(parent, c));
+        if ra != rc {
+            parent[ra.max(rc) as usize] = ra.min(rc);
+        }
+    }
+    // Every rider of a body with the body's lowest rider, in node order.
+    let mut first_rider = vec![u32::MAX; world.body_slot_count() as usize];
+    for i in 0..n {
+        let s = world.node_body[i];
+        if s != NO_BODY && movable(i) {
+            if first_rider[s as usize] == u32::MAX {
+                first_rider[s as usize] = i as u32;
+            } else {
+                union(&mut parent, first_rider[s as usize], i as u32);
+            }
+        }
+    }
+    for b in 0..world.beam_count() {
+        if !world.beam_alive(b) {
+            continue;
+        }
+        let (a, c) = (
+            world.beam_a[b as usize] as usize,
+            world.beam_b[b as usize] as usize,
+        );
+        if movable(a) && movable(c) && !inside(a, c) {
+            union(&mut parent, a as u32, c as u32);
+        }
+    }
+    // Joints, ascending: which take part, and their movable nodes in one island.
+    let joint_on = |j: usize| {
+        let ns = world.joint_nodes[j];
+        world.joint_nodes_live(j)
+            && !world.joint_dead[j]
+            && ns.iter().any(|&i| movable(i as usize))
+            && !ns.iter().all(|&i| inside(ns[0] as usize, i as usize))
+    };
+    for j in 0..world.joint_count() as usize {
+        if joint_on(j) {
+            let ns = world.joint_nodes[j];
+            let first = *ns.iter().find(|&&i| movable(i as usize)).unwrap();
+            for &i in &ns {
+                if movable(i as usize) {
+                    union(&mut parent, first, i);
+                }
+            }
+        }
+    }
+    // Craft pairs (phase 8.6), in the search's order: the movable nodes of both features in one
+    // island, so touching craft solve together. Pinned nodes join nothing.
+    for pair in &world.collide.pairs {
+        let ns = pair_nodes(world, pair.kind, pair.a, pair.b);
+        if let Some(&first) = ns.iter().find(|&&i| i != NO_NODE && movable(i as usize)) {
+            for &i in &ns {
+                if i != NO_NODE && movable(i as usize) {
+                    union(&mut parent, first, i);
+                }
+            }
+        }
+    }
+    parent
+}
+
+/// The root of `x` in a [`components`] parent array, compressing the path as it goes.
+pub fn find_root(parent: &mut [u32], mut x: u32) -> u32 {
+    while parent[x as usize] != x {
+        let up = parent[parent[x as usize] as usize];
+        parent[x as usize] = up;
+        x = up;
+    }
+    x
+}
+
 /// The island split: connected components of movable nodes and rigid bodies.
 ///
 /// - Two movable nodes are in one island when a live beam joins them, directly or through other
@@ -232,46 +320,8 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
     let inside = |a: usize, c: usize| {
         world.node_body[a] != NO_BODY && world.node_body[a] == world.node_body[c]
     };
-    let mut parent: Vec<u32> = (0..n as u32).collect();
-    fn find(parent: &mut [u32], mut x: u32) -> u32 {
-        while parent[x as usize] != x {
-            let up = parent[parent[x as usize] as usize];
-            parent[x as usize] = up;
-            x = up;
-        }
-        x
-    }
-    fn union(parent: &mut [u32], a: u32, c: u32) {
-        let (ra, rc) = (find(parent, a), find(parent, c));
-        if ra != rc {
-            parent[ra.max(rc) as usize] = ra.min(rc);
-        }
-    }
-    // Every rider of a body with the body's lowest rider, in node order.
-    let mut first_rider = vec![u32::MAX; world.body_slot_count() as usize];
-    for i in 0..n {
-        let s = world.node_body[i];
-        if s != NO_BODY && movable(i) {
-            if first_rider[s as usize] == u32::MAX {
-                first_rider[s as usize] = i as u32;
-            } else {
-                union(&mut parent, first_rider[s as usize], i as u32);
-            }
-        }
-    }
-    for b in 0..world.beam_count() {
-        if !world.beam_alive(b) {
-            continue;
-        }
-        let (a, c) = (
-            world.beam_a[b as usize] as usize,
-            world.beam_b[b as usize] as usize,
-        );
-        if movable(a) && movable(c) && !inside(a, c) {
-            union(&mut parent, a as u32, c as u32);
-        }
-    }
-    // Joints, ascending: which take part, and their movable nodes in one island.
+    let mut parent = components(world);
+    let find = find_root;
     let joint_on = |j: usize| {
         let ns = world.joint_nodes[j];
         world.joint_nodes_live(j)
@@ -279,35 +329,10 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
             && ns.iter().any(|&i| movable(i as usize))
             && !ns.iter().all(|&i| inside(ns[0] as usize, i as usize))
     };
-    // A live wheel whose two hubs ride one body takes part (phase 14.3); the body's riders are in
-    // one island already, so it joins nothing.
     let wheel_on = |w: usize| {
         let [a, b] = world.wheel_nodes[w];
         world.wheel_live(w) && movable(a as usize) && inside(a as usize, b as usize)
     };
-    for j in 0..world.joint_count() as usize {
-        if joint_on(j) {
-            let ns = world.joint_nodes[j];
-            let first = *ns.iter().find(|&&i| movable(i as usize)).unwrap();
-            for &i in &ns {
-                if movable(i as usize) {
-                    union(&mut parent, first, i);
-                }
-            }
-        }
-    }
-    // Craft pairs (phase 8.6), in the search's order: the movable nodes of both features in one
-    // island, so touching craft solve together. Pinned nodes join nothing.
-    for pair in &world.collide.pairs {
-        let ns = pair_nodes(world, pair.kind, pair.a, pair.b);
-        if let Some(&first) = ns.iter().find(|&&i| i != NO_NODE && movable(i as usize)) {
-            for &i in &ns {
-                if i != NO_NODE && movable(i as usize) {
-                    union(&mut parent, first, i);
-                }
-            }
-        }
-    }
     // Island ids in ascending root order; roots are visited in ascending index.
     let mut island_of_root = vec![u32::MAX; n];
     let mut count = 0u32;

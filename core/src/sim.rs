@@ -280,6 +280,12 @@ pub fn finish_step(world: &mut World, begun: Begun, outs: Vec<crate::task::Islan
     crate::estimate::finish_step(world);
     world.sleep_after_step(done);
     world.park_after_step();
+    // The debug view's force arrows (plan 026): a copy before the clear, only when asked. In no
+    // hash and read by nothing in the step.
+    if world.debug_keep_forces {
+        world.debug_force.clone_from(&world.force);
+        world.debug_env_force.clone_from(&world.env_force);
+    }
     for f in world.force.iter_mut() {
         *f = Vec3::ZERO;
     }

@@ -14,7 +14,28 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 38;
+export const ABI_VERSION = 39;
+
+/** 32-bit floats per debug-view primitive (`RECORD_F32` in core/src/debug.rs): kind, category, a (3), b (3), radius, value, index, sub. */
+export const DEBUG_RECORD_F32 = 12;
+
+/** Debug-view category bits (`CAT_*` in core/src/debug.rs); record slot 1 holds the bit's index. Effects is the host's own. */
+export const DEBUG = {
+  colliders: 1 << 0,
+  contacts: 1 << 1,
+  joints: 1 << 2,
+  sleep: 1 << 3,
+  islands: 1 << 4,
+  forces: 1 << 5,
+  gravity: 1 << 6,
+  groundPatch: 1 << 7,
+  effects: 1 << 8,
+  /** Every category the core writes. */
+  core: 0xff,
+} as const;
+
+/** Debug-view primitive kinds (record slot 0). A line with a radius is a capsule. */
+export const DEBUG_KIND = { line: 0, sphere: 1, circle: 2, arrow: 3 } as const;
 
 /** Self-collision readouts (plan 016): see `Core.selfStats`. */
 export interface SelfStats {
@@ -59,6 +80,8 @@ interface Exports {
   rc_event_count(h: number): number;
   rc_events_ptr(h: number): number;
   rc_write_render(h: number, ox: number, oy: number, oz: number): number;
+  rc_write_debug(h: number, mask: number, ox: number, oy: number, oz: number): number;
+  rc_debug_ptr(h: number): number;
   rc_command_bytes(): number;
   rc_commands_reserve(h: number, count: number): number;
   rc_apply_commands(h: number): number;
@@ -498,6 +521,19 @@ export class Core {
     const n = this.#x.rc_node_count(h) * 3;
     const ptr = this.#x.rc_write_render(h, origin[0], origin[1], origin[2]);
     return new Float32Array(this.#x.memory.buffer, ptr, n).slice();
+  }
+
+  /**
+   * The debug view's primitives (ABI 39, plan 026): what the physics sees for the categories in
+   * `mask` (`DEBUG`, the bits of core/src/debug.rs), `DEBUG_RECORD_F32`
+   * 32-bit floats each, points relative to `origin` as `render`. Reads the world only: no mask
+   * changes the hash. The forces bit asks the next steps to keep their forces; mask 0 writes
+   * nothing and stops that. Call once per frame, after the step.
+   */
+  writeDebug(h: HostPtr, mask: number, origin: readonly [number, number, number] = ZERO_ORIGIN): Float32Array {
+    const n = this.#x.rc_write_debug(h, mask >>> 0, origin[0], origin[1], origin[2]);
+    if (n === 0) return new Float32Array(0);
+    return new Float32Array(this.#x.memory.buffer, this.#x.rc_debug_ptr(h), n * DEBUG_RECORD_F32).slice();
   }
 
   /** The events of the last step, in the core's order. */

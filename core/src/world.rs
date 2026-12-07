@@ -273,6 +273,12 @@ pub struct World {
     pub water_wet: Vec<Real>,
     /// The teleport commands' state (plan 015, phase 15.7). In the state hash once one has run.
     pub teleport: crate::teleport::Teleport,
+    /// The debug view asked for forces (plan 026, see [`crate::debug`]): each step copies every
+    /// node's force and environment force here just before clearing them. In no hash and read by
+    /// nothing in the step.
+    pub debug_keep_forces: bool,
+    pub debug_force: Vec<Vec3>,
+    pub debug_env_force: Vec<Vec3>,
 }
 
 impl Default for World {
@@ -398,6 +404,9 @@ impl Default for World {
             aero_force: Vec::new(),
             aero_flow: Vec::new(),
             water_wet: Vec::new(),
+            debug_keep_forces: false,
+            debug_force: Vec::new(),
+            debug_env_force: Vec::new(),
         }
     }
 }

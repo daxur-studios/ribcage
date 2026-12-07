@@ -11,6 +11,7 @@ pub mod break_group;
 pub mod collide;
 pub mod command;
 pub mod contact;
+pub mod debug;
 pub mod estimate;
 pub mod event;
 pub mod failure;

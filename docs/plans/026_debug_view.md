@@ -44,7 +44,7 @@ Roadmap milestone 22. Owner decision 2026-12-06: its own milestone, worked strai
 
 ## Phases and acceptance
 
-- [ ] **26.1 Core writer** (weight 30, **Opus**).
+- [x] **26.1 Core writer** (weight 30, **Opus**).
   - `rc_write_debug`, the record layout and the category bits.
   - ABI bump, and the `wire.rs` reply test covers the layout.
   - *Observable:*

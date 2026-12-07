@@ -136,7 +136,11 @@ use crate::world::{BeamSpec, World};
 /// deform grid commands act on the planet ground when there is no flat terrain (the deform grid
 /// becomes the fine patch), and `rc_ground_sample` reads the ground under a point. All of it is
 /// hashed only once there is a grid, a surface or a patch. Every older recording replays unchanged.
-pub const ABI_VERSION: u32 = 38;
+/// 39 adds the debug view's writer (plan 026, phase 26.1): `rc_write_debug` writes what the physics
+/// sees (colliders, contacts, joints, sleep, islands, forces, gravity, ground patch) for a category
+/// mask into a buffer read from `rc_debug_ptr`, in the record layout of [`crate::debug`]. No
+/// command, record or hash changes; every older recording replays unchanged.
+pub const ABI_VERSION: u32 = 39;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -174,6 +178,8 @@ pub struct Host {
     packet: crate::wire::Out,
     /// Bytes the host copied in (a task or a reply), sized by [`rc_inbox_reserve`].
     inbox: Vec<u8>,
+    /// The debug view's primitives, [`crate::debug::RECORD_F32`] each, filled by [`rc_write_debug`].
+    debug: Vec<f32>,
 }
 
 impl Host {
@@ -195,6 +201,7 @@ impl Host {
             outs: Vec::new(),
             packet: crate::wire::Out::default(),
             inbox: Vec::new(),
+            debug: Vec::new(),
         }
     }
 
@@ -503,6 +510,41 @@ pub unsafe extern "C" fn rc_write_render(h: *mut Host, ox: Real, oy: Real, oz: R
         host.render.push((p.z - oz) as f32);
     }
     host.render.as_ptr()
+}
+
+/// Writes the debug view's primitives for the categories in `mask` (bits of [`crate::debug`]),
+/// positions relative to the origin `(ox, oy, oz)` as [`rc_write_render`], and returns how many
+/// there are; [`rc_debug_ptr`] reads them. Reads the world only: no mask changes state or hash.
+/// The forces bit also asks the following steps to keep each node's force for the next call;
+/// mask 0 writes nothing and stops that.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_write_debug(h: *mut Host, mask: u32, ox: Real, oy: Real, oz: Real) -> u32 {
+    let host = &mut *h;
+    let keep = mask & crate::debug::CAT_FORCES != 0;
+    if host.world.debug_keep_forces != keep {
+        host.world.debug_keep_forces = keep;
+        if !keep {
+            host.world.debug_force = Vec::new();
+            host.world.debug_env_force = Vec::new();
+        }
+    }
+    if mask & crate::debug::CAT_CORE == 0 {
+        host.debug.clear();
+        return 0;
+    }
+    crate::debug::write_debug(&host.world, mask, Vec3::new(ox, oy, oz), &mut host.debug)
+}
+
+/// The buffer [`rc_write_debug`] filled.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_debug_ptr(h: *const Host) -> *const f32 {
+    (*h).debug.as_ptr()
 }
 
 /// Segments added so far (plan 005).
