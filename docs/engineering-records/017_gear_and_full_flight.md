@@ -90,3 +90,41 @@ Append-only. Newest section last.
 - **[result]** Hard landing (`plane-hard-landing.rcrd`, 5361 steps, hash 5cc1d5c432e872e9): touchdown at 43.1 m/s, **sink 6.21 m/s**; first event a break of gABracket-fuselage at step 4827; the leg leaves as **vessel 2**; the plane slides 147 m and stops; 13 events.
 - **[finding]** The fuse moved the 17.1 and 17.2 recordings (re-recorded, tests pass): `takeoff.rcrd` 4c63b4c5671514bb to **947874c1dcd79636** (lift-off step 975 after 253.8 m); `flight.rcrd` c0555773440ea6f5 to **669fb210c820d0e9** (16625 steps, touchdown sink 0.59 m/s, stopped 303.6 m later at x -5.2, 0 events).
 - **[note]** The flight result has no self-penetration figure; G5's penetration and wing-pose columns belong to the wing case, recorded in Plan 016.
+
+## 2026-12-07 - 17.4 determinism and cost
+
+- **[action]** `core/tests/flight_g6.rs` (modelled on `self_l6.rs`): each fixture replays on the six `self_l6` set-ups (1, 2 and 8 threads forward, 1 thread reversed, 1 and 8 threads permuted) with every command accepted, checking every checkpoint and the final hash. `scripts/flight-cost.ts` replays the three recordings in WebAssembly and times each phase. Both ran through the queue (`cargo test --release --test flight_g6`: 4 passed, 710 s).
+- **[note]** The first launch of the queue job was started twice by mistake; the coordinator killed the second copy, and the two shared the log files, so `g6.log` was mixed while both ran. The count here is the surviving run's: `test result: ok. 4 passed` and a complete `cost.log`.
+- **[result]** G6, native: every fixture ends on its recorded hash on every thread count and order, no divergence.
+  - `flight.rcrd` (16625 steps) 669fb210c820d0e9; `plane-belly-landing.rcrd` (4274) 1e657d7cfafcb2ed; `plane-hard-landing.rcrd` (5361) 5cc1d5c432e872e9; `takeoff.rcrd` (2123) 947874c1dcd79636.
+  - The wing-fold crash is `self-wing.rcrd`, already replayed on the same set-ups by `self_l6.rs`; not duplicated.
+- **[result]** G6, WebAssembly: `test/runway-flight.test.ts`, `test/takeoff.test.ts` and `test/crash-landing.test.ts` already replay `flight.rcrd`, `takeoff.rcrd` and both crash recordings to their hash; no assertion added. `scripts/flight-cost.ts` also replayed all three in Node to their hash on every run. The headless-browser half of G6 waits for 17.5's page scenes.
+- **[finding]** **Self-collision is off in all four recordings.** `runwayFlight` builds the craft without the `collide` option, so no `CMD_SET_SELF_COLLIDE` command is in any list (0 found) and the core's default is off. The plan's "self-collision on" cost row was therefore not measured. Not turned on and not re-recorded. The reference's plain row (2.1 ms) is also with it off, so the comparison is like for like on that point.
+- **[result]** Cost, WebAssembly in Node, one thread, release build, ms per step, mean over each phase, median and fastest of 3 runs (phase boundaries from the pilot's marks; gear fold and deploy steps: none in `flight.rcrd`, whose gear stays down, so no retract or deploy phase exists there; the belly landing folds at step 3387, inside "final"):
+
+| Recording, phase (steps) | median | fastest | vs 2.2 |
+| --- | --- | --- | --- |
+| flight, ground roll (975) | 6.74 | 6.02 | miss |
+| flight, climb (484) | 6.39 | 5.83 | miss |
+| flight, upwind (262) | 6.23 | 5.78 | miss |
+| flight, turn 1 (3708) | 6.98 | 6.25 | miss |
+| flight, downwind (3478) | 6.88 | 6.00 | miss |
+| flight, turn 2 (3682) | 6.55 | 6.31 | miss |
+| flight, final (1998) | 6.73 | 6.44 | miss |
+| flight, flare (533) | 6.65 | 6.17 | miss |
+| flight, rollout (1504) | 6.59 | 6.05 | miss |
+| flight, whole (16625) | 6.82 | 6.34 | miss |
+| belly, roll (975) | 6.26 | 6.00 | miss |
+| belly, climb (484) | 5.98 | 5.86 | miss |
+| belly, final incl. gear fold (2111) | 5.85 | 5.73 | miss |
+| belly, flare (156) | 4.84 | 4.79 | miss |
+| belly, rollout (547) | 5.08 | 4.99 | miss |
+| belly, whole (4274) | 5.93 | 5.76 | miss |
+| hard, roll (975) | 5.85 | 5.72 | miss |
+| hard, climb (484) | 6.13 | 6.01 | miss |
+| hard, final (3360) | 6.14 | 5.84 | miss |
+| hard, rollout (540) | 5.07 | 4.83 | miss |
+| hard, whole (5361) | 5.99 | 5.89 | miss |
+
+  (One-step phases, "stopped" and the hard landing's flare, are in `artifacts/flight-17-4/cost.log` and are noise.)
+- **[finding]** **Every phase misses 2.2 ms, at 4.7 to 7.0 ms.** The reference is ER 016's plane circuit (`scripts/self-plane-cost.mjs`): WebAssembly, one thread, release, 1500 steps, 2.1 to 2.2 ms with self-collision off or on-but-idle, 20 substeps at cruise. Like for like: WebAssembly, one thread, self-collision off. Not like for like: the craft. The reference plane has 103 nodes, 458 beams and no joints; the gear plane has **269 nodes, 950 beams and 8 joints** (two shock sliders, wheels, fold hinges), with wheel contact on and up to 23 substeps. That is 2.6 times the nodes and 2.1 times the beams for 3.1 times the time (0.021 against 0.025 ms per node), so the best-supported cause is size, not a regression. Not profiled; the split between beams, joints and wheel contact is unmeasured. The slowest phases are the circuit's turns (about 7 ms), probably from more substeps under load; not checked. The milestone's budget (ER 014: under 4 times the plain rover) does not cover this plane. **[decision]** Logged as a miss against the 2.2 ms reference with the size cause; no tuning in this phase.

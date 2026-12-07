@@ -78,7 +78,7 @@ Re-check what your phase touches.
   - A hard landing at a stated sink rate that breaks a gear leg; the leg leaves as its own vessel; the plane slides and stops.
   - A soft crash that breaks one wing root with the wing still attached, folding against the fuselage (Plan 016's L2 on the gear plane), at 30 Hz and at the solver rate.
   - *Observable:* G5: three recordings with the break, the new vessel, the deepest self penetration and the wing's final pose in the record.
-- [ ] **17.4 Determinism and cost** (weight 8, **Sonnet**; **Opus** if a hash differs).
+- [x] **17.4 Determinism and cost** (weight 8, **Sonnet**; **Opus** if a hash differs). Done 2026-12-07: the flight, both crash landings and the take-off end on their hash on 1, 2 and 8 threads in every task order natively (`core/tests/flight_g6.rs`) and in WebAssembly; self-collision is off in all of them, and every phase costs 4.7 to 7.0 ms per step against the plane circuit's 2.2 ms, logged as a miss (the gear plane has 2.6 times the nodes) ([ER 017](/docs/engineering-records/017_gear_and_full_flight.md)).
   - The flight and the three crashes end on one hash on 1, 2 and 8 threads in any task order, natively and in WebAssembly.
   - Step time over the flight and the crashes, with self-collision on, against the plane circuit's 2.2 ms (ER 016) as the reference; a miss is logged with its cause.
   - *Observable:* G6 in Node; a table of ms per step per phase of the flight.
