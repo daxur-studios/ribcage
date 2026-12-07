@@ -42,7 +42,7 @@ Each milestone has a weight (its share of the whole) and a short list of checks.
 | 15 | Fuel and staging | 7 | 0% | not started |
 | 16 | Explosions | 7 | 0% | not started |
 | 17 | Control parts: gimbal, RCS, parachutes, airbrakes, moving surfaces, grid fins | 6 | 0% | not started |
-| 18 | Game hooks: events and API | 4 | 0% | core events exist; no game-facing layer or page; next after 14; saving wrecks moved in from 19 |
+| 18 | Game hooks: events and API | 4 | 0% | started beside 14's video: 24.0 event inventory done (12 kinds today; impact, splash, contact ended to add; kinds 13 to 18 fixed); saving wrecks moved in from 19 |
 | 19 | Engine leftovers | 6 | 0% | open checks of Plans 013, 015, 016; rails; saving wrecks moved to 18 |
 | 20 | Round planets | 8 | 100% | done (5 of 5 checks); 20.1 to 20.6 done: gravity toward a centre, the local up everywhere, craft park on an exact sphere and on hilly ground, a round sea a raft parks on, a rover lap with ruts and a far-side hop; 20.7 one hash on 1, 2, 8 threads and WebAssembly at 100 m to 1,000 km, cost within 5% ; 20.8 the Tiny planet page, its headless test and a narrated video (kept local) |
 | 21 | Parts from CAD | 6 | 0% | [Plan 018](docs/plans/018_part_authoring_and_cad.md) drafted |
