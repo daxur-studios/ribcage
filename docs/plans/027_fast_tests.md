@@ -36,7 +36,7 @@ Numbers come from the same queued exclusive run, median of 3 for the final targe
   - Decide how plain `cargo test` gets optimised: an `opt-level` in `[profile.test]` or `[profile.dev]` (say whether debug assertions stay on), or a `--release` rule in `AGENTS.md`. Release drops overflow checks and debug assertions, so first run the full suite both ways once and compare the pass lists.
   - Done 2026-12-06: `test-times.mjs` runs release with progress lines, and `AGENTS.md` names `cargo test --release`; no profile change, so nothing else rebuilds. Open: the debug pass list for the comparison (a debug full run is over an hour; the 20.7 run's per-binary debug results can serve), then tick.
   - *Observable:* same pass list in both profiles; one queued run reports the new total; `AGENTS.md` names the command.
-- [ ] **23.2 Run test files side by side** (weight 10, **Sonnet**).
+- [x] **23.2 Run test files side by side** (weight 10, **Sonnet**).
   - Check what `node --test` really runs at once on this machine and set `--test-concurrency` explicitly.
   - Tests that time something (`effects-all`: mean cost under 2 ms, and any benchmark) go in a second, serial pass, so side-by-side runs cannot move them.
   - The queue injects its own reporter, and an extra `--test-reporter=tap` makes `node --test` refuse to start; take the reporters from one place.
