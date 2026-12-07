@@ -121,3 +121,9 @@ Every other binary is under 10 s. Ignored tests (`cantilever`, `energy`, the `fl
 
 - **[verified]** `landing.test.ts` ran the scripted hop (watch plus recording) five times; it is a pure function of (rigid, aero), so `recordHop` now caches per pair and the five tests share three runs. All 18 tests pass. The saving is small (file 383 s to 374 s, noisy): the hop is about 10 s of the file; the time is in the drops.
 - **[measured]** The teleport files (`teleport`, `teleport-check`, `teleport-k8`, `teleport-k7-near`, `teleport-k7-far`) mostly run fresh checker scenes at home and at the destination; only `teleport-k8` and `-k7-near` also replay their own recording, and `mech-scenes` replays the mechanism fixtures once. So there is little replay to share there; the cost is the checker's runs. Left as is, and logged here so it is not re-audited.
+
+## 2026-12-07 phase 23.5, first cut: browser tests split over files
+
+- `pages-scale-browser` (202 s, 18 page checks run one after another in one file) is now three files that deal the cases round-robin from `test/pages-scale-lib.ts`. Same assertions, same hashes. Wall time is measured once the queue runs it.
+- `collision-browser` (two scenes) is two files from `test/collision-browser-lib.ts`.
+- `threads-browser` is left as it is: one page runs all 20 pool runs, the fallback and the kill checks inside a single browser, so there is nothing to split from the test side. Cutting it would mean changing the page, which is `src/` territory (another session's).
