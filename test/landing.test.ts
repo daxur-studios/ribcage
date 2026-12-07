@@ -258,7 +258,18 @@ test("a 7 m/s touchdown on the flat pad: recorded, not required", async (t) => {
 });
 
 /** Records the scripted hop for `HOP_STEPS` steps, and what happened to the craft. */
-function recordHop(core: Core, rigid = true, aero = rigid): { bytes: Uint8Array; hash: bigint; landing: Landing } {
+type Hop = { bytes: Uint8Array; hash: bigint; landing: Landing };
+/** The hop is a pure function of (rigid, aero): the five tests that need it share one run each (Plan 027, 23.4). Readers must not change the result. */
+const hopRuns = new Map<string, Hop>();
+function recordHop(core: Core, rigid = true, aero = rigid): Hop {
+  const key = `${rigid}/${aero}`;
+  const cached = hopRuns.get(key);
+  if (cached) return cached;
+  const run = recordHopOnce(core, rigid, aero);
+  hopRuns.set(key, run);
+  return run;
+}
+function recordHopOnce(core: Core, rigid: boolean, aero: boolean): Hop {
   const hop = prepareHop(HOPPER, { rigid, aero });
   const landing = watch(core, hop.flight, HOP_STEPS, (b, s) => hopCommands(b, hop, s));
   const world = new World(core);

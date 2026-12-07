@@ -116,3 +116,8 @@ Every other binary is under 10 s. Ignored tests (`cantilever`, `energy`, the `fl
 - **[verified]** The third replay (the stub's own fold twice) now runs on every 8th recording by name (6 of 48), as the plan allows. Layer off and layer on still replay every recording and end on its hash.
 - **[measured]** Four files side by side: 267 s for the slowest (two runs on a busy machine: 329 s then 267 s; shards 130–267 s), against 417 s. Shard 1 stays the longest, so it is not yet even. All 6 tests pass; no hash changed.
 - **[open]** Still to do in 23.4: the "recording × test" table for the native and WebAssembly teleport and mechanism replays, and the `landing` hop recorded four times.
+
+## 2026-12-07 phase 23.4, landing hop shared
+
+- **[verified]** `landing.test.ts` ran the scripted hop (watch plus recording) five times; it is a pure function of (rigid, aero), so `recordHop` now caches per pair and the five tests share three runs. All 18 tests pass. The saving is small (file 383 s to 374 s, noisy): the hop is about 10 s of the file; the time is in the drops.
+- **[measured]** The teleport files (`teleport`, `teleport-check`, `teleport-k8`, `teleport-k7-near`, `teleport-k7-far`) mostly run fresh checker scenes at home and at the destination; only `teleport-k8` and `-k7-near` also replay their own recording, and `mech-scenes` replays the mechanism fixtures once. So there is little replay to share there; the cost is the checker's runs. Left as is, and logged here so it is not re-audited.
