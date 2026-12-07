@@ -66,7 +66,7 @@ interface Landing {
 }
 
 /** Runs a world from `flight.setup` for `steps` steps with `commands` per step, and reads the landing off it. */
-function watch(core: Core, flight: Flight, steps: number, commands?: (batch: CommandBatch, step: number) => void): Landing {
+function watch(core: Core, flight: Flight, steps: number, commands?: (batch: CommandBatch, step: number) => void, untilAsleep = false): Landing {
   const craft = flight.loaded.craft;
   const world = new World(core);
   world.apply(flight.setup);
@@ -101,6 +101,14 @@ function watch(core: Core, flight: Flight, steps: number, commands?: (batch: Com
     }
     if (out.touchStep < 0 && s > 20 && low < 0.002) out.touchStep = s;
     prev = p.slice();
+    // Plan 027 phase 23.3: with `untilAsleep`, end the run once every segment is asleep. A sleeping craft
+    // does not move, break, yield or freeze until something wakes it, and nothing does in a drop, so the
+    // rest of the run would add nothing: no events, rest speeds of 0, the same final positions. `steps`
+    // stays the nominal length, so the rest-window checks read the same. LANDING_FULL=1 runs every step.
+    if (untilAsleep && !process.env.LANDING_FULL && s > 20) {
+      const asleep = world.sleep().asleep;
+      if (asleep.length > 0 && asleep.every((a) => a === 1)) break;
+    }
   }
   out.final = world.positions().slice();
   out.tilt = tiltDegrees(craft, out.final);
@@ -128,7 +136,7 @@ function commonBands(label: string, r: Landing, unbrokenAtRest: boolean, restSpe
 
 test("the hopper stands 20 s on the pad without a single yield", async () => {
   const core = await loadCore();
-  const r = watch(core, prepareDrop(HOPPER, PAD, 0), STEPS);
+  const r = watch(core, prepareDrop(HOPPER, PAD, 0), STEPS, undefined, true);
   assert.equal(r.yields, 0);
   assert.equal(r.broken.size, 0);
   assert.ok(r.tilt < 15, `tilt ${r.tilt}`);
@@ -138,7 +146,7 @@ test("the hopper stands 20 s on the pad without a single yield", async () => {
 
 test("a 2 m/s touchdown on the pad yields nothing", async () => {
   const core = await loadCore();
-  const r = watch(core, prepareDrop(HOPPER, PAD, 2), STEPS);
+  const r = watch(core, prepareDrop(HOPPER, PAD, 2), STEPS, undefined, true);
   assert.equal(r.yields, 0);
   assert.equal(r.broken.size, 0);
   assert.ok(r.tilt < 15, `tilt ${r.tilt}`);
@@ -148,7 +156,7 @@ test("a 2 m/s touchdown on the pad yields nothing", async () => {
 for (const spot of [PAD, ...ROUGH_SPOTS] as Spot[]) {
   test(`a 3 m/s touchdown at ${spot.name} breaks nothing and the craft stands`, async () => {
     const core = await loadCore();
-    const r = watch(core, prepareDrop(HOPPER, spot, 3), STEPS);
+    const r = watch(core, prepareDrop(HOPPER, spot, 3), STEPS, undefined, true);
     assert.equal(r.broken.size, 0, `${r.broken.size} beams broke`);
     assert.deepEqual(r.legs, [true, true, true, true]);
     assert.ok(r.tilt < 15, `tilt ${r.tilt.toFixed(1)}°`);
@@ -161,7 +169,7 @@ test("a 7 m/s touchdown on the five rough spots loses a leg and tips the craft o
   let snapped = 0;
   const cp = new Checkpoints(ROUGH_SPOTS.length, "rough spots");
   for (const spot of ROUGH_SPOTS) {
-    const r = watch(core, prepareDrop(HOPPER, spot, 7), STEPS);
+    const r = watch(core, prepareDrop(HOPPER, spot, 7), STEPS, undefined, true);
     cp.next(spot.name);
     const lost = r.lost.filter((l) => l).length;
     const tipped = r.tilt > 60;
@@ -208,7 +216,7 @@ test("on 30 unchosen spots a 3 m/s touchdown is nearly always clean", async (t) 
   let clean = 0;
   const cp = new Checkpoints(SCATTER, "unchosen spots");
   for (const spot of scatterSpots(SCATTER)) {
-    const r = watch(core, prepareDrop(HOPPER, spot, 3), STEPS);
+    const r = watch(core, prepareDrop(HOPPER, spot, 3), STEPS, undefined, true);
     cp.next(spot.name);
     if (r.broken.size === 0 && r.tilt < 15) clean++;
     safetyBands(`3 m/s ${spot.name}`, r);
@@ -223,7 +231,7 @@ test("on 30 unchosen spots a 7 m/s touchdown usually loses a leg", async (t) => 
   let tipped = 0;
   const cp = new Checkpoints(SCATTER, "unchosen spots");
   for (const spot of scatterSpots(SCATTER)) {
-    const r = watch(core, prepareDrop(HOPPER, spot, 7), STEPS);
+    const r = watch(core, prepareDrop(HOPPER, spot, 7), STEPS, undefined, true);
     cp.next(spot.name);
     if (r.lost.some((l) => l)) lostOne++;
     if (r.tilt > 60) tipped++;
