@@ -24,7 +24,7 @@ test("mask 0 hides the mesh and never calls writeDebug", async () => {
   const { core, world } = await playing();
   try {
     let calls = 0;
-    const spy = { host: world.host, core: { writeDebug: (...a: Parameters<Core["writeDebug"]>) => (calls++, core.writeDebug(...a)) } };
+    const spy = { host: world.host, core: { writeDebugView: (...a: Parameters<Core["writeDebugView"]>) => (calls++, core.writeDebugView(...a)) } };
     const view = createDebugView(new Scene(), spy);
     view.update();
     assert.equal(calls, 0);

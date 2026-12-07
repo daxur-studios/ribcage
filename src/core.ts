@@ -48,6 +48,7 @@ export interface SelfStats {
 
 /** The render origin of a plain cast (the world origin). */
 const ZERO_ORIGIN = [0, 0, 0] as const;
+const EMPTY_DEBUG = new Float32Array(0);
 
 /** A host pointer inside the core (an integer to JavaScript). */
 export type HostPtr = number;
@@ -535,6 +536,26 @@ export class Core {
     if (n === 0) return new Float32Array(0);
     return new Float32Array(this.#x.memory.buffer, this.#x.rc_debug_ptr(h), n * DEBUG_RECORD_F32).slice();
   }
+
+  /**
+   * As {@link writeDebug}, but returns a view onto the core's own buffer in wasm memory, with no
+   * copy. The view is valid only until the next call into the core (a step, a command batch or
+   * another debug write may overwrite it, and growing wasm memory detaches it): read it at once
+   * and keep nothing. The same view object is returned while the memory, the buffer's address and
+   * the record count stay the same, so a steady scene allocates nothing per frame. Mask 0 (or no
+   * core category) returns an empty view.
+   */
+  writeDebugView(h: HostPtr, mask: number, origin: readonly [number, number, number] = ZERO_ORIGIN): Float32Array {
+    const n = this.#x.rc_write_debug(h, mask >>> 0, origin[0], origin[1], origin[2]);
+    if (n === 0) return EMPTY_DEBUG;
+    const buffer = this.#x.memory.buffer;
+    const ptr = this.#x.rc_debug_ptr(h);
+    const v = this.#debugView;
+    if (v !== null && v.buffer === buffer && v.byteOffset === ptr && v.length === n * DEBUG_RECORD_F32) return v;
+    return (this.#debugView = new Float32Array(buffer, ptr, n * DEBUG_RECORD_F32));
+  }
+
+  #debugView: Float32Array | null = null;
 
   /** The events of the last step, in the core's order. */
   events(h: HostPtr): CoreEvent[] {

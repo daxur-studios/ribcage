@@ -5,8 +5,8 @@
  * Value: a game gets one switch board for what the physics sees: `setMask`, `update` once a frame
  * after the step, `dispose`. Off costs nothing (mask 0 hides the mesh and never reads the core), and
  * after warm-up an update allocates nothing here: the buffers are sized once, doubled when a frame
- * needs more, and drawn with a draw range. (`Core.writeDebug` itself hands back a fresh copy of the
- * records each call; that copy is the core wrapper's, not the adapter's.)
+ * needs more, and drawn with a draw range. (It reads `Core.writeDebugView`, a view onto the core's buffer, valid only until the next core call, so
+ * there is no copy and no per-frame allocation in the core wrapper either.)
  *
  * Imports Three.js, so it is not in the package entry (`src/index.ts`, which has no dependency); it
  * is the package's `ribcage/three` entry. `three` is an optional peer dependency.
@@ -19,7 +19,7 @@ import type { Core, HostPtr } from './core.ts';
 
 /** What the adapter reads from: a world (`World` fits) or any pair of a core and a host pointer. */
 export interface DebugEngine {
-  readonly core: Pick<Core, 'writeDebug'>;
+  readonly core: Pick<Core, 'writeDebugView'>;
   readonly host: HostPtr;
 }
 
@@ -324,7 +324,7 @@ export function createDebugView(scene: Scene, engine: DebugEngine, options: Debu
       const coreMask = mask & DEBUG.core;
       if (mask === 0) {
         if (coreWasOn) {
-          engine.core.writeDebug(engine.host, 0); // once, so the core stops keeping forces
+          engine.core.writeDebugView(engine.host, 0); // once, so the core stops keeping forces
           coreWasOn = false;
         }
         n = 0;
@@ -335,9 +335,9 @@ export function createDebugView(scene: Scene, engine: DebugEngine, options: Debu
       n = 0;
       if (coreMask !== 0) {
         coreWasOn = true;
-        drawRecords(engine.core.writeDebug(engine.host, coreMask, origin));
+        drawRecords(engine.core.writeDebugView(engine.host, coreMask, origin));
       } else if (coreWasOn) {
-        engine.core.writeDebug(engine.host, 0);
+        engine.core.writeDebugView(engine.host, 0);
         coreWasOn = false;
       }
       if ((mask & DEBUG.effects) !== 0) drawEffects(origin[0], origin[1], origin[2]);
