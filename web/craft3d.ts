@@ -68,6 +68,7 @@ import { createDebugView } from '../src/debug-view.ts';
 import { FxRig } from '../src/fx-rig.ts';
 import { RenderOrigin, WORLD_ORIGIN } from '../src/render-origin.ts';
 import { isScalePageKind, type Jump } from '../src/scale-page.ts';
+import { chaseCamera, FLIGHT_KINDS, FlightWatcher, isFlightKind, planeForward } from '../src/flight-page.ts';
 
 let MAX_STEPS_PER_FRAME = 8;
 /** The rover on mud runs its settle, drive and rest (`runRover`), then stops. */
@@ -233,6 +234,9 @@ interface Run {
   fx: FxRig | null;
   /** Mass, momentum and spin per vessel id as of the last frame (the plane scenes read it). */
   props: VesselProps[] | undefined;
+  /** The Flight scenes (plan 017, 17.5): each joint's angle as of the last frame, and the watcher that words the flight line. */
+  joints: Float64Array | null;
+  flightWatch: FlightWatcher | null;
 }
 
 const stage = new Stage(canvas, new URLSearchParams(location.search).get('webgl') === '1');
@@ -492,6 +496,7 @@ function wants(r: Run): { specs: ReadSpec[]; keys: string[] } {
     add('props', ['vesselPropsAll']);
     if (arrowsBox.checked && !r.player) add('aero', ['aero']);
   }
+  if (r.scenario.gear) add('joints', ['joints']);
   if (r.scenario.ground) add('grid', ['deformGrid']);
   if (r.scenario.collide && contactsBox.checked) add('pairs', ['craftPairs']);
   if (r.scenario.self !== undefined) add('self', ['selfStats']);
@@ -541,6 +546,9 @@ function absorb(r: Run, keys: string[], vals: unknown[]): void {
         break;
       case 'grid':
         r.grid = v as Grid | null;
+        break;
+      case 'joints':
+        r.joints = (v as { angle: Float64Array }).angle;
         break;
       case 'pairs':
         r.pairs = v as CraftPairView;
@@ -607,6 +615,11 @@ function resetView(): void {
   if (!run) return;
   const c = craftCentre(run.craft, run.snap.positions);
   const o: [number, number, number] = run.kind === 'part' ? [5, 3, 7] : run.kind === 'headon' ? [0, 5, 20] : run.kind === 'dock' || run.kind === 'stack' ? [4, 2, 8] : run.kind === 'rocket' ? [20, 8, 26] : run.kind === 'rover' || run.kind === 'mud' ? [5, 2, 7] : run.kind === 'raft' ? [12, 6, 16] : run.kind === 'unit' ? [5, 3, 8] : run.kind === 'arm' ? [2.5, 1.5, 4] : run.kind === 'legs' ? [8, 3, 11] : run.kind === 'catch' ? [18, 8, 40] : run.scenario.plane ? [-16, 6, -24] : [10, 5, 13];
+  if (run.scenario.chase) {
+    const v = chaseOf(run, run.snap.positions);
+    stage.setView(v.eye, v.look);
+    return;
+  }
   const [dx, dy, dz] = run.scenario.view ?? o;
   stage.setView([c[0] + dx, c[1] + dy, c[2] + dz], c);
 }
@@ -628,10 +641,30 @@ function toOriginNow(from: readonly [number, number, number], p: Float32Array): 
   }
 }
 
+/** Seconds the chase camera takes to close half the gap to where it wants to be. */
+const CHASE_HALF_LIFE = 0.6;
+
+/** Where the chase camera wants to stand and look: behind the plane, with the runway in view (render frame). */
+function chaseOf(r: Run, positions: ArrayLike<number>): { eye: [number, number, number]; look: [number, number, number] } {
+  const c = r.scenario.chase!;
+  const o = renderOrigin.origin;
+  const v = chaseCamera(craftCentre(r.craft, positions, r.rootNodes), planeForward(positions, c.nose, c.tail), [c.anchor[0] - o[0], c.anchor[1] - o[1], c.anchor[2] - o[2]]);
+  return { eye: [v.eye[0], v.eye[1], v.eye[2]], look: [v.look[0], v.look[1], v.look[2]] };
+}
+
 /** Moves the look-at point toward the craft and the camera with it, so the orbit the player chose is kept. */
 function followCraft(r: Run, dt: number): void {
   if (!followBox.checked) return;
   const positions = r.playing && r.alpha < 1 ? r.drawn : r.snap.positions;
+  if (r.scenario.chase) {
+    const v = chaseOf(r, positions);
+    const t = controls.target;
+    const look = followStep([t.x, t.y, t.z], v.look, dt, CHASE_HALF_LIFE);
+    const eye = followStep([camera.position.x, camera.position.y, camera.position.z], v.eye, dt, CHASE_HALF_LIFE);
+    camera.position.set(eye[0], eye[1], eye[2]);
+    t.set(look[0], look[1], look[2]);
+    return;
+  }
   const c = craftCentre(r.craft, positions, r.rootNodes);
   const t = controls.target;
   const next = followStep([t.x, t.y, t.z], c, dt, FOLLOW_HALF_LIFE);
@@ -685,6 +718,8 @@ async function openRun(kind: ScenarioKind, scenario: Scenario, recorder: ListRec
     const grid = (first[5] as Grid | null | undefined) ?? null;
     stage.showTerrain(scenario.flight.field);
     stage.clearGround();
+    if (scenario.chase) stage.setFar(8000);
+    if (scenario.strip) stage.showRunway(scenario.strip.x0, scenario.strip.x1, scenario.strip.z0, scenario.strip.z1);
     if (scenario.ground && grid) stage.showDeform(grid.x0, grid.z0, 128, 0.25, GROUND_RGB[scenario.ground.name] ?? [0.4, 0.34, 0.26]);
     if (scenario.sea) {
       stage.showWater();
@@ -758,6 +793,8 @@ async function openRun(kind: ScenarioKind, scenario: Scenario, recorder: ListRec
       dropped: 0,
       fx: null,
       props: undefined,
+      joints: null,
+      flightWatch: scenario.gear ? new FlightWatcher(scenario.gear) : null,
     };
     const { specs, keys } = wants(r);
     const vals = await sim.reads(specs);
@@ -789,6 +826,26 @@ async function startScenario(kind: ScenarioKind, until = -1): Promise<void> {
     scenario = scenarioFor(kind, craftText, { spot: currentSpot(), speed: dropSpeed, part: partSel.value, sleeping: sleepBox.checked, rocketText, planeText, hopperText: hopperRaw !== '' ? hopperRaw : undefined, raftText: kind === 'raft' && raftRaw !== '' ? atSurface(core, raftRaw, SEA) : undefined, breachAt: breachAtParam >= 0 ? breachAtParam : undefined, ground: GROUNDS.find((g) => g.name === groundParam), selfOn: selfBox.checked });
   } catch (e) {
     message = `Could not start ${kind}: ${e instanceof Error ? e.message : String(e)}`;
+    return;
+  }
+  if (scenario.recorded) {
+    // A Flight scene that replays a committed recording: the recording carries the setup and every command, the scenario the craft and field to draw.
+    const file = scenario.recorded.file;
+    let rec: Recording;
+    try {
+      const res = await fetch(`./${file}`);
+      if (!res.ok) throw new Error(`could not load ${file} (${res.status})`);
+      rec = decodeRecording(new Uint8Array(await res.arrayBuffer()));
+    } catch (e) {
+      message = `Could not open ${scenario.recorded.label}: ${e instanceof Error ? e.message : String(e)}`;
+      return;
+    }
+    stopRun();
+    jumps = 0;
+    lastStart = { kind, until };
+    builder.leave();
+    const player = new ListPlayer(rec);
+    await openRun(kind, scenario, null, player, scenario.recorded.label, rec.steps, until, player.setup);
     return;
   }
   stopRun();
@@ -952,6 +1009,7 @@ async function sendFrame(r: Run, k: number): Promise<void> {
   r.read = readout(r.craft, r.field, r.pos, r.before, STEP_SECONDS, r.broken);
   if (r.read.altitude > AIRBORNE_CLEARANCE) r.airborne = true;
   if (r.airborne && r.touchStep < 0 && clearance(r.craft, r.pos, r.field) < TOUCH_CLEARANCE) r.touchStep = r.step;
+  r.flightWatch?.look({ altitude: r.read.altitude, speed: r.read.speed, climb: r.read.climb }, r.joints);
 }
 
 /**
@@ -1115,7 +1173,7 @@ let fxPick = '';
 /** The scene list's value for what is on the page now: assembling, a replay (none), or the running scene. */
 function sceneValue(): string {
   if (builder.building) return 'assemble';
-  if (run === null || run.player !== null) return '';
+  if (run === null || (run.player !== null && !run.scenario.recorded)) return '';
   switch (run.kind) {
     case 'drop':
       return `drop${dropSpeed}`;
@@ -1196,7 +1254,7 @@ function pickScene(value: string): void {
   } else if (value === 'fx-plane' || value === 'fx-pull') {
     fxBox.checked = true;
     (value === 'fx-plane' ? planeBtn : pullBtn).click();
-  } else if (isScalePageKind(value) || MECH_KINDS.some((k) => k === value) || SELF_KINDS.some((k) => k === value)) {
+  } else if (isScalePageKind(value) || isFlightKind(value) || MECH_KINDS.some((k) => k === value) || SELF_KINDS.some((k) => k === value)) {
     void startScenario(value as ScenarioKind);
   } else {
     const kind = COLLIDE_KINDS.find((k) => k === value);
@@ -1239,6 +1297,7 @@ function updateText(): void {
     lines.push('<span class="dim">scripted throttle</span>');
   }
   lines.push(`altitude ${r.altitude.toFixed(1)} m · speed ${r.speed.toFixed(1)} m/s · climb ${r.climb.toFixed(1)} m/s`);
+  if (run.flightWatch) lines.push(...run.flightWatch.text().split(' · ').filter((t) => !t.startsWith('speed ') && !t.startsWith('height ')));
   if (r.tilt !== null) lines.push(`tilt ${r.tilt.toFixed(0)}°`);
   if (r.lostLegs !== null) lines.push(r.lostLegs > 0 ? `<span class="warn">legs lost ${r.lostLegs} of ${r.legCount}</span>` : `legs lost 0 of ${r.legCount}`);
   if (run.broken.size > 0) lines.push(`<span class="warn">${run.broken.size} beams broken</span>`);
@@ -1310,7 +1369,7 @@ ${esc(message)}` : '');
     }
   }
   statusEl.innerHTML =
-    `<b>${state}</b> · ${p ? 'replay' : what} · step ${run.step}${of} (${(run.step * STEP_SECONDS).toFixed(2)} s)${planeLine}${waterLine} · ${run.substeps} substeps · ` +
+    `<b>${state}</b> · ${p ? 'replay' : what} · step ${run.step}${of} (${(run.step * STEP_SECONDS).toFixed(2)} s)${planeLine}${run.flightWatch ? ` · ${run.flightWatch.text()}` : ''}${waterLine} · ${run.substeps} substeps · ` +
     (run.coreSteps > 0 ? `core ${(run.coreMs / run.coreSteps).toFixed(2)} ms/step (worst ${run.coreMsMax.toFixed(2)}) · ` : '') +
     stateText(run) +
     (run.fx && run.fx.frames > 0 ? `effects ${(run.fx.ms / run.fx.frames).toFixed(3)} ms/frame (${run.fx.frames} frames) · ` : '') +
@@ -1422,7 +1481,7 @@ async function main(): Promise<void> {
   const sceneParam = sceneAsked === 'fx-plane' ? 'plane' : sceneAsked === 'fx-pull' ? 'pull' : dropAsked ? 'drop' : sceneAsked;
   if (sceneAsked === 'fx-plane' || sceneAsked === 'fx-pull') fxPick = sceneAsked;
   const kind: ScenarioKind =
-    sceneParam === 'hop' || sceneParam === 'drop' || sceneParam === 'part' || sceneParam === 'rocket' || sceneParam === 'rover' || sceneParam === 'mud' || sceneParam === 'raft' || sceneParam === 'plane' || sceneParam === 'circuit' || sceneParam === 'pull' ? sceneParam : sceneParam !== null && isScalePageKind(sceneParam) ? sceneParam : MECH_KINDS.find((k) => k === sceneParam) ?? SELF_KINDS.find((k) => k === sceneParam) ?? COLLIDE_KINDS.find((k) => k === sceneParam) ?? 'fly';
+    sceneParam === 'hop' || sceneParam === 'drop' || sceneParam === 'part' || sceneParam === 'rocket' || sceneParam === 'rover' || sceneParam === 'mud' || sceneParam === 'raft' || sceneParam === 'plane' || sceneParam === 'circuit' || sceneParam === 'pull' ? sceneParam : sceneParam !== null && isScalePageKind(sceneParam) ? sceneParam : FLIGHT_KINDS.find((k) => k === sceneParam) ?? MECH_KINDS.find((k) => k === sceneParam) ?? SELF_KINDS.find((k) => k === sceneParam) ?? COLLIDE_KINDS.find((k) => k === sceneParam) ?? 'fly';
   const rocketRes = await fetch('./tall-rocket.craft.json');
   if (rocketRes.ok) rocketText = await rocketRes.text();
   rocketBtn.disabled = rocketText === '';
@@ -1571,6 +1630,12 @@ async function main(): Promise<void> {
       e.preventDefault();
       return;
     }
+    const shortcut = run && !run.player ? run.scenario.keys?.[e.key] : undefined;
+    if (shortcut) {
+      run!.mechAsk.push(shortcut());
+      e.preventDefault();
+      return;
+    }
     if (e.key === ' ') {
       if (e.target instanceof HTMLButtonElement) return; // the button's own click does it
       e.preventDefault();
@@ -1600,6 +1665,12 @@ async function main(): Promise<void> {
     if (params.get('jump') === '1' && run && until > 0) {
       await advance(run, until - run.step);
       drawRun(run);
+      if (run.scenario.chase) {
+        // The chase camera glides frame by frame; after a jump it stands where it wants to be at once.
+        const v = chaseOf(run, run.snap.positions);
+        camera.position.set(v.eye[0], v.eye[1], v.eye[2]);
+        controls.target.set(v.look[0], v.look[1], v.look[2]);
+      }
       updateText();
     }
   }

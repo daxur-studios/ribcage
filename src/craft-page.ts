@@ -42,6 +42,7 @@ import { armScenario, gearPlaneText, legMech, legsScenario, PLANE_LOCK_BREAK, un
 import { isScalePageKind, scalePageScenario, type PageScaleKind, type Teleport } from './scale-page.ts';
 import { SELF_KINDS, selfLegScenario, selfWingScenario, type SelfKind } from './self-scenes.ts';
 import { collisionScenario, type CollideExtras, type CollideKind } from './collision-page.ts';
+import { flightScenario, isFlightKind, type FlightKind, type GearProbe, type Recorded, type Strip } from './flight-page.ts';
 
 type V = [number, number, number];
 
@@ -185,7 +186,7 @@ export function craftCentre(craft: LoadedCraft['craft'], positions: ArrayLike<nu
 export type MechKind = 'unit' | 'arm' | 'legs' | 'gear' | 'catch';
 export const MECH_KINDS: readonly MechKind[] = ['unit', 'arm', 'legs', 'gear', 'catch'];
 
-export type ScenarioKind = SelfKind | 'fly' | 'hop' | 'drop' | 'part' | 'rocket' | 'rover' | 'plane' | 'circuit' | 'pull' | 'mud' | 'raft' | MechKind | CollideKind | PageScaleKind;
+export type ScenarioKind = FlightKind | SelfKind | 'fly' | 'hop' | 'drop' | 'part' | 'rocket' | 'rover' | 'plane' | 'circuit' | 'pull' | 'mud' | 'raft' | MechKind | CollideKind | PageScaleKind;
 
 /**
  * What the page starts: a flight, and the commands a script adds on each step (none for hand flying).
@@ -223,6 +224,16 @@ export interface Scenario {
   counts?: string;
   /** The camera's offset from the craft at the start. */
   view?: [number, number, number];
+  /** The Flight scenes (plan 017, 17.5): a committed recording the page replays to its hash. */
+  recorded?: Recorded;
+  /** The chase camera: the point it keeps in view with the plane (the runway's middle), and the nose and tail nodes that say which way the plane heads. */
+  chase?: { anchor: [number, number, number]; nose: number; tail: number };
+  /** The craft's gear struts, so the status line can say whether the gear is down or up. */
+  gear?: GearProbe;
+  /** A runway strip to draw on the ground. */
+  strip?: Strip;
+  /** Key shortcuts of a scene's buttons: the key's name to the id of the mech control it presses now. */
+  keys?: Record<string, () => string>;
 }
 
 export interface ScenarioOptions {
@@ -438,6 +449,7 @@ export function galleryCraft(type: string): string {
 export function scenarioFor(kind: ScenarioKind, craftText: string, opts: ScenarioOptions = {}): Scenario {
   const sleeping = opts.sleeping ?? true;
   if (isScalePageKind(kind)) return scalePageScenario(kind, opts.hopperText ?? craftText);
+  if (isFlightKind(kind)) return flightScenario(kind, opts.planeText ?? craftText);
   switch (kind) {
     case 'fly':
       return { kind, flight: prepareFlight(craftText, undefined, { sleeping }), script: null, steps: null };

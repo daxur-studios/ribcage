@@ -80,6 +80,8 @@ export class Stage {
   /** The deformable ground near the craft (plan 007, phase 7.10), and the water surface. */
   deformMesh: Mesh | null = null;
   waterMesh: Mesh | null = null;
+  /** A runway strip lying on the ground (plan 017, 17.5): grey, with a dashed centre line. */
+  runwayMesh: Mesh | null = null;
   #deformRef = 0;
   readonly #waveA = Array.from({ length: MAX_WAVES }, () => uniform(new Vector4()));
   readonly #waveB = Array.from({ length: MAX_WAVES }, () => uniform(new Vector4()));
@@ -359,6 +361,45 @@ export class Stage {
       const corner = d.userData['corner'] as [number, number];
       d.position.set(corner[0] - ox, -oy, corner[1] - oz);
     }
+    const w = this.runwayMesh;
+    if (w) {
+      const corner = w.userData['corner'] as [number, number];
+      w.position.set(corner[0] - ox, -oy, corner[1] - oz);
+    }
+  }
+
+  /** How far the camera sees, metres: the flight scenes need kilometres, the rest keep the default. */
+  setFar(far: number): void {
+    this.camera.far = far;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** Lays a runway strip (x and z limits, metres) on the ground: a grey band with a dashed white centre line. */
+  showRunway(x0: number, x1: number, z0: number, z1: number): void {
+    this.#dispose(this.runwayMesh);
+    const quads: { x0: number; x1: number; z0: number; z1: number; y: number; rgb: [number, number, number] }[] = [{ x0: 0, x1: x1 - x0, z0: 0, z1: z1 - z0, y: 0.04, rgb: [0.55, 0.56, 0.58] }];
+    const mid = (x1 - x0) / 2;
+    for (let z = 10; z + 12 < z1 - z0; z += 40) quads.push({ x0: mid - 0.3, x1: mid + 0.3, z0: z, z1: z + 12, y: 0.07, rgb: [0.95, 0.95, 0.92] });
+    const positions = new Float32Array(quads.length * 12);
+    const colours = new Float32Array(quads.length * 12);
+    const indices: number[] = [];
+    quads.forEach((q, i) => {
+      const corners = [q.x0, q.z0, q.x1, q.z0, q.x1, q.z1, q.x0, q.z1];
+      for (let c = 0; c < 4; c++) {
+        positions.set([corners[2 * c]!, q.y, corners[2 * c + 1]!], i * 12 + c * 3);
+        colours.set(q.rgb, i * 12 + c * 3);
+      }
+      indices.push(4 * i, 4 * i + 2, 4 * i + 1, 4 * i, 4 * i + 3, 4 * i + 2);
+    });
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(positions, 3));
+    g.setAttribute('color', new BufferAttribute(colours, 3));
+    g.setIndex(indices);
+    g.computeVertexNormals();
+    this.runwayMesh = new Mesh(g, new MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    this.runwayMesh.userData['corner'] = [x0, z0];
+    this.#placeGround();
+    this.scene.add(this.runwayMesh);
   }
 
   /** World positions (64-bit, three per record) into a 32-bit attribute, relative to the render origin. */
@@ -564,8 +605,11 @@ export class Stage {
   clearGround(): void {
     this.#dispose(this.deformMesh);
     this.#dispose(this.waterMesh);
+    this.#dispose(this.runwayMesh);
     this.deformMesh = null;
     this.waterMesh = null;
+    this.runwayMesh = null;
+    this.setFar(400);
     if (this.terrainMesh) this.terrainMesh.visible = true;
   }
 

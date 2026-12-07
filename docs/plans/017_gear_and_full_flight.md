@@ -49,7 +49,7 @@ Re-check what your phase touches.
 - **G3. Gear cycle in flight.** The gear retracts in the climb and deploys on the approach, with the plane's heading and height inside stated bands during each swing and no energy gain from a stalled servo.
 - **G4. Landing.** The plane lands on its deployed gear at a stated sink rate and rolls to a stop with no break or yield, stroke inside the strut's range.
 - **G5. Crash cases.** A gear-up belly landing, a hard landing that breaks a gear leg (the leg leaves as its own vessel), and a soft crash that breaks one wing root so the wing folds against the fuselage, with the deepest self penetration under half a node radius.
-- **G6. One hash.** The full flight and every crash case end on one hash on 1, 2 and 8 threads, natively and in WebAssembly, and in a headless browser.
+- **G6. One hash.** The full flight and every crash case end on one hash on 1, 2 and 8 threads, natively and in WebAssembly, and in a headless browser. (Headless-browser half met in 17.5, the rest in 17.4.)
 - **G7. Seen.** The page scene runs the flight and the crashes; a narrated video of the flight and the crashes is recorded, audio checked, kept local.
 
 ## Who builds what
@@ -82,7 +82,7 @@ Re-check what your phase touches.
   - The flight and the three crashes end on one hash on 1, 2 and 8 threads in any task order, natively and in WebAssembly.
   - Step time over the flight and the crashes, with self-collision on, against the plane circuit's 2.2 ms (ER 016) as the reference; a miss is logged with its cause.
   - *Observable:* G6 in Node; a table of ms per step per phase of the flight.
-- [ ] **17.5 Page scene** (weight 12, **Sonnet**).
+- [x] **17.5 Page scene** (weight 12, **Sonnet**). Done 2026-12-07: the Flight group (Runway flight, Fly it yourself, Gear-up landing, Hard landing, Wing fold) with a chase camera, a status line and named shortcuts; the four recorded scenes end on their recording's hash with no page errors in a headless browser; by eye the plane rolls, lifts, flies and lands, but the gear stays down in the recorded flight, so the fold is seen only through Retract in Fly it yourself ([ER 017](/docs/engineering-records/017_gear_and_full_flight.md)).
   - A "Flight" group on the craft page: Runway flight (autopilot, replayable), Fly it yourself (keyboard, with Retract and Deploy), Gear-up landing, Hard landing, Wing fold.
   - A chase camera that keeps the plane and the runway in view; the status line shows speed, height, sink rate, gear state and phase of flight; the shortcuts are named on the page.
   - The page replays the recorded flight to its hash.

@@ -83,6 +83,13 @@
           <option value="mud" data-desc="The rover drives a straight line over mud and leaves ruts (38 s).">Rover on mud</option>
           <option value="plane" data-desc="The reference plane in the air at 70 m/s: fly it with the keys.">Plane</option>
         </optgroup>
+        <optgroup label="Flight">
+          <option value="flightrun" data-desc="The reference plane with gear: rolls down the runway, lifts off, flies the circuit and lands, replayed from the recording to its hash (about 4.6 minutes). The gear stays down the whole way; the chase camera keeps the plane and the runway in view.">Runway flight</option>
+          <option value="flyit" data-desc="The plane at rest on the runway: hold the throttle up (z for full), roll, pull up and fly it. Gear: g or the Retract and Deploy buttons; brakes: b or the Brake button. Retract in the air only.">Fly it yourself</option>
+          <option value="gearup" data-desc="The plane comes in with its gear up and slides in on its belly, replayed from the recording to its hash (71 s).">Gear-up landing</option>
+          <option value="hardland" data-desc="The plane comes in too fast and hard: a gear leg snaps at touchdown, replayed from the recording to its hash (89 s).">Hard landing</option>
+          <option value="wingfold" data-desc="The reference plane in a soft crash with a wing root cut to two beams: the wing folds against the fuselage, replayed from the recording to its hash (5 s).">Wing fold</option>
+        </optgroup>
         <optgroup label="Scripted flights">
           <option value="hop" data-desc="The scripted hop: lift off, drift 7 m, cut the engine, hard landing (22 s).">Scripted hop</option>
           <option value="circuit" data-desc="The plane flies the scripted circuit: four 90 degree turns (100 s).">Circuit</option>
@@ -184,6 +191,8 @@
           <div><b>Plane</b> <span>↓ or s pull up · ↑ or w push down</span></div>
           <div><b></b> <span>← or a, → or d roll · q and e rudder</span></div>
           <div><b></b> <span>= more throttle · − less throttle</span></div>
+          <div><b>Gear plane</b> <span>g retract or deploy the gear · b brakes on or off (Fly it yourself)</span></div>
+          <div><b>Camera</b> <span>the Flight scenes chase the plane while follow is ticked; untick it to orbit freely</span></div>
           <div><b>Time</b> <span>space pause · . one step · r restart</span></div>
           <div><b>Mouse</b> <span>drag to orbit · wheel to zoom</span></div>
         </div>

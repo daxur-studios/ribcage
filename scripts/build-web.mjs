@@ -57,6 +57,8 @@ copyFileSync(join(root, 'web', 'craft.html'), join(dist, 'web', 'craft.html'));
 copyFileSync(join(root, 'test', 'fixtures', 'hopper.craft.json'), join(dist, 'web', 'hopper.craft.json'));
 copyFileSync(join(root, 'test', 'fixtures', 'tall-rocket.craft.json'), join(dist, 'web', 'tall-rocket.craft.json'));
 copyFileSync(join(root, 'test', 'fixtures', 'plane.craft.json'), join(dist, 'web', 'plane.craft.json'));
+// The Flight scenes replay these recordings (plan 017, 17.5): the runway flight, the two crash landings and the wing fold.
+for (const f of ['flight.rcrd', 'plane-belly-landing.rcrd', 'plane-hard-landing.rcrd', 'self-wing.rcrd']) copyFileSync(join(root, 'test', 'fixtures', f), join(dist, 'web', f));
 copyFileSync(join(root, 'test', 'fixtures', 'raft.craft.json'), join(dist, 'web', 'raft.craft.json'));
 copyFileSync(join(root, 'test', 'fixtures', 'hard-landing.rcrd'), join(dist, 'web', 'hard-landing.rcrd'));
 copyFileSync(join(root, 'test', 'fixtures', 'weak-bridge.rcrd'), join(dist, 'web', 'weak-bridge.rcrd'));
