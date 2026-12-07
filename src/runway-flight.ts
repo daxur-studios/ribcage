@@ -33,6 +33,7 @@ import { legMech, PLANE_LOCK_BREAK } from './mech-scenes.ts';
 import { controlStrips, DT, planeState, type ControlStrip, type PlaneFlight, type PlaneState } from './plane-flight.ts';
 import { Recorder, type Recording } from './recording.ts';
 import { runwayFlight } from './takeoff.ts';
+import { flatTerrain, type Terrain } from './terrain.ts';
 import { World } from './world.ts';
 import type { WorldReads } from './world-view.ts';
 
@@ -74,6 +75,15 @@ export interface FlightPlan {
   /** Brake torque on each main wheel in the rollout (full from 10 m/s), and the cap on one wheel's, newton-metres. */
   brake: number;
   brakeCap: number;
+  /**
+   * The crash cases (17.3): no circuit. From the climb the plane goes straight to the final, heading
+   * on along +z, and comes down on the glide path to `aimZ` ahead of it. Default false.
+   */
+  straight?: boolean;
+  /** Flare and touchdown judged on the craft's lowest point, not the wheels' (a gear-up landing). Default false. */
+  bodyClear?: boolean;
+  /** z on the final at which the gear folds (a gear-up landing, 17.3); the folded gear rolls the plane, so it folds late. Default: never. */
+  foldZ?: number;
 }
 
 export const FLIGHT: FlightPlan = {
@@ -97,6 +107,26 @@ export const FLIGHT: FlightPlan = {
   brake: 3000,
   brakeCap: 4500,
 };
+
+/**
+ * Crash scene 1 (17.3): a gear-up belly landing. The gear folds on the final at z 1900 and the plane
+ * flares on its lowest point. Measured: touchdown at 37.3 m/s, sink 1.89 m/s, z 2108; slides 164 m and
+ * stops at x 74.9; no break, one vessel, 4274 steps, hash 1e657d7cfafcb2ed, 23 substeps at most.
+ */
+export const BELLY_LANDING: FlightPlan = { ...FLIGHT, straight: true, height: 60, aimZ: 2500, glide: 2, foldZ: 1900, bodyClear: true, flareHeight: 8 };
+
+/**
+ * Crash scene 2 (17.3): a hard landing, a steep glide with no flare. Measured: touchdown at 43.1 m/s,
+ * sink 6.21 m/s; the main gear's carbon fuse bracket breaks first (step 4827) and the leg leaves as
+ * its own vessel; the plane stops 147 m later at x 10.4; 13 bad events, 5361 steps, hash
+ * 5cc1d5c432e872e9.
+ */
+export const HARD_LANDING: FlightPlan = { ...FLIGHT, straight: true, height: 60, aimZ: 2500, glide: 9, flareHeight: 0.01 };
+
+/** The long flat field the crash scenes fly over (a runway-sized apron 4 km long). */
+export function crashField(): Terrain {
+  return flatTerrain(2, 2, -500, -100, 4000, 0.8);
+}
 
 /** The pilot looks every this many steps (10 Hz). */
 export const FLIGHT_PERIOD = 6;
@@ -172,6 +202,15 @@ export class FlightPilot {
     return low;
   }
 
+  /** Lowest point of the whole craft above the runway (flat at height 0), metres. */
+  bodyClearance(world: WorldReads): number {
+    const p = world.positions();
+    const nodes = this.flight.craft.nodes;
+    let low = Infinity;
+    for (let i = 0; i < nodes.length; i++) low = Math.min(low, p[3 * i + 1]! - nodes[i]!.radius);
+    return low;
+  }
+
   #enter(phase: FlightPhase, step: number): void {
     this.phase = phase;
     this.phaseSteps[phase] = step;
@@ -196,7 +235,7 @@ export class FlightPilot {
     if (st.speed < 5 && this.phase === 'roll') this.heading = st.heading;
     else if (st.speed >= 1 || (this.phase !== 'rollout' && this.phase !== 'stopped')) this.heading += d;
     if (Number.isNaN(this.#startZ)) this.#startZ = st.centre[2];
-    const clear = this.wheelClearance(world);
+    const clear = this.plan.bodyClear ? this.bodyClearance(world) : this.wheelClearance(world);
     const z = st.centre[2];
     switch (this.phase) {
       case 'roll':
@@ -212,7 +251,7 @@ export class FlightPilot {
           m.retractStep = step;
           this.mech.press(batch, 'retract', step);
         }
-        if (st.height >= plan.height - 15) this.#enter('upwind', step);
+        if (st.height >= plan.height - 15) this.#enter(plan.straight ? 'final' : 'upwind', step);
         break;
       case 'upwind':
         if (m.retractStep >= 0 && m.deployStep < 0 && z >= plan.deployZ) {
@@ -233,6 +272,10 @@ export class FlightPilot {
         if (this.heading >= 355) this.#enter('final', step);
         break;
       case 'final':
+        if (plan.foldZ !== undefined && m.retractStep < 0 && z >= plan.foldZ) {
+          m.retractStep = step;
+          this.mech.press(batch, 'retract', step);
+        }
         if (clear <= plan.flareHeight) {
           this.#flare = { pitch: st.pitch, sink: -st.velocity[1] };
           this.#enter('flare', step);
@@ -323,8 +366,9 @@ export class FlightPilot {
 
     // Heading target: the runway's, the turns' (moved in `commands`), or a lean toward the line.
     let target = this.#target;
-    if (phase === 'final' || phase === 'flare') target = 360 - limit(0.08 * (st.centre[0] - plan.lineX) + st.velocity[0], 20);
-    if (phase === 'rollout' || phase === 'stopped') target = 360 - limit(0.05 * (st.centre[0] - plan.lineX) + 0.3 * st.velocity[0], 8);
+    const base = plan.straight ? 0 : 360;
+    if (phase === 'final' || phase === 'flare') target = base - limit(0.08 * (st.centre[0] - plan.lineX) + st.velocity[0], 20);
+    if (phase === 'rollout' || phase === 'stopped') target = base - limit(0.05 * (st.centre[0] - plan.lineX) + 0.3 * st.velocity[0], 8);
     const error = target - this.heading;
     const rudder = st.speed > 3 ? round(limit(error - headingRate, 25), 0.5) : 0;
 
@@ -371,8 +415,13 @@ export interface FlownFlight {
   recording: Recording;
   pilot: FlightPilot;
   steps: number;
-  /** Breaks, yields and broken joints over the whole run. */
+  /** Breaks, yields and broken joints over the whole run, and the step of the first (-1 for none). */
   badEvents: number;
+  firstBadStep: number;
+  /** The first 40 of them: step, event kind and beam or joint index. */
+  badList: { step: number; kind: number; index: number }[];
+  /** Vessel ids handed out by the end (1 if the craft never split). */
+  vessels: number;
   maxSubsteps: number;
   /** Deepest shock slider travel (from the built pose) in the 3 s after the touchdown, and at rest on the runway before the throttle opens, metres. */
   touchdownStroke: number;
@@ -389,8 +438,8 @@ export type FlightWatch = (step: number, pilot: FlightPilot, state: PlaneState) 
  * Flies the runway plane's whole flight in a fresh world on `core`, recording every step, until it
  * has stood still for a second after the rollout (or `maxSteps`).
  */
-export function recordFlight(core: Core, planeText: string, plan: FlightPlan = FLIGHT, maxSteps = 20000, onStep?: FlightWatch): FlownFlight {
-  const { start, flight } = runwayFlight(planeText);
+export function recordFlight(core: Core, planeText: string, plan: FlightPlan = FLIGHT, maxSteps = 20000, onStep?: FlightWatch, field?: Terrain): FlownFlight {
+  const { start, flight } = runwayFlight(planeText, field);
   const world = new World(core);
   try {
     const pilot = new FlightPilot(flight, plan);
@@ -402,13 +451,20 @@ export function recordFlight(core: Core, planeText: string, plan: FlightPlan = F
     let rest = 0;
     let stroke = 0;
     let bad = 0;
+    let firstBad = -1;
+    const badList: { step: number; kind: number; index: number }[] = [];
     let maxSubsteps = 0;
     let s = 0;
     for (; s < maxSteps && !pilot.done; s++) {
       const batch = new CommandBatch();
       pilot.commands(batch, world, s);
       maxSubsteps = Math.max(maxSubsteps, rec.step(batch));
-      for (const e of world.events()) if (e.kind === EVENT_BREAK || e.kind === EVENT_YIELD || e.kind === EVENT_JOINT_BROKEN) bad++;
+      for (const e of world.events())
+        if (e.kind === EVENT_BREAK || e.kind === EVENT_YIELD || e.kind === EVENT_JOINT_BROKEN) {
+          bad++;
+          if (firstBad < 0) firstBad = s;
+          if (badList.length < 40) badList.push({ step: s, kind: e.kind, index: e.index });
+        }
       const td = pilot.marks.touchdownStep;
       if (s === plan.throttleAt - 1 || (td >= 0 && s - td <= STROKE_WINDOW)) {
         const a = world.joints().angle;
@@ -419,7 +475,8 @@ export function recordFlight(core: Core, planeText: string, plan: FlightPlan = F
       }
       onStep?.(s, pilot, planeState(world, flight));
     }
-    return { recording: rec.finish(), pilot, steps: rec.steps, badEvents: bad, maxSubsteps, touchdownStroke: stroke, restStroke: rest };
+    const vessels = world.vessels().ids;
+    return { recording: rec.finish(), pilot, steps: rec.steps, badEvents: bad, firstBadStep: firstBad, badList, vessels, maxSubsteps, touchdownStroke: stroke, restStroke: rest };
   } finally {
     world.free();
   }

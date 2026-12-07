@@ -29,6 +29,7 @@ import { withGear } from './parts/legs.ts';
 import { controlStrips, DT, planeState, type ControlStrip, type PlaneFlight, type PlaneState } from './plane-flight.ts';
 import { Recorder, type Recording } from './recording.ts';
 import { prepareRunway, type RunwayStart } from './runway.ts';
+import type { Terrain } from './terrain.ts';
 import { World } from './world.ts';
 import type { WorldReads } from './world-view.ts';
 
@@ -48,9 +49,17 @@ export const RUNWAY_JOINS: Readonly<Record<string, string>> = { fin: 'side-2-0',
 /** The runway plane's engine thrust, newtons. */
 export const RUNWAY_THRUST = 12000;
 
-/** The runway plane's gear: main legs under the fuselage, tail legs on the tail's second bay. */
+/**
+ * Member area, square metres, of the main gear's carbon bracket: the gear's fuse (17.3). Carbon is
+ * brittle, so the bracket breaks without yielding and the leg leaves whole. At 4e-4 it holds the
+ * take-off, a 0.55 m/s touchdown and the braked rollout, and breaks at a 4.4 m/s touchdown; 3e-4
+ * breaks in the braked rollout, 2e-4 at rest (ER 017).
+ */
+export const GEAR_FUSE_AREA = 5e-4;
+
+/** The runway plane's gear: main legs under the fuselage on a carbon fuse bracket, tail legs on the tail's second bay. */
 export function runwayGear() {
-  const a = planeGear('gA', 'fuselage', 'side-0-2', 1.5);
+  const a = { ...planeGear('gA', 'fuselage', 'side-0-2', 1.5), bracketMaterial: 'carbon' as const, bracketArea: GEAR_FUSE_AREA };
   const b = planeGear('gB', 'tail', 'side-1-2', 0.8);
   return [
     { ...a, mirror: true, strutLength: 1.6, wheels: { ...a.wheels!, radius: 0.6, mass: 60 } },
@@ -189,8 +198,8 @@ export class TakeoffPilot {
 }
 
 /** The runway plane at rest on the runway, with what `planeState` needs. */
-export function runwayFlight(planeText: string): { start: RunwayStart; flight: PlaneFlight } {
-  const start = prepareRunway(runwayPlaneText(planeText));
+export function runwayFlight(planeText: string, field?: Terrain): { start: RunwayStart; flight: PlaneFlight } {
+  const start = prepareRunway(runwayPlaneText(planeText), field);
   const craft: Craft = start.loaded.craft;
   let mass = 0;
   for (const n of craft.nodes) mass += n.mass;

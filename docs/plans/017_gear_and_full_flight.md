@@ -73,7 +73,7 @@ Re-check what your phase touches.
   - Brakes or reverse of thrust for the rollout (whichever the parts support; a parking brake on the wheels if they have none).
   - Tune against the stated sink rate and rollout. The full flight is one recording from standstill to standstill.
   - *Observable:* G3 and G4: one recording of the whole flight, standstill to standstill; the touchdown sink rate, gear stroke and stopping distance in the record.
-- [ ] **17.3 Crash cases** (weight 18, **Opus** for the numerics, **Sonnet** for the scenes).
+- [x] **17.3 Crash cases** (weight 18, **Opus** for the numerics, **Sonnet** for the scenes). Done 2026-12-07 for the gear plane's two cases: the main gear's bracket is now a carbon fuse (area 5e-4) that holds the flight and breaks at a 6.2 m/s sink; a straight-in belly landing (gear folded late on the final) slides 164 m to a stop unbroken, and a hard landing at 6.2 m/s snaps the main leg off as vessel 2 and slides 147 m to a stop (`test/fixtures/plane-belly-landing.rcrd`, `plane-hard-landing.rcrd`). The wing-root case stays on Plan 016's reference plane (`self-wing.rcrd`, L2 at the solver rate); its 30 Hz half is milestone 19's. No self-penetration figure exists in the flight result, so G5's penetration column waits for the wing case ([ER 017](/docs/engineering-records/017_gear_and_full_flight.md)).
   - Gear-up belly landing at the flight's approach speed.
   - A hard landing at a stated sink rate that breaks a gear leg; the leg leaves as its own vessel; the plane slides and stops.
   - A soft crash that breaks one wing root with the wing still attached, folding against the fuselage (Plan 016's L2 on the gear plane), at 30 Hz and at the solver rate.
