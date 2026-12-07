@@ -63,7 +63,7 @@ Re-check what your phase touches.
   - Find the cause (a beam under load at rest, a trim or damping pass, a gear mount, a break group) with the force on the failing beam against its yield, and fix it in the craft file or the core.
   - Re-run Plan 016's L3 plane rows. List every moved hash old to new, re-recorded once.
   - *Observable:* G1: a 10 s stand with the fin on, and the L3 plane rows passing; the broken beam and its load in the record.
-- [ ] **17.1 Take-off and climb** (weight 18, **Opus**).
+- [x] **17.1 Take-off and climb** (weight 18, **Opus**). Done 2026-12-07: the stock gear plane cannot lift off inside 400 m; retuned (14 m wings, 12 kN, a 4 m tail, a taller fin, longer main legs), it lifts off after 254 m at 35.7 m/s, folds its gear at 30 m and climbs to 150 m with nothing broken (`test/fixtures/takeoff.rcrd`); the pilot flies hands off the ailerons because they reverse ([ER 017](/docs/engineering-records/017_gear_and_full_flight.md)).
   - A runway scene: flat rock, stated length, the gear plane at rest on its wheels.
   - A throttle, rotation and climb script; retune the craft if the roll cannot lift off (logged with the reason).
   - Retract the gear in the climb and hold a climb to a stated altitude.

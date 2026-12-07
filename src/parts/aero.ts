@@ -105,6 +105,19 @@ export function waterDragRate(part: Part): number {
   return worst;
 }
 
+/**
+ * A declared station for a part whose bounding cylinder overstates its drag (an open truss such as a
+ * gear leg, Plan 017, 17.1): the fallback's frame and nodes, with `C_A A_front` and `0.84 A_plan` both
+ * equal to `area` (square metres of drag area, C_D times frontal area), so it drags about `area`
+ * whichever way the air meets it and makes no lift.
+ */
+export function dragStation(part: Part, segment: number, area: number): AeroElement {
+  if (!(area > 0)) throw new Error(`a drag area is above zero, not ${area}`);
+  const f = fallbackStation(part, segment);
+  if (f === null) throw new Error(`segment ${segment} has no nodes to carry a drag area`);
+  return { ...f, coef: [area, 1, 0, area / 0.84, 0] };
+}
+
 /** Equal weights over `nodes`. */
 export function equalWeights(nodes: readonly number[]): { node: number; weight: number }[] {
   return nodes.map((node) => ({ node, weight: 1 }));

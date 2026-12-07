@@ -213,6 +213,7 @@ export const planeGear = (id: string, parent: string, port: string, mountHeight:
   swingRate: 1,
   swingCap: 2e4,
   wheels: { track: 1.2, stub: 0.15, rimNodes: 24, radius: 0.4, mass: 30, memberArea: 2e-4 },
+  drag: { bracket: 0.02, strut: 0.04, carriage: 0.05, wheel: 0.06 },
 });
 export const PLANE_LOCK_BREAK = 5e5;
 

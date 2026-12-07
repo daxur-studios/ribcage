@@ -10,6 +10,7 @@
  */
 
 import type { MaterialId } from './material.ts';
+import { dragStation } from './aero.ts';
 import { ZETA_STRUCTURE, emptyPart, type Part } from './part.ts';
 import { DEFAULT_NODE_RADIUS, isRingCount, requirePositive, ringPoint, RING_COUNTS } from './shared.ts';
 
@@ -28,6 +29,8 @@ export interface WheelParams {
   /** Share of the mass on the rim ring, 0 to 1 (default 0.8). */
   rimShare?: number;
   nodeRadius?: number;
+  /** Drag area in square metres (C_D times frontal area): declares one station of that drag instead of the bounding-cylinder fallback (Plan 017, 17.1). */
+  dragArea?: number;
   /** Turn the rim half a node step (default true), so the wheel rests on two nodes and not balanced on one. */
   halfTurn?: boolean;
 }
@@ -79,5 +82,6 @@ export function wheel(p: WheelParams): Part {
   // Hinged on by its hub (plan 014, phase 14.0): inboard axle node, outboard axle node, rim node 0.
   part.axles = [{ id: 'hub', a: n, b: n + 1, ref: 0 }];
   part.wheels = [{ a: n, b: n + 1, radius: p.radius + nodeRadius }];
+  if (p.dragArea !== undefined) part.aero.push(dragStation(part, 0, p.dragArea));
   return part;
 }

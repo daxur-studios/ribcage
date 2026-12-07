@@ -1,10 +1,10 @@
 # ribcage roadmap
 
-**Where we are (2026-12-07, Plan 017 phase 17.0).** Overall **58%**, scored by ticked checks only. It rose from 48% on 2026-12-06 when milestone 20, round planets, finished, to 55% when the debug view's core writer passed its first check, and to 58% when milestone 22, the debug view, finished.
+**Where we are (2026-12-07, Plan 017 phase 17.1).** Overall **58%**, scored by ticked checks only. It rose from 48% on 2026-12-06 when milestone 20, round planets, finished, to 55% when the debug view's core writer passed its first check, and to 58% when milestone 22, the debug view, finished.
 - Works and has been shown: parts and assembly, aerodynamics, ground and water, craft-against-craft collision, the visual layer, mechanisms, scale and teleport, self-collision on the page, round planets with gravity toward the centre (the Tiny planet page), and the debug view (the Debug page).
 - Not yet shown: a plane taking off on its gear, flying and landing; no fuel, staging, explosions, gimbal, RCS, parachutes or game events exist.
 - **Last finished: milestone 22, the debug view** ([Plan 026](docs/plans/026_debug_view.md)): `rc_write_debug` (ABI 39) writes colliders, contacts, joints, sleep, islands, forces, gravity and the ground patch with no hash moved; `createDebugView` draws it in Three.js; the Debug page and a narrated video show it. Before that, milestone 20, round planets ([Plan 020](docs/plans/020_round_planets.md)): a craft resting on a round planet goes to sleep, with the Tiny planet page and a narrated video.
-- **Now: milestone 14, landing gear and a full flight** ([Plan 017](docs/plans/017_gear_and_full_flight.md)), phase 17.0 (the fin) is done; next is 17.1, take-off and climb.
+- **Now: milestone 14, landing gear and a full flight** ([Plan 017](docs/plans/017_gear_and_full_flight.md)), 17.0 (the fin) and 17.1 (take-off and climb) are done; next is 17.2, circuit, approach and landing.
 - Next after 14: 15 fuel and staging, 16 explosions, 17 control parts, 21 parts from CAD, 18 game hooks, 19 engine leftovers.
 - Rule: every milestone ends in a page scene and a narrated video; passing tests alone never finish one. History: [ER 013 to 017](docs/engineering-records/index.md).
 
@@ -38,7 +38,7 @@ Each milestone has a weight (its share of the whole) and a short list of checks.
 | 11 | Mechanisms, wheels and legs | 5 | 100% | done |
 | 12 | Scale, far scenes and teleport | 4 | 50% | 2 of 4 checks; budget and drawn error moved to 19 |
 | 13 | Self-collision inside a craft | 3 | 0% | 0 of 3 checks; wing fold and rest moved to 14, cost and 30 Hz to 19 |
-| 14 | Landing gear and a full flight | 8 | 0% | 17.0 done: the fin snap was the plane spawned on its nose (the file's pitch dropped on a move), fixed, L3 passes on both planes; check 1 waits for its page scene and video; no flight yet |
+| 14 | Landing gear and a full flight | 8 | 0% | 17.0 done: the fin snap was the plane spawned on its nose (the file's pitch dropped on a move), fixed, L3 passes on both planes; check 1 waits for its page scene and video; 17.1: the retuned gear plane takes off in 254 m of a 400 m runway, folds its gear and climbs to 150 m, recorded; no landing yet |
 | 15 | Fuel and staging | 7 | 0% | not started |
 | 16 | Explosions | 7 | 0% | not started |
 | 17 | Control parts: gimbal, RCS, parachutes, airbrakes, moving surfaces, grid fins | 6 | 0% | not started |

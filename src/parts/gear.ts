@@ -19,6 +19,7 @@
  */
 
 import { member, MATERIALS, type MaterialId } from './material.ts';
+import { dragStation } from './aero.ts';
 import { SEAM_RELEASE_SHARE, ZETA_STRUCTURE, emptyPart, type BeamOverride, type BreakGroup, type Part, type PartBeam } from './part.ts';
 import { DEFAULT_NODE_RADIUS, distributeMass, requirePositive, ringBracing } from './shared.ts';
 
@@ -53,6 +54,14 @@ export interface LegBracketParams {
   memberArea: number;
   mass: number;
   nodeRadius?: number;
+  /** Drag area in square metres (C_D times frontal area): declares one station of that drag instead of the bounding-cylinder fallback (Plan 017, 17.1). */
+  dragArea?: number;
+  /**
+   * 1 mirrors the lean along the wall's axis: the deployed strut points down and out along
+   * (lean, +sqrt(1 - lean^2)) instead of minus, so it rakes the other way and folds the other way
+   * (Plan 017, 17.1: a nose-high stance adds its pitch to a leg's rake). Default 0.
+   */
+  mirror?: number;
 }
 
 /**
@@ -68,6 +77,8 @@ export function legBracket(p: LegBracketParams): Part {
   if (!(p.lean >= 0 && p.lean < 1)) throw new Error(`a leg bracket lean is 0 up to (not including) 1, not ${p.lean}`);
   requirePositive('a leg bracket member area', p.memberArea);
   requirePositive('a leg bracket mass', p.mass);
+  const m = p.mirror ?? 0;
+  if (m !== 0 && m !== 1) throw new Error(`a leg bracket mirror is 0 or 1, not ${p.mirror}`);
   const pw = p.hingeWidth ?? p.mountWidth;
   requirePositive('a leg bracket hinge width', pw);
   const radius = p.nodeRadius ?? DEFAULT_NODE_RADIUS;
@@ -80,7 +91,7 @@ export function legBracket(p: LegBracketParams): Part {
   for (const [first, second] of CORNER) node(0, first * (p.mountHeight / 2), second * (p.mountWidth / 2), false);
   node(p.offset, 0, -pw / 2, false);
   node(p.offset, 0, pw / 2, false);
-  node(p.offset + (p.mountHeight / 2) * p.lean, -(p.mountHeight / 2) * Math.sqrt(1 - p.lean * p.lean), 0, false);
+  node(p.offset + (p.mountHeight / 2) * p.lean, (m === 1 ? 1 : -1) * (p.mountHeight / 2) * Math.sqrt(1 - p.lean * p.lean), 0, false);
   const beam = (a: number, b: number, ring = false): void => {
     part.beams.push({ a, b, material: p.material, area: p.memberArea, zeta: ZETA_STRUCTURE, ring, surface: false });
   };
@@ -97,6 +108,7 @@ export function legBracket(p: LegBracketParams): Part {
   part.patches.push({ id: 'mount', nodes: [0, 1, 3, 2] });
   part.axles = [{ id: 'hinge', a: 4, b: 5, ref: 6 }];
   distributeMass(part, p.mass);
+  if (p.dragArea !== undefined) part.aero.push(dragStation(part, 0, p.dragArea));
   return part;
 }
 
@@ -118,6 +130,8 @@ export interface LegStrutParams {
   /** How far the crush bay shortens before it lets go, in metres (needed with a crush force). */
   crushStroke?: number;
   nodeRadius?: number;
+  /** Drag area in square metres (C_D times frontal area): declares one station of that drag instead of the bounding-cylinder fallback (Plan 017, 17.1). */
+  dragArea?: number;
 }
 
 /**
@@ -223,6 +237,7 @@ export function legStrut(p: LegStrutParams): Part {
     { id: 'shock', a: aFirst, b: aFirst + 1, ref: corner(last, 0) },
   ];
   distributeMass(part, p.mass);
+  if (p.dragArea !== undefined) part.aero.push(dragStation(part, 0, p.dragArea));
   return part;
 }
 
@@ -290,6 +305,8 @@ export interface LegCarriageParams extends OnShock {
   memberArea: number;
   mass: number;
   nodeRadius?: number;
+  /** Drag area in square metres (C_D times frontal area): declares one station of that drag instead of the bounding-cylinder fallback (Plan 017, 17.1). */
+  dragArea?: number;
 }
 
 /**
@@ -338,6 +355,7 @@ export function legCarriage(p: LegCarriageParams): Part {
     { id: 'hubR', a: 5, b: 6, ref: 8 },
   ];
   distributeMass(part, p.mass);
+  if (p.dragArea !== undefined) part.aero.push(dragStation(part, 0, p.dragArea));
   return part;
 }
 

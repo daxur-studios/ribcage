@@ -125,7 +125,11 @@ export function poseOf(craft: Craft, positions: ArrayLike<number>, field: Terrai
   const ground = groundAt(com[0], com[2]);
   let supportY = 0;
   for (const i of support) supportY += positions[3 * i + 1]! / support.length;
-  const margin = marginTo(hull(support.map((i) => [positions[3 * i]!, positions[3 * i + 2]!])), com[0], com[2]);
+  // Snapped to a nanometre: nodes on one line (a wheel's rim) differ by 1e-15 with the spawn height,
+  // and the hull's sort then visits them out of order and drops a corner (17.1: the gear plane read
+  // 1.7 deg at 10 m up and 16.3 at 2 m).
+  const snap = (v: number) => Math.round(v * 1e9) / 1e9;
+  const margin = marginTo(hull(support.map((i) => [snap(positions[3 * i]!), snap(positions[3 * i + 2]!)])), com[0], com[2]);
   const rise = Math.max(1e-9, com[1] - supportY);
   return {
     com,

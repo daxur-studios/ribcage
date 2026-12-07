@@ -59,6 +59,10 @@ export interface LegSpec {
   /** Pad side in metres (a foot), or the wheel track and stub (a wheeled carriage). */
   pad?: number;
   wheels?: { track: number; stub: number; rimNodes: number; radius: number; mass: number; memberArea: number };
+  /** Drag areas in square metres of the bracket, strut, carriage and each wheel (default: each part's bounding-cylinder fallback, Plan 017, 17.1). */
+  drag?: { bracket: number; strut: number; carriage: number; wheel: number };
+  /** Mirror the bracket (its `mirror`): the strut rakes and folds the other way along the wall. Wheeled legs only: a foot pad is laid for the unmirrored lean. */
+  mirror?: boolean;
 }
 
 export interface LegFragment {
@@ -95,7 +99,7 @@ export function legFragment(s: LegSpec): LegFragment {
   const end = s.strutLength;
   const [mb, ms, mf] = s.masses;
   const parts: CraftPartSpec[] = [
-    { id: bracket, type: 'legbracket', params: { mountWidth: s.mountWidth, mountHeight: s.mountHeight, offset: s.offset, lean: s.lean, ...(s.hingeWidth === undefined ? {} : { hingeWidth }), material: s.bracketMaterial ?? material, memberArea: s.bracketArea ?? area, mass: mb } },
+    { id: bracket, type: 'legbracket', params: { mountWidth: s.mountWidth, mountHeight: s.mountHeight, offset: s.offset, lean: s.lean, ...(s.hingeWidth === undefined ? {} : { hingeWidth }), ...(s.mirror ? { mirror: 1 } : {}), material: s.bracketMaterial ?? material, memberArea: s.bracketArea ?? area, mass: mb, ...(s.drag === undefined ? {} : { dragArea: s.drag.bracket }) } },
     {
       id: strut,
       type: 'legstrut',
@@ -109,12 +113,15 @@ export function legFragment(s: LegSpec): LegFragment {
         memberArea: area,
         mass: ms,
         ...(s.crush === undefined ? {} : { crushForce: s.crush.force, crushStroke: s.crush.stroke }),
+        ...(s.drag === undefined ? {} : { dragArea: s.drag.strut }),
       },
     },
   ];
   const joins: AssemblyJoin[] = [{ child: bracket, childPort: 'mount', parent: s.parent, parentPort: s.parentPort, clock: 0 }];
-  const angle = stowAngleOf(s.lean) * HINGE_SIGN;
-  joins.push({ child: strut, childPort: 'hinge', parent: bracket, parentPort: 'hinge', clock: 0, hinge: HINGE_SIGN > 0 ? { min: -0.02, max: six(angle + 0.02) } : { min: six(angle - 0.02), max: 0.02 } });
+  if (s.mirror && s.wheels === undefined) throw new Error(`leg ${s.id}: only a wheeled leg is mirrored (a foot pad is laid for the unmirrored lean)`);
+  const sign = s.mirror ? -HINGE_SIGN : HINGE_SIGN;
+  const angle = stowAngleOf(s.lean) * sign;
+  joins.push({ child: strut, childPort: 'hinge', parent: bracket, parentPort: 'hinge', clock: 0, hinge: sign > 0 ? { min: -0.02, max: six(angle + 0.02) } : { min: six(angle - 0.02), max: 0.02 } });
   const slide = { min: -s.stroke, max: 0, stiffness: s.stiffness, damping: s.damping };
   if (s.wheels === undefined) {
     const foot = `${s.id}Foot`;
@@ -123,11 +130,11 @@ export function legFragment(s: LegSpec): LegFragment {
   } else {
     const w = s.wheels;
     const carriage = `${s.id}Carriage`;
-    parts.push({ id: carriage, type: 'legcarriage', params: { end, shock: s.shock, width: s.strutWidth, reach: s.reach, track: w.track, stub: w.stub, material, memberArea: area, mass: mf } });
+    parts.push({ id: carriage, type: 'legcarriage', params: { end, shock: s.shock, width: s.strutWidth, reach: s.reach, track: w.track, stub: w.stub, material, memberArea: area, mass: mf, ...(s.drag === undefined ? {} : { dragArea: s.drag.carriage }) } });
     joins.push({ child: carriage, childPort: 'shock', parent: strut, parentPort: 'shock', clock: 0, slider: slide });
     for (const [side, port] of [['L', 'hubL'], ['R', 'hubR']] as const) {
       const id = `${s.id}Wheel${side}`;
-      parts.push({ id, type: 'wheel', params: { rimNodes: w.rimNodes, radius: w.radius, axleLength: w.stub, material, memberArea: w.memberArea, mass: w.mass } });
+      parts.push({ id, type: 'wheel', params: { rimNodes: w.rimNodes, radius: w.radius, axleLength: w.stub, material, memberArea: w.memberArea, mass: w.mass, ...(s.drag === undefined ? {} : { dragArea: s.drag.wheel }) } });
       joins.push({ child: id, childPort: 'hub', parent: carriage, parentPort: port, clock: 0, hinge: {} });
     }
   }
