@@ -164,3 +164,17 @@ Append-only. Newest section last.
 - **[finding]** **The swings themselves stay inside small bands**: within 6 s of each press, heading -1.9 to 7.3 deg, roll 0 to 9 deg, pitch 0 to 12.4 deg, height rising (25 to 56 m). What fails is the circuit after them: the downwind heading strays 13 to 24 deg from 180 (it held closer with the gear down and no trim), and the final lines up 60 to 290 m off the centre line. The trim's leftover after the gear is down is the likely cause; not isolated.
 - **[finding]** **The plan's geometry barely folds the gear.** The climb passes the deploy point (z 600) before the fold height, so the gear lowers 35 to 170 steps (0.6 to 2.8 s) after it folds: the fold and the lowering are back to back, not a climb and an approach. A real G3 needs the lowering on the downwind leg or the final, which moves the pilot's deploy trigger.
 - **[decision]** Bounded as agreed: no further tuning. The shipped flight keeps its gear down (`flight.rcrd` 669fb210c820d0e9 unchanged; `test/runway-flight.test.ts` passes on it). **G3 stays open**; the video (17.6) shows the fold through Retract in Fly it yourself and the gear-up landing.
+
+## 2026-12-08 - 17.6 video
+
+- **[action]** `scripts/explainers/gear-flight.demo.mjs` (the recipe) and `scripts/explainers/gear-flight.mjs` (narrate with local Kokoro, record, join, check audio) make the narrated gear-flight video: 163.3 s, landscape 1280x800, local in `artifacts/videos/gear-flight/gear-flight.mp4`. Each replay loads with `steps=N&jump=1` and plays the live page from there after Resume; no stand-ins.
+- **[result]** Seven segments, in order:
+  - take-off (25.5 s): Runway flight from step 240 at 1x, roll and lift-off;
+  - circuit (29.9 s): from step 5200 at 2x, level flight; the narration says the gear stays down in this recording and why (G3 above);
+  - landing (23.1 s): from step 14300 at 2x, final, touchdown and rollout to a stop;
+  - Fly it yourself (23.4 s): live, flown by key presses: z, the down arrow to rotate, g to retract once clear, g again to deploy; the narration names z, g and b;
+  - gear-up landing (23.3 s), hard landing that snaps a gear leg (20.6 s), wing fold (17.6 s), each replayed from a few seconds before the crash.
+- **[result]** Audio: one AAC stream; volumedetect mean -23.6 dB, max -2.6 dB. Extracted frames (three or four per segment) show the plane in every segment; in the circuit it is small over the empty space beyond the field.
+- **[finding]** The recorder caps one video at 120 s and counts the time between segments, so a scene that jumps thousands of steps before drawing fills the cap with loading. Each segment is therefore recorded on its own (loaded before capture) and the seven clips are joined by stream copy.
+- **[finding]** The chase camera keeps the runway in view, so in a climb near the runway the plane sits at the top edge and leaves the picture above about 10 m. Fly it yourself is flown low (hold about 8 m) for that reason; the retracted gear shows at the top edge. Page code unchanged.
+- **[decision]** G3 is shown only through Retract in Fly it yourself and the gear-up landing; the recorded flight keeps its gear down. 17.6 and the roadmap are not ticked here.
