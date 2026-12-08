@@ -152,3 +152,15 @@ Append-only. Newest section last.
 ## 2026-12-07 - roadmap reorder
 
 - **[decision]** Order after milestone 14 changed so a consuming game can build on the library sooner: 18 game hooks, 15 fuel and staging, 21's contract and custom-part checks, 19's cost and warp checks, 17 (gimbal, RCS, chutes first), then 16, 13 and the remaining leftovers. Saving wrecks moved from 19 to 18 (Plan 025 25.5 becomes Plan 024 24.7). Milestone 14's wing-root crash check moved back to 13's check 1, which already counts it, so 17.6 closes 14 on four checks. No weights changed; overall stays 58%.
+
+## 2026-12-08 - G3 gear cycle, one bounded attempt
+
+- **[action]** `src/runway-flight.ts`: an opt-in integral rudder trim (`rudderTrim` in `FlightPlan`, integrating while the heading error is under 10 deg, capped at 20 deg, dropped on the wheels), for the steady left rudder the folded gear needs (17.2). Off in `FLIGHT` and the crash plans, so no recording moves. `scripts/gear-cycle-probe.mjs` flies one variant of the gear-cycle circuit; `scripts/run-gear-cycle-checks.sh` ran four through the queue (logs and recordings local in `artifacts/gear-cycle/`).
+- **[result]** None of the four landed clean:
+  - fold 25 m, deploy z 600, trim 0.15: touchdown z -158, x 64, sink 5.66 m/s, 80 bad events;
+  - fold 25 m, deploy z 450, trim 0.15: the same flight (hash eadfb29dbc59e03b), because z 450 is already behind the plane at the fold;
+  - fold 40 m, deploy z 600, trim 0.15: lands soft (sink 0.48 m/s, 0 bad events) but at x 161, off the runway;
+  - fold 25 m, deploy z 600, trim 0.3: touchdown x 290, 80 bad events.
+- **[finding]** **The swings themselves stay inside small bands**: within 6 s of each press, heading -1.9 to 7.3 deg, roll 0 to 9 deg, pitch 0 to 12.4 deg, height rising (25 to 56 m). What fails is the circuit after them: the downwind heading strays 13 to 24 deg from 180 (it held closer with the gear down and no trim), and the final lines up 60 to 290 m off the centre line. The trim's leftover after the gear is down is the likely cause; not isolated.
+- **[finding]** **The plan's geometry barely folds the gear.** The climb passes the deploy point (z 600) before the fold height, so the gear lowers 35 to 170 steps (0.6 to 2.8 s) after it folds: the fold and the lowering are back to back, not a climb and an approach. A real G3 needs the lowering on the downwind leg or the final, which moves the pilot's deploy trigger.
+- **[decision]** Bounded as agreed: no further tuning. The shipped flight keeps its gear down (`flight.rcrd` 669fb210c820d0e9 unchanged; `test/runway-flight.test.ts` passes on it). **G3 stays open**; the video (17.6) shows the fold through Retract in Fly it yourself and the gear-up landing.

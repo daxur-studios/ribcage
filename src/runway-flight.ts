@@ -84,6 +84,14 @@ export interface FlightPlan {
   bodyClear?: boolean;
   /** z on the final at which the gear folds (a gear-up landing, 17.3); the folded gear rolls the plane, so it folds late. Default: never. */
   foldZ?: number;
+  /**
+   * Gain of the rudder's integral trim in the air, degrees of rudder per degree of heading error per
+   * second; 0 (the default) flies the rudder on heading and its rate alone. The folded gear needs a
+   * steady 10 to 15 degrees of left rudder (ER 017, 17.2), which a proportional loop holds only as
+   * a standing heading error. The trim integrates while the error is under `RUDDER_TRIM_BAND`, is
+   * capped at `RUDDER_TRIM_CAP` and is dropped on the wheels.
+   */
+  rudderTrim?: number;
 }
 
 export const FLIGHT: FlightPlan = {
@@ -124,6 +132,11 @@ export const BELLY_LANDING: FlightPlan = { ...FLIGHT, straight: true, height: 60
 export const HARD_LANDING: FlightPlan = { ...FLIGHT, straight: true, height: 60, aimZ: 2500, glide: 9, flareHeight: 0.01 };
 
 /** The long flat field the crash scenes fly over (a runway-sized apron 4 km long). */
+/** Heading error (degrees) under which the rudder trim integrates; larger errors (a turn's entry) leave it alone. */
+const RUDDER_TRIM_BAND = 10;
+/** Largest rudder trim, degrees. */
+const RUDDER_TRIM_CAP = 20;
+
 export function crashField(): Terrain {
   return flatTerrain(2, 2, -500, -100, 4000, 0.8);
 }
@@ -177,7 +190,7 @@ export class FlightPilot {
   #target = 0;
   #startZ = Number.NaN;
   #last = { pitch: 0, heading: 0, roll: 0 };
-  #trim = { elevator: 0, throttle: 0.3, pitch: 0 };
+  #trim = { elevator: 0, throttle: 0.3, pitch: 0, rudder: 0 };
   #still = 0;
   #flare = { pitch: 0, sink: 0 };
   #out = { aileron: 0, elevator: Number.NaN, rudder: Number.NaN, throttle: Number.NaN, brakeL: Number.NaN, brakeR: Number.NaN };
@@ -370,7 +383,10 @@ export class FlightPilot {
     if (phase === 'final' || phase === 'flare') target = base - limit(0.08 * (st.centre[0] - plan.lineX) + st.velocity[0], 20);
     if (phase === 'rollout' || phase === 'stopped') target = base - limit(0.05 * (st.centre[0] - plan.lineX) + 0.3 * st.velocity[0], 8);
     const error = target - this.heading;
-    const rudder = st.speed > 3 ? round(limit(error - headingRate, 25), 0.5) : 0;
+    const gain = plan.rudderTrim ?? 0;
+    if (!air) this.#trim.rudder = 0;
+    else if (gain > 0 && Math.abs(error) < RUDDER_TRIM_BAND) this.#trim.rudder = limit(this.#trim.rudder + gain * error * period, RUDDER_TRIM_CAP);
+    const rudder = st.speed > 3 ? round(limit(this.#trim.rudder + error - headingRate, 25), 0.5) : 0;
 
     // Throttle: full for the take-off, a speed hold in the circuit and on the final, shut from the flare.
     let throttle = 1;
