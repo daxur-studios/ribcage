@@ -56,6 +56,31 @@ pub const EVENT_PARK: u32 = 11;
 /// `value` the reason, a `sleep::WAKE_*` or [`crate::park::WAKE_COMMAND`].
 pub const EVENT_UNPARK: u32 = 12;
 
+/// Two craft hit, or a craft hit the ground (ABI 40, plan 024, phase 24.1; see [`crate::hooks`]).
+/// `index` is the row in this step's impact table (`rc_impacts_ptr`, [`crate::hooks::Impact`]);
+/// `value` is its summed normal impulse, N·s. After the island events (each island's rows in
+/// ascending `(vessel_a, vessel_b)` order, islands in order) and before the group breaks.
+pub const EVENT_IMPACT: u32 = 13;
+
+/// Nodes of a vessel went into or out of the water fast (ABI 40; see [`crate::hooks`]). `index`
+/// is the row in this step's splash table (`rc_splashes_ptr`, [`crate::hooks::Splash`]); `value`
+/// is the fastest crossing's speed through the surface, m/s, positive entering and negative
+/// leaving. Right after the impacts, in ascending `(vessel, entering first)` order.
+pub const EVENT_SPLASH: u32 = 14;
+
+/// Two vessels stopped touching (ABI 40, plan 024, phase 24.1): a vessel pair listed at the last
+/// search has no craft pair at this one (or a teleport moved one of them away). `index` is the
+/// lower vessel id; `value` the higher. Ascending, just before this step's [`EVENT_CONTACT_BEGAN`]
+/// events; a teleport's come at the step's start with its other events.
+pub const EVENT_CONTACT_ENDED: u32 = 15;
+
+/// Reserved (plan 021): an engine ran out of fuel.
+pub const EVENT_FLAMEOUT: u32 = 16;
+/// Reserved (plan 021): a stage was released.
+pub const EVENT_STAGED: u32 = 17;
+/// Reserved (plan 022): an explosion.
+pub const EVENT_EXPLOSION: u32 = 18;
+
 /// One event. `index` is a world index (a beam for yield and break, a node for freeze), never a
 /// packed one.
 /// `step` is the world's step count after the step that produced the event. `value` is the

@@ -8,6 +8,7 @@
 //! ground's impulse. The ground only pushes, so that impulse is never downward, and over the
 //! whole run it sums to the weight times the time (the beam ends at rest).
 
+use beam_core::event::EVENT_IMPACT;
 use beam_core::real::{Real, Vec3};
 use beam_core::sim::{state_hash, step, step_with_rule};
 use beam_core::solver::{apply_correction, Endpoint, Mass, Pose, SubstepRule};
@@ -62,10 +63,11 @@ fn mass(w: &World, nodes: [u32; 2]) -> Real {
     nodes.iter().map(|&i| 1.0 / w.inv_mass[i as usize]).sum()
 }
 
-/// One step with the quiet-run checks every test here wants: no events, no clamp, no freeze.
+/// One step with the quiet-run checks every test here wants: no events but impacts, no clamp, no freeze.
 fn quiet_step(w: &mut World) {
     step(w);
-    assert!(w.events.is_empty(), "events {:?}", w.events);
+    // A landing sends impacts (plan 024, phase 24.1); nothing else may happen.
+    assert!(w.events.iter().all(|e| e.kind == EVENT_IMPACT), "events {:?}", w.events);
     assert_eq!(w.clamped_nodes, 0, "a node was clamped");
     assert!((0..w.node_count()).all(|i| w.node_flags[i as usize] & NODE_FROZEN == 0), "a node froze");
 }

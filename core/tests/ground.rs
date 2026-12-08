@@ -9,6 +9,7 @@
 //! normal force is exactly the weight it carries and the friction limit is `μ` times it: a
 //! block sticks when `tan θ < μ` and slides with `a = g (sin θ − μ cos θ)` when `tan θ > μ`.
 
+use beam_core::event::EVENT_IMPACT;
 use beam_core::real::{Real, Vec3};
 use beam_core::sim::{gravity_at, state_hash, step, step_with_rule, total_energy};
 use beam_core::solver::{SubstepRule, RECOVERY_SPEED};
@@ -79,10 +80,11 @@ fn centre(w: &World, nodes: &[u32]) -> (Vec3, Vec3) {
     (p * k, v * k)
 }
 
-/// One step, with the quiet-run checks every test here wants: no events, no clamp, no freeze.
+/// One step, with the quiet-run checks every test here wants: no events but impacts, no clamp, no freeze.
 fn quiet_step(w: &mut World) {
     step(w);
-    assert!(w.events.is_empty(), "events {:?}", w.events);
+    // A landing sends impacts (plan 024, phase 24.1); nothing else may happen.
+    assert!(w.events.iter().all(|e| e.kind == EVENT_IMPACT), "events {:?}", w.events);
     assert_eq!(w.clamped_nodes, 0, "a node was clamped");
     assert!((0..w.node_count()).all(|i| w.node_flags[i as usize] & NODE_FROZEN == 0), "a node froze");
 }

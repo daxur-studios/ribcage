@@ -140,7 +140,12 @@ use crate::world::{BeamSpec, World};
 /// sees (colliders, contacts, joints, sleep, islands, forces, gravity, ground patch) for a category
 /// mask into a buffer read from `rc_debug_ptr`, in the record layout of [`crate::debug`]. No
 /// command, record or hash changes; every older recording replays unchanged.
-pub const ABI_VERSION: u32 = 39;
+/// 40 adds the game hooks (plan 024, phase 24.1): events 13 impact, 14 splash and 15 contact
+/// ended, with impact and splash tables read from `rc_impact_count`/`rc_impacts_ptr` (64-byte
+/// records) and `rc_splash_count`/`rc_splashes_ptr` (48-byte records, see [`crate::hooks`]),
+/// `rc_event_overflow`, and `rc_set_event_floors` for the speed and impulse floors. Events and
+/// floors are in no hash; no command or record changes. Every older recording replays unchanged.
+pub const ABI_VERSION: u32 = 40;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -386,6 +391,74 @@ pub unsafe extern "C" fn rc_event_count(h: *const Host) -> u32 {
 #[no_mangle]
 pub unsafe extern "C" fn rc_events_ptr(h: *const Host) -> *const Event {
     (*h).world.events.as_ptr()
+}
+
+/// The last step's impact table (ABI 40): `rc_impact_count` records of 64 bytes
+/// ([`crate::hooks::Impact`]: `u32` vessel A, vessel B (`0xFFFFFFFE` the ground), node A, node B,
+/// material, contacts; `f64` impulse N·s, closing speed m/s, then the point's x, y, z). An
+/// [`crate::event::EVENT_IMPACT`] names its row. Valid until the next step.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_impact_count(h: *const Host) -> u32 {
+    (*h).world.hooks.impacts.len() as u32
+}
+
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_impacts_ptr(h: *const Host) -> *const crate::hooks::Impact {
+    (*h).world.hooks.impacts.as_ptr()
+}
+
+/// The last step's splash table (ABI 40): `rc_splash_count` records of 48 bytes
+/// ([`crate::hooks::Splash`]: `u32` vessel, node, nodes, entering; `f64` speed m/s (positive
+/// entering), then the point's x, y, z). An [`crate::event::EVENT_SPLASH`] names its row.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_splash_count(h: *const Host) -> u32 {
+    (*h).world.hooks.splashes.len() as u32
+}
+
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_splashes_ptr(h: *const Host) -> *const crate::hooks::Splash {
+    (*h).world.hooks.splashes.as_ptr()
+}
+
+/// Impacts and splashes the last step dropped past its caps (ABI 40).
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_event_overflow(h: *const Host) -> u32 {
+    (*h).world.hooks.overflow
+}
+
+/// Sets the hooks' floors (ABI 40): the closing speed a contact needs to count toward an impact
+/// (m/s), the summed impulse an impact needs (N·s) and the speed through the water surface a
+/// splash needs (m/s). A negative or non-finite value keeps the current one. Events only: in no
+/// hash and not on a tape, so a replay that wants the same events sets the same floors.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_set_event_floors(h: *mut Host, impact_speed: Real, impact_impulse: Real, splash_speed: Real) {
+    let k = &mut (*h).world.hooks;
+    let ok = |v: Real| v.is_finite() && v >= 0.0;
+    if ok(impact_speed) {
+        k.impact_speed = impact_speed;
+    }
+    if ok(impact_impulse) {
+        k.impact_impulse = impact_impulse;
+    }
+    if ok(splash_speed) {
+        k.splash_speed = splash_speed;
+    }
 }
 
 /// Makes room for `count` command records (see `command::Command`, [`COMMAND_BYTES`] each) and

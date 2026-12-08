@@ -21,7 +21,7 @@ Roadmap milestone 18. Drafted before the milestone started. If milestones 15–1
 ## Phases and acceptance
 
 - [x] **24.0 Event inventory** (weight 10, **Opus**). Done 2026-12-07: [docs/research/event-inventory.md](../research/event-inventory.md); twelve kinds; gaps are impact, splash and contact ended in the core, and place and vessels on every event (derived in TypeScript, 24.2); detail goes in side tables with the 24-byte record unchanged; kinds 13 to 15 fixed here, 16 to 18 reserved for Plans 021 and 022; ABI 40 for 24.1. List every event kind, its fields and when it fires. Name the gaps a game needs. Fix the ABI numbers for the new kinds. *Observable:* the inventory table in a doc under `docs/`; one engineering-record line.
-- [ ] **24.1 Crash and splash events** (weight 20, **Opus**).
+- [x] **24.1 Crash and splash events** (weight 20, **Opus**). Done 2026-12-08, ABI 40: `core/src/hooks.rs`, tests in `core/tests/game_hooks.rs` and `test/game-hooks.test.ts`. Impacts are one row per vessel pair (or vessel and ground) per island per step, not per contact (open question 1); a contact counts when its closing speed at the step start is at least 1 m/s; floors set by `rc_set_event_floors`, in no hash. A drop that the ground stops over two steps gives one impact on each, each equal to its step's momentum change (to rounding). Splashes are per vessel and direction, from each node's wet state.
   - `EVENT_IMPACT`: once per contact pair per step, when the contact impulse passes a stated threshold, carrying impulse, closing speed, point and both sides (node or vessel and ground or material).
   - `EVENT_SPLASH`: a node crossing the water surface at a speed above a stated floor, in or out.
   - `EVENT_CONTACT_ENDED` (kind 15): two vessels stopped touching, from the same `collide.touching` list kind 9 reads (added by 24.0).
@@ -40,7 +40,7 @@ Roadmap milestone 18. Drafted before the milestone started. If milestones 15–1
 
 ## Open questions
 
-1. **Impact events per contact or per vessel pair?** (24.0 found no reason to change the default.) Default: per contact pair, capped, and the TypeScript layer can merge them per vessel.
+1. **Impact events per contact or per vessel pair?** Decided in 24.1: per vessel pair (or vessel and ground) per island per step. A crash touches dozens of contacts at once; one row with the summed impulse, the fastest closing speed, the hardest-hit node on each side and the impulse-weighted place is what a sound or a damage score reads, and it keeps the cap of 256 far from a single crash.
 2. **Sound files.** Default: generated tones in the example, with no assets added. Real sounds are the consuming game's.
 
 ## Rules this plan keeps

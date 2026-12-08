@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 39;
+export const ABI_VERSION = 40;
 
 /** 32-bit floats per debug-view primitive (`RECORD_F32` in core/src/debug.rs): kind, category, a (3), b (3), radius, value, index, sub. */
 export const DEBUG_RECORD_F32 = 12;
@@ -80,6 +80,12 @@ interface Exports {
   rc_pos_ptr(h: number): number;
   rc_event_count(h: number): number;
   rc_events_ptr(h: number): number;
+  rc_impact_count(h: number): number;
+  rc_impacts_ptr(h: number): number;
+  rc_splash_count(h: number): number;
+  rc_splashes_ptr(h: number): number;
+  rc_event_overflow(h: number): number;
+  rc_set_event_floors(h: number, impactSpeed: number, impactImpulse: number, splashSpeed: number): void;
   rc_write_render(h: number, ox: number, oy: number, oz: number): number;
   rc_write_debug(h: number, mask: number, ox: number, oy: number, oz: number): number;
   rc_debug_ptr(h: number): number;
@@ -320,6 +326,62 @@ export const EVENT_JOINT_BROKEN = 10;
 export const EVENT_PARK = 11;
 /** A parked island woke (ABI 37): `index` its lowest movable node, `value` the wake reason. */
 export const EVENT_UNPARK = 12;
+/**
+ * Two craft hit, or a craft hit the ground (ABI 40, plan 024): `index` is the row in this step's
+ * impact table ({@link Core.impacts}), `value` its summed normal impulse in N·s.
+ */
+export const EVENT_IMPACT = 13;
+/**
+ * A vessel's nodes went into or out of the water fast (ABI 40): `index` is the row in this step's
+ * splash table ({@link Core.splashes}), `value` the fastest speed through the surface in m/s,
+ * positive entering, negative leaving.
+ */
+export const EVENT_SPLASH = 14;
+/** Two vessels stopped touching (ABI 40): `index` the lower vessel id, `value` the higher. */
+export const EVENT_CONTACT_ENDED = 15;
+/** `CoreImpact.vesselB` of an impact with the ground (`hooks::GROUND`). */
+export const IMPACT_GROUND = 0xffff_fffe;
+/** `CoreImpact.material` of a craft-against-craft impact (`hooks::NO_MATERIAL`). */
+export const IMPACT_NO_MATERIAL = 0xffff_ffff;
+
+/** One row of the impact table (`hooks::Impact`, 64 bytes). */
+export interface CoreImpact {
+  /** The lower vessel (the only one for the ground). */
+  vesselA: number;
+  /** The higher vessel, or {@link IMPACT_GROUND}. */
+  vesselB: number;
+  /** The node on each side that took the most impulse (`nodeB` is `0xffffffff` for the ground). */
+  nodeA: number;
+  nodeB: number;
+  /** Ground material, or {@link IMPACT_NO_MATERIAL}. */
+  material: number;
+  /** Contacts summed into the row. */
+  contacts: number;
+  /** Summed normal impulse, N·s. */
+  impulse: number;
+  /** Fastest closing speed at the step's start, m/s. */
+  speed: number;
+  /** Impulse-weighted mean place, as the step ended. */
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** One row of the splash table (`hooks::Splash`, 48 bytes). */
+export interface CoreSplash {
+  vessel: number;
+  /** The node that crossed fastest, and how many crossed. */
+  node: number;
+  nodes: number;
+  entering: boolean;
+  /** Fastest speed through the surface relative to the water, m/s: positive entering. */
+  speed: number;
+  /** Mean place of the crossing nodes. */
+  x: number;
+  y: number;
+  z: number;
+}
+
 /** No vessel: a dead node slot, a node added since the last check (`vessel::NO_VESSEL`). */
 export const NO_VESSEL = 0xffff_ffff;
 /** Wake reasons (`sleep::WAKE_*`). */
@@ -407,6 +469,8 @@ export interface SleepView {
 }
 
 const EVENT_BYTES = 24;
+const IMPACT_BYTES = 64;
+const SPLASH_BYTES = 48;
 
 export class Core {
   readonly #x: Exports;
@@ -573,6 +637,66 @@ export class Core {
       });
     }
     return out;
+  }
+
+  /** The last step's impact table (ABI 40); an `EVENT_IMPACT`'s `index` is its row. */
+  impacts(h: HostPtr): CoreImpact[] {
+    const n = this.#x.rc_impact_count(h);
+    const view = new DataView(this.#x.memory.buffer, this.#x.rc_impacts_ptr(h), n * IMPACT_BYTES);
+    const out: CoreImpact[] = [];
+    for (let i = 0; i < n; i++) {
+      const o = i * IMPACT_BYTES;
+      out.push({
+        vesselA: view.getUint32(o, true),
+        vesselB: view.getUint32(o + 4, true),
+        nodeA: view.getUint32(o + 8, true),
+        nodeB: view.getUint32(o + 12, true),
+        material: view.getUint32(o + 16, true),
+        contacts: view.getUint32(o + 20, true),
+        impulse: view.getFloat64(o + 24, true),
+        speed: view.getFloat64(o + 32, true),
+        x: view.getFloat64(o + 40, true),
+        y: view.getFloat64(o + 48, true),
+        z: view.getFloat64(o + 56, true),
+      });
+    }
+    return out;
+  }
+
+  /** The last step's splash table (ABI 40); an `EVENT_SPLASH`'s `index` is its row. */
+  splashes(h: HostPtr): CoreSplash[] {
+    const n = this.#x.rc_splash_count(h);
+    const view = new DataView(this.#x.memory.buffer, this.#x.rc_splashes_ptr(h), n * SPLASH_BYTES);
+    const out: CoreSplash[] = [];
+    for (let i = 0; i < n; i++) {
+      const o = i * SPLASH_BYTES;
+      out.push({
+        vessel: view.getUint32(o, true),
+        node: view.getUint32(o + 4, true),
+        nodes: view.getUint32(o + 8, true),
+        entering: view.getUint32(o + 12, true) !== 0,
+        speed: view.getFloat64(o + 16, true),
+        x: view.getFloat64(o + 24, true),
+        y: view.getFloat64(o + 32, true),
+        z: view.getFloat64(o + 40, true),
+      });
+    }
+    return out;
+  }
+
+  /** Impacts and splashes the last step dropped past the core's caps (256 each). */
+  eventOverflow(h: HostPtr): number {
+    return this.#x.rc_event_overflow(h);
+  }
+
+  /**
+   * Sets the event floors (ABI 40): the closing speed a contact needs to count toward an impact
+   * (m/s, default 1), the summed impulse an impact needs (N·s, default 0) and the speed through
+   * the water a splash needs (m/s, default 1). A negative value keeps the current one. Events only:
+   * in no hash and not recorded, so a replay that wants the same events sets the same floors.
+   */
+  setEventFloors(h: HostPtr, impactSpeed = -1, impactImpulse = -1, splashSpeed = -1): void {
+    this.#x.rc_set_event_floors(h, impactSpeed, impactImpulse, splashSpeed);
   }
 
   /**

@@ -142,6 +142,7 @@ pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
     world.events.append(&mut world.teleport.events);
     world.clamped_nodes = 0;
     world.self_impulse = 0.0;
+    world.hooks.overflow = 0;
     world.aero_mach_clamped = 0;
     world.water_drag_capped = 0;
     let done = world.step_count + 1;
@@ -216,11 +217,16 @@ pub fn finish_step(world: &mut World, begun: Begun, outs: Vec<crate::task::Islan
     // island: copy back, events, contact impulses into the estimate, its stamp requests queued.
     let mut stats = StepStats { craft_pairs, search_nanos, ..StepStats::default() };
     let mut stamps = Vec::new();
+    // Impact rows (plan 024, phase 24.1), per island in island order: closing speeds read before
+    // the copy-back, sums after it. Read off only.
+    let mut impacts = Vec::new();
     for (isl, out) in islands.iter().zip(outs) {
         if !out.solved {
             continue;
         }
+        let closing = crate::hooks::closing_speeds(world, isl);
         copy_back(world, isl);
+        crate::hooks::island_impacts(world, isl, &closing, &mut impacts);
         world.clamped_nodes += out.clamped;
         world.self_impulse = world.self_impulse + out.self_impulse;
         if out.frozen {
@@ -253,6 +259,10 @@ pub fn finish_step(world: &mut World, begun: Begun, outs: Vec<crate::task::Islan
         stats.stamp_requests += out.stamps.len() as u32;
         stamps.extend(out.stamps);
     }
+    // The game hooks' events (plan 024, phase 24.1): impacts, then splashes, capped, after every
+    // island's own events. Nothing in the step reads them.
+    crate::hooks::send_impacts(world, impacts, done);
+    crate::hooks::splash_pass(world, done);
     profile.merge = sw.lap();
     #[cfg(debug_assertions)]
     check_stamps_match_world(world, &islands, &stamps);

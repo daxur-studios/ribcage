@@ -1370,6 +1370,9 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     isl.beam_contact_jn.resize(isl.beam_contact.len(), 0.0);
     isl.wheel_jn.clear();
     isl.wheel_jn.resize(isl.wheel_contact.len(), 0.0);
+    // And each craft contact's (plan 024, phase 24.1), for the impact events.
+    isl.craft_jn.clear();
+    isl.craft_jn.resize(isl.craft_a.len(), 0.0);
     let mut clamped = 0u32;
     let mut self_impulse: Real = 0.0;
     // Joints (phase 5.5): their kernel ends, the angle at the step's start, and each substep's
@@ -1920,6 +1923,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                 if isl.hold {
                     craft_used[c] = fr.length();
                 }
+                isl.craft_jn[c] += (dl_n - rec) / h;
                 if isl.craft_self.get(c).copied().unwrap_or(false) {
                     let jn = (dl_n - rec) / h;
                     self_impulse += if jn < 0.0 { -jn } else { jn };

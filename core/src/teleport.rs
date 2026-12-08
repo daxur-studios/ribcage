@@ -260,6 +260,14 @@ impl World {
         self.collide.pairs = keep;
         // Touching vessel pairs with exactly one side moved are forgotten.
         let mv: Vec<u32> = self.teleport.moved.clone();
+        // Each one forgotten ends its contact (plan 024, phase 24.1), sent with the step's start.
+        let step = self.step_count + 1;
+        for &(a, b) in &self.collide.touching {
+            if mv.contains(&a) != mv.contains(&b) {
+                let e = Event { kind: crate::event::EVENT_CONTACT_ENDED, index: a, step, value: b as Real };
+                self.teleport.events.push(e);
+            }
+        }
         self.collide.touching.retain(|&(a, b)| mv.contains(&a) == mv.contains(&b));
         // Sleep caches, once sized.
         if self.sleep.near.len() == self.pos.len() {

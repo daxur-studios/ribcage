@@ -362,7 +362,7 @@ macro_rules! island_fields {
             joint_angle, joint_torque, joint_peak, joint_moved, joint_broke, wheel_world, wheel_ends,
             wheel_spec, wheel_contact, wheel_normal, wheel_offset, wheel_material, wheel_jn,
             contact_impulse, damp_dv, mean_lambda, craft_a, craft_b,
-            craft_radius, craft_normal, craft_self, craft_mu, craft_recovery, node_piece, body_piece, piece_rate,
+            craft_radius, craft_normal, craft_self, craft_jn, craft_mu, craft_recovery, node_piece, body_piece, piece_rate,
             piece_anchored
         )
     };
@@ -376,7 +376,7 @@ macro_rules! reply_fields {
             pos, vel, rest, beam_flags, last_lambda, contact_jn, beam_contact_jn, body_centre,
             body_rot, body_vel, body_omega, body_pred_centre, body_pred_rot, joint_angle,
             joint_torque, joint_peak, joint_moved, joint_broke, wheel_jn, contact_impulse, damp_dv,
-            mean_lambda
+            mean_lambda, craft_jn
         )
     };
 }
@@ -533,6 +533,7 @@ fn reply_fits(isl: &Island) -> bool {
         && isl.contact_jn.len() == isl.contact_node.len()
         && isl.beam_contact_jn.len() == isl.beam_contact.len()
         && isl.wheel_jn.len() == isl.wheel_contact.len()
+        && isl.craft_jn.len() == isl.craft_a.len()
         && [isl.body_centre.len(), isl.body_rot.len(), isl.body_vel.len(), isl.body_omega.len()]
             .iter()
             .chain(&[isl.body_pred_centre.len(), isl.body_pred_rot.len()])

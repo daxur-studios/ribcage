@@ -44,7 +44,7 @@
 //! wall between features on both sides until beams yield (ER 008 phase 8.7).
 
 use crate::contact::CONTACT_SKIN;
-use crate::event::{Event, EVENT_CONTACT_BEGAN};
+use crate::event::{Event, EVENT_CONTACT_BEGAN, EVENT_CONTACT_ENDED};
 use crate::real::{Real, Vec3};
 use crate::vessel::NO_VESSEL;
 use crate::world::{World, NODE_PINNED};
@@ -1421,6 +1421,12 @@ impl World {
             None => wake,
         };
         self.sleep_wake_crafts(&wake, step);
+        // Pairs that stopped touching (plan 024, phase 24.1), ascending, before the new ones.
+        for &(lo, hi) in &self.collide.touching {
+            if now.binary_search(&(lo, hi)).is_err() {
+                self.events.push(Event { kind: EVENT_CONTACT_ENDED, index: lo, step, value: hi as Real });
+            }
+        }
         for &(lo, hi) in &now {
             if self.collide.touching.binary_search(&(lo, hi)).is_err() {
                 self.events.push(Event { kind: EVENT_CONTACT_BEGAN, index: lo, step, value: hi as Real });

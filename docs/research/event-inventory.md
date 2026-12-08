@@ -34,6 +34,18 @@ Every event is one 24-byte record: `kind: u32`, `index: u32`, `step: u64`, `valu
 
 **Order inside one step:** teleport events queued by a command, then parking and sleep wakes before the solve, then contact-began, then the islands' events (yield, break, freeze, joint broken) in island order, then group breaks, breaches, splits with their segments, then sleeps and parks after the step. The order is fixed by code order and island order, so it is the same on any thread count.
 
+## Added in 24.1 (ABI 40)
+
+| Kind | Name | `index` | `value` | Fires | Raised in |
+| --- | --- | --- | --- | --- | --- |
+| 13 | `EVENT_IMPACT` | row in `Core.impacts` | summed normal impulse, N·s | per step, one row per vessel pair (or vessel and ground) per island, from contacts closing at 1 m/s or more at the step start | after the island merge (`hooks.rs`) |
+| 14 | `EVENT_SPLASH` | row in `Core.splashes` | fastest speed through the surface, m/s, positive entering | per step, one row per vessel and direction, from nodes crossing the water at 1 m/s or more | after the merge (`hooks.rs`) |
+| 15 | `EVENT_CONTACT_ENDED` | lower vessel | higher vessel | two vessels the last search listed are no longer listed | contact search, before the began events (`collide.rs`); also when a teleport forgets a pair |
+
+An impact row holds both vessels (the second is `IMPACT_GROUND` for the ground), the hardest-hit node on each side, the ground material, the contact count, the impulse, the fastest closing speed and the impulse-weighted place. A splash row holds the vessel, the fastest node, the count of nodes, the direction, the speed and the mean place. Each table is capped at 256 rows a step, keeping the largest in row order; `Core.eventOverflow` counts the rest. `Core.setEventFloors` changes the floors; they are in no hash and not recorded.
+
+**Order inside one step now:** as above, with contact-ended just before contact-began, and impacts then splashes right after the islands' own events, before group breaks, breaches and splits. So an impact names the vessels as the step began: a crash that splits a craft reports the old vessel, then the split.
+
 ## What a game needs that is missing
 
 Roadmap milestone 18, check 1 asks for break, split, crash (with impulse), splash, explosion, staging and chute events, each with **step, place, size and vessels**.

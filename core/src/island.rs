@@ -154,6 +154,9 @@ pub struct Island {
     /// Per craft contact, whether both sides are in one vessel (a self pair, plan 016); read off
     /// only, for the self-contact impulse readout.
     pub craft_self: Vec<bool>,
+    /// Per craft contact, its normal impulse over the step, N·s, without the part that only drained
+    /// old overlap (plan 024, phase 24.1; output only, for the impact events). Sized by the solve.
+    pub craft_jn: Vec<Real>,
     /// Friction coefficient and recovery cap (m/s) of every craft contact.
     pub craft_mu: Real,
     pub craft_recovery: Real,
