@@ -684,6 +684,75 @@ export class Core {
     return out;
   }
 
+  // Live views (plan 024, phase 24.2), for `src/events.ts`. Each is a view onto the core's own
+  // buffer in wasm memory, not a copy: valid only until the next call into the core (any fill or
+  // step may overwrite it, and growing memory detaches it). The same view object comes back while
+  // the memory, address and length stay the same, so a steady scene allocates nothing per step.
+
+  /** The last step's event records, 24 bytes each (live view). */
+  eventsView(h: HostPtr): DataView {
+    return this.#bytes(0, this.#x.rc_events_ptr(h), this.#x.rc_event_count(h) * EVENT_BYTES);
+  }
+
+  /** The last step's impact table, 64 bytes a row (live view). */
+  impactsView(h: HostPtr): DataView {
+    return this.#bytes(1, this.#x.rc_impacts_ptr(h), this.#x.rc_impact_count(h) * IMPACT_BYTES);
+  }
+
+  /** The last step's splash table, 48 bytes a row (live view). */
+  splashesView(h: HostPtr): DataView {
+    return this.#bytes(2, this.#x.rc_splashes_ptr(h), this.#x.rc_splash_count(h) * SPLASH_BYTES);
+  }
+
+  /** Node positions, three per node slot (live view). */
+  positionsView(h: HostPtr): Float64Array {
+    const n = this.#x.rc_node_count(h) * 3;
+    const ptr = this.#x.rc_pos_ptr(h);
+    const buf = this.#x.memory.buffer;
+    const v = this.#f64View;
+    if (v !== null && v.buffer === buf && v.byteOffset === ptr && v.length === n) return v;
+    return (this.#f64View = new Float64Array(buf, ptr, n));
+  }
+
+  /** Beam ends, two per beam slot (live view). Fills a buffer: O(beams), may grow memory. */
+  beamEndsView(h: HostPtr): Uint32Array {
+    const ptr = this.#x.rc_write_beams(h);
+    return this.#u32(0, ptr, this.#x.rc_beam_count(h) * 2);
+  }
+
+  /**
+   * Vessel per node slot (live view). Fills a buffer: O(nodes), may grow memory. Shares that buffer
+   * with {@link segmentVesselView}: calling one overwrites what the other returned.
+   */
+  nodeVesselView(h: HostPtr): Uint32Array {
+    const ptr = this.#x.rc_vessel_nodes(h);
+    return this.#u32(1, ptr, this.#x.rc_node_count(h));
+  }
+
+  /** Vessel per segment (live view); shares its buffer with {@link nodeVesselView}. */
+  segmentVesselView(h: HostPtr): Uint32Array {
+    const ptr = this.#x.rc_vessel_segments(h);
+    return this.#u32(2, ptr, this.#x.rc_segment_count(h));
+  }
+
+  #byteViews: (DataView | null)[] = [null, null, null];
+  #u32Views: (Uint32Array | null)[] = [null, null, null];
+  #f64View: Float64Array | null = null;
+
+  #bytes(slot: number, ptr: number, len: number): DataView {
+    const buf = this.#x.memory.buffer;
+    const v = this.#byteViews[slot];
+    if (v !== null && v.buffer === buf && v.byteOffset === ptr && v.byteLength === len) return v;
+    return (this.#byteViews[slot] = new DataView(buf, ptr, len));
+  }
+
+  #u32(slot: number, ptr: number, len: number): Uint32Array {
+    const buf = this.#x.memory.buffer;
+    const v = this.#u32Views[slot];
+    if (v !== null && v.buffer === buf && v.byteOffset === ptr && v.length === len) return v;
+    return (this.#u32Views[slot] = new Uint32Array(buf, ptr, len));
+  }
+
   /** Impacts and splashes the last step dropped past the core's caps (256 each). */
   eventOverflow(h: HostPtr): number {
     return this.#x.rc_event_overflow(h);

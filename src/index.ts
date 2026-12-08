@@ -10,6 +10,7 @@
 export * from './core.ts';
 export * from './commands.ts';
 export * from './world.ts';
+export * from './events.ts';
 export { STEP_SECONDS, GRAVITY } from './design.ts';
 
 // The render origin for a far scene: pass it to `World.snapshot` (Plan 015).
