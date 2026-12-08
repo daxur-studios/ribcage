@@ -1,11 +1,11 @@
 # ribcage roadmap
 
-**Where we are (2026-12-07, Plan 017 phase 17.5).** Overall **58%**, scored by ticked checks only. It rose from 48% on 2026-12-06 when milestone 20, round planets, finished, to 55% when the debug view's core writer passed its first check, and to 58% when milestone 22, the debug view, finished.
+**Where we are (2026-12-08, Plan 017 phase 17.6).** Overall **63%**, scored by ticked checks only. It rose from 48% on 2026-12-06 when milestone 20, round planets, finished, to 55% when the debug view's core writer passed its first check, to 58% when milestone 22, the debug view, finished, and to 63% when milestone 14, landing gear and a full flight, closed on three of four checks (the gear cycle in the circuit is a miss).
 - Works and has been shown: parts and assembly, aerodynamics, ground and water, craft-against-craft collision, the visual layer, mechanisms, scale and teleport, self-collision on the page, round planets with gravity toward the centre (the Tiny planet page), and the debug view (the Debug page).
-- Not yet shown: a plane taking off on its gear, flying and landing; no fuel, staging, explosions, gimbal, RCS, parachutes or game events exist.
-- **Last finished: milestone 22, the debug view** ([Plan 026](docs/plans/026_debug_view.md)): `rc_write_debug` (ABI 39) writes colliders, contacts, joints, sleep, islands, forces, gravity and the ground patch with no hash moved; `createDebugView` draws it in Three.js; the Debug page and a narrated video show it. Before that, milestone 20, round planets ([Plan 020](docs/plans/020_round_planets.md)): a craft resting on a round planet goes to sleep, with the Tiny planet page and a narrated video.
-- **Now: milestone 14, landing gear and a full flight** ([Plan 017](docs/plans/017_gear_and_full_flight.md)), 17.0 (the fin), 17.1 (take-off and climb), 17.2 (a full flight with the gear down, landed and braked to a stop) and 17.3 (a belly landing and a hard landing that snaps a gear leg off) and 17.4 (one hash on 1, 2 and 8 threads natively and in WebAssembly; cost 4.7 to 7.0 ms per step against 2.2, a miss logged) and 17.5 (the Flight scenes on the craft page, each recorded one ending on its hash in a headless browser) are done; next is 17.6, the narrated video and wrap.
-- Next after 14 (reordered 2026-12-07 so a consuming game can build on the library sooner): 18 game hooks, with saving wrecks moved in from 19; 15 fuel and staging; 21 parts from CAD, its contract and custom-part checks (1, 4, 5) first; 19's cost and warp checks (B3, rails); 17 control parts, gimbal, RCS and parachutes first; then 16 explosions, 13 self-collision, the rest of 12, 19 and 21.
+- Not yet shown: a plane folding its gear in a flown circuit and landing clean; no fuel, staging, explosions, gimbal, RCS, parachutes or game events exist.
+- **Last finished: milestone 14, landing gear and a full flight** ([Plan 017](docs/plans/017_gear_and_full_flight.md)), on three of four checks: the gear plane takes off, flies a circuit and lands to a stop, a belly landing and a hard landing that snaps a leg off, one hash everywhere, the Flight scenes on the craft page and a narrated video; the gear cycle in the circuit (G3) is a miss, the recorded flight lands gear down. Before that, milestone 22, the debug view ([Plan 026](docs/plans/026_debug_view.md)).
+- **Now: milestone 18, game hooks** ([Plan 024](docs/plans/024_game_hooks.md)): 24.0 to 24.2 done (event inventory, crash, splash and contact-ended events, the TypeScript event layer).
+- Next (reordered 2026-12-07 so a consuming game can build on the library sooner): 15 fuel and staging; 21 parts from CAD, its contract and custom-part checks (1, 4, 5) first; 19's cost and warp checks (B3, rails); 17 control parts, gimbal, RCS and parachutes first; then 16 explosions, 13 self-collision, the rest of 12, 19 and 21.
 - Rule: every milestone ends in a page scene and a narrated video; passing tests alone never finish one. History: [ER 013 to 017](docs/engineering-records/index.md).
 
 This page is the single answer to "what are we building, and how far along is it?". The design is the [spec](docs/research/node-beam-engine-design-spec.md). The detailed work for the current milestone lives in its plan.
@@ -38,7 +38,7 @@ Each milestone has a weight (its share of the whole) and a short list of checks.
 | 11 | Mechanisms, wheels and legs | 5 | 100% | done |
 | 12 | Scale, far scenes and teleport | 4 | 50% | 2 of 4 checks; budget and drawn error moved to 19 |
 | 13 | Self-collision inside a craft | 3 | 0% | 0 of 3 checks; rest moved to 14, cost and 30 Hz to 19; the wing-root fold is proved here again (moved back from 14 on 2026-12-07) |
-| 14 | Landing gear and a full flight | 8 | 0% | 17.0 done: the fin snap was the plane spawned on its nose (the file's pitch dropped on a move), fixed, L3 passes on both planes; check 1 waits for its page scene and video; 17.1: the retuned gear plane takes off in 254 m of a 400 m runway, folds its gear and climbs to 150 m, recorded; 17.2: a full flight standstill to standstill, gear down, lands at 0.56 m/s and stops 310 m later with nothing broken, recorded; the gear cycle in the circuit is not yet stable, so check 2 stays open; 17.3: a belly landing slides 164 m to a stop unbroken and a 6.2 m/s hard landing snaps the main leg off as its own vessel, both recorded; check 3 waits for its page scenes and video; 17.4: the flight and crash recordings end on one hash on 1, 2 and 8 threads natively and in WebAssembly (the browser half of the last check is met in 17.5), cost 4.7 to 7.0 ms per step, self-collision off; 17.5: the Flight group on the craft page, four recorded scenes end on their hash in a headless browser (so the last check's browser half holds), the video still open for every check |
+| 14 | Landing gear and a full flight | 8 | 75% | 3 of 4 checks; done 2026-12-08 except the gear cycle in the circuit (G3, a miss: the recorded flight lands gear down); fin fixed, take-off, landing to a stop, belly and hard landings, one hash natively, in WebAssembly and in the browser; narrated video kept local; cost 4.7 to 7.0 ms per step, a miss |
 | 15 | Fuel and staging | 7 | 0% | not started |
 | 16 | Explosions | 7 | 0% | not started |
 | 17 | Control parts: gimbal, RCS, parachutes, airbrakes, moving surfaces, grid fins | 6 | 0% | not started |
@@ -48,7 +48,7 @@ Each milestone has a weight (its share of the whole) and a short list of checks.
 | 21 | Parts from CAD | 6 | 0% | [Plan 018](docs/plans/018_part_authoring_and_cad.md) drafted |
 | 22 | Debug view | 4 | 100% | done (3 of 3 checks); 26.1 the core writer (ABI 39), hash unchanged on every mask; 26.2 and 26.3 the Three.js adapter and its cost; 26.4 the Debug page (every category over six scenes, hash equal to Node with all on, B3 browser cost 1.6 ms a frame on the GPU backend) and a narrated video |
 | 23 | Fast tests | 2 | 0% | [Plan 027](docs/plans/027_fast_tests.md) drafted; Rust suite 774 s in release (debug over 55 min), TypeScript 854 s; target 300 s each; can run beside 20 |
-| | **Overall** | **120** | **58%** | (55 + 8 + 4 x 0.5 + 4) / 120 = 57.5, shown as 58 |
+| | **Overall** | **120** | **63%** | (55 + 8 + 4 x 0.5 + 4 + 8 x 0.75) / 120 = 62.5, shown as 63 |
 
 ## Who plans and builds what
 
@@ -214,10 +214,10 @@ The wing-root crash check moved back to milestone 13, check 1, on 2026-12-07; th
 
 Every check below is also seen on the named page, in a headless browser ending on Node's hash, and shown in the milestone's narrated video.
 
-- [ ] The plane stands 10 s on rock with no beam broken: the fin no longer snaps off at about step 280, and Plan 016's L3 passes on both planes. Seen on the craft page, Flight group, "Plane on the runway". Narrated video kept local.
-- [ ] The plane starts at rest on its gear on a runway, takes off, retracts the gear, flies a circuit, deploys it and lands to a stop with nothing broken and the stroke inside its limit. Seen on the craft page, Flight group, "Take-off and landing", with Retract and Deploy buttons and a keyboard. Narrated video kept local.
-- [ ] Gear crash cases: a hard landing snaps a gear leg, and a gear-up landing slides on the belly. Seen on the craft page, Flight group, "Hard landing" and "Belly landing". Narrated video kept local.
-- [ ] Every new scene ends on one hash on 1, 2 and 8 threads and in WebAssembly, and the recorded flight replays on the page from the Recording menu. Narrated video kept local.
+- [x] The plane stands 10 s on rock with no beam broken: the fin no longer snaps off at about step 280, and Plan 016's L3 passes on both planes. Seen on the craft page, Flight group, "Plane on the runway". Narrated video kept local.
+- [ ] The plane starts at rest on its gear on a runway, takes off, retracts the gear, flies a circuit, deploys it and lands to a stop with nothing broken and the stroke inside its limit. Seen on the craft page, Flight group, "Take-off and landing", with Retract and Deploy buttons and a keyboard. Narrated video kept local. **Miss (2026-12-08):** the flight is recorded and lands to a stop, but with the gear down; one bounded attempt at the gear cycle in the circuit failed to land clean (ER 017), so this check stays open.
+- [x] Gear crash cases: a hard landing snaps a gear leg, and a gear-up landing slides on the belly. Seen on the craft page, Flight group, "Hard landing" and "Belly landing". Narrated video kept local.
+- [x] Every new scene ends on one hash on 1, 2 and 8 threads and in WebAssembly, and the recorded flight replays on the page from the Recording menu. Narrated video kept local.
 
 ### 15. Fuel and staging ([Plan 021](docs/plans/021_fuel_and_staging.md))
 
