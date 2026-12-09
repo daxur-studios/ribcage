@@ -1727,8 +1727,14 @@ async function main(): Promise<void> {
 
   stage.resize();
   const buildParam = params.get('build');
-  // Test hook: where a free port's marker is on the page, so a headless browser can click it.
-  (window as unknown as { __ribcage: unknown }).__ribcage = { markerScreenPosition: (name: string) => builder.markerAt(name) };
+  // Test hooks: where a free port's marker is on the page, so a headless browser can click it; and a
+  // step a live run pauses at once more (the address's `stopat`, again), so a demo can run a loaded world to a set step.
+  (window as unknown as { __ribcage: unknown }).__ribcage = {
+    markerScreenPosition: (name: string) => builder.markerAt(name),
+    stopAt: (step: number) => {
+      stopAt = Math.max(0, step | 0);
+    },
+  };
   if (buildParam !== null || sceneAsked === 'assemble') {
     builder.open();
     if (buildParam === 'hopper') void builder.demo();
