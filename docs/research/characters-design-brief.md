@@ -28,7 +28,7 @@ T0 and T1 share the torso and the assist, so a game drives both the same way: a 
 - **In the core, not sent by the host.** A host force does act every substep, but it is worked out once per step from old numbers, so a stiff spring rings; and it wakes parked bodies (`park.rs:20`). In the core it runs in the substep loop like a joint drive, and adds nothing to the hash when no character exists.
 - **Knock-down.** When the assist has been held at its cap for about 0.2 s, or the tilt passes a stated angle, it drops to zero. That covers shoves, crashes and blasts with no separate hit sensor.
 - **Get-up.** The normal cap is by design too weak to lift a body off the floor (about 620 N·m for 70 kg). After a recovery time a scripted ramp raises the hover, then the twist, over about 1 s, with its own higher cap.
-- **Cat.** Four legs stand on their own, so a low twist cap is enough, and the body is kept level with the ground's slope rather than the local up. A mid-air turn to land on its feet is the cat's signature: a declared cheat, the one exception to "only while a foot touches".
+- **Cat.** Four legs stand on their own, so a low twist cap is enough, and the body is kept level with the ground's slope rather than the local up. A mid-air turn to land on its feet is the cat's signature: a declared cheat, the one exception to "only while a foot touches". **The cat always lands on its feet**, dropped or thrown from any height and any way up, as long as it has the fall time to turn.
 
 ## Legs, gait and feet
 
@@ -51,7 +51,7 @@ The consuming game is a space program with humans and humanoid robots. What it w
 - Each joint takes damage from the load it carries and from impacts on its limb, so a long fall onto the feet hurts the legs and a side hit hurts an arm. Events carry the joint, the state and the impact speed.
 - A fall also sends one **hard landing** event with the speed, so the game can stun, knock out or kill without ribcage deciding.
 - The game can set any joint's strength and state itself, through commands that already exist for servo caps, to heal it, make a limb weak or script an injury.
-- **Profiles:** `human` (hurt on, tear off) and `robot` (hurt on, tear on at a high threshold). Thresholds are **[guess]** values, tuned on the page.
+- **Profiles:** `cat` (indestructible: never hurt, never torn), `human` (hurt on, tear off) and `robot` (hurt on, tear on at a high threshold). Thresholds are **[guess]** values, tuned on the page.
 - **A new pin break** is needed for tearing: today a lock that breaks only goes free and the hinge pins stay joined (`joint.rs:44-48`).
 - **Bodies never deform** (`SEG_NEVER_LIVE`, `segment.rs:33`), each piece with at least four points not in one plane. Damage happens at the joints; bones do not bend. This is a rigid shortcut next to the rule that demos are destructible, **accepted by the owner** (2026-12-09): a lattice body would cost about ten times more per character for little gain.
 - **Blasts.** A node's blast share scales with its radius squared (Plan 022), so character points get radii that match the body's real size, checked against a crate of the same mass.
@@ -85,7 +85,13 @@ Fell, stood up, footstep (for sound), joint hurt, limb lost, hard landing, seate
 
 ## How it would be shown
 
-A "Characters" page: a human and a cat walking on flat ground and on the tiny planet, the assist slider, a shove button, a blast beside them, a limb tearing off with breakable on, a character riding a rover and thrown out in a crash, googly eyes. A narrated video, as every milestone.
+A "Characters" page with three characters, each showing one thing, all with googly eyes, the assist slider and a shove button, on flat ground and the tiny planet:
+
+- **Cat:** indestructible, cannot be hurt; thrown, dropped or blasted, it always lands on its feet.
+- **Human:** the injury demo: a fall from too high leaves a leg limp, a side hit dislocates an arm, it gets up and limps on.
+- **Humanoid robot:** the explosion demo: a blast throws it and tears limbs off; it rides a rover and is thrown out in a crash.
+
+A narrated video, as every milestone.
 
 ## Suggested phases (for the plan)
 
@@ -94,9 +100,9 @@ A "Characters" page: a human and a cat walking on flat ground and on the tiny pl
 | C0 Capsule and assist | Stands 10 minutes with flat energy; recovers from a shove under the cap, falls over it; a world with no character hashes as before; one hash on 1, 2, 8 threads and WebAssembly |
 | C1 Fall and get up | Up within 3 s on flat ground and the tiny planet; fell and stood-up events |
 | C2 Human legs, core gait | Walks 20 m within 1 m of its line, turns 90°, climbs a 15° slope |
-| C3 Cat | Trots; dropped upside down from 2 m, lands on its feet |
-| C4 Damage | A fall from a stated height hurts the legs so they go limp, a side hit dislocates an arm, the limb stays on; the robot profile tears a limb off only above its high threshold; events for each |
-| C5 Blast | Thrown by distance as the blast law says; gets up after |
+| C3 Cat | Trots; dropped upside down from 2 m and thrown tumbling from 20 m, lands on its feet every time; never hurt by anything |
+| C4 Damage | Human: a fall from a stated height hurts the legs so they go limp, a side hit dislocates an arm, the limb stays on. Robot: a limb tears off only above its high threshold. Events for each |
+| C5 Blast | Robot thrown by distance as the blast law says and losing limbs near the blast; the cat lands on its feet unhurt |
 | C6 Seat | Rides a rover; a crash throws it out with momentum kept |
 | C7 Crowd and rest | 50 characters under a stated cost per step; idle ones park |
 | C8 Page and video | Googly eyes, slider, the page, a narrated video |
