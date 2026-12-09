@@ -3,7 +3,7 @@ type: Plan
 title: Fuel and staging
 description: Milestone 15 - tanks that drain, engines that burn by a stated flow, mass that falls with no energy gain, a decoupler part and a staging list, and a two-stage rocket that stages in flight, on the craft page with a narrated video.
 timestamp: 2026-12-05T21:00:00.000Z
-status: planned
+status: active
 record: /docs/engineering-records/021_fuel_and_staging.md
 tags: [milestone-15, fuel, staging, decoupler, rockets]
 ---
@@ -36,7 +36,7 @@ Roadmap milestone 15. Weight 7. It comes after milestones 20 and 14. This plan w
 
 ## Phases and acceptance
 
-- [ ] **21.0 Re-read and fix the ABI** (weight 5, **Opus**). Confirm the facts above against the code at the time; name the commands, with ABI numbers after milestone 20's, and the events. *Observable:* one engineering-record line.
+- [x] **21.0 Re-read and fix the ABI** (weight 5, **Opus**). Confirm the facts above against the code at the time; name the commands, with ABI numbers after milestone 20's, and the events. *Observable:* one engineering-record line. *Done 2026-12-09:* the facts hold; `refresh_body` is the in-place update; commands 54 to 56, events 16 and 17, ABI 42 then 43.
 - [ ] **21.1 Tanks, feeds and flow** (weight 20, **Opus**).
   - **Change:**
     - `CMD_ADD_TANK` (nodes with shares, dry mass, fuel mass).
