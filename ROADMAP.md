@@ -48,7 +48,7 @@ Each milestone has a weight (its share of the whole) and a short list of checks.
 | 21 | Parts from CAD | 6 | 0% | [Plan 018](docs/plans/018_part_authoring_and_cad.md) drafted |
 | 22 | Debug view | 4 | 100% | done (3 of 3 checks); 26.1 the core writer (ABI 39), hash unchanged on every mask; 26.2 and 26.3 the Three.js adapter and its cost; 26.4 the Debug page (every category over six scenes, hash equal to Node with all on, B3 browser cost 1.6 ms a frame on the GPU backend) and a narrated video |
 | 23 | Fast tests | 2 | 0% | [Plan 027](docs/plans/027_fast_tests.md) drafted; Rust suite 774 s in release (debug over 55 min), TypeScript 854 s; target 300 s each; can run beside 20 |
-| 24 | Characters: humanoid walkers and cats | 6 | 0% | added 2026-12-09 after explosions; [design brief](docs/research/characters-design-brief.md) drafted, no plan yet |
+| 24 | Characters: humanoid walkers and cats | 6 | 0% | added 2026-12-09 after explosions; [design brief](docs/research/characters-design-brief.md) and [Plan 028](docs/plans/028_characters.md) drafted; 28.9 (blast) waits for Plan 022 22.1 |
 | | **Overall** | **126** | **60%** | (55 + 8 + 4 x 0.5 + 4 + 8 x 0.75) / 126 = 59.5, shown as 60 |
 
 ## Who plans and builds what
@@ -79,7 +79,7 @@ A first guess, corrected as each milestone starts. "Plan" means writing that mil
 | 20 | Round planets | [Brief](docs/research/round-planets-design-brief.md) and [Plan 020](docs/plans/020_round_planets.md) done (Opus) | Opus for the frame, gravity toward a centre, sleep on a sphere and round-ground contact; Sonnet for removing the "down is −y" assumptions, the planet ground generator, round water and air, the Tiny planet page and video; Haiku for re-records, ticks and indexes | Touches the solver, contact, sleep, water and air at once, like milestones 5 and 8; every flat scene must keep its hash |
 | 21 | Parts from CAD | Opus ([Plan 018](docs/plans/018_part_authoring_and_cad.md)) | Sonnet for the part contract, the tower reconciliation and consumer notes; Opus for tyre contact and compliance and the custom part's validator; Sonnet for wheel presets, scenes and video; Haiku for re-records, ticks and indexes | The contract and pages follow known patterns; tyre contact and validating a part given as data are new rules in the core |
 | 22 | Debug view | Opus ([Plan 026](docs/plans/026_debug_view.md)) | Opus for the core writer and record layout; Sonnet for the Three.js adapter, cost, page and video; Haiku for re-records and ticks | The layout is ABI and must stay stable for games; the adapter and page follow known patterns |
-| 24 | Characters | Opus (plan from the [brief](docs/research/characters-design-brief.md)) | Opus for the balance assist, knock-down and get-up and the gait feel; Sonnet for the character generators, eyes, page and video; Haiku for re-records, ticks and indexes | The assist is new numerics in the substep loop that must keep sleep and every hash; the generators reuse joints and capsules |
+| 24 | Characters | Opus ([brief](docs/research/characters-design-brief.md) and [Plan 028](docs/plans/028_characters.md)) | Opus for the balance assist, knock-down and get-up and the gait feel; Sonnet for the character generators, eyes, page and video; Haiku for re-records, ticks and indexes | The assist is new numerics in the substep loop that must keep sleep and every hash; the generators reuse joints and capsules |
 
 Every milestone and every worthwhile slice also gets a demo: see the [demo and media plan](docs/research/demo-and-media-plan.md).
 
@@ -287,7 +287,7 @@ The first requirement of the library: a craft resting on a round planet goes to 
 - [x] A documented Three.js adapter draws it with no allocation per frame, exported from the package; off costs nothing measurable, and every category on adds under 1 ms natively and 2 ms in the browser for B3's 16 craft (median of 5 through the test queue).
 - [x] Seen on its own page, "Debug view", with a checkbox per category over the landing, collision, rover, raft and planet scenes, ending on Node's hash. Narrated video kept local.
 
-### 24. Characters: humanoid walkers and cats ([design brief](docs/research/characters-design-brief.md); plan to be written)
+### 24. Characters: humanoid walkers and cats ([design brief](docs/research/characters-design-brief.md); [Plan 028](docs/plans/028_characters.md))
 
 - [ ] A capped balance assist in the core (upright twist, hip-height hover and a forward push toward the local up, acting only while a foot touches and pushing back on what it stands on) keeps a character standing, shrugs off a push below its cap, falls when held at the cap and gets back up by its get-up ramp, on flat ground and the tiny planet; a world with no character hashes as before. Seen on its own demo page, "Characters", with an assist slider from ragdoll to stiff. Narrated video kept local.
 - [ ] A human, a humanoid robot (both on two hinged legs) and a cat on four walk, turn and stop by a gait in the core given a heading and a speed; idle ones park. Seen on the Characters page. Narrated video kept local.

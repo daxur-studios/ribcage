@@ -26,4 +26,5 @@ description: Append-only decisions, findings, and verification evidence.
 | [Scale, far scenes and teleport](/docs/engineering-records/015_scale_far_scenes_and_teleport.md) | [/docs/plans/015_scale_far_scenes_and_teleport.md] | Measurements and decisions for scaling, far-from-origin floating point, the floating origin and whole-vessel teleport. |
 | [Self-collision inside a craft](/docs/engineering-records/016_self_collision.md) | [/docs/plans/016_self_collision.md] | Findings and decisions for letting damaged parts of one craft collide with the rest of it. |
 | [Landing gear and a full flight](/docs/engineering-records/017_gear_and_full_flight.md) | [/docs/plans/017_gear_and_full_flight.md] | Findings and decisions for the gear flight, and the 2026-12-05 roadmap reset. |
+| [Characters](/docs/engineering-records/028_characters.md) | [/docs/plans/028_characters.md] | Findings and decisions for the balance assist, gait, damage, pin break, seats, crowd and googly eyes. |
 <!-- ae-managed:end -->
