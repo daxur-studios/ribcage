@@ -79,6 +79,11 @@ export class World {
     return this.#core.joints(this.#h);
   }
 
+  /** Each tank's fuel in kg after the last step (plan 021). */
+  tankFuel(): Float64Array {
+    return this.#core.tankFuel(this.#h);
+  }
+
   /** Switches the stress estimate on or off (read-only; changes no hash, not recorded). */
   setEstimate(on: boolean): void {
     this.#core.setEstimate(this.#h, on);

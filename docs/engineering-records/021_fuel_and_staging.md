@@ -31,3 +31,20 @@ Append-only. Newest section last.
   - The craft file has 17 part types at version 2 (`CRAFT_VERSION`).
 - **[finding]** The in-place body update the plan asks for already exists as `refresh_body`. It recomputes mass, centre and inertia from the riders, keeps `ω`, and sets `V' = V + ω × (c' − c)`, so every rider keeps its velocity. That is exactly "mass leaves at the local velocity". It is O(nodes) per body, so it can be called once per changed body per step and does not need `make_rigid`. A drained rider changes only `inv_mass`; its offset is taken again by the refresh.
 - **[decision]** Numbers. Commands: `CMD_ADD_TANK` = 54 and `CMD_ADD_FEED` = 55 in 21.1 (ABI 42, package 0.7.0), then `CMD_FIRE_DECOUPLER` = 56 in 21.3 (ABI 43, package 0.8.0). Events: `EVENT_FLAMEOUT` = 16 and `EVENT_STAGED` = 17, already reserved in `event.rs`. A world with no tank, feed or decoupler hashes as it does today, so no committed recording's hash moves; only their ABI field does, as in 24.1 and 24.7. Fuel and feeds go into the world save (`save.rs` fails to build until they do).
+- **[decision]** 2026-12-09, numbers changed. The characters branch (Plan 028, not yet merged) already took commands 54 to 56, ABI 42 and package 0.7.0. Fuel takes the next free numbers so neither branch has to renumber on merge: `CMD_ADD_TANK` = 57, `CMD_ADD_FEED` = 58 and `CMD_SET_FUEL` = 59 (a valve or refuel, which the sleeping-tank check needs), ABI 43, package 0.8.0. `CMD_FIRE_DECOUPLER` becomes 60 in 21.3, with ABI 44. Events 16 and 17 are unchanged.
+- **[decision]** A tank node's fuel-free mass is taken when it joins: its mass then, minus its share of the fuel held then. The host sets full masses as it already does, and only adds shares. Mass leaves at the node's own velocity. Thrust is already the force that pushes the craft, so a mass drop changes no velocity, and kinetic energy can only fall. The drain runs first in the step, before the sleep and park passes, so the step's thrust acts on the new mass. A feed that cannot get its whole draw burns what is left, and pushes that step at the share it got. Its throttle goes to zero after the thrust, and `EVENT_FLAMEOUT` carries that share as its value.
+- **[result]** Phase 21.1: `core/src/fuel.rs`, the drain in `begin_step`, fuel in the state hash (only once a tank or feed exists) and in the world save. `core/tests/fuel.rs` has 9 tests, 0.01 s:
+  - 75 kg at 7.5 kg/s empties in exactly 600 steps and flames out at step 601 with share 0. The head ends on its 20 kg dry mass.
+  - 100 kg at 10 kg/s flames out at step 600 or 601 with a part share.
+  - Feeds draw their tanks in list order.
+  - A clamped column burning 100 kg in 5 s never rises above the kinetic energy peak of its first second. Its ringing dies away until the flameout at step 300, whose thrust cut is a new load.
+  - A body with two burning tanks is refreshed once a step, not once per tank, and keeps its slot.
+  - A valve dumping 6 kg from an asleep body keeps the slot, wakes nothing, and refreshes once. Its new momentum equals the new masses times the old point velocities to 1e-12, and its spin is unchanged.
+  - Bad records are refused and leave the hash unchanged. A saved and loaded fuelled world runs on to the same hashes and events. A world without fuel is untouched.
+- **[result]** On the TypeScript side: `addTank`, `addTankNodes`, `addFeed` and `setFuel` on the command batch, `EVENT_FLAMEOUT`, and `World.tankFuel`. `test/fuel.test.ts` runs the rocket through WebAssembly. The version-table row is 0.8.0 / 43. The 43 committed recordings had their ABI field moved from 41 to 43; their hashes are unchanged.
+- **[result]** 21.1 gate, 2026-12-09:
+  - Passed: wasm build, `test/fuel.test.ts`, the package and version tests, typecheck, and the whole release Rust suite.
+  - TypeScript suite: 871 of 883 pass.
+    - `recording.test.ts` still named ABI 41 as the newest; now fixed, so 43 is the newest and 44 the refused one.
+    - The debug-view budget and the estimate cost missed under load. Run alone they pass.
+    - The site check on `collision-browser.test.ts` fails because of an earlier edit (Plan 027, 23.5), not this phase.

@@ -276,6 +276,9 @@ pub struct World {
     /// The game hooks (plan 024, phase 24.1): impact and splash tables, their settings and each
     /// node's wet state. In no hash and read by nothing in the step.
     pub hooks: crate::hooks::Hooks,
+    /// Tanks and feeds (plan 021, phase 21.1; see [`crate::fuel`]). In the step and the state
+    /// hash once a tank or feed exists.
+    pub fuel: crate::fuel::Fuel,
     /// The debug view asked for forces (plan 026, see [`crate::debug`]): each step copies every
     /// node's force and environment force here just before clearing them. In no hash and read by
     /// nothing in the step.
@@ -405,6 +408,7 @@ impl Default for World {
             collide: crate::collide::Collide::default(),
             teleport: crate::teleport::Teleport::default(),
             hooks: crate::hooks::Hooks::default(),
+            fuel: crate::fuel::Fuel::default(),
             aero_force: Vec::new(),
             aero_flow: Vec::new(),
             water_wet: Vec::new(),

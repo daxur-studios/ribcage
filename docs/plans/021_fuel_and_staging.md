@@ -37,7 +37,7 @@ Roadmap milestone 15. Weight 7. It comes after milestones 20 and 14. This plan w
 ## Phases and acceptance
 
 - [x] **21.0 Re-read and fix the ABI** (weight 5, **Opus**). Confirm the facts above against the code at the time; name the commands, with ABI numbers after milestone 20's, and the events. *Observable:* one engineering-record line. *Done 2026-12-09:* the facts hold; `refresh_body` is the in-place update; commands 54 to 56, events 16 and 17, ABI 42 then 43.
-- [ ] **21.1 Tanks, feeds and flow** (weight 20, **Opus**).
+- [x] **21.1 Tanks, feeds and flow** (weight 20, **Opus**).
   - **Change:**
     - `CMD_ADD_TANK` (nodes with shares, dry mass, fuel mass).
     - `CMD_ADD_FEED` (thruster, tanks in draw order, flow at full throttle).
@@ -50,6 +50,7 @@ Roadmap milestone 15. Weight 7. It comes after milestones 20 and 14. This plan w
     - Burn to empty: the tank reaches its dry mass within 0.1% and the engine stops at the stated step.
     - No energy gain on a burning, clamped rocket.
     - A sleeping tank drained by a valve-like command keeps momentum to 1e-12 and does not rebuild its group (counted).
+  - *Done 2026-12-09:* `core/tests/fuel.rs` (9 tests) and `test/fuel.test.ts`. Commands 57 to 59 and ABI 43, because characters holds 54 to 56 and ABI 42 on its branch (see the record).
 - [ ] **21.2 Rising acceleration** (weight 10, **Opus**). *Observable:* the tall rocket burning on the pad and then free: acceleration matches thrust over current mass minus gravity within 0.5% at five times during the burn.
 - [ ] **21.3 Decoupler part and staging** (weight 20, **Sonnet** for the part generator, **Opus** for the fire command and the separation push).
   - **Change:**

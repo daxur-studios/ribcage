@@ -15,6 +15,7 @@ pub mod debug;
 pub mod estimate;
 pub mod event;
 pub mod failure;
+pub mod fuel;
 pub mod hooks;
 pub mod hull;
 pub mod ffi;
