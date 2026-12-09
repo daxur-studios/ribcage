@@ -107,6 +107,8 @@ export const CMD_ADD_TANK = 57;
 export const CMD_ADD_FEED = 58;
 /** Sets a tank's fuel at once (plan 021, phase 21.1). See `CommandBatch.setFuel`. */
 export const CMD_SET_FUEL = 59;
+/** Fires a decoupler (plan 021, phase 21.3). See `CommandBatch.fireDecoupler`. */
+export const CMD_FIRE_DECOUPLER = 60;
 /** Adds a character on a rigid body (plan 028, phase 28.0). See `CommandBatch.addCharacter`. */
 export const CMD_ADD_CHARACTER = 54;
 /** Sets a character's heading and speed. See `CommandBatch.setCharacterMove`. */
@@ -326,6 +328,17 @@ export class CommandBatch {
   /** Sets a tank's fuel at once, 0 to capacity: a valve, a dump or a refuel. */
   setFuel(tank: number, fuel: number): number {
     return this.#push(CMD_SET_FUEL, tank, 0, [fuel]);
+  }
+
+  /**
+   * Fires a decoupler (plan 021, phase 21.3): breaks every live beam of break group `group`, then
+   * pushes the two sides apart with `impulse` newton-seconds each, along `(dx, dy, dz)` (any length
+   * above zero) from the side pushed back to the side pushed ahead, as forces over the coming step.
+   * The pair adds no momentum. The core sends `EVENT_STAGED` at the start of that step. Rejected
+   * for an unknown group, one already fired, a negative impulse or a zero direction.
+   */
+  fireDecoupler(group: number, impulse: number, dx: number, dy: number, dz: number): number {
+    return this.#push(CMD_FIRE_DECOUPLER, group, 0, [impulse, dx, dy, dz]);
   }
 
   /**

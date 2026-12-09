@@ -356,6 +356,13 @@ pub const CMD_ADD_FEED: u32 = 58;
 /// keep their velocities; a body they ride is refreshed in place and an asleep one stays asleep.
 /// Rejected, and nothing changed, for an unknown tank or a level outside 0 to capacity. Result: 1.
 pub const CMD_SET_FUEL: u32 = 59;
+/// Fires a decoupler (ABI 45, plan 021, phase 21.3; see [`crate::stage`]): `a` = its break group,
+/// `f[0]` = the push impulse in newton-seconds (zero or more), `f[1..4]` = the push direction (any
+/// length above zero), from the side pushed back to the side pushed ahead. Breaks every live
+/// member of the group, then adds an equal and opposite pair of forces for the coming step whose
+/// impulses are `±J` along the direction, shared evenly over the ends behind and ahead; sends
+/// `EVENT_STAGED`. Rejected, and nothing changed, as `World::fire_decoupler` says. Result: 1.
+pub const CMD_FIRE_DECOUPLER: u32 = 60;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -519,6 +526,16 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 list[k] = (x as u32, c.f[2 * k + 1]);
             }
             if w.add_tank_nodes(c.a, &list[..n]) {
+                1
+            } else {
+                REJECTED
+            }
+        }
+        CMD_FIRE_DECOUPLER => {
+            if !finite(&c.f[0..4]) {
+                return REJECTED;
+            }
+            if w.fire_decoupler(c.a, c.f[0], Vec3::new(c.f[1], c.f[2], c.f[3])) {
                 1
             } else {
                 REJECTED

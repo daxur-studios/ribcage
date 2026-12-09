@@ -268,6 +268,21 @@ export interface Craft extends Part {
   joints: CraftJoint[];
   /** The named actions, as given (14.0). */
   actions: CraftAction[];
+  /** The decouplers, in part order (21.3); none when absent. */
+  decouplers?: CraftDecoupler[];
+}
+
+/**
+ * A decoupler in a craft (plan 021, phase 21.3): the part, the index in `Craft.breakGroups` of its
+ * cut (`decouplerGroup` gives the core's number), its push in newton-seconds, and the craft nodes of
+ * its bottom and top rings. It pushes from the bottom ring's centre towards the top ring's.
+ */
+export interface CraftDecoupler {
+  part: string;
+  group: number;
+  impulse: number;
+  bottom: number[];
+  top: number[];
 }
 
 type Mat = readonly [V3, V3, V3];
@@ -434,6 +449,7 @@ export function assemble(assembly: Assembly): Craft {
   const quads: SurfaceQuad[] = [];
   const tree: TreeEntry[] = [];
   const breakGroups: BreakGroup[] = [];
+  const decouplers: CraftDecoupler[] = [];
   const joints: CraftJoint[] = [];
   const placedBy = new Map<string, Placed>();
   const used = new Map<string, Set<string>>();
@@ -520,11 +536,22 @@ export function assemble(assembly: Assembly): Craft {
 
     // Break groups (13.5b): the join's seam beams let go together once half of them have broken, and
     // the part's own groups follow. A beam is in one group at most; the seam's group takes it first.
+    // A decoupler's cut (21.3) is a group of its own, taken out of the seam's (welded on by its
+    // bottom ring, the cut is the whole seam); the rest of the seam, if any, stays the seam's group.
+    const cut = part.decoupler === undefined ? [] : part.decoupler.beams.map((k) => beamOf[k] ?? -1).filter((k) => k >= 0);
+    const inCut = new Set(cut);
+    const seamGroup = seamBeams.filter((k) => !inCut.has(k));
     const inSeam = new Set(seamBeams);
-    if (parent !== null && seamBeams.length > 0) breakGroups.push({ beams: [...seamBeams], share: SEAM_RELEASE_SHARE });
+    if (parent !== null && seamGroup.length > 0) breakGroups.push({ beams: seamGroup, share: SEAM_RELEASE_SHARE });
+    if (part.decoupler !== undefined && cut.length > 0) {
+      const ring = (rid: string): number[] => (part.rings.find((r) => r.id === rid)?.nodes ?? []).map((i) => nodeOf[i]!);
+      decouplers.push({ part: id, group: breakGroups.length, impulse: part.decoupler.impulse, bottom: ring('bottom'), top: ring('top') });
+      breakGroups.push({ beams: cut, share: SEAM_RELEASE_SHARE });
+    }
     for (const g of part.breakGroups ?? []) {
       const members = g.beams.map((k) => beamOf[k] ?? -1).filter((k) => k >= 0 && !inSeam.has(k));
-      if (members.length > 0) breakGroups.push({ beams: members, share: g.share });
+      const free = members.filter((k) => !inCut.has(k));
+      if (free.length > 0) breakGroups.push({ beams: free, share: g.share });
     }
 
     let seam: number | null = null;
@@ -839,7 +866,7 @@ export function assemble(assembly: Assembly): Craft {
     }
   }
 
-  const craft = { type: 'craft', nodes, beams, panels, rings, patches, seams, segments, capsule: null, thrusters, aero, hull, compartments, quads, tree, breakGroups, joints, actions } as Craft;
+  const craft = { type: 'craft', nodes, beams, panels, rings, patches, seams, segments, capsule: null, thrusters, aero, hull, compartments, quads, tree, breakGroups, decouplers, joints, actions } as Craft;
   if (axles.length > 0) craft.axles = axles;
   if (wheels.length > 0) craft.wheels = wheels;
   // A beam along a face of another part (a cap fan edge on a truss rib) is skin once the parts are welded.
@@ -1068,6 +1095,16 @@ export function compilePartTags(batch: CommandBatch, craft: Craft): void {
 function compileSelf(batch: CommandBatch, craft: Craft, options: CompileCraftOptions): void {
   if (options.partTags ?? options.collide === true) compilePartTags(batch, craft);
   if (options.selfCollide ?? options.collide === true) batch.setSelfCollide(SELF_ON);
+}
+
+/**
+ * The core's number for craft break group `group`, with `first` groups already in the world before
+ * this craft's (`compileBreakGroups` skips empty groups, so they take no number).
+ */
+export function decouplerGroup(craft: Craft, group: number, first = 0): number {
+  let id = first;
+  for (let k = 0; k < group; k++) if ((craft.breakGroups ?? [])[k]!.beams.length > 0) id++;
+  return id;
 }
 
 /** The craft's break groups as commands; the core numbers them from 0 in this order (13.5b). */

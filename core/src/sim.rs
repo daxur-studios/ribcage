@@ -140,6 +140,8 @@ pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
     world.events.clear();
     // Events a teleport's forced vessel check raised at command time (phase 15.7).
     world.events.append(&mut world.teleport.events);
+    // Decouplers fired by command since the last step (phase 21.3).
+    world.events.append(&mut world.fuel.staged);
     world.clamped_nodes = 0;
     world.self_impulse = 0.0;
     world.hooks.overflow = 0;

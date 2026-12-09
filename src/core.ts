@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 44;
+export const ABI_VERSION = 45;
 
 /** 32-bit floats per debug-view primitive (`RECORD_F32` in core/src/debug.rs): kind, category, a (3), b (3), radius, value, index, sub. */
 export const DEBUG_RECORD_F32 = 12;
@@ -350,8 +350,13 @@ export const EVENT_CONTACT_ENDED = 15;
  */
 export const EVENT_FLAMEOUT = 16;
 /**
+ * A decoupler fired (ABI 45, plan 021, phase 21.3): `index` its break group, `value` the push
+ * impulse in newton-seconds. First among the events of the step after the fire command.
+ */
+export const EVENT_STAGED = 17;
+/**
  * A character fell (ABI 42, plan 028): `index` the character, `value` its tilt in radians when the
- * assist gave up. Kinds 17 and 18 are reserved for Plan 022.
+ * assist gave up. Kind 18 is reserved for Plan 022.
  */
 export const EVENT_CHARACTER_FELL = 19;
 /** `CoreImpact.vesselB` of an impact with the ground (`hooks::GROUND`). */

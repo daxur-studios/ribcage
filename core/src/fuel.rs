@@ -53,6 +53,10 @@ pub struct Fuel {
     /// Bodies refreshed in place because a rider's fuel changed, since the world was made. A count
     /// for tests (no group is rebuilt); not hashed.
     pub body_refreshes: u64,
+    /// Staged events of decouplers fired since the last step (phase 21.3, [`crate::stage`]),
+    /// handed to the coming step, which clears the event list first. Not hashed: the fire's breaks
+    /// and push are.
+    pub staged: Vec<Event>,
 }
 
 impl Fuel {

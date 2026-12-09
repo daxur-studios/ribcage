@@ -53,7 +53,7 @@ Roadmap milestone 15. Weight 7. It comes after milestones 20 and 14. This plan w
   - *Done 2026-12-09:* `core/tests/fuel.rs` (9 tests) and `test/fuel.test.ts`. Commands 57 to 59 and ABI 43, because characters holds 54 to 56 and ABI 42 on its branch (see the record).
 - [x] **21.2 Rising acceleration** (weight 10, **Opus**). *Observable:* the tall rocket burning on the pad and then free: acceleration matches thrust over current mass minus gravity within 0.5% at five times during the burn.
   - *Done 2026-12-09:* `test/rising-acceleration.test.ts` with `fuelTallRocket` and `runRocketBurn` in `src/tall-rocket.ts`. Off by at most 0.001% at t+1, 3, 5, 7 and 9 s after release, air off. Decoupler numbers move to ABI 45 and package 0.10.0, since characters took 44 and 0.9.0.
-- [ ] **21.3 Decoupler part and staging** (weight 20, **Sonnet** for the part generator, **Opus** for the fire command and the separation push).
+- [x] **21.3 Decoupler part and staging** (weight 20, **Sonnet** for the part generator, **Opus** for the fire command and the separation push).
   - **Change:**
     - A decoupler part: two rings and a seam of beams in one break group.
     - `CMD_FIRE_DECOUPLER`: break the group, then apply the push.

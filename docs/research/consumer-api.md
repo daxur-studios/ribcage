@@ -151,6 +151,7 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 | 0.7.0 | 42 | Characters: `CMD_ADD_CHARACTER`, `CMD_SET_CHARACTER_MOVE`, `CMD_SET_CHARACTER_ASSIST`, the balance assist and event 19, a character fell (Plan 028). Hashed only once a character exists, so older recordings replay unchanged. |
 | 0.8.0 | 43 | Fuel `addTank`, `addTankNodes`, `addFeed` and `setFuel` on the command batch; a fed thruster burns its tanks in order, its tank nodes get lighter, and it flames out (event 16, `EVENT_FLAMEOUT`) when they run dry; `Core.tankFuel` reads the levels (Plan 021). Worlds without tanks hash as before; recordings only had their ABI field moved. |
 | 0.9.0 | 44 | Characters and fuel together: ABI 42 (characters) and 43 (fuel) merged; no command, record or hash changes of their own. Recordings only had their ABI field moved. |
+| 0.10.0 | 45 | Decouplers: `fireDecoupler` on the command batch breaks a break group and pushes its two sides apart by a stated impulse, with no momentum added; event 17, `EVENT_STAGED` (Plan 021). Worlds that never fire hash as before; recordings only had their ABI field moved. |
 
 ## Hosting the workers and the wasm
 

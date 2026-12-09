@@ -172,6 +172,8 @@ export interface Part {
   quads: SurfaceQuad[];
   /** Beams that fail together (plan 013, phase 13.5b): sent as core break groups. None when absent. */
   breakGroups?: BreakGroup[];
+  /** The cut of a decoupler part (plan 021, phase 21.3): its members and push. None when absent. */
+  decoupler?: PartDecoupler;
   /** Hinge ports (plan 014, phase 14.0): where another part may be hinged on, not welded. None when absent. */
   axles?: AxlePort[];
   /** Wheels (plan 014, phase 14.3): a hub node pair and a rolling radius; the core makes each meet the ground as a true circle. None when absent. */
@@ -207,6 +209,15 @@ export interface AxlePort {
 export interface BreakGroup {
   beams: number[];
   share: number;
+}
+
+/**
+ * A decoupler's cut (plan 021, phase 21.3): part beam indices that the assembler makes one break
+ * group of, and the push in newton-seconds each side gets when it fires.
+ */
+export interface PartDecoupler {
+  beams: number[];
+  impulse: number;
 }
 
 /**

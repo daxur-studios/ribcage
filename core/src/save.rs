@@ -279,7 +279,7 @@ codec!(Terrain {
     nx, nz, x0, z0, cell, friction, heights, cell_material, surf_stiffness, surf_damping,
     surf_friction, surf_bearing, surf_max_depth, surface_ever, grid,
 });
-codec!(Fuel { capacity, fuel, nodes, node_gen, share, base, feed_thruster, feed_flow, feed_tanks, body_refreshes });
+codec!(Fuel { capacity, fuel, nodes, node_gen, share, base, feed_thruster, feed_flow, feed_tanks, body_refreshes, staged });
 codec!(World {
     pos, vel, inv_mass, radius, force, env_force, node_flags, node_gen,
     beam_a, beam_b, rest, rest0, compliance, damping, yield_strain, break_strain, beam_flags,

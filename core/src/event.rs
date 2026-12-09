@@ -74,9 +74,11 @@ pub const EVENT_SPLASH: u32 = 14;
 /// events; a teleport's come at the step's start with its other events.
 pub const EVENT_CONTACT_ENDED: u32 = 15;
 
-/// Reserved (plan 021): an engine ran out of fuel.
+/// An engine ran out of fuel (ABI 43, plan 021, phase 21.1; see [`crate::fuel::drain`]).
 pub const EVENT_FLAMEOUT: u32 = 16;
-/// Reserved (plan 021): a stage was released.
+/// A decoupler fired (ABI 45, plan 021, phase 21.3; see [`crate::stage`]): `index` is its break
+/// group, `value` the push impulse in newton-seconds. At the start of the step after the command,
+/// before that step's other events.
 pub const EVENT_STAGED: u32 = 17;
 /// Reserved (plan 022): an explosion.
 pub const EVENT_EXPLOSION: u32 = 18;

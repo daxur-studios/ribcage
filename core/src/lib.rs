@@ -33,6 +33,7 @@ pub mod segment;
 pub mod sim;
 pub mod sleep;
 pub mod solver;
+pub mod stage;
 pub mod task;
 pub mod teleport;
 pub mod terrain;
