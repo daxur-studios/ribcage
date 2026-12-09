@@ -14,6 +14,7 @@ pub struct Walker {
     pub feet: Vec<u32>,
     pub hips: [u32; 2],
     pub knees: [u32; 2],
+    pub ankles: [u32; 2],
     pub ch: u32,
     pub all: Vec<u32>,
 }
@@ -67,6 +68,7 @@ const TOE_UP: Real = 0.02;
 /// The hover height as a share of the straight-leg reach: a little over it, so the swinging leg has room.
 const HOVER_SHARE: Real = 1.03;
 const KNEE_Y: Real = 0.49;
+const ANKLE_Y: Real = 0.1;
 const HIP_Y: Real = 0.94;
 const TOP_Y: Real = 1.54;
 
@@ -80,6 +82,7 @@ fn node(w: &mut World, p: Vec3, kg: Real, r: Real, seg: u32) -> u32 {
 pub fn walker(w: &mut World, at: Vec3, s: Style) -> Walker {
     let seg = |w: &mut World| w.add_segment(u32::MAX, 0, 0.01, 1e-5).expect("segment");
     let (st, sth, ssh) = (seg(w), [seg(w), seg(w)], [seg(w), seg(w)]);
+    let sf = [seg(w), seg(w)];
     let mut all = Vec::new();
     // Torso: eight corners.
     let mut torso = Vec::new();
@@ -97,11 +100,12 @@ pub fn walker(w: &mut World, at: Vec3, s: Style) -> Walker {
             let x = lx[leg] + if k & 1 != 0 { 0.05 } else { -0.05 };
             let z = if k & 2 != 0 { TOE_Z } else { -0.07 };
             let y = FOOT_R + if k & 2 != 0 { TOE_UP } else { 0.0 };
-            feet.push(node(w, at + Vec3::new(x, y, z), s.shin_kg / 8.0, FOOT_R, ssh[leg]));
+            feet.push(node(w, at + Vec3::new(x, y, z), s.shin_kg / 16.0, FOOT_R, sf[leg]));
         }
     }
     let mut hips = [0u32; 2];
     let mut knees = [0u32; 2];
+    let mut ankles = [0u32; 2];
     let triple = |w: &mut World, x: Real, y: Real, flip: bool, seg: u32, kg: Real| -> [u32; 3] {
         let (a, b) = if flip { (x + 0.06, x - 0.06) } else { (x - 0.06, x + 0.06) };
         [
@@ -116,25 +120,31 @@ pub fn walker(w: &mut World, at: Vec3, s: Style) -> Walker {
         let ta = triple(w, x, HIP_Y, true, st, 0.1);
         let hb = triple(w, x, HIP_Y, true, sth[leg], s.thigh_kg / 6.0);
         let ka = triple(w, x, KNEE_Y, false, sth[leg], s.thigh_kg / 6.0);
-        let kb = triple(w, x, KNEE_Y, false, ssh[leg], s.shin_kg / 4.0);
-        joints.push((ta, hb, ka, kb));
-        for n in ta.iter().chain(&hb).chain(&ka).chain(&kb) {
+        let kb = triple(w, x, KNEE_Y, false, ssh[leg], s.shin_kg / 6.0);
+        let aa = triple(w, x, ANKLE_Y, false, ssh[leg], s.shin_kg / 12.0);
+        let ab = triple(w, x, ANKLE_Y, false, sf[leg], s.shin_kg / 12.0);
+        joints.push((ta, hb, ka, kb, aa, ab));
+        for n in ta.iter().chain(&hb).chain(&ka).chain(&kb).chain(&aa).chain(&ab) {
             all.push(*n);
         }
     }
     let mut segs = vec![st];
     segs.extend(sth);
     segs.extend(ssh);
+    segs.extend(sf);
     for s in segs {
         w.make_rigid(&[s]).expect("a walker part is not degenerate");
     }
-    for (leg, (ta, hb, ka, kb)) in joints.iter().enumerate() {
+    for (leg, (ta, hb, ka, kb, aa, ab)) in joints.iter().enumerate() {
         hips[leg] = w
             .add_joint([ta[0], ta[1], ta[2], hb[0], hb[1], hb[2]], -1.0, 1.0)
             .expect("hip");
         knees[leg] = w
             .add_joint([ka[0], ka[1], ka[2], kb[0], kb[1], kb[2]], -0.05, 2.2)
             .expect("knee");
+        ankles[leg] = w
+            .add_joint([aa[0], aa[1], aa[2], ab[0], ab[1], ab[2]], -1.2, 1.2)
+            .expect("ankle");
     }
     all.extend(&torso);
     all.extend(&feet);
@@ -150,9 +160,9 @@ pub fn walker(w: &mut World, at: Vec3, s: Style) -> Walker {
         .expect("character");
     assert!(w.set_character_gait(ch, s.hip_amp, s.knee_amp, s.stride, s.cap, s.rate));
     for leg in 0..2 {
-        assert!(w.add_character_leg(ch, hips[leg], knees[leg], 0.5 * leg as Real));
+        assert!(w.add_character_leg(ch, hips[leg], knees[leg], Some(ankles[leg]), 0.5 * leg as Real));
     }
-    Walker { torso, feet, hips, knees, ch, all }
+    Walker { torso, feet, hips, knees, ankles, ch, all }
 }
 
 pub fn centre(w: &World, k: &Walker) -> Vec3 {

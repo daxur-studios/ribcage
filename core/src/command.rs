@@ -1103,7 +1103,12 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 Some(s) => s.leg_count,
                 None => return REJECTED,
             };
-            if c.b != have + 1 || !whole(c.f[0]) || !whole(c.f[1]) || !w.add_character_leg(c.a, c.f[0] as u32, c.f[1] as u32, c.f[2]) {
+            // f[3] is the ankle joint plus one, 0 for none.
+            if c.b != have + 1 || !whole(c.f[0]) || !whole(c.f[1]) || !whole(c.f[3]) {
+                return REJECTED;
+            }
+            let ankle = (c.f[3] as u32).checked_sub(1);
+            if !w.add_character_leg(c.a, c.f[0] as u32, c.f[1] as u32, ankle, c.f[2]) {
                 return REJECTED;
             }
             1

@@ -143,6 +143,8 @@ pub struct CharSpec {
     pub leg_count: u32,
     pub leg_hip: [u32; MAX_LEGS],
     pub leg_knee: [u32; MAX_LEGS],
+    /// The ankle hinge of each leg, [`NO_LEG`] for a leg whose foot is fixed to the shin.
+    pub leg_ankle: [u32; MAX_LEGS],
     pub leg_offset: [Real; MAX_LEGS],
     /// Hip and knee swing in radians, the distance one whole cycle carries the body in metres
     /// (zero: no gait), the hip and knee servo cap in N·m and the servo rate in rad/s.
@@ -264,6 +266,7 @@ impl World {
             leg_count: 0,
             leg_hip: [NO_LEG; MAX_LEGS],
             leg_knee: [NO_LEG; MAX_LEGS],
+            leg_ankle: [NO_LEG; MAX_LEGS],
             leg_offset: [0.0; MAX_LEGS],
             gait_hip: 0.0,
             gait_knee: 0.0,
@@ -298,11 +301,11 @@ impl World {
         true
     }
 
-    /// Adds a leg to a character's gait: its hip and knee hinges and its offset in the cycle
+    /// Adds a leg to a character's gait: its hip and knee hinges, an ankle hinge or none, and its offset in the cycle
     /// (`[0, 1)`; the other leg of a pair is at 0.5). `false` and nothing changed for an unknown
     /// character or joint, a joint that is not a hinge, the same joint twice, a bad offset, or a
     /// fifth leg.
-    pub fn add_character_leg(&mut self, c: u32, hip: u32, knee: u32, offset: Real) -> bool {
+    pub fn add_character_leg(&mut self, c: u32, hip: u32, knee: u32, ankle: Option<u32>, offset: Real) -> bool {
         if c as usize >= self.chars.len() || hip == knee || hip >= self.joint_count() || knee >= self.joint_count() {
             return false;
         }
@@ -312,6 +315,11 @@ impl World {
         if !(offset >= 0.0 && offset < 1.0) {
             return false;
         }
+        if let Some(a) = ankle {
+            if a == hip || a == knee || a >= self.joint_count() || self.joint_kind[a as usize] != crate::joint::JOINT_HINGE {
+                return false;
+            }
+        }
         let s = &mut self.chars[c as usize];
         let k = s.leg_count as usize;
         if k >= MAX_LEGS {
@@ -319,6 +327,7 @@ impl World {
         }
         s.leg_hip[k] = hip;
         s.leg_knee[k] = knee;
+        s.leg_ankle[k] = ankle.unwrap_or(NO_LEG);
         s.leg_offset[k] = offset;
         s.leg_count += 1;
         true
@@ -480,13 +489,28 @@ pub fn assist_substep(
             // The lowest foot: the one on the ground, not a swinging one (phase 28.2).
             // A character with no legs (the capsule) keeps its nearest foot, as before.
             let walker = ch.leg_count > 0;
+            // Walking, only the legs in stance count, when the feet are an equal run per leg in
+            // leg order: uphill the trailing foot is lower, and standing at its height would
+            // leave the leading leg too long to plant.
+            let per = if walker && ch.speed > GAIT_MIN_SPEED && ch.state == CHAR_STANDING && ch.foot_count % ch.leg_count == 0 {
+                ch.foot_count / ch.leg_count
+            } else {
+                0
+            };
             let mut low = if walker { Real::NEG_INFINITY } else { Real::INFINITY };
+            let mut stance = Real::NEG_INFINITY;
             for i in ch.foot_first..ch.foot_first + ch.foot_count {
                 let p = m.end(i).place(m, s.pos, s.centre, s.rot);
                 let d = (centre - p).dot(up);
                 if (walker && d > low) || (!walker && d < low) {
                     low = d;
                 }
+                if per > 0 && leg_phase(ch.phase, ch.leg_offset[((i - ch.foot_first) / per) as usize]) < 0.5 && d > stance {
+                    stance = d;
+                }
+            }
+            if stance > Real::NEG_INFINITY {
+                low = stance;
             }
             let err = ch.hip - low;
             if err > HOVER_DEAD && hover_k > 0.0 {
@@ -635,6 +659,26 @@ pub fn leg_phase(phase: Real, offset: Real) -> Real {
     }
 }
 
+/// An ankle's servo cap as a share of the hip and knee cap. Small, so the ground turns a standing
+/// foot to lie flat on it **[guess]**.
+pub const ANKLE_SHARE: Real = 0.05;
+/// How far an ankle lifts the toe while its leg swings, radians **[guess]**.
+pub const TOE_LIFT: Real = 0.3;
+/// The most an ankle aims at, radians.
+pub const ANKLE_MAX: Real = 1.2;
+
+/// Where an ankle aims: the foot level in the world (the thigh holds `hip`, the shin is `knee`
+/// behind it), the toe lifted through the swing. Positive points the toe down.
+pub fn ankle_angle(hip: Real, knee: Real, p: Real) -> Real {
+    let lift = if p < 0.5 {
+        0.0
+    } else {
+        let s = (p - 0.5) * 2.0;
+        TOE_LIFT * 4.0 * s * (1.0 - s)
+    };
+    (hip - knee - lift).clamp(-ANKLE_MAX, ANKLE_MAX)
+}
+
 /// Sets the servo of every leg joint of a standing or rising character, once per step, in the
 /// island's joint specs (the world's own settings are untouched). A character that is down or at
 /// dial zero leaves its leg joints as the world has them (free, unless the game drives them).
@@ -648,15 +692,18 @@ pub fn drive_legs(chars: &[CharSpec], specs: &mut [crate::joint::JointSpec], lea
         }
         let walking = ch.state == CHAR_STANDING && ch.speed > GAIT_MIN_SPEED;
         for k in 0..ch.leg_count as usize {
-            let (hip, knee) = if walking {
-                leg_angles(ch.gait_hip, ch.gait_knee, leg_phase(ch.phase, ch.leg_offset[k]))
+            let (hip, knee, ankle) = if walking {
+                let p = leg_phase(ch.phase, ch.leg_offset[k]);
+                let (hip, knee) = leg_angles(ch.gait_hip, ch.gait_knee, p);
+                (hip, knee, ankle_angle(hip, knee, p))
             } else {
-                (0.0, 0.0)
+                (0.0, 0.0, 0.0)
             };
             // The hip aims in the world, not in the torso: a leaning torso swings the thigh back
             // by as much, so the legs stay under the body instead of leaning with it.
             let hip = (hip + lean[c][k]).clamp(-LEAN_MAX, LEAN_MAX);
-            for (j, target) in [(ch.leg_hip[k], hip), (ch.leg_knee[k], knee)] {
+            let cap = ch.gait_cap * ch.dial;
+            for (j, target, cap) in [(ch.leg_hip[k], hip, cap), (ch.leg_knee[k], knee, cap), (ch.leg_ankle[k], ankle, cap * ANKLE_SHARE)] {
                 if j == NO_LEG {
                     continue;
                 }
@@ -664,7 +711,7 @@ pub fn drive_legs(chars: &[CharSpec], specs: &mut [crate::joint::JointSpec], lea
                 sp.mode = crate::joint::JOINT_SERVO;
                 sp.target = target;
                 sp.rate = ch.gait_rate;
-                sp.cap = ch.gait_cap * ch.dial;
+                sp.cap = cap;
             }
         }
     }

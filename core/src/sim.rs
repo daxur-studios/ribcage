@@ -739,6 +739,10 @@ fn physics_hash_state(world: &World) -> u64 {
             for k in 0..s.leg_count as usize {
                 mix(&mut h, s.leg_hip[k] as u64);
                 mix(&mut h, s.leg_knee[k] as u64);
+                // Only a leg with an ankle adds to the hash.
+                if s.leg_ankle[k] != crate::character::NO_LEG {
+                    mix(&mut h, s.leg_ankle[k] as u64);
+                }
                 mix_real(&mut h, s.leg_offset[k]);
             }
             for v in [s.gait_hip, s.gait_knee, s.gait_stride, s.gait_cap, s.gait_rate, s.phase] {

@@ -287,6 +287,7 @@ impl Wire for crate::character::CharSpec {
         for k in 0..crate::character::MAX_LEGS {
             self.leg_hip[k].put(o);
             self.leg_knee[k].put(o);
+            self.leg_ankle[k].put(o);
             self.leg_offset[k].put(o);
         }
         for v in [self.gait_hip, self.gait_knee, self.gait_stride, self.gait_cap, self.gait_rate, self.phase] {
@@ -321,6 +322,7 @@ impl Wire for crate::character::CharSpec {
         for k in 0..crate::character::MAX_LEGS {
             c.leg_hip[k] = u32::get(i)?;
             c.leg_knee[k] = u32::get(i)?;
+            c.leg_ankle[k] = u32::get(i)?;
             c.leg_offset[k] = Real::get(i)?;
         }
         c.gait_hip = Real::get(i)?;

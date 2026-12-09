@@ -794,11 +794,11 @@ export class CommandBatch {
   }
 
   /**
-   * Adds the next leg (`index` 1, 2, ... in order) to a character: its hip and knee joints and its
-   * phase offset in cycles (0.5 for the second leg of a biped).
+   * Adds the next leg (`index` 1, 2, ... in order) to a character: its hip and knee joints, its
+   * phase offset in cycles (0.5 for the second leg of a biped) and, if it has one, its ankle joint.
    */
-  addCharacterLeg(character: number, index: number, hipJoint: number, kneeJoint: number, offset: number): number {
-    return this.#push(CMD_SET_CHARACTER_GAIT, character, index, [hipJoint, kneeJoint, offset]);
+  addCharacterLeg(character: number, index: number, hipJoint: number, kneeJoint: number, offset: number, ankleJoint = -1): number {
+    return this.#push(CMD_SET_CHARACTER_GAIT, character, index, [hipJoint, kneeJoint, offset, ankleJoint + 1]);
   }
 
   /**

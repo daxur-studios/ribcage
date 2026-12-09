@@ -717,7 +717,7 @@ fn pack_chars(world: &World, island: &mut Island, chars: &[u32], nodes: &[u32]) 
         s.foot_first = local(nodes, s.foot_first);
         // The legs' joints, as packed numbers (a leg whose joint is not in this island sits out).
         for k in 0..s.leg_count as usize {
-            for j in [&mut s.leg_hip[k], &mut s.leg_knee[k]] {
+            for j in [&mut s.leg_hip[k], &mut s.leg_knee[k], &mut s.leg_ankle[k]] {
                 *j = match island.joint_world.binary_search(j) {
                     Ok(p) => p as u32,
                     Err(_) => crate::character::NO_LEG,

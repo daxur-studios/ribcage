@@ -204,15 +204,16 @@ function draw(f: Figure, p: Float64Array): void {
   parts.torso.geometry.computeVertexNormals();
   const thick = f.weight > 1 ? 0.075 : 0.06;
   for (let leg = 0; leg < 2; leg++) {
-    // The builder's order: torso 8, feet 4 + 4, then per leg four hinge triples.
-    const hinge = first + 16 + 12 * leg;
+    // The builder's order: torso 8, feet 4 + 4, then per leg six hinge triples.
+    const hinge = first + 16 + 18 * leg;
     const hip = mean(p, [hinge + 3, hinge + 4], A.clone());
     const knee = mean(p, [hinge + 6, hinge + 7], B.clone());
+    const ankle = mean(p, [hinge + 15, hinge + 16], new Vector3());
     const foot = walker.feet.slice(4 * leg, 4 * leg + 4);
     const sole = mean(p, foot, new Vector3());
     limb(parts.limbs[2 * leg]!, hip, knee, thick);
-    limb(parts.limbs[2 * leg + 1]!, knee, sole, thick * 0.8);
-    for (const [k, at] of [hip, knee, sole].entries()) {
+    limb(parts.limbs[2 * leg + 1]!, knee, ankle, thick * 0.8);
+    for (const [k, at] of [hip, knee, ankle].entries()) {
       const j = parts.joints[3 * leg + k]!;
       j.position.copy(at);
       j.scale.setScalar(thick * 0.9);

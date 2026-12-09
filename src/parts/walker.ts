@@ -1,6 +1,6 @@
 // Plan 028, phase 28.2: a two-legged walker, tier T1. A torso (eight nodes, one rigid body), two
-// thighs and two shins (each its own rigid body) on hinges, a foot of four nodes on each shin, and
-// a character whose gait swings the hip and knee servos from its heading and speed. The human and
+// thighs, two shins and two feet of four nodes (each its own rigid body) on hip, knee and ankle
+// hinges, and a character whose gait swings those servos from its heading and speed. The human and
 // the robot (`human.ts`, `robot.ts`) are two sets of numbers for this one builder.
 //
 // The numbers were found by walking the Rust scene in core/tests/character_gait.rs; keep them in
@@ -10,7 +10,7 @@ import { CommandBatch, NO_SEGMENT } from '../commands.ts';
 
 /** The numbers that make one walker different from another. */
 export interface WalkerStyle {
-  /** Masses in kilograms: torso, one thigh, one shin (with its foot). */
+  /** Masses in kilograms: torso, one thigh, one shin (with its foot: 1.25 times `shinKg` in all). */
   torsoKg: number;
   thighKg: number;
   shinKg: number;
@@ -27,11 +27,12 @@ export interface WalkerStyle {
 }
 
 export interface Walker {
-  /** Torso nodes (eight corners), foot nodes (four per foot, left first), and every node in the build order. */
+  /** Torso nodes (eight corners), foot nodes (four per foot, left first) and each leg's joints. */
   torso: number[];
   feet: number[];
   hips: number[];
   knees: number[];
+  ankles: number[];
   character: number;
   /** Nodes, segments, joints and characters this walker used, to keep counting. */
   nodeCount: number;
@@ -51,6 +52,7 @@ const FOOT_R = 0.04;
 const TOE_Z = 0.14;
 const TOE_UP = 0.02;
 const KNEE_Y = 0.49;
+const ANKLE_Y = 0.1;
 const HIP_Y = 0.94;
 const TOP_Y = 1.54;
 /** The hover height as a share of the straight-leg reach: a little over it, so the swinging leg has room. */
@@ -60,6 +62,7 @@ const TILT_LIMIT = Math.PI / 3;
 const HIP_LIMIT = 1.0;
 const KNEE_MIN = -0.05;
 const KNEE_MAX = 2.2;
+const ANKLE_LIMIT = 1.2;
 
 /**
  * Appends a walker's commands to `batch`. The batch's next new node, segment, joint and character
@@ -81,6 +84,7 @@ export function addWalker(
   const torsoSeg = seg();
   const thighSeg = [seg(), seg()];
   const shinSeg = [seg(), seg()];
+  const footSeg = [seg(), seg()];
   const add = (x: number, y: number, z: number, kg: number, r: number, segment: number): number => {
     batch.addNode(at.x + x, at.y + y, at.z + z, 1 / kg, r);
     batch.setNodeSegment(node, segment);
@@ -101,7 +105,7 @@ export function addWalker(
       const x = lx[leg]! + (k & 1 ? 0.05 : -0.05);
       const z = k & 2 ? TOE_Z : -0.07;
       const y = FOOT_R + (k & 2 ? TOE_UP : 0);
-      feet.push(add(x, y, z, s.shinKg / 8, FOOT_R, shinSeg[leg]!));
+      feet.push(add(x, y, z, s.shinKg / 16, FOOT_R, footSeg[leg]!));
     }
   }
   // A hinge's three nodes on one body: two on the axis (along x), one reference off it.
@@ -109,38 +113,44 @@ export function addWalker(
     const [a, b] = flip ? [x + 0.06, x - 0.06] : [x - 0.06, x + 0.06];
     return [add(a, y, 0, kg, 0.02, segment), add(b, y, 0, kg, 0.02, segment), add(x, y, 0.1, kg, 0.02, segment)];
   };
-  const hinges: [number[], number[], number[], number[]][] = [];
+  const hinges: [number[], number[], number[], number[], number[], number[]][] = [];
   for (let leg = 0; leg < 2; leg++) {
     const x = lx[leg]!;
     const ta = triple(x, HIP_Y, true, torsoSeg, 0.1);
     const hb = triple(x, HIP_Y, true, thighSeg[leg]!, s.thighKg / 6);
     const ka = triple(x, KNEE_Y, false, thighSeg[leg]!, s.thighKg / 6);
-    const kb = triple(x, KNEE_Y, false, shinSeg[leg]!, s.shinKg / 4);
-    hinges.push([ta, hb, ka, kb]);
+    const kb = triple(x, KNEE_Y, false, shinSeg[leg]!, s.shinKg / 6);
+    const aa = triple(x, ANKLE_Y, false, shinSeg[leg]!, s.shinKg / 12);
+    const ab = triple(x, ANKLE_Y, false, footSeg[leg]!, s.shinKg / 12);
+    hinges.push([ta, hb, ka, kb, aa, ab]);
   }
-  for (const seg of [torsoSeg, ...thighSeg, ...shinSeg]) batch.makeRigid(seg);
+  for (const seg of [torsoSeg, ...thighSeg, ...shinSeg, ...footSeg]) batch.makeRigid(seg);
 
   const hips: number[] = [];
   const knees: number[] = [];
+  const ankles: number[] = [];
   let joint = first.joint;
-  for (const [ta, hb, ka, kb] of hinges) {
+  for (const [ta, hb, ka, kb, aa, ab] of hinges) {
     batch.addJoint(ta[0]!, ta[1]!, ta[2]!, hb[0]!, hb[1]!, hb[2]!, -HIP_LIMIT, HIP_LIMIT);
     hips.push(joint++);
     batch.addJoint(ka[0]!, ka[1]!, ka[2]!, kb[0]!, kb[1]!, kb[2]!, KNEE_MIN, KNEE_MAX);
     knees.push(joint++);
+    batch.addJoint(aa[0]!, aa[1]!, aa[2]!, ab[0]!, ab[1]!, ab[2]!, -ANKLE_LIMIT, ANKLE_LIMIT);
+    ankles.push(joint++);
   }
 
   const k = s.torsoKg / 46;
   const hip = (TOP_Y + HIP_Y) / 2 - FOOT_R;
   batch.addCharacter(torso[0]!, feet[0]!, 8, hip * HOVER_SHARE, 3000 * k, 1400 * k, 1400 * k, TILT_LIMIT);
   batch.setCharacterGait(first.character, s.hipAmp, s.kneeAmp, s.stride, s.cap, s.rate);
-  for (let leg = 0; leg < 2; leg++) batch.addCharacterLeg(first.character, leg + 1, hips[leg]!, knees[leg]!, 0.5 * leg);
+  for (let leg = 0; leg < 2; leg++) batch.addCharacterLeg(first.character, leg + 1, hips[leg]!, knees[leg]!, 0.5 * leg, ankles[leg]!);
 
   return {
     torso,
     feet,
     hips,
     knees,
+    ankles,
     character: first.character,
     nodeCount: node - first.node,
     segmentCount: segments,
