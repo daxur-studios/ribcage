@@ -1,11 +1,11 @@
 # ribcage roadmap
 
-**Where we are (2026-12-08, Plan 017 phase 17.6).** Overall **63%**, scored by ticked checks only. It rose from 48% on 2026-12-06 when milestone 20, round planets, finished, to 55% when the debug view's core writer passed its first check, to 58% when milestone 22, the debug view, finished, and to 63% when milestone 14, landing gear and a full flight, closed on three of four checks (the gear cycle in the circuit is a miss).
+**Where we are (2026-12-09, Plan 017 phase 17.6).** Overall **60%**, scored by ticked checks only. It rose from 48% on 2026-12-06 when milestone 20, round planets, finished, to 55% when the debug view's core writer passed its first check, to 58% when milestone 22, the debug view, finished, to 63% when milestone 14, landing gear and a full flight, closed on three of four checks (the gear cycle in the circuit is a miss), and back to 60% on 2026-12-09 when milestone 24, characters, was added (total weight 120 to 126).
 - Works and has been shown: parts and assembly, aerodynamics, ground and water, craft-against-craft collision, the visual layer, mechanisms, scale and teleport, self-collision on the page, round planets with gravity toward the centre (the Tiny planet page), and the debug view (the Debug page).
 - Not yet shown: a plane folding its gear in a flown circuit and landing clean; no fuel, staging, explosions, gimbal, RCS, parachutes or game events exist.
 - **Last finished: milestone 14, landing gear and a full flight** ([Plan 017](docs/plans/017_gear_and_full_flight.md)), on three of four checks: the gear plane takes off, flies a circuit and lands to a stop, a belly landing and a hard landing that snaps a leg off, one hash everywhere, the Flight scenes on the craft page and a narrated video; the gear cycle in the circuit (G3) is a miss, the recorded flight lands gear down. Before that, milestone 22, the debug view ([Plan 026](docs/plans/026_debug_view.md)).
 - **Now: milestone 18, game hooks** ([Plan 024](docs/plans/024_game_hooks.md)): 24.0 to 24.2 done (event inventory, crash, splash and contact-ended events, the TypeScript event layer).
-- Next (reordered 2026-12-07 so a consuming game can build on the library sooner): 15 fuel and staging; 21 parts from CAD, its contract and custom-part checks (1, 4, 5) first; 19's cost and warp checks (B3, rails); 17 control parts, gimbal, RCS and parachutes first; then 16 explosions, 13 self-collision, the rest of 12, 19 and 21.
+- Next (reordered 2026-12-07 so a consuming game can build on the library sooner): 15 fuel and staging; 21 parts from CAD, its contract and custom-part checks (1, 4, 5) first; 19's cost and warp checks (B3, rails); 17 control parts, gimbal, RCS and parachutes first; then 16 explosions, 24 characters (added 2026-12-09), 13 self-collision, the rest of 12, 19 and 21.
 - Rule: every milestone ends in a page scene and a narrated video; passing tests alone never finish one. History: [ER 013 to 017](docs/engineering-records/index.md).
 
 This page is the single answer to "what are we building, and how far along is it?". The design is the [spec](docs/research/node-beam-engine-design-spec.md). The detailed work for the current milestone lives in its plan.
@@ -14,13 +14,13 @@ This page is the single answer to "what are we building, and how far along is it
 
 A real-time node-beam physics engine for a KSP-like building game. Rockets, planes, rovers, buildings and bridges are built from parts, and they flex, bend and break under load. Rust core compiled to WebAssembly, drawn by Three.js in the browser.
 
-**Version 1 is done when** a player can assemble a craft from parts, including moving ones (hinges, rotors, deployable legs and gear, wheels with suspension) and control ones (gimballed engines, RCS, parachutes, decouplers), fuel it, stage it, fly or drive it over ground and water, on flat ground or a round planet with gravity toward its centre, rest there asleep, take off and land on its gear, crash it into terrain or another craft, and watch it bend, tear apart along its seams or blow up. The same inputs always give the same result, at a steady frame rate. A consuming game can hear about every break, crash, splash, explosion and staging through events. **Each milestone ends in something you can see in ribcage itself, on the craft page or its own demo page, plus a narrated video (local Kokoro voice, kept local).** Passing tests alone never finishes a milestone, and nothing needs a consuming game to be seen.
+**Version 1 is done when** a player can assemble a craft from parts, including moving ones (hinges, rotors, deployable legs and gear, wheels with suspension) and control ones (gimballed engines, RCS, parachutes, decouplers), fuel it, stage it, fly or drive it over ground and water, on flat ground or a round planet with gravity toward its centre, rest there asleep, take off and land on its gear, crash it into terrain or another craft, and watch it bend, tear apart along its seams or blow up. Humanoid and cat characters walk on their legs, kept upright by a capped balance assist, and get knocked down, thrown and torn apart by hits and blasts like everything else. The same inputs always give the same result, at a steady frame rate. A consuming game can hear about every break, crash, splash, explosion and staging through events. **Each milestone ends in something you can see in ribcage itself, on the craft page or its own demo page, plus a narrated video (local Kokoro voice, kept local).** Passing tests alone never finishes a milestone, and nothing needs a consuming game to be seen.
 
 **Not in version 1:** multiplayer, heat damage, gameplay-driving ball fluids, the game around the engine (career, missions, UI beyond a test bed).
 
 ## Progress
 
-Each milestone has a weight (its share of the whole) and a short list of checks. A check is something that can be seen or tested, never "code written". Milestone progress is ticked checks divided by total checks, never phase counts. Overall progress is the weighted sum divided by the total weight (120 since Plan 019 added milestones 20 and 21, Plan 026 milestone 22 and Plan 027 milestone 23). A milestone's last check is always "seen on its page, with a narrated video kept local".
+Each milestone has a weight (its share of the whole) and a short list of checks. A check is something that can be seen or tested, never "code written". Milestone progress is ticked checks divided by total checks, never phase counts. Overall progress is the weighted sum divided by the total weight (126 since Plan 019 added milestones 20 and 21, Plan 026 milestone 22, Plan 027 milestone 23 and the characters brief milestone 24). A milestone's last check is always "seen on its page, with a narrated video kept local".
 
 | # | Milestone | Weight | Done | Status |
 | --- | --- | --- | --- | --- |
@@ -48,7 +48,8 @@ Each milestone has a weight (its share of the whole) and a short list of checks.
 | 21 | Parts from CAD | 6 | 0% | [Plan 018](docs/plans/018_part_authoring_and_cad.md) drafted |
 | 22 | Debug view | 4 | 100% | done (3 of 3 checks); 26.1 the core writer (ABI 39), hash unchanged on every mask; 26.2 and 26.3 the Three.js adapter and its cost; 26.4 the Debug page (every category over six scenes, hash equal to Node with all on, B3 browser cost 1.6 ms a frame on the GPU backend) and a narrated video |
 | 23 | Fast tests | 2 | 0% | [Plan 027](docs/plans/027_fast_tests.md) drafted; Rust suite 774 s in release (debug over 55 min), TypeScript 854 s; target 300 s each; can run beside 20 |
-| | **Overall** | **120** | **63%** | (55 + 8 + 4 x 0.5 + 4 + 8 x 0.75) / 120 = 62.5, shown as 63 |
+| 24 | Characters: humanoid walkers and cats | 6 | 0% | added 2026-12-09 after explosions; [design brief](docs/research/characters-design-brief.md) drafted, no plan yet |
+| | **Overall** | **126** | **60%** | (55 + 8 + 4 x 0.5 + 4 + 8 x 0.75) / 126 = 59.5, shown as 60 |
 
 ## Who plans and builds what
 
@@ -78,6 +79,7 @@ A first guess, corrected as each milestone starts. "Plan" means writing that mil
 | 20 | Round planets | [Brief](docs/research/round-planets-design-brief.md) and [Plan 020](docs/plans/020_round_planets.md) done (Opus) | Opus for the frame, gravity toward a centre, sleep on a sphere and round-ground contact; Sonnet for removing the "down is −y" assumptions, the planet ground generator, round water and air, the Tiny planet page and video; Haiku for re-records, ticks and indexes | Touches the solver, contact, sleep, water and air at once, like milestones 5 and 8; every flat scene must keep its hash |
 | 21 | Parts from CAD | Opus ([Plan 018](docs/plans/018_part_authoring_and_cad.md)) | Sonnet for the part contract, the tower reconciliation and consumer notes; Opus for tyre contact and compliance and the custom part's validator; Sonnet for wheel presets, scenes and video; Haiku for re-records, ticks and indexes | The contract and pages follow known patterns; tyre contact and validating a part given as data are new rules in the core |
 | 22 | Debug view | Opus ([Plan 026](docs/plans/026_debug_view.md)) | Opus for the core writer and record layout; Sonnet for the Three.js adapter, cost, page and video; Haiku for re-records and ticks | The layout is ABI and must stay stable for games; the adapter and page follow known patterns |
+| 24 | Characters | Opus (plan from the [brief](docs/research/characters-design-brief.md)) | Opus for the balance assist, knock-down and get-up and the gait feel; Sonnet for the character generators, eyes, page and video; Haiku for re-records, ticks and indexes | The assist is new numerics in the substep loop that must keep sleep and every hash; the generators reuse joints and capsules |
 
 Every milestone and every worthwhile slice also gets a demo: see the [demo and media plan](docs/research/demo-and-media-plan.md).
 
@@ -285,6 +287,13 @@ The first requirement of the library: a craft resting on a round planet goes to 
 - [x] A documented Three.js adapter draws it with no allocation per frame, exported from the package; off costs nothing measurable, and every category on adds under 1 ms natively and 2 ms in the browser for B3's 16 craft (median of 5 through the test queue).
 - [x] Seen on its own page, "Debug view", with a checkbox per category over the landing, collision, rover, raft and planet scenes, ending on Node's hash. Narrated video kept local.
 
+### 24. Characters: humanoid walkers and cats ([design brief](docs/research/characters-design-brief.md); plan to be written)
+
+- [ ] A capped balance assist in the core (upright twist, hip-height hover and a forward push toward the local up, acting only while a foot touches and pushing back on what it stands on) keeps a character standing, shrugs off a push below its cap, falls when held at the cap and gets back up by its get-up ramp, on flat ground and the tiny planet; a world with no character hashes as before. Seen on its own demo page, "Characters", with an assist slider from ragdoll to stiff. Narrated video kept local.
+- [ ] A humanoid on two hinged legs and a cat on four walk, turn and stop by a gait in the core given a heading and a speed; idle ones park. Seen on the Characters page. Narrated video kept local.
+- [ ] A shove, a crash and a blast knock characters over and throw them; a pin past its break force tears a limb off with an event, and an infinite break force keeps a character whole; a seated character is thrown out of a crashing rover with its momentum. One hash on 1, 2 and 8 threads and in WebAssembly. Seen on the Characters page. Narrated video kept local.
+- [ ] Googly eyes roll and spin with the head's movement, drawn only and stepped at 60 Hz, the hash unchanged with them on and off. Seen on the Characters page. Narrated video kept local.
+
 ## Known flaky or failing tests
 
 Listed so a red run is not a surprise. None is a new regression.
@@ -306,7 +315,7 @@ Listed so a red run is not a surprise. None is a new regression.
 - Heat: strength falls with temperature, for re-entry and engine fires.
 - Ball fluids that drive gameplay in small contained places.
 - Detail levels for distant craft (the sleeping fleet already costs little, measured in 15.12).
-- Sequencer and walker-brain controller parts.
+- A sequencer controller part, and a walker that balances with no assist at all (tier T2 of the [characters brief](docs/research/characters-design-brief.md)); the assisted walker brain moved into milestone 24. A ball joint (cone and twist limits) for character hips and shoulders.
 - Planet rotation in the local frame (version 1 has round planets that do not spin; a consuming game handles orbits on rails).
 - Orbits about more than one body, and patched conics (version 1 propagates a packed craft about one planet in the core, Plan 025).
 - Collision inside one part (a tank crumpling into itself) and always-on self-collision.
