@@ -9,7 +9,8 @@
 //!
 //! A thruster whose tail or head has been deleted (even if the slot was reused since: the node
 //! generation is kept) gives nothing, and so does one whose two nodes are on top of each other.
-//! There is no gimbal and no fuel flow; the mass stays what it is.
+//! There is no gimbal. Fuel flow (plan 021) is `crate::fuel`: it drains tanks and scales the throttle
+//! before this runs, so a fed thruster's throttle here is already the share its feed got.
 
 use crate::real::Real;
 use crate::world::World;
