@@ -101,6 +101,12 @@ export const CMD_SET_PLANET = 51;
 export const CMD_SET_PLANET_GROUND = 52;
 /** Writes up to six radial heights of the planet ground (plan 020, phase 20.4). See `CommandBatch.planetHeights`. */
 export const CMD_PLANET_HEIGHTS = 53;
+/** Makes a tank, or adds nodes to one (plan 021, phase 21.1). See `CommandBatch.addTank` and `addTankNodes`. */
+export const CMD_ADD_TANK = 57;
+/** Feeds a thruster from tanks (plan 021, phase 21.1). See `CommandBatch.addFeed`. */
+export const CMD_ADD_FEED = 58;
+/** Sets a tank's fuel at once (plan 021, phase 21.1). See `CommandBatch.setFuel`. */
+export const CMD_SET_FUEL = 59;
 /** Adds a character on a rigid body (plan 028, phase 28.0). See `CommandBatch.addCharacter`. */
 export const CMD_ADD_CHARACTER = 54;
 /** Sets a character's heading and speed. See `CommandBatch.setCharacterMove`. */
@@ -281,6 +287,45 @@ export class CommandBatch {
   /** Sets a thruster's throttle, 0 to 1. It pushes every step from now until it is set again. */
   setThrottle(thruster: number, throttle: number): number {
     return this.#push(CMD_SET_THROTTLE, thruster, 0, [throttle]);
+  }
+
+  /**
+   * Makes a tank holding `fuel` of at most `capacity` kg (plan 021, ABI 43). Result: the tank's
+   * index. Its nodes are added with {@link addTankNodes}.
+   */
+  addTank(capacity: number, fuel: number): number {
+    return this.#push(CMD_ADD_TANK, 0, 0, [capacity, fuel]);
+  }
+
+  /**
+   * Adds nodes to a tank, each with its share of the fuel (shares meant to sum to 1 over the
+   * tank). Send it after the nodes' masses are set: a node's mass as it joins is its fuel-free
+   * mass plus its share of the fuel held then. Longer lists are split into records of three.
+   * Returns the index of the last record.
+   */
+  addTankNodes(tank: number, nodes: readonly (readonly [node: number, share: number])[]): number {
+    if (nodes.length === 0) throw new Error('a tank record needs at least one node');
+    let last = -1;
+    for (let i = 0; i < nodes.length; i += 3) {
+      const part = nodes.slice(i, i + 3);
+      last = this.#push(CMD_ADD_TANK, tank, part.length, part.flat());
+    }
+    return last;
+  }
+
+  /**
+   * Feeds `thruster` from up to five tanks, drawn in the order given, at `flow` kg/s at full
+   * throttle. When the tanks run dry the thruster flames out (event 16) and its throttle goes to
+   * zero. Result: the feed's index.
+   */
+  addFeed(thruster: number, flow: number, tanks: readonly number[]): number {
+    if (tanks.length < 1 || tanks.length > 5) throw new Error(`a feed draws from 1 to 5 tanks, not ${tanks.length}`);
+    return this.#push(CMD_ADD_FEED, thruster, tanks.length, [flow, ...tanks]);
+  }
+
+  /** Sets a tank's fuel at once, 0 to capacity: a valve, a dump or a refuel. */
+  setFuel(tank: number, fuel: number): number {
+    return this.#push(CMD_SET_FUEL, tank, 0, [fuel]);
   }
 
   /**

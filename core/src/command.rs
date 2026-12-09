@@ -334,6 +334,28 @@ pub const CMD_SET_CHARACTER_MOVE: u32 = 55;
 /// Zero: no assist, the character falls like a plain body. Rejected for an unknown character or
 /// a bad number. Result: 1.
 pub const CMD_SET_CHARACTER_ASSIST: u32 = 56;
+/// Makes a tank or fills it with nodes (ABI 43, plan 021, phase 21.1; see [`crate::fuel`]).
+/// With `b` = 0 it makes a tank: `f[0]` = capacity in kg (above zero), `f[1]` = the fuel it holds
+/// (0 to capacity); result: the tank's index. With `b` = 1 to 3 it adds `b` nodes to tank `a`:
+/// `f[2k]` = node index (a whole number), `f[2k + 1]` = its share of the fuel (above zero; a
+/// tank's shares are meant to sum to 1). A node's mass as it joins is its fuel-free mass plus its
+/// share of the fuel held then, so send this after the node's mass is set. Rejected, and nothing
+/// changed, for a bad capacity or level, an unknown tank, a node not live, pinned, already in a
+/// tank or listed twice, or a node not heavier than its share of the fuel. Result: 1.
+pub const CMD_ADD_TANK: u32 = 57;
+/// Feeds a thruster from tanks (ABI 43, plan 021, phase 21.1): `a` = thruster, `b` = how many
+/// tanks (1 to 5), `f[0]` = flow in kg/s at full throttle (above zero), `f[1..=b]` = the tanks in
+/// draw order, whole numbers. Each step the feed draws `throttle · flow · Δt` from its tanks in
+/// order; when they cannot give it all, the thruster burns what is left, sends `EVENT_FLAMEOUT`
+/// and its throttle is set to zero after that step's thrust. Rejected, and nothing changed, for an
+/// unknown thruster or one already fed, a bad flow, an unknown tank or one listed twice. Result:
+/// the feed's index.
+pub const CMD_ADD_FEED: u32 = 58;
+/// Sets a tank's fuel at once (ABI 43, plan 021, phase 21.1): a valve, a dump or a refuel. `a` =
+/// tank, `f[0]` = the new level in kg, 0 to capacity. The tank's nodes take their new masses and
+/// keep their velocities; a body they ride is refreshed in place and an asleep one stays asleep.
+/// Rejected, and nothing changed, for an unknown tank or a level outside 0 to capacity. Result: 1.
+pub const CMD_SET_FUEL: u32 = 59;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -479,6 +501,50 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 return REJECTED;
             }
             w.add_thruster(c.a, c.b, c.f[0])
+        }
+        CMD_ADD_TANK => {
+            if c.b == 0 {
+                return w.add_tank(c.f[0], c.f[1]).unwrap_or(REJECTED);
+            }
+            let n = c.b as usize;
+            if n > 3 {
+                return REJECTED;
+            }
+            let mut list = [(0u32, 0.0 as Real); 3];
+            for k in 0..n {
+                let x = c.f[2 * k];
+                if !(x.is_finite() && x >= 0.0 && x.fract() == 0.0 && x < w.pos.len() as Real) {
+                    return REJECTED;
+                }
+                list[k] = (x as u32, c.f[2 * k + 1]);
+            }
+            if w.add_tank_nodes(c.a, &list[..n]) {
+                1
+            } else {
+                REJECTED
+            }
+        }
+        CMD_SET_FUEL => {
+            if w.set_fuel(c.a, c.f[0]) {
+                1
+            } else {
+                REJECTED
+            }
+        }
+        CMD_ADD_FEED => {
+            let n = c.b as usize;
+            if n == 0 || n > 5 {
+                return REJECTED;
+            }
+            let mut tanks = [0u32; 5];
+            for k in 0..n {
+                let x = c.f[1 + k];
+                if !(x.is_finite() && x >= 0.0 && x.fract() == 0.0 && x < u32::MAX as Real) {
+                    return REJECTED;
+                }
+                tanks[k] = x as u32;
+            }
+            w.add_feed(c.a, c.f[0], &tanks[..n]).unwrap_or(REJECTED)
         }
         CMD_SET_THROTTLE => {
             if c.a >= w.thruster_count() || !(0.0..=1.0).contains(&c.f[0]) {

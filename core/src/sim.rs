@@ -150,11 +150,19 @@ pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
     // reads the step's start. No-op unless sleeping was ever switched on.
     // The parked tier (phase 20.3): forces, thrust and commands wake parked islands before the
     // sleep pass reads the step. No-op unless parking was ever on.
+    // Fuel (plan 021, phase 21.1): the feeds draw this step's fuel and the tank nodes take their
+    // new masses before anything reads the step, so the thrust below acts on them. No-op without
+    // feeds.
+    let flamed = crate::fuel::drain(world, crate::STEP_SECONDS, done);
     world.park_before_solve(done);
     world.sleep_before_solve(done);
     crate::estimate::begin_step(world);
     // Thrust goes in as ordinary external force, from the positions the step starts with.
     apply_thrust(world);
+    // A thruster that ran dry this step pushed with the share it got; from the next step it is off.
+    for t in flamed {
+        world.thr_throttle[t as usize] = 0.0;
+    }
     crate::aero::apply_aero(world);
     // Water (plan 007): buoyancy (7.5), then drag on the wetted part of each element (7.6), both
     // through the environment door, before the estimate takes the step's forces.
@@ -588,6 +596,31 @@ fn physics_hash_state(world: &World) -> u64 {
             mix(&mut h, world.thr_head[t] as u64);
             mix_real(&mut h, world.thr_max[t]);
             mix_real(&mut h, world.thr_throttle[t]);
+        }
+    }
+    // Tanks and feeds (plan 021, phase 21.1), only once one exists: a world without them hashes
+    // as before. The node generations are left out, as the thrusters' are.
+    if world.fuel.any() {
+        let f = &world.fuel;
+        mix(&mut h, f.capacity.len() as u64);
+        for t in 0..f.capacity.len() {
+            mix_real(&mut h, f.capacity[t]);
+            mix_real(&mut h, f.fuel[t]);
+            mix(&mut h, f.nodes[t].len() as u64);
+            for k in 0..f.nodes[t].len() {
+                mix(&mut h, f.nodes[t][k] as u64);
+                mix_real(&mut h, f.share[t][k]);
+                mix_real(&mut h, f.base[t][k]);
+            }
+        }
+        mix(&mut h, f.feed_thruster.len() as u64);
+        for k in 0..f.feed_thruster.len() {
+            mix(&mut h, f.feed_thruster[k] as u64);
+            mix_real(&mut h, f.feed_flow[k]);
+            mix(&mut h, f.feed_tanks[k].len() as u64);
+            for &tk in &f.feed_tanks[k] {
+                mix(&mut h, tk as u64);
+            }
         }
     }
     // Rigid bodies (plan 005), only while one is alive, in slot order: a world that never made

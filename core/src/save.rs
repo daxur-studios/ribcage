@@ -33,6 +33,7 @@ use crate::aero::{Air, Elements};
 use crate::body::SpinForm;
 use crate::collide::{Collide, CraftPair, SearchStats};
 use crate::estimate::Estimate;
+use crate::fuel::Fuel;
 use crate::event::Event;
 use crate::hooks::{Hooks, Impact, Splash};
 use crate::hull::Hull;
@@ -278,6 +279,7 @@ codec!(Terrain {
     nx, nz, x0, z0, cell, friction, heights, cell_material, surf_stiffness, surf_damping,
     surf_friction, surf_bearing, surf_max_depth, surface_ever, grid,
 });
+codec!(Fuel { capacity, fuel, nodes, node_gen, share, base, feed_thruster, feed_flow, feed_tanks, body_refreshes });
 codec!(World {
     pos, vel, inv_mass, radius, force, env_force, node_flags, node_gen,
     beam_a, beam_b, rest, rest0, compliance, damping, yield_strain, break_strain, beam_flags,
@@ -296,7 +298,7 @@ codec!(World {
     joint_slide_max, joint_spin_target, joint_spin_cap, joint_unit_break, joint_dead,
     joint_units_used, wheel_nodes, wheel_gen, wheel_spec, chars, characters_used, assist_work, seg_triggered,
     est, sleep, park, vessel, air, planet, planet_ever, planet_ground, planet_ground_ever, water,
-    hull, aero_el, collide, aero_force, aero_flow, water_wet, teleport, hooks,
+    hull, aero_el, collide, aero_force, aero_flow, water_wet, teleport, hooks, fuel,
     debug_keep_forces, debug_force, debug_env_force,
 } skip {
     // A test's command tape: a loaded world starts with none, as a new one does.

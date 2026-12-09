@@ -5,9 +5,10 @@
 set -u
 cd "$(dirname "$0")/.."
 mkdir -p artifacts/28-0
-steps=(character threads planet-threads game-hooks wire-save ffi build-wasm package typecheck ts)
+steps=(character fuel threads planet-threads game-hooks wire-save ffi build-wasm package typecheck ts)
 cmds=(
   "cargo test --release -p beam-core --test character_assist"
+  "cargo test --release -p beam-core --test fuel"
   "cargo test --release -p beam-core --test threads"
   "cargo test --release -p beam-core --test planet_threads"
   "cargo test --release -p beam-core --test game_hooks"

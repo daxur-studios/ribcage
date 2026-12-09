@@ -150,9 +150,12 @@ use crate::world::{BeamSpec, World};
 /// refuses it with a reason (see [`crate::save`]). No command, record or hash changes.
 /// 42 adds characters (plan 028, phase 28.0): `CMD_ADD_CHARACTER` (kind 54), `CMD_SET_CHARACTER_MOVE`
 /// (55) and `CMD_SET_CHARACTER_ASSIST` (56), the balance assist in the solve and event 19 (a
-/// character fell). The character section is hashed only once a character exists, so every older
-/// recording replays unchanged; a save carries the characters.
-pub const ABI_VERSION: u32 = 42;
+/// character fell). The character section is hashed only once a character exists; a save carries them.
+/// 43 adds fuel (plan 021, phase 21.1): `CMD_ADD_TANK` (kind 57), `CMD_ADD_FEED` (kind 58) and `CMD_SET_FUEL` (kind 59),
+/// event 16 flameout, and the readers `rc_tank_count` and `rc_tank_fuel_ptr`. Tanks and feeds are
+/// hashed and saved once one exists. Every older recording replays unchanged.
+/// 44 is the merge of 42 (characters) and 43 (fuel); no command, record or hash changes of its own.
+pub const ABI_VERSION: u32 = 44;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -790,6 +793,24 @@ pub unsafe extern "C" fn rc_body_omega_ptr(h: *const Host) -> *const Vec3 {
 #[no_mangle]
 pub unsafe extern "C" fn rc_body_mass_ptr(h: *const Host) -> *const Real {
     (*h).world.body_mass.as_ptr()
+}
+
+/// Number of tanks (never removed, so an index is stable; plan 021, phase 21.1).
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_tank_count(h: *const Host) -> u32 {
+    (*h).world.fuel.tank_count()
+}
+
+/// Each tank's fuel at the end of the last step, kg, one `Real`.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_tank_fuel_ptr(h: *const Host) -> *const Real {
+    (*h).world.fuel.fuel.as_ptr()
 }
 
 /// Number of joints (never removed, so an index is stable).

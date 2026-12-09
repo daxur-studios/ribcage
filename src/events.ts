@@ -54,7 +54,7 @@ export const EVENT_NAMES: readonly string[] = [
   'impact',
   'splash',
   'contact-ended',
-  '',
+  'flameout',
   '',
   '',
   'character-fell',

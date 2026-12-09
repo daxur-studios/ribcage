@@ -149,6 +149,8 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 | 0.5.0 | 40 | Game events: impact, splash and contact-ended events in the core, `EventStream` and the events guide (Plan 024). Earlier versions predate this table. |
 | 0.6.0 | 41 | World save: `World.save()` and `World.load(bytes)` (and `saveWorld`/`loadWorld` on the simulation client) save and restore the whole core state; a save loads only into a build of the same ABI (Plan 024). No hash or recording changes. |
 | 0.7.0 | 42 | Characters: `CMD_ADD_CHARACTER`, `CMD_SET_CHARACTER_MOVE`, `CMD_SET_CHARACTER_ASSIST`, the balance assist and event 19, a character fell (Plan 028). Hashed only once a character exists, so older recordings replay unchanged. |
+| 0.8.0 | 43 | Fuel `addTank`, `addTankNodes`, `addFeed` and `setFuel` on the command batch; a fed thruster burns its tanks in order, its tank nodes get lighter, and it flames out (event 16, `EVENT_FLAMEOUT`) when they run dry; `Core.tankFuel` reads the levels (Plan 021). Worlds without tanks hash as before; recordings only had their ABI field moved. |
+| 0.9.0 | 44 | Characters and fuel together: ABI 42 (characters) and 43 (fuel) merged; no command, record or hash changes of their own. Recordings only had their ABI field moved. |
 
 ## Hosting the workers and the wasm
 

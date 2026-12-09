@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 42;
+export const ABI_VERSION = 44;
 
 /** 32-bit floats per debug-view primitive (`RECORD_F32` in core/src/debug.rs): kind, category, a (3), b (3), radius, value, index, sub. */
 export const DEBUG_RECORD_F32 = 12;
@@ -120,6 +120,8 @@ interface Exports {
   rc_node_body_ptr(h: number): number;
   rc_segment_body_ptr(h: number): number;
   rc_joint_count(h: number): number;
+  rc_tank_count(h: number): number;
+  rc_tank_fuel_ptr(h: number): number;
   rc_joint_angle_ptr(h: number): number;
   rc_joint_torque_ptr(h: number): number;
   rc_joint_peak_ptr(h: number): number;
@@ -343,8 +345,13 @@ export const EVENT_SPLASH = 14;
 /** Two vessels stopped touching (ABI 40): `index` the lower vessel id, `value` the higher. */
 export const EVENT_CONTACT_ENDED = 15;
 /**
+ * A fed thruster ran dry (ABI 43, plan 021): `index` the thruster, `value` the share of that
+ * step's fuel it still got (0 to below 1). Its throttle is zero from the next step.
+ */
+export const EVENT_FLAMEOUT = 16;
+/**
  * A character fell (ABI 42, plan 028): `index` the character, `value` its tilt in radians when the
- * assist gave up. Kinds 16 to 18 are reserved for Plans 021 and 022.
+ * assist gave up. Kinds 17 and 18 are reserved for Plan 022.
  */
 export const EVENT_CHARACTER_FELL = 19;
 /** `CoreImpact.vesselB` of an impact with the ground (`hooks::GROUND`). */
@@ -857,6 +864,12 @@ export class Core {
       torque: new Float64Array(mem, x.rc_joint_torque_ptr(h), n).slice(),
       peak: new Float64Array(mem, x.rc_joint_peak_ptr(h), n).slice(),
     };
+  }
+
+  /** Each tank's fuel in kg after the last step (plan 021), as a copy. */
+  tankFuel(h: HostPtr): Float64Array {
+    const x = this.#x;
+    return new Float64Array(x.memory.buffer, x.rc_tank_fuel_ptr(h), x.rc_tank_count(h)).slice();
   }
 
   /** Switches the stress estimate on or off. Not a command: recordings do not hold it. */
