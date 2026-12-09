@@ -283,9 +283,21 @@ impl Wire for crate::character::CharSpec {
         self.state.put(o);
         self.cap_steps.put(o);
         self.timer.put(o);
+        self.leg_count.put(o);
+        for k in 0..crate::character::MAX_LEGS {
+            self.leg_hip[k].put(o);
+            self.leg_knee[k].put(o);
+            self.leg_offset[k].put(o);
+        }
+        for v in [self.gait_hip, self.gait_knee, self.gait_stride, self.gait_cap, self.gait_rate, self.phase] {
+            v.put(o);
+        }
+        self.stuck_t.put(o);
+        self.stuck_x.put(o);
+        self.stuck_on.put(o);
     }
     fn get(i: &mut In) -> Result<crate::character::CharSpec, WireError> {
-        Ok(crate::character::CharSpec {
+        let mut c = crate::character::CharSpec {
             node: u32::get(i)?,
             gen: u32::get(i)?,
             foot_first: u32::get(i)?,
@@ -303,7 +315,24 @@ impl Wire for crate::character::CharSpec {
             state: u32::get(i)?,
             cap_steps: u32::get(i)?,
             timer: u32::get(i)?,
-        })
+            ..Default::default()
+        };
+        c.leg_count = u32::get(i)?;
+        for k in 0..crate::character::MAX_LEGS {
+            c.leg_hip[k] = u32::get(i)?;
+            c.leg_knee[k] = u32::get(i)?;
+            c.leg_offset[k] = Real::get(i)?;
+        }
+        c.gait_hip = Real::get(i)?;
+        c.gait_knee = Real::get(i)?;
+        c.gait_stride = Real::get(i)?;
+        c.gait_cap = Real::get(i)?;
+        c.gait_rate = Real::get(i)?;
+        c.phase = Real::get(i)?;
+        c.stuck_t = u32::get(i)?;
+        c.stuck_x = Vec3::get(i)?;
+        c.stuck_on = u32::get(i)?;
+        Ok(c)
     }
 }
 

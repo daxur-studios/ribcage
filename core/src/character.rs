@@ -41,6 +41,17 @@
 //! and raises [`crate::event::EVENT_CHARACTER_STOOD`]; past the tilt limit after `RISE_FAIL_STEPS`
 //! it goes back to down and waits again. `timer` counts the steps in the current state.
 //!
+//! **Gait (28.2).** A standing character with legs (`add_character_leg`: a hip and a knee joint
+//! and a phase offset each) and a set speed runs a phase clock, `phase += speed · dt / stride`.
+//! Each leg's stance (first half of its cycle) sweeps the hip from `+hip` to `−hip` with the knee
+//! nearly straight; its swing brings the hip forward and the knee through a parabola. The hip
+//! target also carries the lean that rotates the torso upright, so a thigh holds its gait angle
+//! in the world rather than leaning with the torso. The servos are the joints' own (rate and cap
+//! from the gait); the push term moves the body, the legs carry it. A touch-down (the leg's phase
+//! crossing the start of its stance) raises [`crate::event::EVENT_FOOTSTEP`], from the clock, so
+//! it is deterministic. No progress for [`STUCK_STEPS`] steps below [`STUCK_SHARE`] of the set
+//! distance raises [`crate::event::EVENT_CHARACTER_STUCK`] once until the character moves again.
+//!
 //! Only `+ − × ÷` and `sqrt`, own `atan2`, ascending order throughout.
 
 use crate::body::NO_BODY;
@@ -126,7 +137,39 @@ pub struct CharSpec {
     pub cap_steps: u32,
     /// Whole steps spent in the current down or rising state (phase 28.1).
     pub timer: u32,
+    /// The gait (phase 28.2): legs added so far, each one's hip and knee joint (world joint
+    /// numbers; the island's copy holds packed numbers, [`NO_LEG`] for one not in the island) and
+    /// its offset in the cycle, `[0, 1)`.
+    pub leg_count: u32,
+    pub leg_hip: [u32; MAX_LEGS],
+    pub leg_knee: [u32; MAX_LEGS],
+    pub leg_offset: [Real; MAX_LEGS],
+    /// Hip and knee swing in radians, the distance one whole cycle carries the body in metres
+    /// (zero: no gait), the hip and knee servo cap in N·m and the servo rate in rad/s.
+    pub gait_hip: Real,
+    pub gait_knee: Real,
+    pub gait_stride: Real,
+    pub gait_cap: Real,
+    pub gait_rate: Real,
+    /// The clock, `[0, 1)` of a cycle.
+    pub phase: Real,
+    /// No-progress watch: steps in the window, where it began, and whether the event is sent.
+    pub stuck_t: u32,
+    pub stuck_x: Vec3,
+    pub stuck_on: u32,
 }
+
+/// Most legs a character can have (a cat's four).
+pub const MAX_LEGS: usize = 4;
+/// A leg whose joints are not in this island.
+pub const NO_LEG: u32 = u32::MAX;
+/// Steps in the no-progress window: 2 s at 60 Hz.
+pub const STUCK_STEPS: u32 = 120;
+/// A character that covered less than this share of the distance its speed asks for over the
+/// window is stuck **[guess]**.
+pub const STUCK_SHARE: Real = 0.25;
+/// Below this speed command the legs stand and the clock stops, m/s.
+pub const GAIT_MIN_SPEED: Real = 0.05;
 
 impl World {
     /// Number of characters (never removed, so an index is stable).
@@ -145,8 +188,7 @@ impl World {
         if body == NO_BODY {
             return false;
         }
-        (s.foot_first..s.foot_first + s.foot_count)
-            .all(|i| i < n && self.node_alive(i) && self.node_body[i as usize] == body)
+        (s.foot_first..s.foot_first + s.foot_count).all(|i| i < n && self.node_alive(i))
     }
 
     /// Adds a character whose torso rides node `node`'s rigid body and whose feet are the
@@ -178,7 +220,7 @@ impl World {
         if body == NO_BODY {
             return None;
         }
-        if !(foot_first..last).all(|i| self.node_alive(i) && self.node_body[i as usize] == body) {
+        if !(foot_first..last).all(|i| self.node_alive(i)) {
             return None;
         }
         let nums = [hip, cap_twist, cap_hover, cap_push, tilt_limit];
@@ -219,9 +261,67 @@ impl World {
             state: CHAR_STANDING,
             cap_steps: 0,
             timer: 0,
+            leg_count: 0,
+            leg_hip: [NO_LEG; MAX_LEGS],
+            leg_knee: [NO_LEG; MAX_LEGS],
+            leg_offset: [0.0; MAX_LEGS],
+            gait_hip: 0.0,
+            gait_knee: 0.0,
+            gait_stride: 0.0,
+            gait_cap: 0.0,
+            gait_rate: 0.0,
+            phase: 0.0,
+            stuck_t: 0,
+            stuck_x: Vec3::ZERO,
+            stuck_on: 0,
         });
         self.characters_used = true;
         Some(self.chars.len() as u32 - 1)
+    }
+
+    /// Sets a character's gait: the hip and knee swing (radians, not negative), the stride (metres
+    /// a whole cycle carries the body, above zero), the servo cap (N·m, not negative) and rate
+    /// (rad/s, above zero). `false` and nothing changed for an unknown character or a bad number.
+    pub fn set_character_gait(&mut self, c: u32, hip: Real, knee: Real, stride: Real, cap: Real, rate: Real) -> bool {
+        if c as usize >= self.chars.len() || ![hip, knee, stride, cap, rate].iter().all(|x| x.is_finite()) {
+            return false;
+        }
+        if hip < 0.0 || knee < 0.0 || !(stride > 0.0) || cap < 0.0 || !(rate > 0.0) {
+            return false;
+        }
+        let s = &mut self.chars[c as usize];
+        s.gait_hip = hip;
+        s.gait_knee = knee;
+        s.gait_stride = stride;
+        s.gait_cap = cap;
+        s.gait_rate = rate;
+        true
+    }
+
+    /// Adds a leg to a character's gait: its hip and knee hinges and its offset in the cycle
+    /// (`[0, 1)`; the other leg of a pair is at 0.5). `false` and nothing changed for an unknown
+    /// character or joint, a joint that is not a hinge, the same joint twice, a bad offset, or a
+    /// fifth leg.
+    pub fn add_character_leg(&mut self, c: u32, hip: u32, knee: u32, offset: Real) -> bool {
+        if c as usize >= self.chars.len() || hip == knee || hip >= self.joint_count() || knee >= self.joint_count() {
+            return false;
+        }
+        if self.joint_kind[hip as usize] != crate::joint::JOINT_HINGE || self.joint_kind[knee as usize] != crate::joint::JOINT_HINGE {
+            return false;
+        }
+        if !(offset >= 0.0 && offset < 1.0) {
+            return false;
+        }
+        let s = &mut self.chars[c as usize];
+        let k = s.leg_count as usize;
+        if k >= MAX_LEGS {
+            return false;
+        }
+        s.leg_hip[k] = hip;
+        s.leg_knee[k] = knee;
+        s.leg_offset[k] = offset;
+        s.leg_count += 1;
+        true
     }
 
     /// Sets a character's heading and speed. `false` (and nothing changed) for an unknown
@@ -377,11 +477,14 @@ pub fn assist_substep(
         // Hover.
         {
             let centre = s.centre[bu];
-            let mut low = Real::INFINITY;
+            // The lowest foot: the one on the ground, not a swinging one (phase 28.2).
+            // A character with no legs (the capsule) keeps its nearest foot, as before.
+            let walker = ch.leg_count > 0;
+            let mut low = if walker { Real::NEG_INFINITY } else { Real::INFINITY };
             for i in ch.foot_first..ch.foot_first + ch.foot_count {
                 let p = m.end(i).place(m, s.pos, s.centre, s.rot);
                 let d = (centre - p).dot(up);
-                if d < low {
+                if (walker && d > low) || (!walker && d < low) {
                     low = d;
                 }
             }
@@ -453,6 +556,136 @@ pub fn assist_substep(
 
 fn turn_by_inertia(inertia: &[Sym3], q: Quat, b: usize, x: Vec3) -> Vec3 {
     q.rotate(inertia[b].mul_vec(q.inv_rotate(x)))
+}
+
+/// The most a hip servo aims at, radians (the joint's own limits sit inside it).
+pub const LEAN_MAX: Real = 1.4;
+
+/// For every leg of every character, how far its torso leans about the leg's hip axis, radians,
+/// the sign that makes `gait angle + lean` the hip target that holds the thigh at the gait angle
+/// in the world. `ends` are the packed joints' six nodes, `pos` the packed node places.
+#[allow(clippy::too_many_arguments)]
+pub fn hip_leans(
+    chars: &[CharSpec],
+    ends: &[[u32; 6]],
+    pos: &[Vec3],
+    node_body: &[u32],
+    body_rot: &[Quat],
+    body_centre: &[Vec3],
+    planet: &Option<Planet>,
+) -> Vec<[Real; MAX_LEGS]> {
+    chars
+        .iter()
+        .map(|ch| {
+            let mut out = [0.0; MAX_LEGS];
+            let b = node_body[ch.node as usize];
+            if b == NO_BODY || ch.leg_count == 0 {
+                return out;
+            }
+            let bu = b as usize;
+            let up = up_at(planet, body_centre[bu]);
+            let a = body_rot[bu].rotate(ch.up_local);
+            let cr = a.cross(up);
+            let sin = cr.length();
+            if !(sin > 1.0e-12) {
+                return out;
+            }
+            let e = cr * (atan2(sin, a.dot(up)) / sin);
+            for k in 0..ch.leg_count as usize {
+                if ch.leg_hip[k] == NO_LEG {
+                    continue;
+                }
+                let n = ends[ch.leg_hip[k] as usize];
+                let ax = pos[n[1] as usize] - pos[n[0] as usize];
+                let al = ax.length();
+                if al > 0.0 {
+                    out[k] = e.dot(ax / al);
+                }
+            }
+            out
+        })
+        .collect()
+}
+
+/// Share of the knee swing a leg keeps bent while it stands on the ground.
+pub const KNEE_STANCE: Real = 0.1;
+
+/// Where a leg's hip and knee aim at cycle position `p` in `[0, 1)`: the first half is stance
+/// (the hip runs from forward to back as the body passes over the foot, the knee nearly
+/// straight), the second half swing (the hip comes forward, the knee lifts the foot clear: a
+/// parabola, no trigonometry). Positive hip is forward, positive knee bends the shin back.
+pub fn leg_angles(hip_amp: Real, knee_amp: Real, p: Real) -> (Real, Real) {
+    if p < 0.5 {
+        (hip_amp * (1.0 - 4.0 * p), knee_amp * KNEE_STANCE)
+    } else {
+        let s = (p - 0.5) * 2.0;
+        (hip_amp * (4.0 * p - 3.0), knee_amp * (KNEE_STANCE + (1.0 - KNEE_STANCE) * 4.0 * s * (1.0 - s)))
+    }
+}
+
+/// A leg's position in the cycle: the clock plus its offset, wrapped.
+pub fn leg_phase(phase: Real, offset: Real) -> Real {
+    let p = phase + offset;
+    if p >= 1.0 {
+        p - 1.0
+    } else {
+        p
+    }
+}
+
+/// Sets the servo of every leg joint of a standing or rising character, once per step, in the
+/// island's joint specs (the world's own settings are untouched). A character that is down or at
+/// dial zero leaves its leg joints as the world has them (free, unless the game drives them).
+pub fn drive_legs(chars: &[CharSpec], specs: &mut [crate::joint::JointSpec], lean: &[[Real; MAX_LEGS]]) {
+    for (c, ch) in chars.iter().enumerate() {
+        if ch.leg_count == 0 || !(ch.gait_stride > 0.0) || ch.dial <= 0.0 {
+            continue;
+        }
+        if ch.state != CHAR_STANDING && ch.state != CHAR_RISING {
+            continue;
+        }
+        let walking = ch.state == CHAR_STANDING && ch.speed > GAIT_MIN_SPEED;
+        for k in 0..ch.leg_count as usize {
+            let (hip, knee) = if walking {
+                leg_angles(ch.gait_hip, ch.gait_knee, leg_phase(ch.phase, ch.leg_offset[k]))
+            } else {
+                (0.0, 0.0)
+            };
+            // The hip aims in the world, not in the torso: a leaning torso swings the thigh back
+            // by as much, so the legs stay under the body instead of leaning with it.
+            let hip = (hip + lean[c][k]).clamp(-LEAN_MAX, LEAN_MAX);
+            for (j, target) in [(ch.leg_hip[k], hip), (ch.leg_knee[k], knee)] {
+                if j == NO_LEG {
+                    continue;
+                }
+                let sp = &mut specs[j as usize];
+                sp.mode = crate::joint::JOINT_SERVO;
+                sp.target = target;
+                sp.rate = ch.gait_rate;
+                sp.cap = ch.gait_cap * ch.dial;
+            }
+        }
+    }
+}
+
+/// The clock after one step of `dt` seconds, and which legs touched down in it (their position
+/// in the cycle wrapped past zero). The clock runs only while the character stands and is told to
+/// move.
+pub fn advance_clock(ch: &CharSpec, dt: Real) -> (Real, [bool; MAX_LEGS]) {
+    let mut down = [false; MAX_LEGS];
+    if ch.leg_count == 0 || !(ch.gait_stride > 0.0) || ch.state != CHAR_STANDING || ch.dial <= 0.0 || !(ch.speed > GAIT_MIN_SPEED) {
+        return (ch.phase, down);
+    }
+    let mut next = ch.phase + ch.speed * dt / ch.gait_stride;
+    while next >= 1.0 {
+        next -= 1.0;
+    }
+    for k in 0..ch.leg_count as usize {
+        let before = leg_phase(ch.phase, ch.leg_offset[k]);
+        let after = leg_phase(next, ch.leg_offset[k]);
+        down[k] = after < before;
+    }
+    (next, down)
 }
 
 /// Gravity at a point, for the standing load before any contact has reported one.

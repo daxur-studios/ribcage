@@ -113,6 +113,8 @@ export const CMD_ADD_CHARACTER = 54;
 export const CMD_SET_CHARACTER_MOVE = 55;
 /** Sets a character's assist dial. See `CommandBatch.setCharacterAssist`. */
 export const CMD_SET_CHARACTER_ASSIST = 56;
+/** Sets a character's gait, or adds a leg to it (plan 028, phase 28.2). See `CommandBatch.setCharacterGait` and `addCharacterLeg`. */
+export const CMD_SET_CHARACTER_GAIT = 60;
 /**
  * Self-collision modes: off (the core's default), on with activation (16.3: damaged, folded and
  * driven parts collide with the rest of their craft; the assembler's default), or every tagged
@@ -780,6 +782,23 @@ export class CommandBatch {
   /** Sets a character's assist dial, 0 (falls like a plain body) to 1 (full caps). */
   setCharacterAssist(character: number, dial: number): number {
     return this.#push(CMD_SET_CHARACTER_ASSIST, character, 0, [dial]);
+  }
+
+  /**
+   * Sets a character's gait (plan 028, phase 28.2): the hip and knee swing in radians, the stride in
+   * metres per cycle, the servo torque cap (N·m) and rate (rad/s) its legs are driven with. Add the
+   * legs with `addCharacterLeg`, in order.
+   */
+  setCharacterGait(character: number, hipAmp: number, kneeAmp: number, stride: number, cap: number, rate: number): number {
+    return this.#push(CMD_SET_CHARACTER_GAIT, character, 0, [hipAmp, kneeAmp, stride, cap, rate]);
+  }
+
+  /**
+   * Adds the next leg (`index` 1, 2, ... in order) to a character: its hip and knee joints and its
+   * phase offset in cycles (0.5 for the second leg of a biped).
+   */
+  addCharacterLeg(character: number, index: number, hipJoint: number, kneeJoint: number, offset: number): number {
+    return this.#push(CMD_SET_CHARACTER_GAIT, character, index, [hipJoint, kneeJoint, offset]);
   }
 
   /**

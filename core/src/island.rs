@@ -407,7 +407,19 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
     for c in 0..world.chars.len() {
         if world.character_live(c) && movable(world.chars[c].node as usize) {
             let id = island_of_root[find(&mut parent, world.chars[c].node) as usize] as usize;
-            chars[id].push(c as u32);
+            // Legs on other bodies (phase 28.2): every foot must be in the torso's island, or the
+            // character sits out (a leg torn off by a dead joint is no longer part of it).
+            let (f0, fc) = (world.chars[c].foot_first, world.chars[c].foot_count);
+            let mut together = true;
+            for i in f0..f0 + fc {
+                if !movable(i as usize) || island_of_root[find(&mut parent, i) as usize] as usize != id {
+                    together = false;
+                    break;
+                }
+            }
+            if together {
+                chars[id].push(c as u32);
+            }
         }
     }
     // Wheels (phase 14.3): to the island of their hub nodes, which one body already joined.
@@ -703,6 +715,15 @@ fn pack_chars(world: &World, island: &mut Island, chars: &[u32], nodes: &[u32]) 
         let mut s = world.chars[c as usize];
         s.node = local(nodes, s.node);
         s.foot_first = local(nodes, s.foot_first);
+        // The legs' joints, as packed numbers (a leg whose joint is not in this island sits out).
+        for k in 0..s.leg_count as usize {
+            for j in [&mut s.leg_hip[k], &mut s.leg_knee[k]] {
+                *j = match island.joint_world.binary_search(j) {
+                    Ok(p) => p as u32,
+                    Err(_) => crate::character::NO_LEG,
+                };
+            }
+        }
         island.char_world.push(c);
         island.chars.push(s);
     }
@@ -792,6 +813,10 @@ pub fn copy_back(world: &mut World, island: &Island) {
         world.chars[c].state = s.state;
         world.chars[c].cap_steps = s.cap_steps;
         world.chars[c].timer = s.timer;
+        world.chars[c].phase = s.phase;
+        world.chars[c].stuck_t = s.stuck_t;
+        world.chars[c].stuck_x = s.stuck_x;
+        world.chars[c].stuck_on = s.stuck_on;
     }
     world.assist_work += island.char_work;
     for (p, &w) in island.node_world.iter().enumerate() {

@@ -1425,6 +1425,20 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     // Characters (plan 028, phase 28.0): the assist's work, the substeps each had a term at its
     // cap, and the normal impulses seen so far (to read each substep's load from the difference).
     let nchars = isl.chars.len();
+    // The legs' servos for this step, from the gait clock (phase 28.2); the world's own joint
+    // settings are not touched.
+    if nchars > 0 {
+        let lean = crate::character::hip_leans(
+            &isl.chars,
+            &isl.joint_ends,
+            &isl.pos,
+            &isl.node_body,
+            &isl.body_rot,
+            &isl.body_centre,
+            &isl.planet,
+        );
+        crate::character::drive_legs(&isl.chars, &mut isl.joint_spec, &lean);
+    }
     let mut char_work: Real = 0.0;
     let mut char_capped_subs = vec![0u32; nchars];
     let mut char_load = vec![0.0 as Real; nchars];
@@ -2217,6 +2231,51 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     isl.char_work = char_work;
     for c in 0..nchars {
         let ch = isl.chars[c];
+        if ch.state == crate::character::CHAR_STANDING {
+            // The gait clock and its footsteps (phase 28.2): one event per leg as it touches down.
+            let (next, down) = crate::character::advance_clock(&ch, STEP_SECONDS);
+            isl.chars[c].phase = next;
+            for k in 0..ch.leg_count as usize {
+                if down[k] {
+                    events.push(Event {
+                        kind: crate::event::EVENT_FOOTSTEP,
+                        index: isl.char_world[c],
+                        step: 0,
+                        value: k as Real,
+                    });
+                }
+            }
+            // No progress for two seconds at a set speed: one stuck event until it moves again.
+            let b = isl.node_body[ch.node as usize] as usize;
+            let up = crate::planet::up_at(&isl.planet, isl.body_centre[b]);
+            if ch.dial > 0.0 && ch.speed > crate::character::GAIT_MIN_SPEED {
+                let here = isl.body_centre[b];
+                if ch.stuck_t == 0 {
+                    isl.chars[c].stuck_x = here;
+                    isl.chars[c].stuck_t = 1;
+                } else if ch.stuck_t + 1 >= crate::character::STUCK_STEPS {
+                    let d = here - ch.stuck_x;
+                    let moved = (d - up * d.dot(up)).length();
+                    let wanted = ch.speed * STEP_SECONDS * crate::character::STUCK_STEPS as Real;
+                    let stuck = moved < crate::character::STUCK_SHARE * wanted;
+                    if stuck && ch.stuck_on == 0 {
+                        events.push(Event {
+                            kind: crate::event::EVENT_CHARACTER_STUCK,
+                            index: isl.char_world[c],
+                            step: 0,
+                            value: moved,
+                        });
+                    }
+                    isl.chars[c].stuck_on = if stuck { 1 } else { 0 };
+                    isl.chars[c].stuck_t = 0;
+                } else {
+                    isl.chars[c].stuck_t = ch.stuck_t + 1;
+                }
+            } else {
+                isl.chars[c].stuck_t = 0;
+                isl.chars[c].stuck_on = 0;
+            }
+        }
         if ch.state == crate::character::CHAR_DOWN || ch.state == crate::character::CHAR_RISING {
             // The get-up (phase 28.1): wait, rise, stand or start over. A zero dial stays down.
             let b = isl.node_body[ch.node as usize] as usize;

@@ -152,6 +152,7 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 | 0.8.0 | 43 | Fuel `addTank`, `addTankNodes`, `addFeed` and `setFuel` on the command batch; a fed thruster burns its tanks in order, its tank nodes get lighter, and it flames out (event 16, `EVENT_FLAMEOUT`) when they run dry; `Core.tankFuel` reads the levels (Plan 021). Worlds without tanks hash as before; recordings only had their ABI field moved. |
 | 0.9.0 | 44 | Characters and fuel together: ABI 42 (characters) and 43 (fuel) merged; no command, record or hash changes of their own. Recordings only had their ABI field moved. |
 | 0.10.0 | 45 | Characters get up: a knocked-down character waits, rises and stands again, event 20 (`EVENT_CHARACTER_STOOD`). Character state carries a step timer (hash and save only once a character exists). Recordings only had their ABI field moved. |
+| 0.11.0 | 46 | Characters walk: `CMD_SET_CHARACTER_GAIT` (`setCharacterGait`, `addCharacterLeg`) gives a character a gait of hip and knee servos on a phase clock; events 21 (`EVENT_FOOTSTEP`, one per touch-down, clock-based) and 22 (`EVENT_CHARACTER_STUCK`); generators `addHuman` and `addRobot`. The gait state (clock, stuck watch) is hashed and saved only once a character exists. Recordings only had their ABI field moved. |
 
 ## Hosting the workers and the wasm
 

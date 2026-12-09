@@ -1,0 +1,378 @@
+//! Characters (plan 028, phase 28.2): a human and a robot built of a torso, two thighs and two
+//! shins on hinges walk where they are told, turn, climb, stop and send footsteps.
+
+use beam_core::real::{Real, Vec3};
+use beam_core::sim::step;
+use beam_core::terrain::Terrain;
+use beam_core::world::World;
+
+pub const JOINT_SERVO: u32 = 1;
+
+/// One built walker: its nodes, joints and character number.
+pub struct Walker {
+    pub torso: Vec<u32>,
+    pub feet: Vec<u32>,
+    pub hips: [u32; 2],
+    pub knees: [u32; 2],
+    pub ch: u32,
+    pub all: Vec<u32>,
+}
+
+/// Body style: the human is lighter and rounder, the robot heavier, stiffer and squarer.
+#[derive(Clone, Copy)]
+pub struct Style {
+    pub torso_kg: Real,
+    pub thigh_kg: Real,
+    pub shin_kg: Real,
+    pub half_w: Real,
+    pub leg_x: Real,
+    pub cap: Real,
+    pub hip_amp: Real,
+    pub knee_amp: Real,
+    pub stride: Real,
+    pub rate: Real,
+}
+
+pub const HUMAN: Style = Style {
+    torso_kg: 46.0,
+    thigh_kg: 8.0,
+    shin_kg: 4.0,
+    half_w: 0.2,
+    leg_x: 0.12,
+    cap: 1500.0,
+    hip_amp: 0.72,
+    knee_amp: 0.9,
+    stride: 1.35,
+    rate: 8.0,
+};
+
+pub const ROBOT: Style = Style {
+    torso_kg: 90.0,
+    thigh_kg: 14.0,
+    shin_kg: 8.0,
+    half_w: 0.25,
+    leg_x: 0.16,
+    cap: 6000.0,
+    hip_amp: 0.7,
+    knee_amp: 0.8,
+    stride: 1.7,
+    rate: 8.0,
+};
+
+const FOOT_R: Real = 0.04;
+/// The hover height as a share of the straight-leg reach: the legs carry the torso, the hover only catches a collapse.
+const HOVER_SHARE: Real = 0.97;
+const KNEE_Y: Real = 0.49;
+const HIP_Y: Real = 0.94;
+const TOP_Y: Real = 1.54;
+
+fn node(w: &mut World, p: Vec3, kg: Real, r: Real, seg: u32) -> u32 {
+    let n = w.add_node(p, 1.0 / kg, r).index;
+    assert!(w.assign_node_segment(n, seg));
+    n
+}
+
+/// Builds a walker standing with its feet's midpoint at `at` (on the ground), facing +z.
+pub fn walker(w: &mut World, at: Vec3, s: Style) -> Walker {
+    let seg = |w: &mut World| w.add_segment(u32::MAX, 0, 0.01, 1e-5).expect("segment");
+    let (st, sth, ssh) = (seg(w), [seg(w), seg(w)], [seg(w), seg(w)]);
+    let mut all = Vec::new();
+    // Torso: eight corners.
+    let mut torso = Vec::new();
+    for k in 0..8 {
+        let x = if k & 1 != 0 { s.half_w } else { -s.half_w };
+        let y = if k & 2 != 0 { TOP_Y } else { HIP_Y };
+        let z = if k & 4 != 0 { 0.12 } else { -0.12 };
+        torso.push(node(w, at + Vec3::new(x, y, z), s.torso_kg / 8.0, 0.03, st));
+    }
+    // Feet: four nodes per foot, contiguous.
+    let mut feet = Vec::new();
+    let lx = [s.leg_x, -s.leg_x];
+    for leg in 0..2 {
+        for k in 0..4 {
+            let x = lx[leg] + if k & 1 != 0 { 0.05 } else { -0.05 };
+            let z = if k & 2 != 0 { 0.18 } else { -0.07 };
+            feet.push(node(w, at + Vec3::new(x, FOOT_R, z), s.shin_kg / 8.0, FOOT_R, ssh[leg]));
+        }
+    }
+    let mut hips = [0u32; 2];
+    let mut knees = [0u32; 2];
+    let triple = |w: &mut World, x: Real, y: Real, flip: bool, seg: u32, kg: Real| -> [u32; 3] {
+        let (a, b) = if flip { (x + 0.06, x - 0.06) } else { (x - 0.06, x + 0.06) };
+        [
+            node(w, at + Vec3::new(a, y, 0.0), kg, 0.02, seg),
+            node(w, at + Vec3::new(b, y, 0.0), kg, 0.02, seg),
+            node(w, at + Vec3::new(x, y, 0.1), kg, 0.02, seg),
+        ]
+    };
+    let mut joints = Vec::new();
+    for leg in 0..2 {
+        let x = lx[leg];
+        let ta = triple(w, x, HIP_Y, true, st, 0.1);
+        let hb = triple(w, x, HIP_Y, true, sth[leg], s.thigh_kg / 6.0);
+        let ka = triple(w, x, KNEE_Y, false, sth[leg], s.thigh_kg / 6.0);
+        let kb = triple(w, x, KNEE_Y, false, ssh[leg], s.shin_kg / 4.0);
+        joints.push((ta, hb, ka, kb));
+        for n in ta.iter().chain(&hb).chain(&ka).chain(&kb) {
+            all.push(*n);
+        }
+    }
+    let mut segs = vec![st];
+    segs.extend(sth);
+    segs.extend(ssh);
+    for s in segs {
+        w.make_rigid(&[s]).expect("a walker part is not degenerate");
+    }
+    for (leg, (ta, hb, ka, kb)) in joints.iter().enumerate() {
+        hips[leg] = w
+            .add_joint([ta[0], ta[1], ta[2], hb[0], hb[1], hb[2]], -1.0, 1.0)
+            .expect("hip");
+        knees[leg] = w
+            .add_joint([ka[0], ka[1], ka[2], kb[0], kb[1], kb[2]], -0.05, 2.2)
+            .expect("knee");
+    }
+    all.extend(&torso);
+    all.extend(&feet);
+    // The hover height: torso centre over the feet's centres.
+    let mut c = Vec3::ZERO;
+    for &n in &torso {
+        c = c + w.pos[n as usize];
+    }
+    c = c / 8.0;
+    let hip = (c.y - FOOT_R - at.y) * HOVER_SHARE;
+    let ch = w
+        .add_character(torso[0], feet[0], 8, hip, 3000.0 * s.torso_kg / 46.0, 1400.0 * s.torso_kg / 46.0, 1400.0 * s.torso_kg / 46.0, 1.0471975511965976)
+        .expect("character");
+    assert!(w.set_character_gait(ch, s.hip_amp, s.knee_amp, s.stride, s.cap, s.rate));
+    for leg in 0..2 {
+        assert!(w.add_character_leg(ch, hips[leg], knees[leg], 0.5 * leg as Real));
+    }
+    Walker { torso, feet, hips, knees, ch, all }
+}
+
+pub fn centre(w: &World, k: &Walker) -> Vec3 {
+    let mut p = Vec3::ZERO;
+    for &n in &k.torso {
+        p = p + w.pos[n as usize];
+    }
+    p / 8.0
+}
+
+pub fn flat_world() -> World {
+    let mut w = World::new();
+    w.terrain = Some(Terrain::flat(2, 2, -200.0, -200.0, 400.0, 0.8));
+    w
+}
+
+use beam_core::event::{EVENT_CHARACTER_FELL, EVENT_CHARACTER_STUCK, EVENT_FOOTSTEP};
+use beam_core::sim::state_hash;
+
+const STYLES: [(&str, Style); 2] = [("human", HUMAN), ("robot", ROBOT)];
+
+/// A world with a ramp: flat to `z = 2`, then rising at 15 degrees, one metre cells.
+fn ramp_world() -> World {
+    let (nx, nz) = (20u32, 80u32);
+    let mut t = Terrain::flat(nx, nz, -10.0, -4.0, 1.0, 0.8);
+    let slope = (15.0 as Real).to_radians().tan();
+    for j in 0..nz {
+        let z = -4.0 + j as Real;
+        let h = (z - 2.0).max(0.0) * slope;
+        for i in 0..nx {
+            t.heights[(i + j * nx) as usize] = h;
+        }
+    }
+    let mut w = World::new();
+    w.terrain = Some(t);
+    w
+}
+
+fn settle(w: &mut World) {
+    for _ in 0..120 {
+        step(w);
+    }
+}
+
+/// Heading that steers back onto the x = 0 line while going along +z.
+fn steer(c: Vec3) -> Vec3 {
+    Vec3::new((-0.3 * c.x).clamp(-0.4, 0.4), 0.0, 1.0)
+}
+
+fn fell(w: &World) -> usize {
+    w.events.iter().filter(|e| e.kind == EVENT_CHARACTER_FELL).count()
+}
+
+#[test]
+fn walks_twenty_metres_on_the_line() {
+    for (name, s) in STYLES {
+        let mut w = flat_world();
+        let k = walker(&mut w, Vec3::ZERO, s);
+        settle(&mut w);
+        let mut falls = 0;
+        let mut steps = 0;
+        while centre(&w, &k).z < 20.0 && steps < 60 * 40 {
+            if steps % 10 == 0 {
+                w.set_character_move(k.ch, steer(centre(&w, &k)), 1.2);
+            }
+            step(&mut w);
+            falls += fell(&w);
+            steps += 1;
+        }
+        let c = centre(&w, &k);
+        println!("{name}: z {:.2} x {:.2} after {:.1} s", c.z, c.x, steps as f32 / 60.0);
+        assert_eq!(falls, 0, "{name} fell");
+        assert!(c.z >= 20.0, "{name} did not reach 20 m in 40 s");
+        assert!(c.x.abs() < 1.0, "{name} ended {:.2} m off the line", c.x);
+    }
+}
+
+#[test]
+fn turns_ninety_degrees_and_settles() {
+    for (name, s) in STYLES {
+        let mut w = flat_world();
+        let k = walker(&mut w, Vec3::ZERO, s);
+        settle(&mut w);
+        w.set_character_move(k.ch, Vec3::new(0.0, 0.0, 1.0), 1.2);
+        for _ in 0..300 {
+            step(&mut w);
+        }
+        w.set_character_move(k.ch, Vec3::new(1.0, 0.0, 0.0), 1.2);
+        for _ in 0..180 {
+            step(&mut w);
+        }
+        let a = centre(&w, &k);
+        for _ in 0..120 {
+            step(&mut w);
+        }
+        let b = centre(&w, &k);
+        let d = b - a;
+        let ang = d.z.atan2(d.x).to_degrees();
+        println!("{name}: after the turn the track runs {ang:.1} deg from +x, {:.2} m", (d.x * d.x + d.z * d.z).sqrt());
+        assert!(ang.abs() < 20.0, "{name} still heads {ang:.1} deg off +x 3 s after the turn");
+        assert_eq!(w.chars[0].state, 0, "{name} fell in the turn");
+    }
+}
+
+#[test]
+fn climbs_a_fifteen_degree_slope() {
+    for (name, s) in STYLES {
+        let mut w = ramp_world();
+        let k = walker(&mut w, Vec3::ZERO, s);
+        settle(&mut w);
+        let y0 = centre(&w, &k).y;
+        let mut steps = 0;
+        while centre(&w, &k).z < 11.7 && steps < 60 * 120 {
+            if steps % 300 == 0 {
+                let c = centre(&w, &k);
+                println!("{name} t={} z={:.2} y={:.2} x={:.2} st={}", steps / 60, c.z, c.y, c.x, w.chars[0].state);
+            }
+            if steps % 10 == 0 {
+                w.set_character_move(k.ch, steer(centre(&w, &k)), 1.2);
+            }
+            step(&mut w);
+            steps += 1;
+        }
+        let c = centre(&w, &k);
+        println!("{name}: slope z {:.2} rose {:.2} in {:.1} s", c.z, c.y - y0, steps as f32 / 60.0);
+        assert!(c.z >= 11.7, "{name} stalled on the slope at z {:.2}", c.z);
+        assert!(c.y - y0 > 2.4, "{name} rose only {:.2} m", c.y - y0);
+        assert_eq!(w.chars[0].state, 0, "{name} fell on the slope");
+    }
+}
+
+#[test]
+fn stops_within_a_metre_and_stands_still() {
+    for (name, s) in STYLES {
+        let mut w = flat_world();
+        let k = walker(&mut w, Vec3::ZERO, s);
+        settle(&mut w);
+        w.set_character_move(k.ch, Vec3::new(0.0, 0.0, 1.0), 1.2);
+        for _ in 0..300 {
+            step(&mut w);
+        }
+        w.set_character_move(k.ch, Vec3::new(0.0, 0.0, 1.0), 0.0);
+        let a = centre(&w, &k);
+        for _ in 0..180 {
+            step(&mut w);
+        }
+        let b = centre(&w, &k);
+        for _ in 0..180 {
+            step(&mut w);
+        }
+        let c = centre(&w, &k);
+        println!("{name}: stopped {:.2} m on, then drifted {:.3} m", (b - a).length(), (c - b).length());
+        assert!((b - a).length() < 1.0, "{name} slid {:.2} m", (b - a).length());
+        assert!((c - b).length() < 0.05, "{name} kept moving {:.3} m", (c - b).length());
+        assert_eq!(w.chars[0].state, 0);
+    }
+}
+
+#[test]
+fn footsteps_alternate_left_and_right() {
+    for (name, s) in STYLES {
+        let mut w = flat_world();
+        let k = walker(&mut w, Vec3::ZERO, s);
+        settle(&mut w);
+        w.set_character_move(k.ch, Vec3::new(0.0, 0.0, 1.0), 1.2);
+        let mut legs = Vec::new();
+        for _ in 0..600 {
+            step(&mut w);
+            for e in w.events.iter().filter(|e| e.kind == EVENT_FOOTSTEP) {
+                legs.push(e.value as u32);
+            }
+        }
+        println!("{name}: {} footsteps", legs.len());
+        assert!(legs.len() >= 8, "{name} made {} footsteps in 10 s", legs.len());
+        for p in legs.windows(2) {
+            assert_ne!(p[0], p[1], "{name} stepped twice with the same leg: {legs:?}");
+        }
+    }
+}
+
+#[test]
+fn walker_at_a_wall_reports_stuck() {
+    let (nx, nz) = (20u32, 40u32);
+    let mut t = Terrain::flat(nx, nz, -10.0, -4.0, 1.0, 0.8);
+    for j in 0..nz {
+        for i in 0..nx {
+            t.heights[(i + j * nx) as usize] = if -4.0 + j as Real >= 4.0 { 3.0 } else { 0.0 };
+        }
+    }
+    let mut w = World::new();
+    w.terrain = Some(t);
+    let k = walker(&mut w, Vec3::ZERO, HUMAN);
+    settle(&mut w);
+    w.set_character_move(k.ch, Vec3::new(0.0, 0.0, 1.0), 1.2);
+    let mut stuck = 0;
+    for _ in 0..900 {
+        step(&mut w);
+        stuck += w.events.iter().filter(|e| e.kind == EVENT_CHARACTER_STUCK).count();
+    }
+    println!("stuck events: {stuck}, z {:.2}", centre(&w, &k).z);
+    assert!(stuck >= 1, "a walker at a wall for 15 s should report stuck");
+}
+
+#[test]
+fn one_hash_on_every_thread_count() {
+    let run = |threads: u32| -> u64 {
+        let mut w = flat_world();
+        w.threads = threads;
+        let a = walker(&mut w, Vec3::ZERO, HUMAN);
+        let b = walker(&mut w, Vec3::new(6.0, 0.0, 0.0), ROBOT);
+        for t in 0..900 {
+            if t == 120 {
+                w.set_character_move(a.ch, Vec3::new(0.0, 0.0, 1.0), 1.2);
+                w.set_character_move(b.ch, Vec3::new(0.0, 0.0, 1.0), 1.2);
+            }
+            if t == 500 {
+                w.set_character_move(a.ch, Vec3::new(1.0, 0.0, 0.0), 1.2);
+                w.set_character_move(b.ch, Vec3::new(1.0, 0.0, 0.0), 0.0);
+            }
+            step(&mut w);
+        }
+        state_hash(&w)
+    };
+    let one = run(1);
+    assert_eq!(run(1), one, "a repeat differs");
+    assert_eq!(run(2), one);
+    assert_eq!(run(8), one);
+}

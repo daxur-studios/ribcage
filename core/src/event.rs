@@ -91,6 +91,17 @@ pub const EVENT_CHARACTER_FELL: u32 = 19;
 /// per fall; a get-up that fails and starts over sends none.
 pub const EVENT_CHARACTER_STOOD: u32 = 20;
 
+/// A leg of a walking character touched down (ABI 46, plan 028, phase 28.2): its place in the
+/// gait cycle passed from swing to stance. `index` is the character, `value` the leg number (the
+/// order the legs were added in). Left and right alternate by the legs' offsets in the cycle.
+pub const EVENT_FOOTSTEP: u32 = 21;
+
+/// A character told to move has made no headway (ABI 46, plan 028, phase 28.2): over two seconds
+/// it covered less than a quarter of the distance its speed asks for. `index` is the character,
+/// `value` the distance covered, metres. Sent once; it sends none again until it has moved as
+/// asked and then stuck again.
+pub const EVENT_CHARACTER_STUCK: u32 = 22;
+
 /// One event. `index` is a world index (a beam for yield and break, a node for freeze), never a
 /// packed one.
 /// `step` is the world's step count after the step that produced the event. `value` is the

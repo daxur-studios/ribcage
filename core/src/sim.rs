@@ -732,6 +732,19 @@ fn physics_hash_state(world: &World) -> u64 {
             mix_vec(&mut h, s.heading);
             mix_vec(&mut h, s.up_local);
             mix_vec(&mut h, s.fwd_local);
+            // The gait (phase 28.2): legs, settings, clock and the no-progress watch.
+            for v in [s.leg_count, s.stuck_t, s.stuck_on] {
+                mix(&mut h, v as u64);
+            }
+            for k in 0..s.leg_count as usize {
+                mix(&mut h, s.leg_hip[k] as u64);
+                mix(&mut h, s.leg_knee[k] as u64);
+                mix_real(&mut h, s.leg_offset[k]);
+            }
+            for v in [s.gait_hip, s.gait_knee, s.gait_stride, s.gait_cap, s.gait_rate, s.phase] {
+                mix_real(&mut h, v);
+            }
+            mix_vec(&mut h, s.stuck_x);
         }
         mix_real(&mut h, world.assist_work);
     }

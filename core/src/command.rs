@@ -356,6 +356,17 @@ pub const CMD_ADD_FEED: u32 = 58;
 /// keep their velocities; a body they ride is refreshed in place and an asleep one stays asleep.
 /// Rejected, and nothing changed, for an unknown tank or a level outside 0 to capacity. Result: 1.
 pub const CMD_SET_FUEL: u32 = 59;
+/// Sets a character's gait (ABI 46, plan 028, phase 28.2; see [`crate::character`]). `a` =
+/// character. With `b` = 0: the settings, `f[0]` = hip swing in radians, `f[1]` = knee swing in
+/// radians (neither negative), `f[2]` = stride in metres a whole cycle carries the body (above
+/// zero), `f[3]` = hip and knee servo cap in N·m (not negative), `f[4]` = servo rate in rad/s (above
+/// zero). With `b` = 1 to 4: leg `b` (the legs are added in order, so `b` is one more than the
+/// legs it already has), `f[0]` = its hip hinge, `f[1]` = its knee hinge (whole joint numbers),
+/// `f[2]` = its offset in the cycle, `[0, 1)`. Positive hip angles swing the leg forward and
+/// positive knee angles bend the shin back, so the hinges are built that way. Rejected, and nothing
+/// changed, for an unknown character or joint, a joint that is not a hinge, a bad number, a leg out
+/// of order or a fifth leg. Result: 1.
+pub const CMD_SET_CHARACTER_GAIT: u32 = 60;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -1073,6 +1084,26 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
         }
         CMD_SET_CHARACTER_ASSIST => {
             if !finite(&c.f[0..1]) || !w.set_character_assist(c.a, c.f[0]) {
+                return REJECTED;
+            }
+            1
+        }
+        CMD_SET_CHARACTER_GAIT => {
+            if !finite(&c.f) {
+                return REJECTED;
+            }
+            if c.b == 0 {
+                if !w.set_character_gait(c.a, c.f[0], c.f[1], c.f[2], c.f[3], c.f[4]) {
+                    return REJECTED;
+                }
+                return 1;
+            }
+            let whole = |x: Real| x >= 0.0 && x < 4_294_967_296.0 && x == (x as u32) as Real;
+            let have = match w.chars.get(c.a as usize) {
+                Some(s) => s.leg_count,
+                None => return REJECTED,
+            };
+            if c.b != have + 1 || !whole(c.f[0]) || !whole(c.f[1]) || !w.add_character_leg(c.a, c.f[0] as u32, c.f[1] as u32, c.f[2]) {
                 return REJECTED;
             }
             1

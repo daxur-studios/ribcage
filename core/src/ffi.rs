@@ -157,7 +157,9 @@ use crate::world::{BeamSpec, World};
 /// 44 is the merge of 42 (characters) and 43 (fuel); no command, record or hash changes of its own.
 /// 45 adds the character get-up (plan 028, phase 28.1): state 2 (rising), a step timer in the character
 /// record (hashed, saved and sent with it) and event 20, `EVENT_CHARACTER_STOOD`. No new command.
-pub const ABI_VERSION: u32 = 45;
+/// 46 adds the walking gait (plan 028, phase 28.2): `CMD_SET_CHARACTER_GAIT` (kind 60), legs and a gait clock
+/// in the character record (hashed, saved and sent with it), `EVENT_FOOTSTEP` (21) and `EVENT_CHARACTER_STUCK` (22).
+pub const ABI_VERSION: u32 = 46;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

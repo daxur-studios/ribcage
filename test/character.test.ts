@@ -5,9 +5,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { CommandBatch } from '../src/commands.ts';
-import { Core, EVENT_CHARACTER_FELL, EVENT_CHARACTER_STOOD } from '../src/core.ts';
+import { Core, EVENT_CHARACTER_FELL, EVENT_CHARACTER_STOOD, EVENT_FOOTSTEP } from '../src/core.ts';
 import { EventStream } from '../src/events.ts';
 import { addCapsule } from '../src/parts/character.ts';
+import { addHuman } from '../src/parts/human.ts';
+import { addRobot } from '../src/parts/robot.ts';
 import { World } from '../src/world.ts';
 
 const core = await Core.load(new Uint8Array(readFileSync(new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url))));
@@ -132,5 +134,43 @@ test('a knocked-down character gets up and the event stream reports one fall and
     assert.ok(tilt(w, nodes) < (3 * Math.PI) / 180);
   } finally {
     w.free();
+  }
+});
+
+test('a human and a robot walker walk 20 m along the line in WebAssembly and send alternating footsteps', () => {
+  for (const [name, add, steps] of [
+    ['human', addHuman, 60 * 22],
+    ['robot', addRobot, 60 * 32],
+  ] as const) {
+    const w = new World(core);
+    const stream = new EventStream(core, w.host);
+    const legs: number[] = [];
+    stream.on(EVENT_FOOTSTEP, (e) => legs.push(e.value));
+    try {
+      const b = new CommandBatch();
+      b.setTerrain(2, 2, -200, -200, 400, 0.8);
+      const k = add(b, { node: 0, segment: 0, joint: 0, character: 0 }, { x: 0, y: 0, z: 0 });
+      assert.equal(w.apply(b).rejected, 0);
+      for (let i = 0; i < 120; i++) w.step();
+      const m = new CommandBatch();
+      m.setCharacterMove(k.character, 0, 0, 1, 1.2);
+      assert.equal(w.apply(m).rejected, 0);
+      for (let i = 0; i < steps; i++) {
+        w.step();
+        stream.pull();
+      }
+      const p = w.positions();
+      let x = 0, z = 0;
+      for (const n of k.torso) {
+        x += p[3 * n]! / 8;
+        z += p[3 * n + 2]! / 8;
+      }
+      assert.ok(z > 18, `${name} reached only z = ${z.toFixed(2)}`);
+      assert.ok(Math.abs(x) < 2, `${name} drifted ${x.toFixed(2)} m`);
+      assert.ok(legs.length > 10, `${name} sent ${legs.length} footsteps`);
+      for (let i = 1; i < legs.length; i++) assert.notEqual(legs[i], legs[i - 1], `${name} stepped twice with one leg`);
+    } finally {
+      w.free();
+    }
   }
 });

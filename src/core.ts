@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 45;
+export const ABI_VERSION = 46;
 
 /** 32-bit floats per debug-view primitive (`RECORD_F32` in core/src/debug.rs): kind, category, a (3), b (3), radius, value, index, sub. */
 export const DEBUG_RECORD_F32 = 12;
@@ -360,6 +360,16 @@ export const EVENT_CHARACTER_FELL = 19;
  * and starts over sends none.
  */
 export const EVENT_CHARACTER_STOOD = 20;
+/**
+ * A walking character's foot touched down (ABI 46, plan 028, phase 28.2). `index` the character,
+ * `value` the leg (0 or 1 for a biped). Sent from the gait clock, so it is deterministic.
+ */
+export const EVENT_FOOTSTEP = 21;
+/**
+ * A character told to move has made no progress for two seconds (ABI 46, plan 028, phase 28.2).
+ * `index` the character, `value` the distance it moved in that time, metres. Once until it moves again.
+ */
+export const EVENT_CHARACTER_STUCK = 22;
 /** `CoreImpact.vesselB` of an impact with the ground (`hooks::GROUND`). */
 export const IMPACT_GROUND = 0xffff_fffe;
 /** `CoreImpact.material` of a craft-against-craft impact (`hooks::NO_MATERIAL`). */
