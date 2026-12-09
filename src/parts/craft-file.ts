@@ -21,8 +21,15 @@
  * optional: limits in metres, left out for none, a spring in N/m, a damper in N·s/m and the
  * spring's rest in metres; plan 014, phase 14.2) that places the child as a hinge does but slides
  * it along the parent's axle; a servo target on it is metres.
+ * Version 3 (plan 021, phase 21.4) adds rockets: the part type `decoupler`, and three lists after
+ * `actions`. `tanks` (each {part, capacity, fuel}, in kilograms) makes a tank of a part's own
+ * nodes, the ones it did not merge into an earlier part, its fuel shared by node mass. `feeds`
+ * (each {engine, flow, tanks}: an engine part, kilograms a second at full throttle, and tank parts
+ * in draw order) feeds the engine's thruster. `staging` is the staging list: each stage a list of
+ * actions, {decouple} (a decoupler part) or {engine, throttle} (0 to 1).
  * A file is saved at the lowest version that says it, so a craft with no moving part is still
- * written as version 1, byte for byte as before.
+ * written as version 1, and one with no rocket part or list as version 1 or 2, byte for byte as
+ * before.
  */
 
 import { JOINT_MODES, type CraftAction, type JointMode } from './actions.ts';
@@ -32,6 +39,7 @@ import { wheel, type WheelParams } from './wheel.ts';
 import { armLink, rotorHub, type ArmLinkParams, type RotorHubParams } from './arm.ts';
 import { catchArm, catchPin, catchTower, type CatchArmParams, type CatchPinParams, type CatchTowerParams } from './catch.ts';
 import { legBracket, legCarriage, legFoot, legStrut, type LegBracketParams, type LegCarriageParams, type LegFootParams, type LegStrutParams } from './gear.ts';
+import { decoupler, type DecouplerParams } from './decoupler.ts';
 import { engine, type EngineParams } from './engine.ts';
 import { leg, type LegParams } from './leg.ts';
 import { MATERIALS } from './material.ts';
@@ -42,7 +50,7 @@ import { truss, type TrussParams } from './truss.ts';
 import { wing, type WingParams } from './wing.ts';
 
 export const CRAFT_FORMAT = 'ribcage-craft';
-export const CRAFT_VERSION = 2;
+export const CRAFT_VERSION = 3;
 
 /** Why a craft file is refused. */
 export type CraftFileRefusal =
@@ -83,10 +91,13 @@ export type CraftPartSpec =
   | { id: string; type: 'rotorhub'; params: RotorHubParams }
   | { id: string; type: 'catchtower'; params: CatchTowerParams }
   | { id: string; type: 'catcharm'; params: CatchArmParams }
-  | { id: string; type: 'catchpin'; params: CatchPinParams };
+  | { id: string; type: 'catchpin'; params: CatchPinParams }
+  | { id: string; type: 'decoupler'; params: DecouplerParams };
 
 /** The part types a version 1 file may not use. */
 const V2_TYPES: readonly string[] = ['wheel', 'chassis', 'legbracket', 'legstrut', 'legfoot', 'legcarriage', 'armlink', 'rotorhub', 'catchtower', 'catcharm', 'catchpin'];
+/** The part types a version 1 or 2 file may not use. */
+const V3_TYPES: readonly string[] = ['decoupler'];
 
 export type CraftPartType = CraftPartSpec['type'];
 
@@ -98,7 +109,30 @@ export interface CraftFile {
   joins: AssemblyJoin[];
   /** Named actions on the hinges (version 2); none when absent. */
   actions?: CraftAction[];
+  /** Tanks, one per part (version 3); none when absent. */
+  tanks?: CraftTank[];
+  /** Feeds from tanks to engines (version 3); none when absent. */
+  feeds?: CraftFeed[];
+  /** The staging list (version 3); none when absent. */
+  staging?: CraftStageAction[][];
 }
+
+/** A tank (version 3): the part whose own nodes hold the fuel, its capacity and the fuel it starts with, in kilograms. */
+export interface CraftTank {
+  part: string;
+  capacity: number;
+  fuel: number;
+}
+
+/** A feed (version 3): an engine part, its flow at full throttle in kg/s, and the tank parts it draws from in order. */
+export interface CraftFeed {
+  engine: string;
+  flow: number;
+  tanks: string[];
+}
+
+/** One action of a stage in a file (version 3): fire a decoupler part, or set an engine part's throttle. */
+export type CraftStageAction = { decouple: string } | { engine: string; throttle: number };
 
 type Kind = 'number' | 'material' | 'section' | 'boolean';
 /** One parameter of a part type: its key, what kind of value it takes, and whether it may be left out. */
@@ -143,6 +177,7 @@ const SCHEMAS: Readonly<Record<CraftPartType, readonly Field[]>> = {
   rotorhub: [num('radius'), num('width'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
   catchtower: [num('height'), num('width'), num('armGap'), num('hingeSpan'), num('headHalfWidth'), num('bays'), material, num('memberArea'), num('braceArea', true), num('mass'), num('nodeRadius', true), num('skin', true)],
   catcharm: [num('length'), num('width'), num('height'), num('trough'), num('bays'), num('railRadius'), material, num('memberArea'), num('webArea', true), num('mass'), num('nodeRadius', true), num('inverted', true)],
+  decoupler: [num('radius'), num('height'), num('ringNodes'), material, num('memberArea'), num('mass'), num('impulse'), num('nodeRadius', true), num('turn', true)],
   catchpin: [num('mountWidth'), num('mountHeight'), num('offset'), num('tip'), num('tipRadius'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
   wing: [
     num('span'),
@@ -247,7 +282,9 @@ function readFile(raw: unknown): CraftFile {
   if (typeof v !== 'number' || !Number.isInteger(v) || v < 1) throw new CraftFileError('version', `the file's version is ${describe(v)}, not a whole number from 1`);
   if (v > CRAFT_VERSION) throw new CraftFileError('version', `the file is version ${v}, and this build reads versions up to ${CRAFT_VERSION}`);
   const v2 = v >= 2;
-  const top = exactKeys(raw, v2 ? ['format', 'version', 'root', 'place', 'parts', 'joins', 'actions'] : ['format', 'version', 'root', 'place', 'parts', 'joins'], ['actions'], 'the craft file');
+  const v3 = v >= 3;
+  const keys = ['format', 'version', 'root', 'place', 'parts', 'joins', ...(v2 ? ['actions'] : []), ...(v3 ? ['tanks', 'feeds', 'staging'] : [])];
+  const top = exactKeys(raw, keys, ['actions', 'tanks', 'feeds', 'staging'], 'the craft file');
 
   const root = text(top.root, 'root');
   const place = exactKeys(top.place, ['x', 'y', 'z', 'yaw', 'pitch'], ['pitch'], 'place');
@@ -264,6 +301,7 @@ function readFile(raw: unknown): CraftFile {
       throw new CraftFileError('unknown-part-type', `${where} (${id}) has the part type ${describe(type)}; the types are ${PART_TYPES.join(', ')}`);
     }
     if (!v2 && V2_TYPES.includes(type)) throw new CraftFileError('unknown-part-type', `${where} (${id}) is a ${type}, which needs version 2`);
+    if (!v3 && V3_TYPES.includes(type)) throw new CraftFileError('unknown-part-type', `${where} (${id}) is a ${type}, which needs version 3`);
     const params = readParams(type as CraftPartType, o.params, `${where}.params`);
     return { id, type, params } as unknown as CraftPartSpec;
   });
@@ -321,7 +359,74 @@ function readFile(raw: unknown): CraftFile {
       return { name: text(o.name, `${where}.name`), targets };
     });
   }
+  readRocket(top, file);
   return file;
+}
+
+/** Reads a version 3 file's tanks, feeds and staging list into `file`, checking every part they name. */
+function readRocket(top: Raw, file: CraftFile): void {
+  const typeOf = new Map(file.parts.map((p) => [p.id, p.type] as const));
+  const part = (v: unknown, where: string, type?: CraftPartType): string => {
+    const id = text(v, where);
+    const t = typeOf.get(id);
+    if (t === undefined) throw new CraftFileError('bad-value', `${where} names ${describe(id)}, which is not a part of the craft`);
+    if (type !== undefined && t !== type) throw new CraftFileError('bad-value', `${where} names ${id}, a ${t}, not a ${type}`);
+    return id;
+  };
+  const list = (v: unknown, where: string): unknown[] => {
+    if (!Array.isArray(v)) throw new CraftFileError('shape', `${where} must be a list, not ${describe(v)}`);
+    return v as unknown[];
+  };
+  if (top.tanks !== undefined) {
+    const seen = new Set<string>();
+    file.tanks = list(top.tanks, 'tanks').map((t, i): CraftTank => {
+      const where = `tanks[${i}]`;
+      const o = exactKeys(t, ['part', 'capacity', 'fuel'], [], where);
+      const id = part(o.part, `${where}.part`);
+      if (seen.has(id)) throw new CraftFileError('bad-value', `${where}.part names ${id}, which already has a tank`);
+      seen.add(id);
+      const capacity = finite(o.capacity, `${where}.capacity`);
+      const fuel = finite(o.fuel, `${where}.fuel`);
+      if (!(capacity > 0)) throw new CraftFileError('bad-value', `${where}.capacity must be above 0, not ${capacity}`);
+      if (!(fuel >= 0 && fuel <= capacity)) throw new CraftFileError('bad-value', `${where}.fuel must be from 0 to the capacity ${capacity}, not ${fuel}`);
+      return { part: id, capacity, fuel };
+    });
+  }
+  if (top.feeds !== undefined) {
+    const tanked = new Set((file.tanks ?? []).map((t) => t.part));
+    file.feeds = list(top.feeds, 'feeds').map((f, i): CraftFeed => {
+      const where = `feeds[${i}]`;
+      const o = exactKeys(f, ['engine', 'flow', 'tanks'], [], where);
+      const engine = part(o.engine, `${where}.engine`, 'engine');
+      const flow = finite(o.flow, `${where}.flow`);
+      if (!(flow > 0)) throw new CraftFileError('bad-value', `${where}.flow must be above 0, not ${flow}`);
+      const tanks = list(o.tanks, `${where}.tanks`).map((t, k) => {
+        const at = `${where}.tanks[${k}]`;
+        const id = part(t, at);
+        if (!tanked.has(id)) throw new CraftFileError('bad-value', `${at} names ${id}, which has no tank`);
+        return id;
+      });
+      if (tanks.length === 0) throw new CraftFileError('bad-value', `${where}.tanks must name at least one tank`);
+      if (new Set(tanks).size !== tanks.length) throw new CraftFileError('bad-value', `${where}.tanks names a tank twice`);
+      return { engine, flow, tanks };
+    });
+  }
+  if (top.staging !== undefined) {
+    file.staging = list(top.staging, 'staging').map((s, i) =>
+      list(s, `staging[${i}]`).map((a, k): CraftStageAction => {
+        const where = `staging[${i}][${k}]`;
+        if (isRaw(a) && a.decouple !== undefined) {
+          const o = exactKeys(a, ['decouple'], [], where);
+          return { decouple: part(o.decouple, `${where}.decouple`, 'decoupler') };
+        }
+        const o = exactKeys(a, ['engine', 'throttle'], [], where);
+        const engine = part(o.engine, `${where}.engine`, 'engine');
+        const throttle = finite(o.throttle, `${where}.throttle`);
+        if (!(throttle >= 0 && throttle <= 1)) throw new CraftFileError('bad-value', `${where}.throttle must be from 0 to 1, not ${throttle}`);
+        return { engine, throttle };
+      }),
+    );
+  }
 }
 
 /** Reads the text of a craft file and checks it. Refuses with the reason; builds nothing. */
@@ -339,15 +444,20 @@ export function parseCraft(source: string): CraftFile {
 export function saveCraft(file: CraftFile): string {
   const version = craftVersion(file);
   const raw: Raw = { format: CRAFT_FORMAT, version, root: file.root, place: file.place, parts: file.parts, joins: file.joins };
-  if (file.actions !== undefined) raw.actions = file.actions;
+  for (const k of ['actions', 'tanks', 'feeds', 'staging'] as const) if (file[k] !== undefined) raw[k] = file[k];
   const c = readFile(raw);
   const out: Raw = { format: CRAFT_FORMAT, version, root: c.root, place: c.place, parts: c.parts, joins: c.joins };
-  if (c.actions !== undefined) out.actions = c.actions;
+  for (const k of ['actions', 'tanks', 'feeds', 'staging'] as const) if (c[k] !== undefined) out[k] = c[k];
   return `${JSON.stringify(out, null, 2)}\n`;
 }
 
-/** The lowest version that says the file: 2 once it has a wheel, a chassis, a hinge, a slider or an action, else 1. */
+/**
+ * The lowest version that says the file: 3 once it has a decoupler, a tank, a feed or a staging
+ * list; else 2 once it has a wheel, a chassis, a hinge, a slider or an action; else 1.
+ */
 export function craftVersion(file: CraftFile): number {
+  const rocket = file.tanks !== undefined || file.feeds !== undefined || file.staging !== undefined || file.parts.some((p) => V3_TYPES.includes(p.type));
+  if (rocket) return 3;
   const moving = file.actions !== undefined || file.joins.some((j) => j.hinge !== undefined || j.slider !== undefined || j.unit !== undefined) || file.parts.some((p) => V2_TYPES.includes(p.type));
   return moving ? 2 : 1;
 }
@@ -388,6 +498,8 @@ function buildPart(spec: CraftPartSpec): Part {
       return catchArm(spec.params);
     case 'catchpin':
       return catchPin(spec.params);
+    case 'decoupler':
+      return decoupler(spec.params);
   }
 }
 

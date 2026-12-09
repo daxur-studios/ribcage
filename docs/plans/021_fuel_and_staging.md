@@ -60,7 +60,7 @@ Roadmap milestone 15. Weight 7. It comes after milestones 20 and 14. This plan w
     - `EVENT_STAGED`.
     - A staging list in the craft file: an ordered list of action sets.
   - *Observable:* a two-stage rocket on the pad split by a Stage button gives two vessels whose masses sum to the whole within 3 ulp, with momentum kept to 1e-12 apart from the stated push.
-- [ ] **21.4 The craft file** (weight 10, **Sonnet**). Add fuel levels, feeds, decouplers and the staging list (a version bump). *Observable:* the two-stage file loads and saves back byte for byte and compiles to the same commands as the rocket built in code. Older files load unchanged.
+- [x] **21.4 The craft file** (weight 10, **Sonnet**). Add fuel levels, feeds, decouplers and the staging list (a version bump). *Observable:* the two-stage file loads and saves back byte for byte and compiles to the same commands as the rocket built in code. Older files load unchanged.
 - [ ] **21.5 Two-stage flight** (weight 15, **Opus** for the flight script and tuning, **Sonnet** for the scenes).
   - The rocket lifts off and stages at a stated altitude.
   - The spent stage falls and crashes, and the upper stage burns on.

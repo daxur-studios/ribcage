@@ -47,7 +47,14 @@ export {
   type CraftFile,
   type CraftPartSpec,
   type LoadedCraft,
+  type CraftTank,
+  type CraftFeed,
+  type CraftStageAction,
 } from './parts/craft-file.ts';
+// Rockets (plan 021): decouplers, tanks and feeds from a craft file, and the staging list.
+export { decoupler, type DecouplerParams } from './parts/decoupler.ts';
+export { decouplerGroup, type CraftDecoupler } from './parts/assemble.ts';
+export { Staging, compileFuel, fuelled, stagingList, pushDirection, ownNodes, partThruster, type StagingList, type StageAction, type FuelBase } from './staging.ts';
 
 // Plain-number drawing helpers (no Three.js): where a beam's cylinder goes, terrain triangles.
 export { placeBeam, newPlacement, rotateBy, lerpPositions, pickNode, terrainTriangles, type BeamPlacement } from './render3d.ts';

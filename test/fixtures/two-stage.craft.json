@@ -1,0 +1,137 @@
+{
+  "format": "ribcage-craft",
+  "version": 3,
+  "root": "engine",
+  "place": {
+    "x": 0,
+    "y": 0.6,
+    "z": 0,
+    "yaw": 0
+  },
+  "parts": [
+    {
+      "id": "engine",
+      "type": "engine",
+      "params": {
+        "ringNodes": 8,
+        "topRadius": 1.25,
+        "nozzleRadius": 1.25,
+        "height": 1,
+        "material": "steel",
+        "memberArea": 0.0006,
+        "mass": 800,
+        "maxThrust": 160000
+      }
+    },
+    {
+      "id": "tank0",
+      "type": "tank",
+      "params": {
+        "radius": 1.25,
+        "length": 2.5,
+        "ringNodes": 8,
+        "rings": 4,
+        "material": "aluminium",
+        "wallArea": 0.0008,
+        "mass": 1000
+      }
+    },
+    {
+      "id": "decoupler",
+      "type": "decoupler",
+      "params": {
+        "radius": 1.25,
+        "height": 0.3,
+        "ringNodes": 8,
+        "material": "aluminium",
+        "memberArea": 0.0006,
+        "mass": 150,
+        "impulse": 1500
+      }
+    },
+    {
+      "id": "tank1",
+      "type": "tank",
+      "params": {
+        "radius": 1.25,
+        "length": 2.5,
+        "ringNodes": 8,
+        "rings": 4,
+        "material": "aluminium",
+        "wallArea": 0.0008,
+        "mass": 1000
+      }
+    },
+    {
+      "id": "pod",
+      "type": "pod",
+      "params": {
+        "ringNodes": 8,
+        "bottomRadius": 1.25,
+        "topRadius": 0.75,
+        "height": 1.2,
+        "material": "aluminium",
+        "memberArea": 0.0006,
+        "mass": 1200
+      }
+    }
+  ],
+  "joins": [
+    {
+      "child": "tank0",
+      "childPort": "bottom",
+      "parent": "engine",
+      "parentPort": "top",
+      "clock": 0
+    },
+    {
+      "child": "decoupler",
+      "childPort": "bottom",
+      "parent": "tank0",
+      "parentPort": "top",
+      "clock": 0
+    },
+    {
+      "child": "tank1",
+      "childPort": "bottom",
+      "parent": "decoupler",
+      "parentPort": "top",
+      "clock": 0
+    },
+    {
+      "child": "pod",
+      "childPort": "bottom",
+      "parent": "tank1",
+      "parentPort": "top",
+      "clock": 0
+    }
+  ],
+  "tanks": [
+    {
+      "part": "tank0",
+      "capacity": 1500,
+      "fuel": 1500
+    },
+    {
+      "part": "tank1",
+      "capacity": 1500,
+      "fuel": 1500
+    }
+  ],
+  "feeds": [
+    {
+      "engine": "engine",
+      "flow": 50,
+      "tanks": [
+        "tank0"
+      ]
+    }
+  ],
+  "staging": [
+    [
+      {
+        "decouple": "decoupler"
+      }
+    ]
+  ]
+}
