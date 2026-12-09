@@ -3,7 +3,7 @@
 // Value: the editor runs from static files, so any file server works and nothing is generated
 // that a person must keep in step.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -63,6 +63,12 @@ copyFileSync(join(root, 'test', 'fixtures', 'raft.craft.json'), join(dist, 'web'
 copyFileSync(join(root, 'test', 'fixtures', 'hard-landing.rcrd'), join(dist, 'web', 'hard-landing.rcrd'));
 copyFileSync(join(root, 'test', 'fixtures', 'weak-bridge.rcrd'), join(dist, 'web', 'weak-bridge.rcrd'));
 copyFileSync(join(root, 'test', 'fixtures', 'tower-collapse.rcrd'), join(dist, 'web', 'tower-collapse.rcrd'));
+// The Events page (plan 024, phase 24.6) and the crash recordings it replays (weak-bridge and raft-breach are copied above).
+copyFileSync(join(root, 'web', 'events.html'), join(dist, 'web', 'events.html'));
+copyFileSync(join(root, 'test', 'fixtures', 'catch-ram-crush.rcrd'), join(dist, 'web', 'catch-ram-crush.rcrd'));
+// The packed package, when built, so the Events page can load the library from it (`?pkg=1`). `pnpm build:package`
+// copies it again when it is built after the web (the `test` script builds the web first).
+if (existsSync(join(root, 'pkg', 'index.js'))) cpSync(join(root, 'pkg'), join(dist, 'pkg'), { recursive: true });
 // The thread check page (plan 008, phase 8.11) and the fixtures its scenes are built from; the
 // workers it starts are compiled with src/ (dist/src/sim-worker.js, dist/src/pool-worker.js).
 copyFileSync(join(root, 'web', 'threads.html'), join(dist, 'web', 'threads.html'));

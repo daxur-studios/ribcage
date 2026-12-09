@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ribcage events</title>
+<link rel="icon" href="./logo.png" type="image/png">
+<link rel="stylesheet" href="./site.css">
+<style>
+  .page-title { flex:none; }
+  #bar { flex:none; }
+  #bar input[type=number] { width:6em; font:inherit; color:var(--fg); background:#232a35; border:1px solid #323a49; border-radius:4px; padding:2px 6px; }
+  #main { flex:1; min-height:0; display:flex; gap:0; }
+  #stage { flex:3 1 0; min-width:0; }
+  #side { flex:2 1 0; min-width:0; display:flex; flex-direction:column; background:var(--panel); border-left:1px solid #232a35; overflow:hidden; }
+  #kinds { display:flex; flex-wrap:wrap; gap:2px 12px; padding:6px 10px; border-bottom:1px solid #232a35; }
+  #kinds label { gap:3px; }
+  #kinds .n { color:var(--fg); }
+  #counts { padding:4px 10px; color:var(--dim); border-bottom:1px solid #232a35; }
+  #log { flex:1; min-height:0; overflow:auto; padding:0 10px 6px; }
+  #log table { border-collapse:collapse; width:100%; }
+  #log th { position:sticky; top:0; background:var(--panel); color:var(--dim); font-weight:normal; text-align:left; padding:3px 6px 3px 0; }
+  #log td { padding:1px 6px 1px 0; white-space:nowrap; }
+  #log tr.new td { color:#fff; }
+  #twice { flex:none; padding:6px 12px; background:var(--panel); border-top:1px solid #232a35; max-height:40vh; overflow:auto; }
+  #twice table { border-collapse:collapse; }
+  #twice th, #twice td { text-align:left; padding:1px 14px 1px 0; font-weight:normal; }
+  #twice th { color:var(--dim); }
+  #verdict { font-weight:bold; }
+  #verdict.ok { color:#6fdc8c; }
+  #verdict.bad { color:#ff6b5a; }
+  @media (max-width:760px) { #main { flex-direction:column; } #stage { flex:none; height:42vh; } #side { flex:1 1 0; border-left:0; border-top:1px solid #232a35; } }
+</style>
+</head>
+<body>
+<div class="page-title"><h1>Events</h1><p>Replay a recorded crash and watch what the core reports: every yield, break, impact and splash, with its size, vessels and place.</p></div>
+<div id="bar">
+  <div class="group"><span>Crash</span><select id="scene"></select></div>
+  <div class="group"><span>View</span><select id="view"><option value="xy">Side</option><option value="zy">Front</option><option value="xz">Top</option></select></div>
+  <div class="group"><span>Speed</span><select id="speed"><option>0.5</option><option selected>1</option><option>2</option><option>4</option><option>8</option></select></div>
+  <div class="group"><button id="pause" type="button">Pause</button><button id="restart" type="button">Restart</button></div>
+  <div class="group"><button id="sound" type="button" aria-pressed="false">Sound: off</button></div>
+  <div class="group"><button id="twiceBtn" type="button">Replay twice and compare</button></div>
+</div>
+<div id="main">
+  <div id="stage"><canvas id="canvas"></canvas><div id="hint">Rings mark events that pass the filters.</div></div>
+  <div id="side">
+    <div id="kinds" role="group" aria-label="Event kinds"></div>
+    <div class="group" style="padding:6px 10px;border-bottom:1px solid #232a35">
+      <label>Vessel <select id="vessel"><option value="any">any</option></select></label>
+      <label>Minimum size <input id="minsize" type="number" min="0" step="any" value="0"></label>
+    </div>
+    <div id="counts" role="status"></div>
+    <div id="log"></div>
+  </div>
+</div>
+<div id="twice" hidden>
+  <div id="verdict" role="status"></div>
+  <table id="twiceTable"></table>
+</div>
+<div id="statusbar"><div id="plain" role="status">Loading.</div><details id="details"><summary>details</summary><div id="status"></div></details></div>
+<script type="module" src="./events.js"></script>
+<script type="module">import { writeNav } from "./nav.js"; writeNav("events");</script>
+</body>
+</html>

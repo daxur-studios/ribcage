@@ -4,7 +4,7 @@
 // wasm) as static assets; nothing is bundled and nothing is generated that a person must keep in
 // step. Run `pnpm build:package`, which builds the wasm first (plan 012, phase 12.1).
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -35,4 +35,6 @@ function fixDeclarations(dir) {
 }
 fixDeclarations(pkg);
 copyFileSync(wasm, join(pkg, 'beam_core.wasm'));
+// The Events page loads the library from the package with `?pkg=1`; keep a built dist/ in step with it.
+if (existsSync(join(root, 'dist', 'web'))) cpSync(pkg, join(root, 'dist', 'pkg'), { recursive: true });
 console.log('pkg/ built');
