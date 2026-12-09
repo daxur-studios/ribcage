@@ -12,8 +12,8 @@ export const HUMAN_WALKER: WalkerStyle = {
   cap: 1500,
   rate: 8,
   hipAmp: 0.72,
-  kneeAmp: 0.9,
-  stride: 1.35,
+  kneeAmp: 1.5,
+  stride: 1.55,
 };
 
 /** Appends a human walker (about 66 kg, 1.5 m tall) to `batch`. */

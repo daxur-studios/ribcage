@@ -31,8 +31,31 @@ const nodesBox = el<HTMLInputElement>('nodes');
 const pauseButton = el<HTMLButtonElement>('pause');
 const plain = el('plain');
 
+/** Height noise in [0, 1) from a grid cell, the same on every load. */
+function noise(i: number, j: number): number {
+  const a = (Math.imul(i, 374761393) ^ Math.imul(j, 668265263)) >>> 0;
+  const b = Math.imul(a ^ (a >>> 13), 1274126177) >>> 0;
+  return (((b ^ (b >>> 16)) >>> 0) % 1000) / 1000;
+}
+
+/** Flat at the start, then lumps up to 18 cm every half metre, or rocks up to 20 cm high. */
+function broken(rocks: boolean): Terrain {
+  const cell = rocks ? 0.25 : 0.5;
+  const t = flatTerrain(20 / cell + 1, 64 / cell + 1, -10, -4, cell);
+  for (let j = 0; j < t.nz; j++) {
+    if (-4 + j * cell <= 1) continue;
+    for (let i = 0; i < t.nx; i++) {
+      let h = 0.18 * noise(i, j);
+      if (rocks) h = noise(i, j) > 0.94 ? 0.2 * (0.5 + 0.5 * noise(j, i)) : 0;
+      t.heights[i + j * t.nx] = h;
+    }
+  }
+  return t;
+}
+
 /** Flat ground, or flat to z = 3, 15 degrees up for 14 m, then flat again. */
 function ground(kind: string): Terrain {
+  if (kind === 'rough' || kind === 'rocks') return broken(kind === 'rocks');
   if (kind !== 'slope') return flatTerrain(101, 101, -50, -50, 1);
   const t = flatTerrain(41, 61, -20, -10, 1);
   const rise = Math.tan((15 * Math.PI) / 180);

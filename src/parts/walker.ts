@@ -47,11 +47,14 @@ export interface WalkerAt {
 }
 
 const FOOT_R = 0.04;
+/** How far the toe reaches ahead of the shin, and how much higher than the heel it sits. */
+const TOE_Z = 0.14;
+const TOE_UP = 0.02;
 const KNEE_Y = 0.49;
 const HIP_Y = 0.94;
 const TOP_Y = 1.54;
-/** The hover height as a share of the straight-leg reach: the legs carry the torso, the hover only catches a collapse. */
-const HOVER_SHARE = 0.97;
+/** The hover height as a share of the straight-leg reach: a little over it, so the swinging leg has room. */
+const HOVER_SHARE = 1.03;
 const TILT_LIMIT = Math.PI / 3;
 /** Hip and knee joint limits, radians. */
 const HIP_LIMIT = 1.0;
@@ -96,8 +99,9 @@ export function addWalker(
   for (let leg = 0; leg < 2; leg++) {
     for (let k = 0; k < 4; k++) {
       const x = lx[leg]! + (k & 1 ? 0.05 : -0.05);
-      const z = k & 2 ? 0.18 : -0.07;
-      feet.push(add(x, FOOT_R, z, s.shinKg / 8, FOOT_R, shinSeg[leg]!));
+      const z = k & 2 ? TOE_Z : -0.07;
+      const y = FOOT_R + (k & 2 ? TOE_UP : 0);
+      feet.push(add(x, y, z, s.shinKg / 8, FOOT_R, shinSeg[leg]!));
     }
   }
   // A hinge's three nodes on one body: two on the axis (along x), one reference off it.

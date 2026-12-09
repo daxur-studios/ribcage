@@ -13,8 +13,8 @@ export const ROBOT_WALKER: WalkerStyle = {
   cap: 6000,
   rate: 8,
   hipAmp: 0.7,
-  kneeAmp: 0.8,
-  stride: 1.7,
+  kneeAmp: 1.5,
+  stride: 1.95,
 };
 
 /** Appends a robot walker (about 134 kg, 1.5 m tall) to `batch`. */

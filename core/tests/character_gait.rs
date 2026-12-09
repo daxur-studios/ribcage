@@ -41,8 +41,8 @@ pub const HUMAN: Style = Style {
     leg_x: 0.12,
     cap: 1500.0,
     hip_amp: 0.72,
-    knee_amp: 0.9,
-    stride: 1.35,
+    knee_amp: 1.5,
+    stride: 1.55,
     rate: 8.0,
 };
 
@@ -54,14 +54,18 @@ pub const ROBOT: Style = Style {
     leg_x: 0.16,
     cap: 6000.0,
     hip_amp: 0.7,
-    knee_amp: 0.8,
-    stride: 1.7,
+    knee_amp: 1.5,
+    stride: 1.95,
     rate: 8.0,
 };
 
 const FOOT_R: Real = 0.04;
-/// The hover height as a share of the straight-leg reach: the legs carry the torso, the hover only catches a collapse.
-const HOVER_SHARE: Real = 0.97;
+/// How far the toe reaches ahead of the shin, and how much higher than the heel it sits: a long
+/// flat toe dips into the ground as the knee bends.
+const TOE_Z: Real = 0.14;
+const TOE_UP: Real = 0.02;
+/// The hover height as a share of the straight-leg reach: a little over it, so the swinging leg has room.
+const HOVER_SHARE: Real = 1.03;
 const KNEE_Y: Real = 0.49;
 const HIP_Y: Real = 0.94;
 const TOP_Y: Real = 1.54;
@@ -91,8 +95,9 @@ pub fn walker(w: &mut World, at: Vec3, s: Style) -> Walker {
     for leg in 0..2 {
         for k in 0..4 {
             let x = lx[leg] + if k & 1 != 0 { 0.05 } else { -0.05 };
-            let z = if k & 2 != 0 { 0.18 } else { -0.07 };
-            feet.push(node(w, at + Vec3::new(x, FOOT_R, z), s.shin_kg / 8.0, FOOT_R, ssh[leg]));
+            let z = if k & 2 != 0 { TOE_Z } else { -0.07 };
+            let y = FOOT_R + if k & 2 != 0 { TOE_UP } else { 0.0 };
+            feet.push(node(w, at + Vec3::new(x, y, z), s.shin_kg / 8.0, FOOT_R, ssh[leg]));
         }
     }
     let mut hips = [0u32; 2];
@@ -375,4 +380,59 @@ fn one_hash_on_every_thread_count() {
     assert_eq!(run(1), one, "a repeat differs");
     assert_eq!(run(2), one);
     assert_eq!(run(8), one);
+}
+
+/// Height noise in [0, 1) from a grid cell: fixed, so every run walks the same ground.
+fn noise(i: u32, j: u32) -> Real {
+    let mut x = i.wrapping_mul(374_761_393) ^ j.wrapping_mul(668_265_263);
+    x = (x ^ (x >> 13)).wrapping_mul(1_274_126_177);
+    ((x ^ (x >> 16)) % 1000) as Real / 1000.0
+}
+
+/// Flat to `z = 1`, then either lumps (`rocks` false: every 0.5 m, up to `high`) or scattered
+/// rocks (about one 0.25 m cell in seventeen, half to all of `high`).
+fn broken_world(high: Real, rocks: bool) -> World {
+    let cell: Real = if rocks { 0.25 } else { 0.5 };
+    let (nx, nz) = ((20.0 / cell) as u32, (60.0 / cell) as u32);
+    let mut t = Terrain::flat(nx, nz, -10.0, -4.0, cell, 0.8);
+    for j in 0..nz {
+        for i in 0..nx {
+            if -4.0 + j as Real * cell <= 1.0 {
+                continue;
+            }
+            t.heights[(i + j * nx) as usize] = if !rocks {
+                high * noise(i, j)
+            } else if noise(i, j) > 0.94 {
+                high * (0.5 + 0.5 * noise(j, i))
+            } else {
+                0.0
+            };
+        }
+    }
+    let mut w = World::new();
+    w.terrain = Some(t);
+    w
+}
+
+#[test]
+fn crosses_rough_ground_and_rocks() {
+    for (name, s) in STYLES {
+        for (ground, high, rocks) in [("rough", 0.1, false), ("very rough", 0.18, false), ("rocks", 0.2, true)] {
+            let mut w = broken_world(high, rocks);
+            let k = walker(&mut w, Vec3::ZERO, s);
+            settle(&mut w);
+            let mut falls = 0;
+            for i in 0..900 {
+                if i % 10 == 0 {
+                    w.set_character_move(k.ch, steer(centre(&w, &k)), 1.2);
+                }
+                step(&mut w);
+                falls += fell(&w);
+            }
+            let z = centre(&w, &k).z;
+            println!("{name} on {ground}: z {z:.2} after 15 s, {falls} falls");
+            assert_eq!(falls, 0, "{name} fell on {ground}");
+            assert!(z > 12.0, "{name} only reached z {z:.2} on {ground}");
+        }
+    }
 }

@@ -612,14 +612,16 @@ pub const KNEE_STANCE: Real = 0.1;
 
 /// Where a leg's hip and knee aim at cycle position `p` in `[0, 1)`: the first half is stance
 /// (the hip runs from forward to back as the body passes over the foot, the knee nearly
-/// straight), the second half swing (the hip comes forward, the knee lifts the foot clear: a
-/// parabola, no trigonometry). Positive hip is forward, positive knee bends the shin back.
+/// straight), the second half swing (the thigh comes forward early, quickly at first, and the
+/// knee lifts the foot clear: parabolas, no trigonometry). Positive hip is forward, positive knee
+/// bends the shin back.
 pub fn leg_angles(hip_amp: Real, knee_amp: Real, p: Real) -> (Real, Real) {
     if p < 0.5 {
         (hip_amp * (1.0 - 4.0 * p), knee_amp * KNEE_STANCE)
     } else {
         let s = (p - 0.5) * 2.0;
-        (hip_amp * (4.0 * p - 3.0), knee_amp * (KNEE_STANCE + (1.0 - KNEE_STANCE) * 4.0 * s * (1.0 - s)))
+        let hip = hip_amp * (1.0 - 2.0 * (1.0 - s) * (1.0 - s));
+        (hip, knee_amp * (KNEE_STANCE + (1.0 - KNEE_STANCE) * 4.0 * s * (1.0 - s)))
     }
 }
 
