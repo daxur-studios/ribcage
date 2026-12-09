@@ -81,8 +81,8 @@ pub struct World {
     pub group_beams: Vec<Vec<u32>>,
     pub beam_gen: Vec<u32>,
     // Dead slots, handed out lowest index first (deterministic; no hash order).
-    free_nodes: BinaryHeap<Reverse<u32>>,
-    free_beams: BinaryHeap<Reverse<u32>>,
+    pub(crate) free_nodes: BinaryHeap<Reverse<u32>>,
+    pub(crate) free_beams: BinaryHeap<Reverse<u32>>,
     /// Events from the last step, in island order then ascending beam order (rule 8). Cleared
     /// at the start of every step; the host reads it after the step.
     pub events: Vec<Event>,

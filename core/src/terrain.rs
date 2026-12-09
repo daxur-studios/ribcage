@@ -113,7 +113,7 @@ pub struct DeformGrid {
     pub heights: Vec<Real>,
     /// Scratch for the stamp: the lowest target asked of each vertex this step, `NO_STAMP` between
     /// steps (so it is always the same when the state is hashed or compared).
-    pending: Vec<Real>,
+    pub(crate) pending: Vec<Real>,
 }
 
 /// One contact's request to the grid: lower every vertex within `radius` of `(x, z)` (the nearest

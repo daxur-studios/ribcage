@@ -347,6 +347,11 @@ export class SimHost {
       case 'setEstimate':
         w.setEstimate(args[0] as boolean);
         return null;
+      case 'saveWorld':
+        return w.save();
+      case 'loadWorld':
+        w.load(args[0] as Uint8Array);
+        return null;
       case 'read':
         return this.#read(args[0] as string, args.slice(1));
       case 'stats':

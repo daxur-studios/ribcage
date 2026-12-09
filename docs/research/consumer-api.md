@@ -11,6 +11,7 @@ What a game (or any host) may import from the package entry, `src/index.ts`. Any
 | Game events | `EventStream` (`EventStream.of(world)`, `on`, `pull`, `read`), `GameEvent`, `EventFilter`, `EventListener`, `ANY_EVENT`, `EVENT_NAMES`, `EVENT_KIND_MAX`, `NO_NODE`, with the `EVENT_*`, `IMPACT_GROUND` and `NO_VESSEL` constants from `core.ts` | Sound, effects, damage and logs from what each step did; see the [events guide](/docs/guides/events.md) |
 | Time and gravity | `STEP_SECONDS` (1/60), `GRAVITY` | The fixed step; never use frame time |
 | Record and replay | `Recorder`, `Player`, `ListRecorder`, `ListPlayer`, `encodeRecording`, `decodeRecording`, `replayRecording` | Same bytes replay to the same hash |
+| World save | `World.save()`, `World.load(bytes)`; `SimClient.saveWorld()`, `SimClient.loadWorld(bytes)` | Save a game mid-flight, wrecks and all, and load it back; see [World save](#world-save) |
 | Parts | `wing`, `tank`, `truss`, `pod`, `engine`, `leg`, `wheel`, `rover` with their `*Params` types, `MATERIALS`, `MaterialId` | Parametric generators; each returns a part (nodes, beams, panels, segments, mount rings) or refuses with numbers. A `wing` takes `thickness` (the wall width) or `thicknessRatio` (share of chord, tapers with it) with `mountThickness` (the wall it stands on; a root adapter of `adapterLength` and `adapterArea` bridges the two), `ribArea`, `sweep`, `dihedral`, `incidence`, and up to three control strips `control`/`control2`/`control3` (each a number: 0 none, 1 aileron, 2 elevator, 3 rudder, 4 flap, with `controlBays`, `controlBays2`, `controlBays3` and `controlTau`, `controlTau2`, `controlTau3`); a flap is a strip, not a moving part. Existing wings and the plane circuit hash are unchanged |
 | Assembly and craft file | `assemble`, `compileCraft` (craft to commands), `AssemblyError`, `parseCraft`, `saveCraft`, `loadCraft`, `buildAssembly`, `CraftFileError`, types | Weld parts into a craft; save and load the JSON craft file |
 | Drawing helpers | `placeBeam`, `newPlacement`, `rotateBy`, `lerpPositions`, `pickNode`, `terrainTriangles` | Plain-number geometry for any renderer |
@@ -84,6 +85,27 @@ Added in package 0.4.0 (Plan 015). The core computes in 64 bits around the world
 - Drawn node positions are within 0.1 mm of the core within 2,048 m of the render origin and within 1 mm out to 25 km. Effect records and skinned panels read 0.11 mm at 1 km (where the origin is still zero), so they miss the 0.1 mm line by 0.01 mm.
 - Host-side 32-bit data of your own must be taken relative to the same origin in 64 bits first (`relativeTo`).
 
+## World save
+
+`world.save()` returns the whole core state as bytes and `world.load(bytes)` puts it back; on a
+worker, `sim.saveWorld()` and `sim.loadWorld(bytes)` do the same. A loaded world steps on to
+exactly the hashes the saved one would have: every node and beam, broken and bent ones included,
+the warm starts, the sleep and park timers, latches, break groups, the deform grid, the planet,
+the step counter and the last step's events all come back. The layout is in `core/src/save.rs`.
+
+- **What a save is not:** it holds the core only. The game keeps its own state (scripts, camera,
+  which craft file the world was built from) and saves that next to it.
+- **Versions:** a save loads only into a build of the same ABI. Another one is refused with an
+  error that names both ABIs; the table in [Versions and the ABI](#versions-and-the-abi) maps
+  them to package versions. A short or damaged save is refused too, and the world is left as it
+  was.
+- **When:** between steps. `save()` throws between `stepBegin` and `stepFinish`.
+- **Size:** about 5 KB for a small bridge, 100 to 400 KB for a crashed craft on deformable
+  ground. Saving is a copy of every array; the core test saves and loads ten recorded scenes on
+  1 and 8 threads.
+- **Recordings:** a recording starts from its setup, so a run continued from a loaded world is
+  not a recording of anything; save the world again instead.
+
 ## Teleport and rebase
 
 Added in package 0.4.0 (Plan 015, ABI 32 and 33). Commands are recorded and replay to the same hash.
@@ -125,6 +147,7 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 | Package | ABI | What changed for a consumer |
 | --- | --- | --- |
 | 0.5.0 | 40 | Game events: impact, splash and contact-ended events in the core, `EventStream` and the events guide (Plan 024). Earlier versions predate this table. |
+| 0.6.0 | 41 | World save: `World.save()` and `World.load(bytes)` (and `saveWorld`/`loadWorld` on the simulation client) save and restore the whole core state; a save loads only into a build of the same ABI (Plan 024). No hash or recording changes. |
 
 ## Hosting the workers and the wasm
 

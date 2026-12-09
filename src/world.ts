@@ -137,6 +137,16 @@ export class World {
     return this.#core.waterDragCapped(this.#h);
   }
 
+  /** The whole world as a save; see {@link Core.saveWorld}. */
+  save(): Uint8Array {
+    return this.#core.saveWorld(this.#h);
+  }
+
+  /** Replaces this world with a save from {@link World.save}; throws with the reason if refused. */
+  load(bytes: Uint8Array): void {
+    this.#core.loadWorld(this.#h, bytes);
+  }
+
   /** Full-precision positions, three numbers per node (tests and the recorder). */
   positions(): Float64Array {
     return this.#core.positions(this.#h);

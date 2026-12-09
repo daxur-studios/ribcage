@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 40;
+export const ABI_VERSION = 41;
 
 /** 32-bit floats per debug-view primitive (`RECORD_F32` in core/src/debug.rs): kind, category, a (3), b (3), radius, value, index, sub. */
 export const DEBUG_RECORD_F32 = 12;
@@ -158,6 +158,9 @@ interface Exports {
   rc_island_pack(h: number, i: number): number;
   rc_packet_ptr(h: number): number;
   rc_inbox_reserve(h: number, len: number): number;
+  rc_save(h: number): number;
+  rc_save_ptr(h: number): number;
+  rc_load(h: number): number;
   rc_task_run(h: number): number;
   rc_island_unpack(h: number, i: number): number;
   rc_step_finish(h: number): number;
@@ -1031,6 +1034,31 @@ export class Core {
   #inbox(h: HostPtr, bytes: Uint8Array): void {
     const ptr = this.#x.rc_inbox_reserve(h, bytes.byteLength);
     new Uint8Array(this.#x.memory.buffer, ptr, bytes.byteLength).set(bytes);
+  }
+
+  /**
+   * The whole world as a save (ABI 41): every field of the core state, so a world loaded from it
+   * steps on to the same hashes as the one saved. A copy, its own buffer. Throws between
+   * `stepBegin` and `stepFinish`, where a world cannot be saved.
+   */
+  saveWorld(h: HostPtr): Uint8Array {
+    const n = this.#x.rc_save(h);
+    if (n === 0) throw new Error('cannot save the world in the middle of a step');
+    return new Uint8Array(this.#x.memory.buffer, this.#x.rc_save_ptr(h), n).slice();
+  }
+
+  /**
+   * Replaces the host's world with a save from `save`. Throws with the core's reason, leaving the
+   * world unchanged, for a save from another ABI, a short or damaged one, or one made mid-step.
+   * The loaded world keeps this host's thread count.
+   */
+  loadWorld(h: HostPtr, bytes: Uint8Array): void {
+    this.#inbox(h, bytes);
+    const n = this.#x.rc_load(h);
+    if (n !== 0) {
+      const reason = new TextDecoder().decode(new Uint8Array(this.#x.memory.buffer, this.#x.rc_save_ptr(h), n));
+      throw new Error(`world save refused: ${reason}`);
+    }
   }
 
   /** Pool side: solves a task packet on this (otherwise empty) host; returns the reply as a copy,

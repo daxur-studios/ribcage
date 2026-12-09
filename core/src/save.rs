@@ -1,0 +1,347 @@
+//! World save (plan 024, phase 24.7): the whole core state as bytes, and back.
+//!
+//! A save is a header and then every field of [`World`] and of each struct inside it, in the
+//! order the field lists below give, little-endian, with no padding:
+//!
+//! | bytes | what |
+//! |---|---|
+//! | 4 | magic `RCWS` |
+//! | 4 | [`SAVE_FORMAT`] |
+//! | 4 | [`crate::ffi::ABI_VERSION`] of the build that wrote it |
+//! | 8 | [`crate::sim::state_hash`] of the world as saved |
+//! | rest | the world |
+//!
+//! `bool` and `u8` take one byte, `u32` four, `u64` and `f64` eight (`f64` as its bits, so every
+//! value comes back bit for bit). A `Vec` is its length as a `u64` and then its items; an
+//! `Option` a `0` or a `1` and then the value; an array its items; a tuple its parts in order; the
+//! free-slot heaps their slots in ascending order.
+//!
+//! **Every field is listed.** Each struct's codec is made by [`codec!`], which takes the struct
+//! apart and puts it together with no `..`, so a field added to a struct and not added to its list
+//! here stops the crate from compiling. The few fields not written are named in the list's `skip`
+//! part with the value a loaded world gets and why. Nothing else is left out: warm starts, sleep
+//! and park timers, latches, break groups, the deform grid and its patch, the planet, the step
+//! counter, the last step's events and the debugging numbers all come back as they were, so a
+//! loaded world steps on to exactly the hashes the unbroken run gives.
+//!
+//! **Versions.** A save is read only by a build of the same ABI. Any other is refused with a
+//! message that names both ABI numbers; the version table in `docs/research/consumer-api.md` maps
+//! them to package versions. A save also carries its state hash, and a load that does not give the
+//! same hash is refused, so a damaged file cannot come back as a different world.
+
+use crate::aero::{Air, Elements};
+use crate::body::SpinForm;
+use crate::collide::{Collide, CraftPair, SearchStats};
+use crate::estimate::Estimate;
+use crate::event::Event;
+use crate::hooks::{Hooks, Impact, Splash};
+use crate::hull::Hull;
+use crate::maths::{Quat, Sym3};
+use crate::park::Park;
+use crate::planet::Planet;
+use crate::planet_ground::{PlanetGround, PlanetPatch};
+use crate::real::Vec3;
+use crate::sleep::{Sleep, SwitchCheck};
+use crate::teleport::{Staged, Teleport};
+use crate::terrain::{DeformGrid, Terrain};
+use crate::vessel::Vessel;
+use crate::water::{Water, Wave};
+use crate::wheel::WheelSpec;
+use crate::world::World;
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+/// The first four bytes of every save.
+pub const SAVE_MAGIC: [u8; 4] = *b"RCWS";
+
+/// The layout of the header. Changes only if the header does; the body's layout follows the ABI.
+pub const SAVE_FORMAT: u32 = 1;
+
+/// Header bytes before the world.
+pub const SAVE_HEADER_BYTES: usize = 20;
+
+/// Reads a save front to back.
+pub struct Reader<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
+        if self.bytes.len() - self.at < n {
+            return Err(format!("save ends early at byte {} (wanted {} more)", self.at, n));
+        }
+        let s = &self.bytes[self.at..self.at + n];
+        self.at += n;
+        Ok(s)
+    }
+
+    fn left(&self) -> usize {
+        self.bytes.len() - self.at
+    }
+}
+
+/// A value that writes itself into a save and reads itself back.
+pub trait Codec: Sized {
+    fn put(&self, out: &mut Vec<u8>);
+    fn get(r: &mut Reader) -> Result<Self, String>;
+}
+
+macro_rules! codec_num {
+    ($($t:ty),*) => {$(
+        impl Codec for $t {
+            fn put(&self, out: &mut Vec<u8>) {
+                out.extend_from_slice(&self.to_le_bytes());
+            }
+            fn get(r: &mut Reader) -> Result<Self, String> {
+                Ok(<$t>::from_le_bytes(r.take(std::mem::size_of::<$t>())?.try_into().unwrap()))
+            }
+        }
+    )*};
+}
+codec_num!(u8, u32, u64, f64);
+
+impl Codec for bool {
+    fn put(&self, out: &mut Vec<u8>) {
+        out.push(*self as u8);
+    }
+    fn get(r: &mut Reader) -> Result<Self, String> {
+        match r.take(1)?[0] {
+            0 => Ok(false),
+            1 => Ok(true),
+            b => Err(format!("byte {} is {b}, not a bool", r.at - 1)),
+        }
+    }
+}
+
+impl<T: Codec> Codec for Vec<T> {
+    fn put(&self, out: &mut Vec<u8>) {
+        (self.len() as u64).put(out);
+        for x in self {
+            x.put(out);
+        }
+    }
+    fn get(r: &mut Reader) -> Result<Self, String> {
+        let n = u64::get(r)?;
+        // Every item takes at least one byte, so a longer list than bytes left is damage; the
+        // check also keeps a bad length from asking for a huge allocation.
+        if n > r.left() as u64 {
+            return Err(format!("list of {n} items at byte {} is longer than the save", r.at - 8));
+        }
+        let mut v = Vec::with_capacity(n as usize);
+        for _ in 0..n {
+            v.push(T::get(r)?);
+        }
+        Ok(v)
+    }
+}
+
+impl<T: Codec> Codec for Option<T> {
+    fn put(&self, out: &mut Vec<u8>) {
+        match self {
+            None => out.push(0),
+            Some(x) => {
+                out.push(1);
+                x.put(out);
+            }
+        }
+    }
+    fn get(r: &mut Reader) -> Result<Self, String> {
+        Ok(if bool::get(r)? { Some(T::get(r)?) } else { None })
+    }
+}
+
+impl<T: Codec, const N: usize> Codec for [T; N] {
+    fn put(&self, out: &mut Vec<u8>) {
+        for x in self {
+            x.put(out);
+        }
+    }
+    fn get(r: &mut Reader) -> Result<Self, String> {
+        let mut v = Vec::with_capacity(N);
+        for _ in 0..N {
+            v.push(T::get(r)?);
+        }
+        Ok(v.try_into().unwrap_or_else(|_| unreachable!()))
+    }
+}
+
+macro_rules! codec_tuple {
+    ($($n:ident: $i:tt),*) => {
+        impl<$($n: Codec),*> Codec for ($($n,)*) {
+            fn put(&self, out: &mut Vec<u8>) {
+                $(self.$i.put(out);)*
+            }
+            fn get(r: &mut Reader) -> Result<Self, String> {
+                Ok(($($n::get(r)?,)*))
+            }
+        }
+    };
+}
+codec_tuple!(A: 0, B: 1);
+codec_tuple!(A: 0, B: 1, C: 2, D: 3);
+
+/// A free-slot heap: its slots ascending. Rebuilt, it hands out the same slots in the same order.
+impl Codec for BinaryHeap<Reverse<u32>> {
+    fn put(&self, out: &mut Vec<u8>) {
+        let mut v: Vec<u32> = self.iter().map(|r| r.0).collect();
+        v.sort_unstable();
+        v.put(out);
+    }
+    fn get(r: &mut Reader) -> Result<Self, String> {
+        Ok(Vec::<u32>::get(r)?.into_iter().map(Reverse).collect())
+    }
+}
+
+impl Codec for SpinForm {
+    fn put(&self, out: &mut Vec<u8>) {
+        out.push(match self {
+            SpinForm::Explicit => 0,
+            SpinForm::Implicit => 1,
+            SpinForm::Midpoint => 2,
+        });
+    }
+    fn get(r: &mut Reader) -> Result<Self, String> {
+        match r.take(1)?[0] {
+            0 => Ok(SpinForm::Explicit),
+            1 => Ok(SpinForm::Implicit),
+            2 => Ok(SpinForm::Midpoint),
+            b => Err(format!("byte {} is {b}, not a spin form", r.at - 1)),
+        }
+    }
+}
+
+/// A struct's codec from its full field list. The `let` with no `..` and the struct literal fail
+/// to compile if a field is missing from the list, so no field can be left out by accident.
+macro_rules! codec {
+    ($ty:ident { $($f:ident),* $(,)? } $(skip { $($s:ident = $e:expr),* $(,)? })?) => {
+        impl Codec for $ty {
+            fn put(&self, out: &mut Vec<u8>) {
+                let $ty { $($f,)* $($($s: _,)*)? } = self;
+                $($f.put(out);)*
+            }
+            fn get(r: &mut Reader) -> Result<Self, String> {
+                $(let $f = Codec::get(r)?;)*
+                Ok($ty { $($f,)* $($($s: $e,)*)? })
+            }
+        }
+    };
+}
+
+codec!(Vec3 { x, y, z });
+codec!(Quat { w, x, y, z });
+codec!(Sym3 { xx, yy, zz, xy, xz, yz });
+codec!(Event { kind, index, step, value });
+codec!(WheelSpec { radius, patch, crr, grip_long, grip_lat });
+codec!(SwitchCheck { kind, momentum_before, spin_before, energy_before, momentum_after, spin_after, energy_after });
+codec!(Estimate {
+    on, prev_vel, ext_force, contact, damp_dv, mean_lambda, seam_force, seam_moment, seam_centre,
+    seam_ratio, seam_measured, seam_measured_force, seg_ratio,
+});
+codec!(Sleep {
+    on, ever, primed, asleep, live_steps, quiet_steps, damp_left, ratio, ref_measured,
+    ref_estimate, settle_left, throttle, near, pushed, flying, flight_ever, afloat, checks,
+});
+codec!(Park { on, ever, still, last, pending, wake_all });
+codec!(Vessel { ever, of, seg, torn, next, pending, checks });
+codec!(Air { ever, rho0, scale_height, wind, sound_speed });
+codec!(Elements { kind, node_start, node_count, frame, frame_gen, coef, deflection, node, node_gen, weight });
+codec!(Planet { centre, mu, radius, sea_radius, r_min });
+codec!(PlanetPatch { face, u0, v0, du, heights, pending });
+codec!(PlanetGround {
+    friction, n, heights, cell_material, surf_stiffness, surf_damping, surf_friction,
+    surf_bearing, surf_max_depth, surface_ever, patch,
+});
+codec!(Wave { dx, dz, k, omega, amp, q, period });
+codec!(Water { ever, level, density, count, waves });
+codec!(Hull { a, b, c, gen, compartment, volume, edge, edge_gen, opened, flooded });
+codec!(CraftPair { kind, a, b, gap, margin, pa, pb, rest, side });
+codec!(SearchStats { features, vessel_pairs, coarse_pairs, kept, candidates, pairs, self_pairs, self_filtered });
+codec!(Collide {
+    ever, node, beam, shape_a, shape_b, shape_radius, shape_vessel, cell_size, ids_stale, pairs,
+    stats, contact, touching, ghosts, part, self_mode, rest_kind, rest_a, rest_b, rest_m0,
+    rest_joint, rest_new, active, act_pending, fold_nodes, fold_rest, fold_joint, driven,
+    fold_min_cos, rest_cross_known, rest_cross_any, side,
+});
+codec!(Staged { shift, rot, q });
+codec!(Teleport { ever, staged, moved, events });
+codec!(Impact { vessel_a, vessel_b, node_a, node_b, material, contacts, impulse, speed, point });
+codec!(Splash { vessel, node, nodes, entering, speed, point });
+codec!(Hooks { impact_speed, impact_impulse, splash_speed, impacts, splashes, overflow, wet });
+codec!(DeformGrid { x0, z0, heights, pending });
+codec!(Terrain {
+    nx, nz, x0, z0, cell, friction, heights, cell_material, surf_stiffness, surf_damping,
+    surf_friction, surf_bearing, surf_max_depth, surface_ever, grid,
+});
+codec!(World {
+    pos, vel, inv_mass, radius, force, env_force, node_flags, node_gen,
+    beam_a, beam_b, rest, rest0, compliance, damping, yield_strain, break_strain, beam_flags,
+    last_lambda, beam_group, group_share, group_beams, beam_gen, free_nodes, free_beams,
+    events, step_count, max_speed, threads,
+    clamped_nodes, self_impulse, aero_mach_clamped, water_drag_capped, buoyancy_lead, terrain,
+    thr_tail, thr_head, thr_tail_gen, thr_head_gen, thr_max, thr_throttle,
+    node_segment, seg_flags, seg_parent, seg_seam, seg_mass, seam_a, seam_b, seam_area, seam_bending,
+    node_body, node_offset, struct_damp, struct_damp_on, seg_body, body_flags, body_centre, body_rot,
+    body_vel, body_omega, body_mass, body_inertia, body_inv_inertia, body_prev_centre, body_prev_rot,
+    max_angular_speed, spin_form,
+    joint_nodes, joint_gen, joint_mode, joint_min, joint_max, joint_target, joint_rate, joint_cap,
+    joint_zero, joint_angle, joint_torque, joint_peak, joint_locked, joint_lock_angle,
+    joint_lock_break, joint_broken, joint_locks_used, joint_kind, joint_slide_zero,
+    joint_stiffness, joint_damping, joint_spring_rest, joint_sliders_used, joint_slide_min,
+    joint_slide_max, joint_spin_target, joint_spin_cap, joint_unit_break, joint_dead,
+    joint_units_used, wheel_nodes, wheel_gen, wheel_spec, seg_triggered,
+    est, sleep, park, vessel, air, planet, planet_ever, planet_ground, planet_ground_ever, water,
+    hull, aero_el, collide, aero_force, aero_flow, water_wet, teleport, hooks,
+    debug_keep_forces, debug_force, debug_env_force,
+} skip {
+    // A test's command tape: a loaded world starts with none, as a new one does.
+    tape = None,
+    // The order island tasks start in; changes no bit, so the loaded world takes the default.
+    task_order = Default::default(),
+    // Threads kept between steps: the loading process starts its own.
+    pool = Default::default(),
+});
+
+impl World {
+    /// The whole world as a save (the layout is in [`crate::save`]).
+    pub fn save(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&SAVE_MAGIC);
+        SAVE_FORMAT.put(&mut out);
+        crate::ffi::ABI_VERSION.put(&mut out);
+        crate::sim::state_hash(self).put(&mut out);
+        Codec::put(self, &mut out);
+        out
+    }
+
+    /// A world back from [`World::save`]'s bytes, or why not: another ABI, another header format,
+    /// a short or damaged file, or one whose state hash does not come back.
+    pub fn load(bytes: &[u8]) -> Result<World, String> {
+        let mut r = Reader { bytes, at: 0 };
+        if bytes.len() < SAVE_HEADER_BYTES || r.take(4)? != SAVE_MAGIC {
+            return Err("not a world save (no RCWS header)".into());
+        }
+        let format = u32::get(&mut r)?;
+        if format != SAVE_FORMAT {
+            return Err(format!("save header format {format}; this build reads format {SAVE_FORMAT}"));
+        }
+        let abi = u32::get(&mut r)?;
+        if abi != crate::ffi::ABI_VERSION {
+            return Err(format!(
+                "save written by ABI {abi}; this build is ABI {} and reads only its own saves. Load it \
+                 with the package version that wrote it (see the version table in consumer-api.md)",
+                crate::ffi::ABI_VERSION
+            ));
+        }
+        let hash = u64::get(&mut r)?;
+        let world = <World as Codec>::get(&mut r)?;
+        if r.left() != 0 {
+            return Err(format!("{} bytes left over after the world", r.left()));
+        }
+        let got = crate::sim::state_hash(&world);
+        if got != hash {
+            return Err(format!("loaded world hashes {got:016x}, the save says {hash:016x}"));
+        }
+        Ok(world)
+    }
+}

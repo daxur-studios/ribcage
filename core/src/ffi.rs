@@ -145,7 +145,10 @@ use crate::world::{BeamSpec, World};
 /// records) and `rc_splash_count`/`rc_splashes_ptr` (48-byte records, see [`crate::hooks`]),
 /// `rc_event_overflow`, and `rc_set_event_floors` for the speed and impulse floors. Events and
 /// floors are in no hash; no command or record changes. Every older recording replays unchanged.
-pub const ABI_VERSION: u32 = 40;
+/// 41 adds the world save (plan 024, phase 24.7): `rc_save` writes the whole world as bytes read
+/// from `rc_save_ptr`, and `rc_load` replaces the world with a save copied into the inbox, or
+/// refuses it with a reason (see [`crate::save`]). No command, record or hash changes.
+pub const ABI_VERSION: u32 = 41;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -185,6 +188,8 @@ pub struct Host {
     inbox: Vec<u8>,
     /// The debug view's primitives, [`crate::debug::RECORD_F32`] each, filled by [`rc_write_debug`].
     debug: Vec<f32>,
+    /// The last save made by [`rc_save`], or the reason [`rc_load`] refused one.
+    save: Vec<u8>,
 }
 
 impl Host {
@@ -202,6 +207,7 @@ impl Host {
             vessel_props: Vec::new(),
             water_out: Vec::new(),
             craft_pairs: Vec::new(),
+            save: Vec::new(),
             begun: None,
             outs: Vec::new(),
             packet: crate::wire::Out::default(),
@@ -1395,6 +1401,58 @@ pub unsafe extern "C" fn rc_island_pack(h: *mut Host, i: u32) -> u32 {
 #[no_mangle]
 pub unsafe extern "C" fn rc_packet_ptr(h: *mut Host) -> *const u8 {
     (*h).packet.bytes.as_ptr()
+}
+
+/// Saves the whole world (ABI 41, [`crate::save`]) and returns the save's length; the bytes are
+/// read from [`rc_save_ptr`] until the next save or load. Returns 0 between [`rc_step_begin`] and
+/// [`rc_step_finish`], where a world cannot be saved.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_save(h: *mut Host) -> u32 {
+    let h = &mut *h;
+    if h.begun.is_some() {
+        return 0;
+    }
+    h.save = h.world.save();
+    h.save.len() as u32
+}
+
+/// The save buffer's start: the last save, or the last refusal's reason as UTF-8.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_save_ptr(h: *const Host) -> *const u8 {
+    (*h).save.as_ptr()
+}
+
+/// Replaces the world with the save copied into the inbox ([`rc_inbox_reserve`]). Returns 0 when
+/// it loaded; otherwise the world is unchanged and the return is the length of the reason, as
+/// UTF-8 at [`rc_save_ptr`]. The loaded world keeps this host's thread count.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_load(h: *mut Host) -> u32 {
+    let h = &mut *h;
+    let got = if h.begun.is_some() {
+        Err("a step is begun; finish it before loading".to_string())
+    } else {
+        World::load(&h.inbox)
+    };
+    match got {
+        Ok(mut w) => {
+            w.threads = h.world.threads;
+            h.world = w;
+            0
+        }
+        Err(e) => {
+            h.save = e.into_bytes();
+            h.save.len() as u32
+        }
+    }
 }
 
 /// Sizes the inbox to `len` bytes and returns its start, for the host to copy a packet into.

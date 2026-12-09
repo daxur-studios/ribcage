@@ -158,6 +158,16 @@ export class SimClient {
     return this.call('frame', args);
   }
 
+  /** The whole world as a save (ABI 41; see `World.save`). */
+  saveWorld(): Promise<Uint8Array> {
+    return this.call('saveWorld');
+  }
+
+  /** Replaces the world with a save; rejects with the core's reason if it is refused. */
+  loadWorld(bytes: Uint8Array): Promise<null> {
+    return this.call('loadWorld', bytes);
+  }
+
   stateHash(): Promise<bigint> {
     return this.read('stateHash');
   }

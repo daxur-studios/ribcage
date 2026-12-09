@@ -153,7 +153,7 @@ pub struct PlanetPatch {
     pub du: Real,
     /// `PATCH_N²` radial heights, row after row along `u`.
     pub heights: Vec<Real>,
-    pending: Vec<Real>,
+    pub(crate) pending: Vec<Real>,
 }
 
 impl PlanetPatch {

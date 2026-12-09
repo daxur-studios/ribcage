@@ -16,7 +16,7 @@ import { CommandBatch } from '../src/commands.ts';
 import { atSurface, SEA } from '../src/water-scenes.ts';
 import { packSea } from '../src/water-f32.ts';
 import { COLLIDE_KINDS, COLLIDE_RUN, concatBytes, contactLines, dropSpot, type CollideKind, type ContactLines } from '../src/collision-page.ts';
-import { Core, DEBUG, EVENT_BREAK, EVENT_YIELD, type AeroView, type BodyView, type CoreEvent, type CraftPairView, type SegmentView, type SleepView, type VesselProps, type VesselView } from '../src/core.ts';
+import { BEAM_BROKEN, Core, DEBUG, EVENT_BREAK, EVENT_YIELD, type AeroView, type BodyView, type CoreEvent, type CraftPairView, type SegmentView, type SleepView, type VesselProps, type VesselView } from '../src/core.ts';
 import {
   CIRCUIT_STEPS,
   craftCentre,
@@ -130,6 +130,8 @@ const slowBox = $<HTMLInputElement>('slow');
 const saveBtn = $<HTMLButtonElement>('save');
 const loadInput = $<HTMLInputElement>('load');
 const sampleBtn = $<HTMLButtonElement>('sample');
+const saveWorldBtn = $<HTMLButtonElement>('save-world');
+const loadWorldInput = $<HTMLInputElement>('load-world');
 const saveCraftBtn = $<HTMLButtonElement>('save-craft');
 const loadCraftInput = $<HTMLInputElement>('load-craft');
 const beamsBox = $<HTMLInputElement>('beams');
@@ -872,7 +874,7 @@ async function startReplay(rec: Recording, label: string, until = -1): Promise<v
 }
 
 function stopRun(): void {
-  if (run?.recorder && run.recorder.steps > 0) lastRecording = run.recorder.finish();
+  if (run?.recorder && run.recorder.steps > 0 && run !== loadedRun) lastRecording = run.recorder.finish();
   run = null;
   syncButtons();
 }
@@ -977,7 +979,8 @@ async function sendFrame(r: Run, k: number): Promise<void> {
   const from = renderOrigin.origin;
   const res = await r.sim.frame({
     lists,
-    start: r.step,
+    // A live run counts checkpoints from its recorder's first step (not the world's, after a load).
+    start: r.recorder ? r.recorder.steps : r.step,
     every: r.recorder?.interval ?? r.player!.interval,
     before: blend ? [snapshotSpec(), ['positions']] : undefined,
     after: specs,
@@ -1089,7 +1092,7 @@ function currentRecording(): Recording | null {
 }
 
 function canSave(): boolean {
-  return run ? run.recorder !== null && run.recorder.steps > 0 : lastRecording !== null;
+  return run ? run !== loadedRun && run.recorder !== null && run.recorder.steps > 0 : lastRecording !== null;
 }
 
 function download(name: string, data: Uint8Array<ArrayBuffer> | string, type: string): number {
@@ -1107,6 +1110,73 @@ function saveRecording(): void {
   if (!rec) return;
   const size = download(`ribcage-craft-${rec.steps}-steps.rcrd`, encodeRecording(rec) as Uint8Array<ArrayBuffer>, 'application/octet-stream');
   message = `Saved ${rec.steps} steps (${size} bytes).`;
+}
+
+/** A live run that a world save was loaded into: its recording no longer starts from its setup, so it is not saved. */
+let loadedRun: Run | null = null;
+
+/** Recording menu, Save world: the whole core state now (ABI 41), downloaded as a file. */
+async function saveWorld(): Promise<void> {
+  const r = run;
+  if (!r) return;
+  try {
+    // Calls run in order, so a frame already out lands first and `r.step` is the saved step.
+    const bytes = await r.sim.saveWorld();
+    if (run !== r) return;
+    const size = download(`ribcage-${r.kind}-step-${r.step}.rcws`, new Uint8Array(bytes), 'application/octet-stream');
+    message = `Saved the world at step ${r.step} (${size} bytes, hash ${hex(r.hash)}).`;
+  } catch (e) {
+    message = `Could not save the world: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
+/**
+ * Recording menu, Load world: replaces the running scene's world with a save and runs on from its
+ * step. A save of another scene (another node count) or another ABI is refused and the run is left
+ * as it was.
+ */
+async function loadWorld(bytes: Uint8Array, name: string): Promise<void> {
+  const r = run;
+  if (!r || r.player) {
+    message = r ? 'A replay plays its recording: start the scene live, then load the world.' : 'Start the scene the world was saved from, then load it.';
+    return;
+  }
+  r.playing = false;
+  r.until = -1;
+  try {
+    const backup = await r.sim.saveWorld();
+    await r.sim.loadWorld(bytes);
+    const [nodes] = (await r.sim.reads([['nodeCount']])) as [number];
+    if (nodes !== r.nodeCount) {
+      await r.sim.loadWorld(backup);
+      message = `${name} has ${nodes} nodes and this scene ${r.nodeCount}: it was saved from another scene, so it was not loaded.`;
+      return;
+    }
+    if (run !== r) return;
+    const from = renderOrigin.origin;
+    const head = (await r.sim.reads([['stepCount'], ['stateHash']])) as [number | bigint, bigint];
+    const { specs, keys } = wants(r);
+    absorb(r, keys, await r.sim.reads(specs));
+    toOriginNow(from, r.snap.positions);
+    r.step = Number(head[0]);
+    r.hash = head[1];
+    r.prev = r.snap.positions;
+    r.before = r.pos;
+    r.broken = new Set();
+    r.snap.beams.flags.forEach((f, i) => {
+      if ((f & BEAM_BROKEN) !== 0) r.broken.add(i);
+    });
+    r.read = readout(r.craft, r.field, r.pos, r.before, STEP_SECONDS, r.broken);
+    r.alpha = 1;
+    // The old recording ends at the load; a fresh recorder keeps the frames' checkpoint counts whole. Never saved.
+    r.recorder = new ListRecorder(r.recorder?.interval);
+    loadedRun = r;
+    drawRun(r);
+    message = `Loaded ${name}: step ${r.step}, hash ${hex(r.hash)}, ${r.broken.size} beams broken. Press Resume to run on.`;
+  } catch (e) {
+    message = `Could not load ${name}: ${e instanceof Error ? e.message : String(e)}`;
+  }
+  syncButtons();
 }
 
 async function openRecording(bytes: Uint8Array, label: string, until = -1): Promise<void> {
@@ -1278,6 +1348,7 @@ function stateText(r: Run): string {
 
 function updateText(): void {
   saveBtn.disabled = !canSave();
+  saveWorldBtn.disabled = run === null;
   if (!run) {
     readoutEl.textContent = '';
     statusEl.textContent = message || 'Pick a scenario.';
@@ -1583,6 +1654,12 @@ async function main(): Promise<void> {
   stepBtn.addEventListener('click', singleStep);
   saveBtn.addEventListener('click', saveRecording);
   sampleBtn.addEventListener('click', () => void replaySample());
+  saveWorldBtn.addEventListener('click', () => void saveWorld());
+  loadWorldInput.addEventListener('change', () => {
+    const file = loadWorldInput.files?.[0];
+    loadWorldInput.value = '';
+    if (file) void file.arrayBuffer().then((b) => loadWorld(new Uint8Array(b), file.name));
+  });
   loadInput.addEventListener('change', () => {
     const file = loadInput.files?.[0];
     loadInput.value = '';
