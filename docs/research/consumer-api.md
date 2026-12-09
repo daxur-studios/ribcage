@@ -8,6 +8,7 @@ What a game (or any host) may import from the package entry, `src/index.ts`. Any
 | --- | --- | --- |
 | Core and world | `Core` (`Core.load(bytes)`, `Core.instantiate(module)`), `World`, everything else `core.ts` exports (views, event and flag constants, `ABI_VERSION`) | Load the wasm, make a world, `apply(batch)`, `step()`, read positions, segments, bodies, vessels, events, hashes |
 | Commands | `CommandBatch` and the `CMD_*` constants | The only way to change the world: add nodes and beams, terrain, forces, thrusters, segments, joints |
+| Game events | `EventStream` (`EventStream.of(world)`, `on`, `pull`, `read`), `GameEvent`, `EventFilter`, `EventListener`, `ANY_EVENT`, `EVENT_NAMES`, `EVENT_KIND_MAX`, `NO_NODE`, with the `EVENT_*`, `IMPACT_GROUND` and `NO_VESSEL` constants from `core.ts` | Sound, effects, damage and logs from what each step did; see the [events guide](/docs/guides/events.md) |
 | Time and gravity | `STEP_SECONDS` (1/60), `GRAVITY` | The fixed step; never use frame time |
 | Record and replay | `Recorder`, `Player`, `ListRecorder`, `ListPlayer`, `encodeRecording`, `decodeRecording`, `replayRecording` | Same bytes replay to the same hash |
 | Parts | `wing`, `tank`, `truss`, `pod`, `engine`, `leg`, `wheel`, `rover` with their `*Params` types, `MATERIALS`, `MaterialId` | Parametric generators; each returns a part (nodes, beams, panels, segments, mount rings) or refuses with numbers. A `wing` takes `thickness` (the wall width) or `thicknessRatio` (share of chord, tapers with it) with `mountThickness` (the wall it stands on; a root adapter of `adapterLength` and `adapterArea` bridges the two), `ribArea`, `sweep`, `dihedral`, `incidence`, and up to three control strips `control`/`control2`/`control3` (each a number: 0 none, 1 aileron, 2 elevator, 3 rudder, 4 flap, with `controlBays`, `controlBays2`, `controlBays3` and `controlTau`, `controlTau2`, `controlTau3`); a flap is a strip, not a moving part. Existing wings and the plane circuit hash are unchanged |
@@ -107,6 +108,23 @@ Added in package 0.4.0 (Plan 015, ABI 32 and 33). Commands are recorded and repl
 | 4 towers with boosters | 2.8 ms native | 8.3: met |
 
 60 Hz is not promised above 16 awake craft. Hoppers on compact legs do not fall asleep. There are no GPU browser numbers.
+
+## Game events
+
+Added in package 0.5.0 (Plan 024, ABI 40). After each `world.step()`, `events.pull()` reads that step's events and calls the listeners added with `events.on(kind, fn, { vessel, minSize })`. Reading events never changes the world or its hash. The [events guide](/docs/guides/events.md) covers every kind, the reused event object, the ring and the cost. `src/examples/game-fx.ts` is a sound and effects example to copy; it is not part of the package.
+
+## Versions and the ABI
+
+The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.load` refuses a wasm whose ABI differs, so a game must ship the wasm from the same package as the code.
+
+- **An ABI change bumps the package version.** While the package is 0.x, that is the minor number (0.4 to 0.5). The table below gets a row, and `test/package-version.test.ts` fails until it does.
+- **An event kind never changes meaning.** Kinds 1 to 15 keep their number, their `index` and their `value` as the [event inventory](/docs/research/event-inventory.md) states. A new event gets a new number; 16 to 18 are reserved for Plans 021 and 022. `EventStream` keeps a record of a kind it does not know, with no extras, so an older game still runs on a newer core's events. The packed-package test pins the numbers and names.
+- **Hashes may change with a minor version.** A change to the physics moves the hash of a recording; the release notes say which reference hashes moved. A patch version never moves a hash.
+- **Anything not listed on this page is internal** and may change in any version.
+
+| Package | ABI | What changed for a consumer |
+| --- | --- | --- |
+| 0.5.0 | 40 | Game events: impact, splash and contact-ended events in the core, `EventStream` and the events guide (Plan 024). Earlier versions predate this table. |
 
 ## Hosting the workers and the wasm
 

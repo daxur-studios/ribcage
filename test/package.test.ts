@@ -2,6 +2,7 @@
  * Plan 012, phase 12.1: the installable package works from a tarball. The test packs the built
  * `pkg/`, installs the tarball into a scratch folder with no link back to this repo, replays the
  * plane circuit through the installed entry to the recorded hash (5999 steps, 0x1470922cd8285d73),
+ * runs a game-events scene through the entry alone with the event kinds pinned (plan 024, 24.5),
  * and type-checks a consumer file against the shipped declarations. It needs `pnpm build:package`
  * to have run (the `test` script does that), and skips with a message when `pkg/` is absent.
  */
@@ -40,13 +41,49 @@ console.log(JSON.stringify({ ok: r.ok, steps: r.steps, hash: r.hash.toString(16)
     const out = JSON.parse(execFileSync(process.execPath, ["run.mjs"], { cwd: app, encoding: "utf8" }));
     assert.deepEqual(out, { ok: true, steps: 5999, hash: "1470922cd8285d73" });
 
+    // Game events through the entry alone (plan 024, 24.5): a node dropped on the ground gives
+    // impacts, a beam pulled past its strain breaks, and the kind numbers and
+    // names are the ones the version rule freezes.
+    writeFileSync(join(app, "events.mjs"), `
+import { readFileSync } from "node:fs";
+import { Core, World, CommandBatch, EventStream, ANY_EVENT, EVENT_NAMES, EVENT_IMPACT, EVENT_BREAK, IMPACT_GROUND,
+  EVENT_YIELD, EVENT_FREEZE, EVENT_WAKE, EVENT_SLEEP, EVENT_SPLIT, EVENT_VESSEL_SEGMENT, EVENT_COMPARTMENT_BREACHED,
+  EVENT_CONTACT_BEGAN, EVENT_JOINT_BROKEN, EVENT_PARK, EVENT_UNPARK, EVENT_SPLASH, EVENT_CONTACT_ENDED } from "ribcage";
+const core = await Core.load(new Uint8Array(readFileSync(new URL(import.meta.resolve("ribcage/beam_core.wasm")))));
+const world = new World(core);
+const b = new CommandBatch();
+b.setTerrain(2, 2, -100, -100, 200, 0.5);
+b.addNode(5, 3, 0, 2, 0.1);
+b.addNode(0, 1.5, 0, 0.5, 0.1);
+b.addNode(0.3, 2.5, 0, 0.5, 0.1);
+b.addBeam(1, 2, { rest: Math.hypot(0.3, 1), compliance: 1e-6, damping: 0.5, yieldStrain: 0.001, breakStrain: 0.01 });
+if (world.apply(b).rejected !== 0) throw new Error("rejected");
+const events = EventStream.of(world);
+const seen = {};
+let ground = 0;
+events.on(ANY_EVENT, (e) => { seen[EVENT_NAMES[e.kind]] = (seen[EVENT_NAMES[e.kind]] ?? 0) + 1; });
+events.on(EVENT_IMPACT, (e) => { if (e.vesselB === IMPACT_GROUND) ground++; }, { minSize: 0.1 });
+for (let s = 0; s < 180; s++) { world.step(); events.pull(); }
+const kinds = [EVENT_YIELD, EVENT_BREAK, EVENT_FREEZE, EVENT_WAKE, EVENT_SLEEP, EVENT_SPLIT, EVENT_VESSEL_SEGMENT,
+  EVENT_COMPARTMENT_BREACHED, EVENT_CONTACT_BEGAN, EVENT_JOINT_BROKEN, EVENT_PARK, EVENT_UNPARK, EVENT_IMPACT, EVENT_SPLASH, EVENT_CONTACT_ENDED];
+console.log(JSON.stringify({ kinds, names: kinds.map((k) => EVENT_NAMES[k]), impact: (seen.impact ?? 0) > 0, ground: ground > 0,
+  break: (seen.break ?? 0) > 0, total: events.total > 0 }));
+world.free();
+`);
+    const ev = JSON.parse(execFileSync(process.execPath, ["events.mjs"], { cwd: app, encoding: "utf8" }));
+    assert.deepEqual(ev, {
+      kinds: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+      names: ["yield", "break", "freeze", "wake", "sleep", "split", "vessel-segment", "compartment-breached", "contact-began", "joint-broken", "park", "unpark", "impact", "splash", "contact-ended"],
+      impact: true, ground: true, break: true, total: true,
+    });
+
     // The worker files and wasm resolve as package subpaths, so a host can copy them out.
     for (const sub of ["ribcage/sim-worker.js", "ribcage/pool-worker.js", "ribcage/beam_core.wasm"]) {
       execFileSync(process.execPath, ["--input-type=module", "-e", `import.meta.resolve(${JSON.stringify(sub)})`], { cwd: app });
     }
 
     // The shipped declarations type-check for a consumer, with no allowImportingTsExtensions.
-    writeFileSync(join(app, "use.ts"), `import { Core, World, wing, loadCraft, SimClient, type Craft } from "ribcage";\nexport const keep = [Core, World, wing, loadCraft, SimClient] as const;\nexport type C = Craft;\n`);
+    writeFileSync(join(app, "use.ts"), `import { Core, World, wing, loadCraft, SimClient, EventStream, EVENT_IMPACT, type Craft, type GameEvent, type EventFilter } from "ribcage";\nexport const keep = [Core, World, wing, loadCraft, SimClient] as const;\nexport type C = Craft;\nexport function listen(s: EventStream, f: EventFilter): () => void { return s.on(EVENT_IMPACT, (e: GameEvent) => void e.size, f); }\n`);
     execFileSync(process.execPath, [join(root, "node_modules", "typescript", "bin", "tsc"), "--noEmit", "--strict", "--module", "nodenext", "--moduleResolution", "nodenext", "--target", "es2022", "--skipLibCheck", "false", "use.ts"], { cwd: app, stdio: "inherit" });
   } finally {
     rmSync(scratch, { recursive: true, force: true });
