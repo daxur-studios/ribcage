@@ -304,7 +304,7 @@ impl Endpoint {
 
     /// The end's velocity (a riding point's is `V + ω × r`).
     #[inline(always)]
-    fn velocity(self, m: &Mass, rot: &[Quat], v: &Vel) -> Vec3 {
+    pub(crate) fn velocity(self, m: &Mass, rot: &[Quat], v: &Vel) -> Vec3 {
         match self {
             Endpoint::Node(i) => v.node[i as usize],
             Endpoint::Fixed => Vec3::ZERO,
@@ -1422,6 +1422,14 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     // Locks (phase 14.1): held until one breaks, then off for the rest of the step.
     let mut lock_on: Vec<bool> = isl.joint_spec.iter().map(|j| j.locked).collect();
     let mut joint_broke = vec![false; joints];
+    // Characters (plan 028, phase 28.0): the assist's work, the substeps each had a term at its
+    // cap, and the normal impulses seen so far (to read each substep's load from the difference).
+    let nchars = isl.chars.len();
+    let mut char_work: Real = 0.0;
+    let mut char_capped_subs = vec![0u32; nchars];
+    let mut char_load = vec![0.0 as Real; nchars];
+    let mut char_ground_jn: Vec<Real> = if nchars > 0 { isl.contact_jn.clone() } else { Vec::new() };
+    let mut char_craft_jn: Vec<Real> = if nchars > 0 { isl.craft_jn.clone() } else { Vec::new() };
     for substep in 1..=n {
         if substep > 1 {
             for j in 0..joints {
@@ -1572,6 +1580,60 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                 let a = if t < 0.0 { -t } else { t };
                 if a > joint_peak[j] {
                     joint_peak[j] = a;
+                }
+            }
+            // Characters' balance assist (plan 028, phase 28.0): after the beams and joints,
+            // before the ground, so the contacts take the load from the pose the assist wants.
+            if nchars > 0 {
+                let support: Vec<crate::character::Support> = (0..nchars)
+                    .map(|c| {
+                        let ch = &isl.chars[c];
+                        let feet = ch.foot_first..ch.foot_first + ch.foot_count;
+                        let load = if substep == 1 {
+                            crate::character::weight_at(&isl.planet, s.pos[ch.node as usize], 1.0 / m.body[m.node_body[ch.node as usize] as usize])
+                        } else {
+                            char_load[c]
+                        };
+                        for k in 0..nc {
+                            if feet.contains(&isl.contact_node[k]) {
+                                let mu = isl.mat_friction[isl.contact_material[k] as usize];
+                                return crate::character::Support { end: Some(Endpoint::Fixed), mu, load };
+                            }
+                        }
+                        for k in 0..crafts {
+                            let (sa, sb) = craft_sides[k];
+                            let in_side = |side: CraftSide| feet.contains(&side.0) || (side.1 != crate::island::NO_NODE && feet.contains(&side.1));
+                            if in_side(sa) && !in_side(sb) {
+                                return crate::character::Support { end: Some(craft_end(&m, sb)), mu: isl.craft_mu, load };
+                            }
+                            if in_side(sb) && !in_side(sa) {
+                                return crate::character::Support { end: Some(craft_end(&m, sa)), mu: isl.craft_mu, load };
+                            }
+                        }
+                        crate::character::Support { end: None, mu: 0.0, load }
+                    })
+                    .collect();
+                let mut capped = vec![false; nchars];
+                let v = Vel {
+                    node: &mut isl.vel,
+                    lin: &mut isl.body_vel,
+                    ang: &mut isl.body_omega,
+                };
+                char_work += crate::character::assist_substep(
+                    &mut s,
+                    &m,
+                    &v,
+                    &isl.chars,
+                    &isl.body_inertia,
+                    &isl.planet,
+                    &support,
+                    h,
+                    &mut capped,
+                );
+                for c in 0..nchars {
+                    if capped[c] {
+                        char_capped_subs[c] += 1;
+                    }
                 }
             }
             // Ground contacts after the beams: node contacts in ascending packed node order,
@@ -1976,6 +2038,30 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                 }
             }
         }
+        // Each character's load for the next substep: the normal impulse its feet were given
+        // in this one, over `h`.
+        if nchars > 0 {
+            for c in 0..nchars {
+                let ch = &isl.chars[c];
+                let feet = ch.foot_first..ch.foot_first + ch.foot_count;
+                let mut j: Real = 0.0;
+                for k in 0..nc {
+                    if feet.contains(&isl.contact_node[k]) {
+                        j += isl.contact_jn[k] - char_ground_jn[k];
+                    }
+                }
+                for k in 0..crafts {
+                    let (sa, sb) = craft_sides[k];
+                    let touches = |side: CraftSide| feet.contains(&side.0) || (side.1 != crate::island::NO_NODE && feet.contains(&side.1));
+                    if touches(sa) || touches(sb) {
+                        j += isl.craft_jn[k] - char_craft_jn[k];
+                    }
+                }
+                char_load[c] = if j > 0.0 { j / h } else { 0.0 };
+            }
+            char_ground_jn.copy_from_slice(&isl.contact_jn);
+            char_craft_jn.copy_from_slice(&isl.craft_jn);
+        }
         for i in 0..nodes {
             if isl.inv_mass[i] == 0.0 {
                 continue;
@@ -2120,6 +2206,29 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                 } else {
                     isl.joint_spec[j].lock_break
                 },
+            });
+        }
+    }
+    // Characters (phase 28.0): the step's work, the run of steps at a cap and the fall.
+    isl.char_work = char_work;
+    for c in 0..nchars {
+        let ch = isl.chars[c];
+        if ch.state != crate::character::CHAR_STANDING {
+            continue;
+        }
+        let steps = if char_capped_subs[c] >= n { ch.cap_steps + 1 } else { 0 };
+        let b = isl.node_body[ch.node as usize] as usize;
+        let up = crate::planet::up_at(&isl.planet, isl.body_centre[b]);
+        let tilt = crate::character::tilt_of(&ch, isl.body_rot[b], up);
+        let fell = ch.dial > 0.0 && (steps >= crate::character::CAP_STEPS_FALL || tilt > ch.tilt_limit);
+        isl.chars[c].cap_steps = steps;
+        if fell {
+            isl.chars[c].state = crate::character::CHAR_DOWN;
+            events.push(Event {
+                kind: crate::event::EVENT_CHARACTER_FELL,
+                index: isl.char_world[c],
+                step: 0,
+                value: tilt,
             });
         }
     }

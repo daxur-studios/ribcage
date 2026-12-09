@@ -57,6 +57,8 @@ pub const PARK_GAP: Real = crate::contact::CONTACT_SKIN;
 
 /// A wake from a command other than a joint's, a force or a throttle.
 pub const WAKE_COMMAND: u32 = 11;
+/// A wake from a character command (plan 028): only the character's own island wakes.
+pub const WAKE_CHARACTER: u32 = 12;
 
 #[derive(Clone, Debug, Default)]
 pub struct Park {
@@ -121,6 +123,13 @@ impl World {
             // One node's mass: its own craft wakes. A node pinned until now wakes a parked craft it
             // touches by the touch rule when the islands are next built.
             CMD_SET_INV_MASS => self.park.pending.push((c.a, WAKE_COMMAND)),
+            // A character command wakes the character's own island, and its torso is on it.
+            CMD_SET_CHARACTER_MOVE | CMD_SET_CHARACTER_ASSIST => {
+                if let Some(s) = self.chars.get(c.a as usize) {
+                    self.park.pending.push((s.node, WAKE_CHARACTER));
+                }
+            }
+            CMD_ADD_CHARACTER => self.park.pending.push((c.a, WAKE_CHARACTER)),
             _ => {
                 if self.park.wake_all == 0 {
                     self.park.wake_all = WAKE_COMMAND;

@@ -26,9 +26,10 @@ export interface Bases {
   compartments: number;
   parts: number;
   wheels: number;
+  characters: number;
 }
 
-const zero = (): Bases => ({ nodes: 0, beams: 0, segments: 0, thrusters: 0, elements: 0, joints: 0, groups: 0, compartments: 0, parts: 0, wheels: 0 });
+const zero = (): Bases => ({ nodes: 0, beams: 0, segments: 0, thrusters: 0, elements: 0, joints: 0, groups: 0, compartments: 0, parts: 0, wheels: 0, characters: 0 });
 
 /** Command kinds that carry no index into a craft (ground, air, sleeping, contact settings). */
 const NO_INDEX = new Set([7, 8, 17, 19, 24, 25, 26, 27, 28, 29, 35, 50]);
@@ -110,6 +111,15 @@ export class Merger {
           seta(node(a));
           setb(node(bb));
           this.n.wheels++;
+          break;
+        case 54:
+          seta(node(a));
+          setb(node(bb));
+          this.n.characters++;
+          break;
+        case 55:
+        case 56:
+          seta(a + b.characters);
           break;
         case 18:
           seta(a + b.beams);

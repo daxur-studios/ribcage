@@ -685,6 +685,23 @@ fn physics_hash_state(world: &World) -> u64 {
             mix_real(&mut h, s.grip_lat);
         }
     }
+    // Characters (plan 028, phase 28.0), only once one exists: a world that never made one hashes
+    // as before. Settings, state and the assists' work, in index order.
+    if world.characters_used {
+        mix(&mut h, world.chars.len() as u64);
+        for s in &world.chars {
+            for v in [s.node, s.gen, s.foot_first, s.foot_count, s.state, s.cap_steps] {
+                mix(&mut h, v as u64);
+            }
+            for v in [s.hip, s.cap_twist, s.cap_hover, s.cap_push, s.tilt_limit, s.speed, s.dial] {
+                mix_real(&mut h, v);
+            }
+            mix_vec(&mut h, s.heading);
+            mix_vec(&mut h, s.up_local);
+            mix_vec(&mut h, s.fwd_local);
+        }
+        mix_real(&mut h, world.assist_work);
+    }
     // Air (plan 006, phase 6.1), only once `CMD_SET_AIR` has run: a world that never sent it
     // hashes as before. Air pushes, so it is physics.
     if world.air.ever {

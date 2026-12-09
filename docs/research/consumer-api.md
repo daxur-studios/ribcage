@@ -140,7 +140,7 @@ Added in package 0.5.0 (Plan 024, ABI 40). After each `world.step()`, `events.pu
 The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.load` refuses a wasm whose ABI differs, so a game must ship the wasm from the same package as the code.
 
 - **An ABI change bumps the package version.** While the package is 0.x, that is the minor number (0.4 to 0.5). The table below gets a row, and `test/package-version.test.ts` fails until it does.
-- **An event kind never changes meaning.** Kinds 1 to 15 keep their number, their `index` and their `value` as the [event inventory](/docs/research/event-inventory.md) states. A new event gets a new number; 16 to 18 are reserved for Plans 021 and 022. `EventStream` keeps a record of a kind it does not know, with no extras, so an older game still runs on a newer core's events. The packed-package test pins the numbers and names.
+- **An event kind never changes meaning.** Kinds 1 to 15 keep their number, their `index` and their `value` as the [event inventory](/docs/research/event-inventory.md) states. A new event gets a new number; 16 to 18 are reserved for Plans 021 and 022; 19 is a character falling (Plan 028). `EventStream` keeps a record of a kind it does not know, with no extras, so an older game still runs on a newer core's events. The packed-package test pins the numbers and names.
 - **Hashes may change with a minor version.** A change to the physics moves the hash of a recording; the release notes say which reference hashes moved. A patch version never moves a hash.
 - **Anything not listed on this page is internal** and may change in any version.
 
@@ -148,6 +148,7 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 | --- | --- | --- |
 | 0.5.0 | 40 | Game events: impact, splash and contact-ended events in the core, `EventStream` and the events guide (Plan 024). Earlier versions predate this table. |
 | 0.6.0 | 41 | World save: `World.save()` and `World.load(bytes)` (and `saveWorld`/`loadWorld` on the simulation client) save and restore the whole core state; a save loads only into a build of the same ABI (Plan 024). No hash or recording changes. |
+| 0.7.0 | 42 | Characters: `CMD_ADD_CHARACTER`, `CMD_SET_CHARACTER_MOVE`, `CMD_SET_CHARACTER_ASSIST`, the balance assist and event 19, a character fell (Plan 028). Hashed only once a character exists, so older recordings replay unchanged. |
 
 ## Hosting the workers and the wasm
 

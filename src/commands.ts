@@ -101,6 +101,12 @@ export const CMD_SET_PLANET = 51;
 export const CMD_SET_PLANET_GROUND = 52;
 /** Writes up to six radial heights of the planet ground (plan 020, phase 20.4). See `CommandBatch.planetHeights`. */
 export const CMD_PLANET_HEIGHTS = 53;
+/** Adds a character on a rigid body (plan 028, phase 28.0). See `CommandBatch.addCharacter`. */
+export const CMD_ADD_CHARACTER = 54;
+/** Sets a character's heading and speed. See `CommandBatch.setCharacterMove`. */
+export const CMD_SET_CHARACTER_MOVE = 55;
+/** Sets a character's assist dial. See `CommandBatch.setCharacterAssist`. */
+export const CMD_SET_CHARACTER_ASSIST = 56;
 /**
  * Self-collision modes: off (the core's default), on with activation (16.3: damaged, folded and
  * driven parts collide with the rest of their craft; the assembler's default), or every tagged
@@ -709,6 +715,26 @@ export class CommandBatch {
   setPlanetGround(friction: number | null, n = 0): number {
     if (friction === null) return this.#push(CMD_SET_PLANET_GROUND, 1, 0, []);
     return this.#push(CMD_SET_PLANET_GROUND, 0, n, [friction]);
+  }
+
+  /**
+   * Adds a character (plan 028, phase 28.0): `torso` is a node of the rigid body it balances,
+   * `feetFirst` and `feetCount` its consecutive foot nodes on that body, `hip` the height the
+   * centre holds above the lowest foot (m), then the caps (twist N·m, hover N, push N) and the
+   * tilt limit (rad, above 0 and below π) past which it falls. The result is its index.
+   */
+  addCharacter(torso: number, feetFirst: number, feetCount: number, hip: number, capTwist: number, capHover: number, capPush: number, tiltLimit: number): number {
+    return this.#push(CMD_ADD_CHARACTER, torso, feetFirst, [feetCount, hip, capTwist, capHover, capPush, tiltLimit]);
+  }
+
+  /** Sets a character's heading (world, any length) and speed (m/s, not negative). */
+  setCharacterMove(character: number, hx: number, hy: number, hz: number, speed: number): number {
+    return this.#push(CMD_SET_CHARACTER_MOVE, character, 0, [hx, hy, hz, speed]);
+  }
+
+  /** Sets a character's assist dial, 0 (falls like a plain body) to 1 (full caps). */
+  setCharacterAssist(character: number, dial: number): number {
+    return this.#push(CMD_SET_CHARACTER_ASSIST, character, 0, [dial]);
   }
 
   /**

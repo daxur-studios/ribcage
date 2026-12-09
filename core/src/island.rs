@@ -130,6 +130,12 @@ pub struct Island {
     pub wheel_material: Vec<u8>,
     /// Normal impulse each wheel contact gave over the step, N s (output only, for the stamp).
     pub wheel_jn: Vec<Real>,
+    // Characters (plan 028, phase 28.0), ascending world index. `chars` carry packed node numbers
+    // (the torso, the first foot) and the state the solve writes back; `char_work` is the joules
+    // the assists added this step (output only).
+    pub char_world: Vec<u32>,
+    pub chars: Vec<crate::character::CharSpec>,
+    pub char_work: Real,
     /// Per packed node, the step's summed contact impulse (normal and friction, without the part
     /// that only drained old overlap), in N·s. Sized by the caller to ask for it (the stress
     /// estimate, phase 5.7); left empty, the solver records nothing. Never read by the solve.
@@ -396,6 +402,14 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
         }
     }
     let mut joints: Vec<Vec<u32>> = vec![Vec::new(); count as usize];
+    // Characters (phase 28.0): to the island of their torso body.
+    let mut chars: Vec<Vec<u32>> = vec![Vec::new(); count as usize];
+    for c in 0..world.chars.len() {
+        if world.character_live(c) && movable(world.chars[c].node as usize) {
+            let id = island_of_root[find(&mut parent, world.chars[c].node) as usize] as usize;
+            chars[id].push(c as u32);
+        }
+    }
     // Wheels (phase 14.3): to the island of their hub nodes, which one body already joined.
     let mut wheels: Vec<Vec<u32>> = vec![Vec::new(); count as usize];
     for w in 0..world.wheel_count() as usize {
@@ -453,6 +467,7 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
             let mut isl = pack(world, ns, &beams[id], roots[id]);
             pack_joints(world, &mut isl, &joints[id], ns);
             pack_wheels(world, &mut isl, &wheels[id], ns);
+            pack_chars(world, &mut isl, &chars[id], ns);
             pack_crafts(world, &mut isl, &crafts[id], ns);
             for &b in &inner[id] {
                 isl.inner_a.push(local(ns, world.beam_a[b as usize]));
@@ -681,6 +696,18 @@ fn pack_joints(world: &World, island: &mut Island, joints: &[u32], nodes: &[u32]
     }
 }
 
+/// Adds the listed characters (ascending) to a packed island. The feet are consecutive world
+/// nodes on the torso's body, so in one island they are consecutive packed nodes too.
+fn pack_chars(world: &World, island: &mut Island, chars: &[u32], nodes: &[u32]) {
+    for &c in chars {
+        let mut s = world.chars[c as usize];
+        s.node = local(nodes, s.node);
+        s.foot_first = local(nodes, s.foot_first);
+        island.char_world.push(c);
+        island.chars.push(s);
+    }
+}
+
 /// Adds the listed wheels (ascending) to a packed island, after its joints.
 fn pack_wheels(world: &World, island: &mut Island, wheels: &[u32], nodes: &[u32]) {
     for &w in wheels {
@@ -760,6 +787,12 @@ fn pack_crafts(world: &World, island: &mut Island, pairs: &[usize], nodes: &[u32
 
 /// Copies solved state back to the world arrays.
 pub fn copy_back(world: &mut World, island: &Island) {
+    for (p, &c) in island.char_world.iter().enumerate() {
+        let (c, s) = (c as usize, &island.chars[p]);
+        world.chars[c].state = s.state;
+        world.chars[c].cap_steps = s.cap_steps;
+    }
+    world.assist_work += island.char_work;
     for (p, &w) in island.node_world.iter().enumerate() {
         world.pos[w as usize] = island.pos[p];
         world.vel[w as usize] = island.vel[p];

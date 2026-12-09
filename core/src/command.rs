@@ -320,6 +320,20 @@ pub const CMD_SET_PLANET_GROUND: u32 = 52;
 /// with no face grid, a range past the end, or a height not finite or not inside half the ground
 /// radius either way. Result: 1.
 pub const CMD_PLANET_HEIGHTS: u32 = 53;
+/// Adds a character (ABI 42, plan 028, phase 28.0; see [`crate::character`]): `a` = the torso node
+/// (it rides a rigid body), `b` = the first foot node, `f[0]` = the foot count (the feet are
+/// consecutive nodes on that body), `f[1]` = hip height in metres, `f[2]` = twist cap N·m, `f[3]`
+/// = hover cap N, `f[4]` = push cap N, `f[5]` = tilt limit in radians (above 0, below π).
+/// Rejected, and nothing changed, as `World::add_character` says. Result: the character index.
+pub const CMD_ADD_CHARACTER: u32 = 54;
+/// Sets a character's move (ABI 42): `a` = character, `f[0..3]` = heading (world, any length; its
+/// part across the local up is used), `f[3]` = speed in m/s (not negative). Rejected for an
+/// unknown character or a bad number. Result: 1.
+pub const CMD_SET_CHARACTER_MOVE: u32 = 55;
+/// Sets a character's assist dial (ABI 42): `a` = character, `f[0]` = dial, clamped to `[0, 1]`.
+/// Zero: no assist, the character falls like a plain body. Rejected for an unknown character or
+/// a bad number. Result: 1.
+pub const CMD_SET_CHARACTER_ASSIST: u32 = 56;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -977,6 +991,26 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             }
             _ => REJECTED,
         },
+        CMD_ADD_CHARACTER => {
+            let whole = |x: Real| x >= 1.0 && x < 4_294_967_296.0 && x == (x as u32) as Real;
+            if !whole(c.f[0]) || !finite(&c.f[1..6]) {
+                return REJECTED;
+            }
+            w.add_character(c.a, c.b, c.f[0] as u32, c.f[1], c.f[2], c.f[3], c.f[4], c.f[5])
+                .unwrap_or(REJECTED)
+        }
+        CMD_SET_CHARACTER_MOVE => {
+            if !finite(&c.f[0..4]) || !w.set_character_move(c.a, Vec3::new(c.f[0], c.f[1], c.f[2]), c.f[3]) {
+                return REJECTED;
+            }
+            1
+        }
+        CMD_SET_CHARACTER_ASSIST => {
+            if !finite(&c.f[0..1]) || !w.set_character_assist(c.a, c.f[0]) {
+                return REJECTED;
+            }
+            1
+        }
         CMD_PLANET_HEIGHTS => {
             let (Some(g), Some(p)) = (w.planet_ground.as_mut(), w.planet.as_ref()) else {
                 return REJECTED;

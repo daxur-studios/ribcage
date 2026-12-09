@@ -81,6 +81,11 @@ pub const EVENT_STAGED: u32 = 17;
 /// Reserved (plan 022): an explosion.
 pub const EVENT_EXPLOSION: u32 = 18;
 
+/// A character fell (plan 028, phase 28.0; see [`crate::character`]): its assist sat at a cap for
+/// twelve steps in a row or its tilt passed its limit. `index` is the character, `value` its tilt
+/// in radians. Once per fall.
+pub const EVENT_CHARACTER_FELL: u32 = 19;
+
 /// One event. `index` is a world index (a beam for yield and break, a node for freeze), never a
 /// packed one.
 /// `step` is the world's step count after the step that produced the event. `value` is the

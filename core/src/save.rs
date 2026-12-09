@@ -46,6 +46,7 @@ use crate::teleport::{Staged, Teleport};
 use crate::terrain::{DeformGrid, Terrain};
 use crate::vessel::Vessel;
 use crate::water::{Water, Wave};
+use crate::character::CharSpec;
 use crate::wheel::WheelSpec;
 use crate::world::World;
 use std::cmp::Reverse;
@@ -233,6 +234,10 @@ codec!(Quat { w, x, y, z });
 codec!(Sym3 { xx, yy, zz, xy, xz, yz });
 codec!(Event { kind, index, step, value });
 codec!(WheelSpec { radius, patch, crr, grip_long, grip_lat });
+codec!(CharSpec {
+    node, gen, foot_first, foot_count, hip, cap_twist, cap_hover, cap_push, tilt_limit, heading,
+    speed, dial, up_local, fwd_local, state, cap_steps,
+});
 codec!(SwitchCheck { kind, momentum_before, spin_before, energy_before, momentum_after, spin_after, energy_after });
 codec!(Estimate {
     on, prev_vel, ext_force, contact, damp_dv, mean_lambda, seam_force, seam_moment, seam_centre,
@@ -289,7 +294,7 @@ codec!(World {
     joint_lock_break, joint_broken, joint_locks_used, joint_kind, joint_slide_zero,
     joint_stiffness, joint_damping, joint_spring_rest, joint_sliders_used, joint_slide_min,
     joint_slide_max, joint_spin_target, joint_spin_cap, joint_unit_break, joint_dead,
-    joint_units_used, wheel_nodes, wheel_gen, wheel_spec, seg_triggered,
+    joint_units_used, wheel_nodes, wheel_gen, wheel_spec, chars, characters_used, assist_work, seg_triggered,
     est, sleep, park, vessel, air, planet, planet_ever, planet_ground, planet_ground_ever, water,
     hull, aero_el, collide, aero_force, aero_flow, water_wet, teleport, hooks,
     debug_keep_forces, debug_force, debug_env_force,

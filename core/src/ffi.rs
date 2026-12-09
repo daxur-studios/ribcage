@@ -148,7 +148,11 @@ use crate::world::{BeamSpec, World};
 /// 41 adds the world save (plan 024, phase 24.7): `rc_save` writes the whole world as bytes read
 /// from `rc_save_ptr`, and `rc_load` replaces the world with a save copied into the inbox, or
 /// refuses it with a reason (see [`crate::save`]). No command, record or hash changes.
-pub const ABI_VERSION: u32 = 41;
+/// 42 adds characters (plan 028, phase 28.0): `CMD_ADD_CHARACTER` (kind 54), `CMD_SET_CHARACTER_MOVE`
+/// (55) and `CMD_SET_CHARACTER_ASSIST` (56), the balance assist in the solve and event 19 (a
+/// character fell). The character section is hashed only once a character exists, so every older
+/// recording replays unchanged; a save carries the characters.
+pub const ABI_VERSION: u32 = 42;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

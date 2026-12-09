@@ -1,0 +1,73 @@
+// Plan 028, phase 28.0: the character commands through the WebAssembly build. The native tests
+// (core/tests/character_assist.rs) prove the assist; this checks the commands reach it.
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { CommandBatch } from '../src/commands.ts';
+import { Core } from '../src/core.ts';
+import { addCapsule } from '../src/parts/character.ts';
+import { World } from '../src/world.ts';
+
+const core = await Core.load(new Uint8Array(readFileSync(new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url))));
+
+function stand(): { w: World; nodes: number[]; character: number } {
+  const w = new World(core);
+  const b = new CommandBatch();
+  b.setTerrain(2, 2, -200, -200, 400, 0.8);
+  const c = addCapsule(b, 0, 0, 0);
+  const r = w.apply(b);
+  assert.equal(r.rejected, 0);
+  return { w, nodes: c.nodes, character: c.character };
+}
+
+function tilt(w: World, nodes: number[]): number {
+  const p = w.positions();
+  let x = 0, y = 0, z = 0;
+  for (let k = 0; k < 4; k++) {
+    x += p[3 * nodes[4 + k]!]! - p[3 * nodes[k]!]!;
+    y += p[3 * nodes[4 + k]! + 1]! - p[3 * nodes[k]! + 1]!;
+    z += p[3 * nodes[4 + k]! + 2]! - p[3 * nodes[k]! + 2]!;
+  }
+  return Math.atan2(Math.hypot(x, z), y);
+}
+
+test('a capsule with a character stands for 60 s', () => {
+  const { w, nodes } = stand();
+  try {
+    for (let i = 0; i < 3600; i++) w.step();
+    assert.ok(tilt(w, nodes) < (1 * Math.PI) / 180);
+  } finally {
+    w.free();
+  }
+});
+
+test('bad character commands are refused and the rest still applies', () => {
+  const { w } = stand();
+  try {
+    const b = new CommandBatch();
+    b.setCharacterAssist(7, 1);
+    b.setCharacterMove(0, 1, 0, 0, -1);
+    b.setCharacterAssist(0, 0.5);
+    b.setCharacterMove(0, 1, 0, 0, 1);
+    const r = w.apply(b);
+    assert.equal(r.rejected, 2);
+  } finally {
+    w.free();
+  }
+});
+
+test('two worlds given the same character commands agree on every hash', () => {
+  const a = stand();
+  const b = stand();
+  try {
+    for (let i = 0; i < 300; i++) {
+      a.w.step();
+      b.w.step();
+      assert.equal(a.w.stateHash, b.w.stateHash);
+    }
+  } finally {
+    a.w.free();
+    b.w.free();
+  }
+});

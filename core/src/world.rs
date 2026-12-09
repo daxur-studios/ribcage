@@ -227,6 +227,12 @@ pub struct World {
     pub wheel_nodes: Vec<[u32; 2]>,
     pub wheel_gen: Vec<[u32; 2]>,
     pub wheel_spec: Vec<crate::wheel::WheelSpec>,
+    /// Characters (plan 028, phase 28.0; see [`crate::character`]). Only ever added, so an index
+    /// is stable. In the hash only once one exists.
+    pub chars: Vec<crate::character::CharSpec>,
+    pub characters_used: bool,
+    /// Joules the balance assists have put into the world, summed in island order each step.
+    pub assist_work: Real,
     /// Per segment: a moving joint touched it in the last step (phase 5.8 reads it). Sized and
     /// cleared at the start of every step once a joint exists; empty before.
     pub seg_triggered: Vec<bool>,
@@ -389,6 +395,9 @@ impl Default for World {
             wheel_nodes: Vec::new(),
             wheel_gen: Vec::new(),
             wheel_spec: Vec::new(),
+            chars: Vec::new(),
+            characters_used: false,
+            assist_work: 0.0,
             seg_triggered: Vec::new(),
             est: crate::estimate::Estimate::default(),
             sleep: crate::sleep::Sleep::default(),
