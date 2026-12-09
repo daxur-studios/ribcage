@@ -57,6 +57,8 @@ pub struct StepStats {
 pub struct Profile {
     /// Sleep wakes, the estimate's start, thrust, aero, buoyancy, water drag, joints.
     pub forces: u64,
+    /// The feeds' draw and the tank nodes' new masses (plan 021, phase 21.6); not in `forces`.
+    pub fuel: u64,
     /// Vessel ids and the contact search (the same span as `search_nanos`).
     pub search: u64,
     /// Touched sleepers woken and touching craft joined (phase 8.6).
@@ -155,7 +157,9 @@ pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
     // Fuel (plan 021, phase 21.1): the feeds draw this step's fuel and the tank nodes take their
     // new masses before anything reads the step, so the thrust below acts on them. No-op without
     // feeds.
+    let before_fuel = sw.lap();
     let flamed = crate::fuel::drain(world, crate::STEP_SECONDS, done);
+    profile.fuel = sw.lap();
     world.park_before_solve(done);
     world.sleep_before_solve(done);
     crate::estimate::begin_step(world);
@@ -174,7 +178,7 @@ pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
     if world.joint_count() > 0 {
         world.joints_begin_step();
     }
-    profile.forces = sw.lap();
+    profile.forces = before_fuel + sw.lap();
     // The contact search (phase 8.4): vessel ids made current, then the pairs listed from the
     // step's start. Only in a world with collide data; solved as craft contacts (8.5).
     let (craft_pairs, search_nanos) = if world.collide.ever {
