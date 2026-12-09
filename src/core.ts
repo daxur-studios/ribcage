@@ -342,6 +342,11 @@ export const EVENT_IMPACT = 13;
 export const EVENT_SPLASH = 14;
 /** Two vessels stopped touching (ABI 40): `index` the lower vessel id, `value` the higher. */
 export const EVENT_CONTACT_ENDED = 15;
+/**
+ * A character fell (ABI 42, plan 028): `index` the character, `value` its tilt in radians when the
+ * assist gave up. Kinds 16 to 18 are reserved for Plans 021 and 022.
+ */
+export const EVENT_CHARACTER_FELL = 19;
 /** `CoreImpact.vesselB` of an impact with the ground (`hooks::GROUND`). */
 export const IMPACT_GROUND = 0xffff_fffe;
 /** `CoreImpact.material` of a craft-against-craft impact (`hooks::NO_MATERIAL`). */

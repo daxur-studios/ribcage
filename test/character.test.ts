@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { CommandBatch } from '../src/commands.ts';
-import { Core } from '../src/core.ts';
+import { Core, EVENT_CHARACTER_FELL } from '../src/core.ts';
+import { EventStream } from '../src/events.ts';
 import { addCapsule } from '../src/parts/character.ts';
 import { World } from '../src/world.ts';
 
@@ -69,5 +70,34 @@ test('two worlds given the same character commands agree on every hash', () => {
   } finally {
     a.w.free();
     b.w.free();
+  }
+});
+
+test('a hard couple knocks the character down and the event stream reports it once', () => {
+  const { w, nodes } = stand();
+  const stream = new EventStream(core, w.host);
+  const seen: { index: number; value: number }[] = [];
+  stream.on(EVENT_CHARACTER_FELL, (e) => seen.push({ index: e.index, value: e.value }));
+  try {
+    for (let i = 0; i < 120; i++) w.step();
+    for (let i = 0; i < 30; i++) {
+      const b = new CommandBatch();
+      for (let k = 0; k < 4; k++) {
+        b.addForce(nodes[4 + k]!, 500 / 4, 0, 0);
+        b.addForce(nodes[k]!, -500 / 4, 0, 0);
+      }
+      w.apply(b);
+      w.step();
+      stream.pull();
+    }
+    for (let i = 0; i < 120; i++) {
+      w.step();
+      stream.pull();
+    }
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0]!.index, 0);
+    assert.ok(seen[0]!.value > 0);
+  } finally {
+    w.free();
   }
 });

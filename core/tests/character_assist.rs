@@ -193,3 +193,117 @@ fn one_hash_on_every_thread_count() {
     assert_eq!(run(2), one);
     assert_eq!(run(8), one);
 }
+
+/// Nodes of every body in the world, for centre-of-mass sums: `(mass, x, y)` per node.
+fn all_nodes(w: &World) -> Vec<(Real, Vec3)> {
+    (0..w.node_count())
+        .filter(|&i| w.node_alive(i) && w.inv_mass[i as usize] > 0.0)
+        .map(|i| (1.0 / w.inv_mass[i as usize], w.pos[i as usize]))
+        .collect()
+}
+
+/// Kinetic plus gravitational energy of every massed node, joules.
+fn energy(w: &World) -> Real {
+    all_nodes(w).iter().zip(0..).map(|((m, p), _)| m * 9.81 * p.y).sum::<Real>()
+        + (0..w.node_count())
+            .filter(|&i| w.node_alive(i) && w.inv_mass[i as usize] > 0.0)
+            .map(|i| 0.5 * w.vel[i as usize].length_squared() / w.inv_mass[i as usize])
+            .sum::<Real>()
+}
+
+/// Whatever energy a shove and the recovery leave, it never exceeds what the shove put in and
+/// the assist declared: `ΔE ≤ W_shove + W_assist + 1 %`. Friction and the contacts only take away.
+#[test]
+fn the_assist_creates_no_energy_it_does_not_declare() {
+    let mut w = flat();
+    let (c, _) = capsule(&mut w, 0.0, 0.0);
+    for _ in 0..120 {
+        step(&mut w);
+    }
+    let e0 = energy(&w);
+    let a0 = w.assist_work;
+    let mut shoved: Real = 0.0;
+    for t in 0..300 {
+        let before: Vec<Vec3> = c.top.iter().map(|&n| w.pos[n as usize]).collect();
+        let f = Vec3::new(0.5 * CAP_PUSH / 4.0, 0.0, 0.0);
+        if t < 6 {
+            for &n in &c.top {
+                w.add_force(n, f);
+            }
+        }
+        step(&mut w);
+        if t < 6 {
+            for (k, &n) in c.top.iter().enumerate() {
+                shoved += f.dot(w.pos[n as usize] - before[k]);
+            }
+        }
+    }
+    let gain = energy(&w) - e0;
+    let allowed = shoved + (w.assist_work - a0);
+    eprintln!("energy gain {gain} J, declared {allowed} J (shove {shoved}, assist {})", w.assist_work - a0);
+    assert!(gain <= allowed + 0.01 * allowed.abs() + 0.5, "gain {gain} J, declared {allowed} J");
+}
+
+/// A pyramid for the capsule to stand on: four top nodes right under its feet, four wide bottom
+/// nodes, 500 kg, one rigid body, craft contact on for the feet and the top nodes.
+fn pedestal(w: &mut World) -> Vec<u32> {
+    let s = w.add_segment(u32::MAX, 0, 0.01, 1e-5).expect("segment");
+    let mut ids = Vec::new();
+    for k in 0..8 {
+        let top = k & 4 != 0;
+        let a = if top { 0.2 } else { 1.0 };
+        let px = if k & 1 != 0 { a } else { -a };
+        let pz = if k & 2 != 0 { a } else { -a };
+        let n = w.add_node(Vec3::new(px, if top { 0.5 } else { 0.1 }, pz), 8.0 / 500.0, 0.1).index;
+        assert!(w.assign_node_segment(n, s));
+        ids.push(n);
+    }
+    w.make_rigid(&[s]).expect("a pedestal is not degenerate");
+    ids
+}
+
+fn flag_nodes(w: &mut World, on: &[u32]) {
+    let n = w.node_count();
+    for start in (0..n).step_by(24) {
+        let mut m = 0u32;
+        for &i in on {
+            if i >= start && i < start + 24 {
+                m |= 1 << (i - start);
+            }
+        }
+        assert!(w.set_collide(false, start, &[m]));
+    }
+}
+
+/// A character walking on a frictionless-ground pedestal pushes the pedestal back: the centre of
+/// mass of the pair stays put (horizontal momentum kept to 0.1 % of the capsule's own).
+#[test]
+fn walking_on_a_pedestal_pushes_it_back() {
+    let mut w = World::new();
+    w.terrain = Some(Terrain::flat(2, 2, -200.0, -200.0, 400.0, 0.0));
+    let ped = pedestal(&mut w);
+    let (c, id) = capsule(&mut w, 0.0, 0.6);
+    let mut on = ped[4..8].to_vec();
+    on.extend_from_slice(&c.nodes[0..4]);
+    flag_nodes(&mut w, &on);
+    w.collide.contact = Some((0.9, 2.0));
+    for _ in 0..60 {
+        step(&mut w);
+    }
+    let com_x = |w: &World| {
+        let n = all_nodes(w);
+        n.iter().map(|(m, p)| m * p.x).sum::<Real>() / n.iter().map(|(m, _)| m).sum::<Real>()
+    };
+    let (x0, cap0, ped0) = (com_x(&w), centre(&w, &c).x, w.pos[ped[0] as usize].x);
+    assert!(w.set_character_move(id, Vec3::new(1.0, 0.0, 0.0), 1.0));
+    for _ in 0..120 {
+        step(&mut w);
+    }
+    let walked = centre(&w, &c).x - cap0;
+    let back = w.pos[ped[0] as usize].x - ped0;
+    eprintln!("walked {walked} m, pedestal {back} m");
+    assert!(walked > 0.3, "the capsule moved {walked} m");
+    assert!(back < -0.001, "the pedestal moved {back} m");
+    let drift = (com_x(&w) - x0).abs();
+    assert!(drift < 0.001 * walked, "centre of mass drifted {drift} m for {walked} m walked");
+}
