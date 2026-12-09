@@ -282,6 +282,7 @@ impl Wire for crate::character::CharSpec {
         self.fwd_local.put(o);
         self.state.put(o);
         self.cap_steps.put(o);
+        self.timer.put(o);
     }
     fn get(i: &mut In) -> Result<crate::character::CharSpec, WireError> {
         Ok(crate::character::CharSpec {
@@ -301,6 +302,7 @@ impl Wire for crate::character::CharSpec {
             fwd_local: Vec3::get(i)?,
             state: u32::get(i)?,
             cap_steps: u32::get(i)?,
+            timer: u32::get(i)?,
         })
     }
 }

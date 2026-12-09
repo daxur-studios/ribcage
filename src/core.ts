@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 44;
+export const ABI_VERSION = 45;
 
 /** 32-bit floats per debug-view primitive (`RECORD_F32` in core/src/debug.rs): kind, category, a (3), b (3), radius, value, index, sub. */
 export const DEBUG_RECORD_F32 = 12;
@@ -354,6 +354,12 @@ export const EVENT_FLAMEOUT = 16;
  * assist gave up. Kinds 17 and 18 are reserved for Plan 022.
  */
 export const EVENT_CHARACTER_FELL = 19;
+/**
+ * A character stood up again (ABI 45, plan 028, phase 28.1): a get-up ended upright within five
+ * degrees. `index` the character, `value` its tilt in radians. Once per fall; a get-up that fails
+ * and starts over sends none.
+ */
+export const EVENT_CHARACTER_STOOD = 20;
 /** `CoreImpact.vesselB` of an impact with the ground (`hooks::GROUND`). */
 export const IMPACT_GROUND = 0xffff_fffe;
 /** `CoreImpact.material` of a craft-against-craft impact (`hooks::NO_MATERIAL`). */

@@ -86,6 +86,11 @@ pub const EVENT_EXPLOSION: u32 = 18;
 /// in radians. Once per fall.
 pub const EVENT_CHARACTER_FELL: u32 = 19;
 
+/// A character stood up again (ABI 45, plan 028, phase 28.1): a get-up ended with the torso
+/// within five degrees of upright. `index` is the character, `value` its tilt in radians. Once
+/// per fall; a get-up that fails and starts over sends none.
+pub const EVENT_CHARACTER_STOOD: u32 = 20;
+
 /// One event. `index` is a world index (a beam for yield and break, a node for freeze), never a
 /// packed one.
 /// `step` is the world's step count after the step that produced the event. `value` is the

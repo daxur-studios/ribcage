@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { CommandBatch } from '../src/commands.ts';
-import { Core, EVENT_CHARACTER_FELL } from '../src/core.ts';
+import { Core, EVENT_CHARACTER_FELL, EVENT_CHARACTER_STOOD } from '../src/core.ts';
 import { EventStream } from '../src/events.ts';
 import { addCapsule } from '../src/parts/character.ts';
 import { World } from '../src/world.ts';
@@ -97,6 +97,39 @@ test('a hard couple knocks the character down and the event stream reports it on
     assert.equal(seen.length, 1);
     assert.equal(seen[0]!.index, 0);
     assert.ok(seen[0]!.value > 0);
+  } finally {
+    w.free();
+  }
+});
+
+test('a knocked-down character gets up and the event stream reports one fall and one stood event', () => {
+  const { w, nodes } = stand();
+  const stream = new EventStream(core, w.host);
+  const fell: number[] = [];
+  const stood: number[] = [];
+  let step = 0;
+  stream.on(EVENT_CHARACTER_FELL, () => fell.push(step));
+  stream.on(EVENT_CHARACTER_STOOD, () => stood.push(step));
+  try {
+    for (; step < 120; step++) w.step();
+    for (let i = 0; i < 30 && fell.length === 0; i++, step++) {
+      const b = new CommandBatch();
+      for (let k = 0; k < 4; k++) {
+        b.addForce(nodes[4 + k]!, 500 / 4, 0, 0);
+        b.addForce(nodes[k]!, -500 / 4, 0, 0);
+      }
+      w.apply(b);
+      w.step();
+      stream.pull();
+    }
+    for (let i = 0; i < 480; i++, step++) {
+      w.step();
+      stream.pull();
+    }
+    assert.equal(fell.length, 1);
+    assert.equal(stood.length, 1);
+    assert.ok(stood[0]! - fell[0]! <= 180);
+    assert.ok(tilt(w, nodes) < (3 * Math.PI) / 180);
   } finally {
     w.free();
   }

@@ -723,7 +723,7 @@ fn physics_hash_state(world: &World) -> u64 {
     if world.characters_used {
         mix(&mut h, world.chars.len() as u64);
         for s in &world.chars {
-            for v in [s.node, s.gen, s.foot_first, s.foot_count, s.state, s.cap_steps] {
+            for v in [s.node, s.gen, s.foot_first, s.foot_count, s.state, s.cap_steps, s.timer] {
                 mix(&mut h, v as u64);
             }
             for v in [s.hip, s.cap_twist, s.cap_hover, s.cap_push, s.tilt_limit, s.speed, s.dial] {

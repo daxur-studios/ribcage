@@ -1594,15 +1594,19 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                         } else {
                             char_load[c]
                         };
+                        // A rising character rests on any node of its body, not only its feet.
+                        let body = m.node_body[ch.node as usize];
+                        let rising = ch.state == crate::character::CHAR_RISING;
+                        let mine = |n: u32| feet.contains(&n) || (rising && m.node_body[n as usize] == body);
                         for k in 0..nc {
-                            if feet.contains(&isl.contact_node[k]) {
+                            if mine(isl.contact_node[k]) {
                                 let mu = isl.mat_friction[isl.contact_material[k] as usize];
                                 return crate::character::Support { end: Some(Endpoint::Fixed), mu, load };
                             }
                         }
                         for k in 0..crafts {
                             let (sa, sb) = craft_sides[k];
-                            let in_side = |side: CraftSide| feet.contains(&side.0) || (side.1 != crate::island::NO_NODE && feet.contains(&side.1));
+                            let in_side = |side: CraftSide| mine(side.0) || (side.1 != crate::island::NO_NODE && mine(side.1));
                             if in_side(sa) && !in_side(sb) {
                                 return crate::character::Support { end: Some(craft_end(&m, sb)), mu: isl.craft_mu, load };
                             }
@@ -2213,7 +2217,42 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     isl.char_work = char_work;
     for c in 0..nchars {
         let ch = isl.chars[c];
-        if ch.state != crate::character::CHAR_STANDING {
+        if ch.state == crate::character::CHAR_DOWN || ch.state == crate::character::CHAR_RISING {
+            // The get-up (phase 28.1): wait, rise, stand or start over. A zero dial stays down.
+            let b = isl.node_body[ch.node as usize] as usize;
+            let up = crate::planet::up_at(&isl.planet, isl.body_centre[b]);
+            let tilt = crate::character::tilt_of(&ch, isl.body_rot[b], up);
+            let t = ch.timer + 1;
+            if ch.dial <= 0.0 {
+                continue;
+            }
+            if ch.state == crate::character::CHAR_DOWN {
+                if t >= crate::character::DOWN_STEPS {
+                    isl.chars[c].state = crate::character::CHAR_RISING;
+                    isl.chars[c].timer = 0;
+                } else {
+                    isl.chars[c].timer = t;
+                }
+            } else if tilt <= crate::character::STOOD_TILT
+                && t >= crate::character::HOVER_RAMP_STEPS
+                && isl.body_omega[b].length() <= crate::character::STOOD_SPIN
+                && isl.body_vel[b].length() <= crate::character::STOOD_SPEED
+            {
+                isl.chars[c].state = crate::character::CHAR_STANDING;
+                isl.chars[c].timer = 0;
+                isl.chars[c].cap_steps = 0;
+                events.push(Event {
+                    kind: crate::event::EVENT_CHARACTER_STOOD,
+                    index: isl.char_world[c],
+                    step: 0,
+                    value: tilt,
+                });
+            } else if t >= crate::character::RISE_FAIL_STEPS && tilt > ch.tilt_limit {
+                isl.chars[c].state = crate::character::CHAR_DOWN;
+                isl.chars[c].timer = 0;
+            } else {
+                isl.chars[c].timer = t;
+            }
             continue;
         }
         let steps = if char_capped_subs[c] >= n { ch.cap_steps + 1 } else { 0 };

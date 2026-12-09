@@ -25,7 +25,7 @@ export interface CapsuleSpec {
 export const HUMAN: CapsuleSpec = {
   x: 0, y: 0, z: 0,
   mass: 70, height: 1.8, width: 0.4, hip: 0.9,
-  capTwist: 300, capHover: 2500, capPush: 400, tiltLimit: 0.7,
+  capTwist: 620, capHover: 1400, capPush: 350, tiltLimit: Math.PI / 3,
   radius: 0.1,
 };
 

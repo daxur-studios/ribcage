@@ -36,6 +36,11 @@
 //! the character's limit, makes the character fall: `state` becomes 1, the terms stop and one
 //! [`crate::event::EVENT_CHARACTER_FELL`] is raised (`index` the character, `value` the tilt).
 //!
+//! **Get-up (28.1).** A down character waits `DOWN_STEPS`, then `state` 2 (rising) ramps the hover
+//! then the twist with raised caps and no push. Upright within 5° and nearly still it stands again
+//! and raises [`crate::event::EVENT_CHARACTER_STOOD`]; past the tilt limit after `RISE_FAIL_STEPS`
+//! it goes back to down and waits again. `timer` counts the steps in the current state.
+//!
 //! Only `+ − × ÷` and `sqrt`, own `atan2`, ascending order throughout.
 
 use crate::body::NO_BODY;
@@ -57,9 +62,39 @@ pub const SPEED_DEAD: Real = 0.01;
 /// Whole steps with a term at its cap that knock a character down.
 pub const CAP_STEPS_FALL: u32 = 12;
 
-/// A character's state: standing (the assist runs) or down (it does not).
+/// A character's state: standing (the assist runs), down (it does not) or rising (a get-up).
 pub const CHAR_STANDING: u32 = 0;
 pub const CHAR_DOWN: u32 = 1;
+pub const CHAR_RISING: u32 = 2;
+
+/// The get-up (phase 28.1), in whole steps at 60 Hz **[guess]**. A down character waits
+/// [`DOWN_STEPS`]; then the hover ramps up over [`HOVER_RAMP_STEPS`] (scaled by how upright the
+/// torso is, so a body on its side is turned first) and the twist over [`TWIST_RAMP_STEPS`], the
+/// twist with a cap [`RISE_CAP`] times the normal one. Upright within
+/// [`STOOD_TILT`] ends it; still past the tilt limit after [`RISE_FAIL_STEPS`] sends the
+/// character back to down.
+pub const DOWN_STEPS: u32 = 60;
+pub const HOVER_RAMP_STEPS: u32 = 30;
+pub const TWIST_RAMP_STEPS: u32 = 20;
+pub const RISE_FAIL_STEPS: u32 = 180;
+pub const RISE_CAP: Real = 1.5;
+/// The hover's cap while rising, as a fraction of the normal one: about the character's weight,
+/// so the legs hold it up but do not throw it into the air (no support, no assist).
+pub const RISE_HOVER_CAP: Real = 0.5;
+pub const STOOD_TILT: Real = 0.087_266_462_599_716_48; // 5 degrees
+/// The torso must also be nearly still (rad/s and m/s) or it would swing past upright.
+pub const STOOD_SPIN: Real = 0.4;
+pub const STOOD_SPEED: Real = 0.4;
+
+fn ramp(t: u32, start: u32, len: u32) -> Real {
+    if t <= start {
+        0.0
+    } else if t >= start + len {
+        1.0
+    } else {
+        (t - start) as Real / len as Real
+    }
+}
 
 /// A character, as the world stores it and as an island carries it (node numbers are then the
 /// island's packed numbers).
@@ -89,6 +124,8 @@ pub struct CharSpec {
     /// [`CHAR_STANDING`] or [`CHAR_DOWN`], and the whole steps in a row with a term at its cap.
     pub state: u32,
     pub cap_steps: u32,
+    /// Whole steps spent in the current down or rising state (phase 28.1).
+    pub timer: u32,
 }
 
 impl World {
@@ -181,6 +218,7 @@ impl World {
             fwd_local: q.inv_rotate(f),
             state: CHAR_STANDING,
             cap_steps: 0,
+            timer: 0,
         });
         self.characters_used = true;
         Some(self.chars.len() as u32 - 1)
@@ -268,8 +306,15 @@ pub fn assist_substep(
     for (c, ch) in chars.iter().enumerate() {
         let sup = &support[c];
         let end = match sup.end {
-            Some(e) if ch.state == CHAR_STANDING && ch.dial > 0.0 => e,
+            Some(e) if (ch.state == CHAR_STANDING || ch.state == CHAR_RISING) && ch.dial > 0.0 => e,
             _ => continue,
+        };
+        // How much of each term runs and how big its cap is: all of it standing; ramped, with
+        // bigger caps and no push, while rising.
+        let (cap_k, hover_k, twist_k, push_on) = if ch.state == CHAR_RISING {
+            (RISE_CAP, ramp(ch.timer, 0, HOVER_RAMP_STEPS), ramp(ch.timer, 0, TWIST_RAMP_STEPS), false)
+        } else {
+            (1.0, 1.0, 1.0, true)
         };
         let b = m.node_body[ch.node as usize];
         if b == NO_BODY {
@@ -306,12 +351,12 @@ pub fn assist_substep(
                     active = true;
                 }
             }
-            if active {
+            if active && twist_k > 0.0 {
                 let om = v.ang[bu];
                 let mut dth = (e * k_pos - om * k_vel) * h2;
                 let mut t = turn_by_inertia(inertia, q, bu, dth) / h2;
                 let tl = t.length();
-                let cap = ch.dial * ch.cap_twist;
+                let cap = ch.dial * ch.cap_twist * cap_k * twist_k;
                 if tl > cap {
                     let k = if tl > 0.0 { cap / tl } else { 0.0 };
                     dth = dth * k;
@@ -341,13 +386,25 @@ pub fn assist_substep(
                 }
             }
             let err = ch.hip - low;
-            if err > HOVER_DEAD {
+            if err > HOVER_DEAD && hover_k > 0.0 {
                 let vu = v.lin[bu].dot(up);
                 let mut f = mass * (k_pos * err - k_vel * vu);
                 if f < 0.0 {
                     f = 0.0;
                 }
-                let cap = ch.dial * ch.cap_hover;
+                // While rising the legs push only as far as the torso is upright over them: a
+                // body on its side is turned first, not thrown up.
+                let lean = if ch.state == CHAR_RISING {
+                    let c = s.rot[bu].rotate(ch.up_local).dot(up);
+                    if c > 0.0 {
+                        c
+                    } else {
+                        0.0
+                    }
+                } else {
+                    1.0
+                };
+                let cap = ch.dial * ch.cap_hover * hover_k * lean * if ch.state == CHAR_RISING { RISE_HOVER_CAP } else { 1.0 };
                 if f > cap {
                     f = cap;
                     capped[c] = true;
@@ -370,7 +427,7 @@ pub fn assist_substep(
             let flat = rel - up * rel.dot(up);
             let err = target - flat;
             let el = err.length();
-            if el > SPEED_DEAD {
+            if push_on && el > SPEED_DEAD {
                 let dir = err / el;
                 let mut f = mass * el / PUSH_TAU;
                 let mut cap = ch.cap_push;

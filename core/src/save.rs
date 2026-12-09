@@ -237,7 +237,7 @@ codec!(Event { kind, index, step, value });
 codec!(WheelSpec { radius, patch, crr, grip_long, grip_lat });
 codec!(CharSpec {
     node, gen, foot_first, foot_count, hip, cap_twist, cap_hover, cap_push, tilt_limit, heading,
-    speed, dial, up_local, fwd_local, state, cap_steps,
+    speed, dial, up_local, fwd_local, state, cap_steps, timer,
 });
 codec!(SwitchCheck { kind, momentum_before, spin_before, energy_before, momentum_after, spin_after, energy_after });
 codec!(Estimate {

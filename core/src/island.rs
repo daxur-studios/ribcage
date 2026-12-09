@@ -791,6 +791,7 @@ pub fn copy_back(world: &mut World, island: &Island) {
         let (c, s) = (c as usize, &island.chars[p]);
         world.chars[c].state = s.state;
         world.chars[c].cap_steps = s.cap_steps;
+        world.chars[c].timer = s.timer;
     }
     world.assist_work += island.char_work;
     for (p, &w) in island.node_world.iter().enumerate() {

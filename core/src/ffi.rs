@@ -155,7 +155,9 @@ use crate::world::{BeamSpec, World};
 /// event 16 flameout, and the readers `rc_tank_count` and `rc_tank_fuel_ptr`. Tanks and feeds are
 /// hashed and saved once one exists. Every older recording replays unchanged.
 /// 44 is the merge of 42 (characters) and 43 (fuel); no command, record or hash changes of its own.
-pub const ABI_VERSION: u32 = 44;
+/// 45 adds the character get-up (plan 028, phase 28.1): state 2 (rising), a step timer in the character
+/// record (hashed, saved and sent with it) and event 20, `EVENT_CHARACTER_STOOD`. No new command.
+pub const ABI_VERSION: u32 = 45;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
