@@ -165,7 +165,7 @@ const SCHEMAS: Readonly<Record<CraftPartType, readonly Field[]>> = {
     num('bodyWidth', true),
     num('nodeRadius', true),
   ],
-  engine: [num('ringNodes'), num('topRadius'), num('nozzleRadius'), num('height'), material, num('memberArea'), num('mass'), num('maxThrust'), num('nodeRadius', true)],
+  engine: [num('ringNodes'), num('topRadius'), num('nozzleRadius'), num('height'), material, num('memberArea'), num('mass'), num('maxThrust'), num('nodeRadius', true), { key: 'nozzlePort', kind: 'boolean', optional: true }],
   pod: [num('ringNodes'), num('bottomRadius'), num('topRadius'), num('height'), num('apexRise', true), material, num('memberArea'), num('mass'), num('nodeRadius', true), num('turn', true)],
   wheel: [num('rimNodes'), num('radius'), num('axleLength'), material, num('memberArea'), num('mass'), num('rimShare', true), num('nodeRadius', true), { key: 'halfTurn', kind: 'boolean', optional: true }, num('dragArea', true)],
   chassis: [num('length'), num('width'), num('height'), num('stub'), material, num('memberArea'), num('mass'), num('nodeRadius', true), num('strutDrop', true)],
@@ -303,6 +303,7 @@ function readFile(raw: unknown): CraftFile {
     if (!v2 && V2_TYPES.includes(type)) throw new CraftFileError('unknown-part-type', `${where} (${id}) is a ${type}, which needs version 2`);
     if (!v3 && V3_TYPES.includes(type)) throw new CraftFileError('unknown-part-type', `${where} (${id}) is a ${type}, which needs version 3`);
     const params = readParams(type as CraftPartType, o.params, `${where}.params`);
+    if (!v3 && type === 'engine' && (params as { nozzlePort?: boolean }).nozzlePort !== undefined) throw new CraftFileError('shape', `${where} (${id}) is an engine with a nozzle port, which needs version 3`);
     return { id, type, params } as unknown as CraftPartSpec;
   });
 
@@ -452,11 +453,12 @@ export function saveCraft(file: CraftFile): string {
 }
 
 /**
- * The lowest version that says the file: 3 once it has a decoupler, a tank, a feed or a staging
+ * The lowest version that says the file: 3 once it has a decoupler, an engine with a nozzle port,
+ * a tank, a feed or a staging
  * list; else 2 once it has a wheel, a chassis, a hinge, a slider or an action; else 1.
  */
 export function craftVersion(file: CraftFile): number {
-  const rocket = file.tanks !== undefined || file.feeds !== undefined || file.staging !== undefined || file.parts.some((p) => V3_TYPES.includes(p.type));
+  const rocket = file.tanks !== undefined || file.feeds !== undefined || file.staging !== undefined || file.parts.some((p) => V3_TYPES.includes(p.type) || (p.type === 'engine' && p.params.nozzlePort !== undefined));
   if (rocket) return 3;
   const moving = file.actions !== undefined || file.joins.some((j) => j.hinge !== undefined || j.slider !== undefined || j.unit !== undefined) || file.parts.some((p) => V2_TYPES.includes(p.type));
   return moving ? 2 : 1;

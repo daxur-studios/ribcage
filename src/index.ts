@@ -55,6 +55,7 @@ export {
 export { decoupler, type DecouplerParams } from './parts/decoupler.ts';
 export { decouplerGroup, type CraftDecoupler } from './parts/assemble.ts';
 export { Staging, compileFuel, fuelled, stagingList, pushDirection, ownNodes, partThruster, type StagingList, type StageAction, type FuelBase } from './staging.ts';
+export { FLIGHT_FEEDS, FLIGHT_STAGING, FLIGHT_TANKS, STAGE_ALTITUDE, prepareTwoStageFlight, runTwoStageFlight, twoStageFlightAssembly, type FlightRun, type FlightSample, type TwoStageFlight } from './two-stage-flight.ts';
 
 // Plain-number drawing helpers (no Three.js): where a beam's cylinder goes, terrain triangles.
 export { placeBeam, newPlacement, rotateBy, lerpPositions, pickNode, terrainTriangles, type BeamPlacement } from './render3d.ts';

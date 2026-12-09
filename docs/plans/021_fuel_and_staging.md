@@ -61,10 +61,11 @@ Roadmap milestone 15. Weight 7. It comes after milestones 20 and 14. This plan w
     - A staging list in the craft file: an ordered list of action sets.
   - *Observable:* a two-stage rocket on the pad split by a Stage button gives two vessels whose masses sum to the whole within 3 ulp, with momentum kept to 1e-12 apart from the stated push.
 - [x] **21.4 The craft file** (weight 10, **Sonnet**). Add fuel levels, feeds, decouplers and the staging list (a version bump). *Observable:* the two-stage file loads and saves back byte for byte and compiles to the same commands as the rocket built in code. Older files load unchanged.
-- [ ] **21.5 Two-stage flight** (weight 15, **Opus** for the flight script and tuning, **Sonnet** for the scenes).
+- [x] **21.5 Two-stage flight** (weight 15, **Opus** for the flight script and tuning, **Sonnet** for the scenes).
   - The rocket lifts off and stages at a stated altitude.
   - The spent stage falls and crashes, and the upper stage burns on.
   - *Observable:* the scene replays to one hash, the spent stage hits the ground and breaks, and the upper stage keeps climbing until its own burnout.
+  - *Done 2026-12-09:* `src/two-stage-flight.ts` and `test/two-stage-flight.test.ts` (7.7 s). It stages at 401.3 m (stated 400 m), the spent stage hits at 95 m/s and breaks (72 beams, 5 vessels), and the upper stage climbs every second to burnout at 5281 m. The upper engine sits on the decoupler by a new engine option, `nozzlePort`.
 - [ ] **21.6 Determinism and cost** (weight 5, **Sonnet**; **Opus** if a hash differs). *Observable:* every new scene gives one hash on 1, 2 and 8 threads and in WebAssembly, and fuel flow adds under 1% to the tall rocket's step.
 - [ ] **21.7 Page and video** (weight 15, **Sonnet**; ticks and re-records **Haiku**). *Observable:*
   - The craft page has a Rockets group: "Burn to empty", "Tall rocket burn", "Two-stage rocket" (with a Stage button) and "Two-stage flight".

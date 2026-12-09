@@ -129,6 +129,20 @@ test("every older committed craft file still loads unchanged, and saves at its o
 test("the rocket fields are refused before version 3, and a bad tank, feed or stage is refused with a reason", () => {
   refused(broken((o) => { o.version = 2; delete o.tanks; delete o.feeds; delete o.staging; }), "unknown-part-type", /decoupler, which needs version 3/);
   refused(broken((o) => (o.version = 2)), "unknown-field", /the craft file has a field "tanks"/);
+  // Plan 021, 21.5: an engine with a nozzle port says version 3 on its own.
+  const engineOnly = (version: number, nozzlePort: boolean) => {
+    const o = JSON.parse(TEXT);
+    o.version = version;
+    for (const k of ["tanks", "feeds", "staging"]) delete o[k];
+    o.parts = [o.parts[0]];
+    o.joins = [];
+    if (nozzlePort) o.parts[0].params.nozzlePort = true;
+    return JSON.stringify(o);
+  };
+  assert.equal(craftVersion(parseCraft(engineOnly(1, false))), 1);
+  assert.equal(craftVersion(parseCraft(engineOnly(3, true))), 3);
+  assert.equal(assemble(loadCraft(engineOnly(3, true)).assembly).rings.map((r) => r.id).join(), "engine.top,engine.bottom");
+  refused(engineOnly(2, true), "shape", /an engine with a nozzle port, which needs version 3/);
   refused(broken((o) => (o.tanks[0].part = "nothing")), "bad-value", /tanks\[0\]\.part names "nothing", which is not a part/);
   refused(broken((o) => (o.tanks[1].part = "tank0")), "bad-value", /already has a tank/);
   refused(broken((o) => (o.tanks[0].fuel = 1501)), "bad-value", /from 0 to the capacity 1500/);
