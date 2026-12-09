@@ -207,4 +207,33 @@ One event per vessel and direction per step. `speed` is positive going in and ne
 
 ## Cost
 
-A step with no events costs one read of a count. A step with events reads 24 bytes per event and writes one ring slot. The first beam, node or segment event in a step adds one O(beams), O(nodes) or O(segments) fill. The rest is a switch per event and your listeners. The 24.4 sound and effects example states its measured cost per step.
+A step with no events costs one read of a count. A step with events reads 24 bytes per event and writes one ring slot. The first beam, node or segment event in a step adds one O(beams), O(nodes) or O(segments) fill. The rest is a switch per event and your listeners. The sound and effects example below measured 3 to 35 µs per step for `pull()` and its update together, listeners included (`test/game-fx.test.ts`).
+
+## A worked example: sound and effects
+
+`src/examples/game-fx.ts` is a starting point to copy. `GameFx` listens on a stream and turns events into sounds and particles:
+
+- **Impacts:** a thud, or a scrape when the closing speed is under 1 m/s. They throw sparks between craft and raise dust on the ground.
+- **Breaks:** a snap and a few sparks.
+- **Yields:** a quiet creak.
+- **Splashes:** a splash and spray.
+
+Loudness rises with the event's size and saturates; bigger events also sound lower. Each step plays at most the six loudest tones and counts the rest as dropped. Particles live in a fixed pool of typed arrays (2048 by default). `webAudioSink(ctx)` plays the tones in a browser from oscillators and one noise buffer, so the example needs no audio files.
+
+```ts
+import { EventStream } from 'ribcage';
+import { GameFx, webAudioSink } from './game-fx.ts'; // your copy
+
+const events = EventStream.of(world);
+const sink = webAudioSink(new AudioContext());
+const fx = new GameFx(events, { sink });
+
+function tick() {
+  world.step();
+  events.pull();
+  fx.update(); // plays this step's tones, moves the particles
+  sink.listener = cameraPosition;
+}
+```
+
+It holds no world and no core, so it cannot feed back: three recorded scenes end on the same state hash with it on and off.
