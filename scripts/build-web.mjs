@@ -69,6 +69,8 @@ copyFileSync(join(root, 'test', 'fixtures', 'catch-ram-crush.rcrd'), join(dist, 
 // The packed package, when built, so the Events page can load the library from it (`?pkg=1`). `pnpm build:package`
 // copies it again when it is built after the web (the `test` script builds the web first).
 if (existsSync(join(root, 'pkg', 'index.js'))) cpSync(join(root, 'pkg'), join(dist, 'pkg'), { recursive: true });
+// The Characters page (plan 028).
+copyFileSync(join(root, 'web', 'characters.html'), join(dist, 'web', 'characters.html'));
 // The thread check page (plan 008, phase 8.11) and the fixtures its scenes are built from; the
 // workers it starts are compiled with src/ (dist/src/sim-worker.js, dist/src/pool-worker.js).
 copyFileSync(join(root, 'web', 'threads.html'), join(dist, 'web', 'threads.html'));

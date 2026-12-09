@@ -1,0 +1,385 @@
+/**
+ * Purpose: plan 028, an early part of phase 28.10. The human and the robot walker side by side,
+ * live in the core, with controls to steer, push and knock them down.
+ * Value: the gait tests check distance and direction, not how a walk looks; this page is where a
+ * person judges it. Everything drawn is placed from the simulated nodes: no pose is invented here,
+ * so a part the core does not simulate (arms, head) is not drawn.
+ */
+
+import { CommandBatch } from '../src/commands.ts';
+import { Core, EVENT_CHARACTER_FELL, EVENT_CHARACTER_STOOD, EVENT_CHARACTER_STUCK, EVENT_FOOTSTEP } from '../src/core.ts';
+import { EventStream } from '../src/events.ts';
+import { addHuman } from '../src/parts/human.ts';
+import { addRobot } from '../src/parts/robot.ts';
+import type { Walker } from '../src/parts/walker.ts';
+import { compileTerrain, flatTerrain, type Terrain } from '../src/terrain.ts';
+import { World } from '../src/world.ts';
+import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, DoubleSide, Mesh, MeshStandardMaterial, SphereGeometry, MeshBasicNodeMaterial, Vector3 } from 'three/webgpu';
+import { Stage } from './stage3d.ts';
+
+const DT = 1 / 60;
+const SETTLE_STEPS = 60;
+
+const el = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+const canvas = el<HTMLCanvasElement>('canvas');
+const sceneBox = el<HTMLSelectElement>('scene');
+const speedBox = el<HTMLInputElement>('speed');
+const speedText = el('speedText');
+const whoBox = el<HTMLSelectElement>('who');
+const followBox = el<HTMLSelectElement>('follow');
+const nodesBox = el<HTMLInputElement>('nodes');
+const pauseButton = el<HTMLButtonElement>('pause');
+const plain = el('plain');
+
+/** Flat ground, or flat to z = 3, 15 degrees up for 14 m, then flat again. */
+function ground(kind: string): Terrain {
+  if (kind !== 'slope') return flatTerrain(101, 101, -50, -50, 1);
+  const t = flatTerrain(41, 61, -20, -10, 1);
+  const rise = Math.tan((15 * Math.PI) / 180);
+  for (let j = 0; j < t.nz; j++) {
+    const h = Math.max(0, Math.min(14, t.z0 + j - 3)) * rise;
+    for (let i = 0; i < t.nx; i++) t.heights[i + j * t.nx] = h;
+  }
+  return t;
+}
+
+interface Figure {
+  name: string;
+  walker: Walker;
+  heading: number;
+  /** Mass over the human torso's: forces scale with it. */
+  weight: number;
+  /** Steps of push left, and whether it is the knock-down couple. */
+  push: number;
+  knock: boolean;
+  footsteps: number;
+  falls: number;
+  stands: number;
+  stuck: number;
+  down: boolean;
+  parts: Parts;
+}
+
+interface Parts {
+  torso: Mesh;
+  limbs: Mesh[];
+  joints: Mesh[];
+  feet: Mesh[];
+  dots: Mesh[];
+}
+
+const unitCylinder = new CylinderGeometry(1, 1, 1, 12);
+const unitSphere = new SphereGeometry(1, 12, 8);
+/** The torso's six faces over its eight corners (bit 0 x, bit 1 y, bit 2 z). */
+const FACES = [
+  [0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5],
+];
+
+let stage: Stage;
+let core: Core;
+let world: World | null = null;
+let stream: EventStream | null = null;
+let figures: Figure[] = [];
+let steps = 0;
+let paused = false;
+
+function material(color: number): MeshStandardMaterial {
+  return new MeshStandardMaterial({ color, roughness: 0.7, metalness: 0.1, side: DoubleSide });
+}
+
+function mesh(geometry: BufferGeometry, m: MeshStandardMaterial): Mesh {
+  const out = new Mesh(geometry, m);
+  out.frustumCulled = false;
+  stage.scene.add(out);
+  return out;
+}
+
+function makeParts(colour: number, walker: Walker): Parts {
+  const skin = material(colour);
+  const dark = material(0x39414f);
+  const front = material(0xf2f4f8);
+  const torsoGeometry = new BufferGeometry();
+  torsoGeometry.setAttribute('position', new BufferAttribute(new Float32Array(FACES.length * 4 * 3), 3));
+  const index: number[] = [];
+  for (let f = 0; f < FACES.length; f++) index.push(4 * f, 4 * f + 1, 4 * f + 2, 4 * f, 4 * f + 2, 4 * f + 3);
+  torsoGeometry.setIndex(index);
+  // Face 1 is the front (+z): white, so the way it faces shows.
+  torsoGeometry.addGroup(0, 6, 0);
+  torsoGeometry.addGroup(6, 6, 1);
+  torsoGeometry.addGroup(12, 24, 0);
+  const torso = new Mesh(torsoGeometry, [skin, front]);
+  torso.frustumCulled = false;
+  stage.scene.add(torso);
+  const dotMaterial = material(0xffd54a);
+  dotMaterial.depthTest = false;
+  return {
+    torso,
+    limbs: [skin, dark, skin, dark].map((m) => mesh(unitCylinder, m)),
+    joints: Array.from({ length: 6 }, () => mesh(unitSphere, dark)),
+    feet: [0, 1].map(() => mesh(new BoxGeometry(1, 1, 1), skin)),
+    dots: Array.from({ length: walker.nodeCount }, () => {
+      const d = mesh(unitSphere, dotMaterial);
+      d.scale.setScalar(0.02);
+      d.renderOrder = 1;
+      return d;
+    }),
+  };
+}
+
+let grid: Mesh | null = null;
+
+/** The ground cells as lines, one metre apart, so that walking shows against them. */
+function drawGrid(): void {
+  if (grid) stage.scene.remove(grid);
+  const ground = stage.terrainMesh;
+  if (!ground) return;
+  grid = new Mesh(ground.geometry, new MeshBasicNodeMaterial({ color: 0x4d5a52, wireframe: true }));
+  grid.position.copy(ground.position);
+  grid.position.y += 0.005;
+  stage.scene.add(grid);
+}
+
+function removeParts(p: Parts): void {
+  for (const m of [p.torso, ...p.limbs, ...p.joints, ...p.feet, ...p.dots]) stage.scene.remove(m);
+  p.torso.geometry.dispose();
+  for (const f of p.feet) f.geometry.dispose();
+}
+
+const A = new Vector3();
+const B = new Vector3();
+const UP = new Vector3(0, 1, 0);
+
+function mean(p: Float64Array, nodes: readonly number[], out: Vector3): Vector3 {
+  out.set(0, 0, 0);
+  for (const n of nodes) {
+    out.x += p[3 * n]!;
+    out.y += p[3 * n + 1]!;
+    out.z += p[3 * n + 2]!;
+  }
+  return out.divideScalar(nodes.length);
+}
+
+function limb(m: Mesh, a: Vector3, b: Vector3, radius: number): void {
+  const d = b.clone().sub(a);
+  const length = d.length();
+  m.position.copy(a).addScaledVector(d, 0.5);
+  m.quaternion.setFromUnitVectors(UP, d.divideScalar(length || 1));
+  m.scale.set(radius, length, radius);
+}
+
+function draw(f: Figure, p: Float64Array): void {
+  const { walker, parts } = f;
+  const first = walker.torso[0]!;
+  const corners = parts.torso.geometry.getAttribute('position') as BufferAttribute;
+  for (let face = 0; face < FACES.length; face++) {
+    for (let k = 0; k < 4; k++) {
+      const n = walker.torso[FACES[face]![k]!]!;
+      corners.setXYZ(4 * face + k, p[3 * n]!, p[3 * n + 1]!, p[3 * n + 2]!);
+    }
+  }
+  corners.needsUpdate = true;
+  parts.torso.geometry.computeVertexNormals();
+  const thick = f.weight > 1 ? 0.075 : 0.06;
+  for (let leg = 0; leg < 2; leg++) {
+    // The builder's order: torso 8, feet 4 + 4, then per leg four hinge triples.
+    const hinge = first + 16 + 12 * leg;
+    const hip = mean(p, [hinge + 3, hinge + 4], A.clone());
+    const knee = mean(p, [hinge + 6, hinge + 7], B.clone());
+    const foot = walker.feet.slice(4 * leg, 4 * leg + 4);
+    const sole = mean(p, foot, new Vector3());
+    limb(parts.limbs[2 * leg]!, hip, knee, thick);
+    limb(parts.limbs[2 * leg + 1]!, knee, sole, thick * 0.8);
+    for (const [k, at] of [hip, knee, sole].entries()) {
+      const j = parts.joints[3 * leg + k]!;
+      j.position.copy(at);
+      j.scale.setScalar(thick * 0.9);
+    }
+    // The foot's own frame from its four nodes: bit 0 is across, bit 1 along.
+    const across = mean(p, [foot[1]!, foot[3]!], new Vector3()).sub(mean(p, [foot[0]!, foot[2]!], A));
+    const along = mean(p, [foot[2]!, foot[3]!], new Vector3()).sub(mean(p, [foot[0]!, foot[1]!], B));
+    const box = parts.feet[leg]!;
+    box.position.copy(sole);
+    const width = across.length();
+    const length = along.length();
+    const x = across.normalize();
+    const z = along.normalize();
+    const y = z.clone().cross(x);
+    box.matrix.makeBasis(x, y, z);
+    box.quaternion.setFromRotationMatrix(box.matrix);
+    box.scale.set(width + 0.04, 0.06, length + 0.06);
+  }
+  const show = nodesBox.checked;
+  for (let i = 0; i < parts.dots.length; i++) {
+    const d = parts.dots[i]!;
+    d.visible = show;
+    const n = first + i;
+    d.position.set(p[3 * n]!, p[3 * n + 1]!, p[3 * n + 2]!);
+  }
+}
+
+function chosen(): Figure[] {
+  return figures.filter((f) => whoBox.value === 'both' || f.name === whoBox.value);
+}
+
+function sendMoves(): void {
+  if (!world) return;
+  speedText.textContent = `${Number(speedBox.value).toFixed(1)} m/s`;
+  const b = new CommandBatch();
+  for (const f of figures) b.setCharacterMove(f.walker.character, Math.sin(f.heading), 0, Math.cos(f.heading), Number(speedBox.value));
+  world.apply(b);
+}
+
+function restart(): void {
+  for (const f of figures) removeParts(f.parts);
+  world?.free();
+  world = new World(core);
+  stream = new EventStream(core, world.host);
+  const t = ground(sceneBox.value);
+  stage.showTerrain(t);
+  drawGrid();
+  const b = new CommandBatch();
+  compileTerrain(b, t);
+  const human = addHuman(b, { node: 0, segment: 0, joint: 0, character: 0 }, { x: -1.2, y: 0, z: 0 });
+  const robot = addRobot(b, { node: human.nodeCount, segment: human.segmentCount, joint: human.jointCount, character: 1 }, { x: 1.2, y: 0, z: 0 });
+  const result = world.apply(b);
+  if (result.rejected) throw new Error(`${result.rejected} commands refused`);
+  figures = [
+    figure('human', human, 0x4aa3ff, 1),
+    figure('robot', robot, 0xe08a3c, 90 / 46),
+  ];
+  stream.on(EVENT_FOOTSTEP, (e) => figures[e.index]!.footsteps++);
+  stream.on(EVENT_CHARACTER_STUCK, (e) => figures[e.index]!.stuck++);
+  stream.on(EVENT_CHARACTER_FELL, (e) => {
+    const f = figures[e.index]!;
+    f.falls++;
+    f.down = true;
+    f.push = 0;
+  });
+  stream.on(EVENT_CHARACTER_STOOD, (e) => {
+    const f = figures[e.index]!;
+    f.stands++;
+    f.down = false;
+  });
+  steps = 0;
+  stage.setView([-5.5, 2, 1], [0, 0.8, 0.5]);
+  followed = '';
+}
+
+function figure(name: string, walker: Walker, colour: number, weight: number): Figure {
+  return { name, walker, heading: 0, weight, push: 0, knock: false, footsteps: 0, falls: 0, stands: 0, stuck: 0, down: false, parts: makeParts(colour, walker) };
+}
+
+function step(): void {
+  if (!world || !stream) return;
+  if (steps === SETTLE_STEPS) sendMoves();
+  const b = new CommandBatch();
+  let pushing = false;
+  for (const f of figures) {
+    if (f.push <= 0) continue;
+    f.push--;
+    pushing = true;
+    const t = f.walker.torso;
+    for (let k = 0; k < 8; k++) {
+      // A nudge pushes the whole torso sideways; a knock turns it over (top one way, bottom the other).
+      const force = f.knock ? (k & 2 ? 1 : -1) * 1500 * f.weight : 35 * f.weight;
+      b.addForce(t[k]!, force, 0, 0);
+    }
+  }
+  if (pushing) world.apply(b);
+  world.step();
+  stream.pull();
+  steps++;
+}
+
+const last = new Vector3();
+let followed = '';
+
+function follow(p: Float64Array): void {
+  const f = figures.find((x) => x.name === followBox.value);
+  if (!f) {
+    followed = '';
+    return;
+  }
+  const at = mean(p, f.walker.torso, new Vector3());
+  if (followed === f.name) {
+    const d = at.clone().sub(last);
+    stage.camera.position.add(d);
+    stage.controls.target.add(d);
+  }
+  followed = f.name;
+  last.copy(at);
+}
+
+let then = 0;
+let owed = 0;
+
+function frame(now: number): void {
+  requestAnimationFrame(frame);
+  if (!world) return;
+  if (!paused) owed = Math.min(owed + (then ? (now - then) / 1000 : 0), 5 * DT);
+  then = now;
+  while (owed >= DT) {
+    step();
+    owed -= DT;
+  }
+  show();
+}
+
+function show(): void {
+  if (!world) return;
+  const p = world.positions();
+  for (const f of figures) draw(f, p);
+  follow(p);
+  stage.controls.update();
+  stage.render();
+  plain.textContent = figures
+    .map((f) => `${f.name}: ${f.down ? 'down' : 'standing'}, ${f.footsteps} footsteps, ${f.falls} falls, ${f.stands} get-ups, ${f.stuck} stuck`)
+    .join('\n');
+}
+
+async function start(): Promise<void> {
+  const res = await fetch('./beam_core.wasm');
+  if (!res.ok) throw new Error(`could not load beam_core.wasm (${res.status})`);
+  core = await Core.load(new Uint8Array(await res.arrayBuffer()));
+  stage = new Stage(canvas, false);
+  await stage.init();
+  stage.resize();
+  addEventListener('resize', () => stage.resize());
+  restart();
+
+  sceneBox.addEventListener('change', restart);
+  el('restart').addEventListener('click', restart);
+  speedBox.addEventListener('input', sendMoves);
+  const turn = (by: number): void => {
+    for (const f of chosen()) f.heading += by;
+    sendMoves();
+  };
+  // Facing +z, the walker's left is +x.
+  el('left').addEventListener('click', () => turn(Math.PI / 4));
+  el('right').addEventListener('click', () => turn(-Math.PI / 4));
+  const push = (knock: boolean, length: number): void => {
+    for (const f of chosen()) {
+      f.knock = knock;
+      f.push = length;
+    }
+  };
+  el('nudge').addEventListener('click', () => push(false, 12));
+  el('knock').addEventListener('click', () => push(true, 40));
+  pauseButton.addEventListener('click', () => {
+    paused = !paused;
+    pauseButton.textContent = paused ? 'Play' : 'Pause';
+  });
+  requestAnimationFrame(frame);
+  // For checks in a hidden window, where no animation frames come: step a number of times and draw.
+  Object.assign(window, {
+    advance(n: number): string {
+      for (let i = 0; i < n; i++) step();
+      show();
+      return plain.textContent ?? '';
+    },
+  });
+}
+
+start().catch((e: unknown) => {
+  plain.textContent = e instanceof Error ? e.message : String(e);
+});
