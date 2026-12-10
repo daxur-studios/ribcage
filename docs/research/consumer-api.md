@@ -123,7 +123,7 @@ Added in package 0.4.0 (Plan 015, ABI 32 and 33). Commands are recorded and repl
 
 | Scene | Step | Line |
 | --- | --- | --- |
-| Mixed pad of 16 hoppers and rovers with wreckage (S2 at 16, B3) | 6.6 ms / 10.6 ms (browser not re-measured) | 6.0 / 8.3: **missed** |
+| Mixed pad of 16 hoppers and rovers with wreckage (S2 at 16, B3) | 9.2 ms / 8.9 ms (2026-12-10; the native number follows the machine's 4-thread scaling: the same code read 6.3 to 6.6 ms on 2026-12-03) | 6.0 / 8.3: **missed** |
 | 32 of them | 14.0 ms native | 16.6: met |
 | 64 of them | 35.9 / 41.1 ms | stated, not promised |
 | 16 unit rovers on wheel units | 1.8 / 3.5 ms | 6.0 / 8.3: met |

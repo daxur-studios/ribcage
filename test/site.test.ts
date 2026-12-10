@@ -28,7 +28,7 @@ import { browserPath, stopBrowser } from "./browser-page.ts";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const DIST = join(ROOT, "dist");
 const SHOTS = join(ROOT, "artifacts", "ui");
-const BASELINE_COMMIT = "5e0246f";
+const BASELINE_COMMIT = "45a5f5d"; // moved from 5e0246f: 45a5f5d split collision-browser over files with its checks unchanged
 
 /** The pages, as served. */
 const PAGES: { name: string; path: string }[] = [
@@ -55,6 +55,8 @@ const WIDTHS = [1024, 390] as const;
 const HASH_TESTS = [
   "browser.test.ts",
   "collision-browser.test.ts",
+  "collision-browser-2.test.ts",
+  "collision-browser-lib.ts",
   "effects-browser.test.ts",
   "ground-water-browser.test.ts",
   "plane-browser.test.ts",

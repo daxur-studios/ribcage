@@ -67,7 +67,8 @@ test("islands on worker threads give the native hashes in a browser, fall back, 
     const report = await Promise.race([
       result,
       new Promise<never>((_, fail) => (timer = setTimeout(() => fail(new Error("the page did not report in 540 s")), 540_000))),
-      new Promise<never>((_, fail) => child.on("exit", (code) => fail(new Error(`the browser exited (${code}) before the page reported`)))),
+      // Edge 158 on Windows hands off to a child and its launcher exits 0; only a failed exit means the browser died.
+      new Promise<never>((_, fail) => child.on("exit", (code) => { if (code !== 0) fail(new Error(`the browser exited (${code}) before the page reported`)); })),
     ]);
     assert.equal(report.error, undefined, report.error);
     const runs = report.runs!;
