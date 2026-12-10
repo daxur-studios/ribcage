@@ -1,10 +1,11 @@
 // Purpose: fail a recorded demo whose 3D view is empty, before anyone watches it. For each segment in the run's
-// timeline.json it grabs frames at a quarter, half and three quarters of the segment, crops the scene area (below the
-// page header, above the caption chip), and counts the pixels that differ from the region's median grey. A blank
+// timeline.json it grabs frames at a tenth, a quarter, half, three quarters and nine tenths of the segment, crops the
+// scene area (below the page header, above the caption chip, inside the readout on the left and the legend on the
+// right, so text over an empty view does not count as drawn), and counts the pixels that differ from the region's median grey. A blank
 // canvas is one flat colour, so almost none differ; a drawn scene has many.
 // Value: deterministic for a given mp4 (fixed sample times, fixed crop, fixed thresholds), so an empty segment stops the
 // run instead of costing a watch-through.
-// Usage: node scripts/check-video-frames.mjs <run-dir or demo.mp4> [--min 0.03] [--top 0.30] [--bottom 0.82]
+// Usage: node scripts/check-video-frames.mjs <run-dir or demo.mp4> [--min 0.03] [--top 0.30] [--bottom 0.82] [--left 0.22] [--right 0.78]
 // Exit: 0 when every segment has a drawn frame at each sample, 1 when any sample is empty, 2 on bad input.
 // Needs: ffmpeg on PATH.
 import { spawnSync } from 'node:child_process';
@@ -18,7 +19,7 @@ const opt = (name, fallback) => {
 };
 const target = argv.find((a, i) => !a.startsWith('--') && !(i > 0 && argv[i - 1].startsWith('--')));
 if (!target || !existsSync(target)) {
-  console.error('usage: node scripts/check-video-frames.mjs <run-dir or demo.mp4> [--min 0.03] [--top 0.30] [--bottom 0.82]');
+  console.error('usage: node scripts/check-video-frames.mjs <run-dir or demo.mp4> [--min 0.03] [--top 0.30] [--bottom 0.82] [--left 0.22] [--right 0.78]');
   process.exit(2);
 }
 const runDir = statSync(target).isDirectory() ? target : dirname(target);
@@ -28,6 +29,8 @@ const mp4 = statSync(target).isDirectory() ? join(target, 'demo.mp4') : target;
 const MIN = opt('min', 0.03);
 const TOP = opt('top', 0.3);
 const BOTTOM = opt('bottom', 0.82);
+const LEFT = opt('left', 0.22);
+const RIGHT = opt('right', 0.78);
 const W = 160;
 const DIFF = 12;
 
@@ -43,7 +46,7 @@ function duration(file) {
 
 /** The scene area of the frame at `t` seconds as 8-bit grey, `W` pixels wide. */
 function grab(t) {
-  const crop = `crop=iw:ih*${(BOTTOM - TOP).toFixed(3)}:0:ih*${TOP.toFixed(3)},scale=${W}:-2,format=gray`;
+  const crop = `crop=iw*${(RIGHT - LEFT).toFixed(3)}:ih*${(BOTTOM - TOP).toFixed(3)}:iw*${LEFT.toFixed(3)}:ih*${TOP.toFixed(3)},scale=${W}:-2,format=gray`;
   const r = spawnSync('ffmpeg', ['-v', 'error', '-ss', t.toFixed(3), '-i', mp4, '-frames:v', '1', '-vf', crop, '-f', 'rawvideo', '-'], { maxBuffer: 1 << 24 });
   if (r.status !== 0 || r.stdout.length === 0) throw new Error(`ffmpeg could not read a frame at ${t.toFixed(2)} s of ${mp4}`);
   return r.stdout;
@@ -62,7 +65,7 @@ function drawn(px) {
 
 let empty = 0;
 for (const s of segments) {
-  const shares = [0.25, 0.5, 0.75].map((f) => drawn(grab(s.start + s.length * f)));
+  const shares = [0.1, 0.25, 0.5, 0.75, 0.9].map((f) => drawn(grab(s.start + s.length * f)));
   const bad = shares.some((x) => x < MIN);
   if (bad) empty++;
   console.log(`frames ${s.id}: ${shares.map((x) => `${(100 * x).toFixed(1)}%`).join(' ')} ${bad ? 'EMPTY' : 'ok'}`);

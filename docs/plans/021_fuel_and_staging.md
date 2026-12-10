@@ -3,7 +3,7 @@ type: Plan
 title: Fuel and staging
 description: Milestone 15 - tanks that drain, engines that burn by a stated flow, mass that falls with no energy gain, a decoupler part and a staging list, and a two-stage rocket that stages in flight, on the craft page with a narrated video.
 timestamp: 2026-12-05T21:00:00.000Z
-status: active
+status: done
 record: /docs/engineering-records/021_fuel_and_staging.md
 tags: [milestone-15, fuel, staging, decoupler, rockets]
 ---
@@ -68,11 +68,12 @@ Roadmap milestone 15. Weight 7. It comes after milestones 20 and 14. This plan w
   - *Done 2026-12-09:* `src/two-stage-flight.ts` and `test/two-stage-flight.test.ts` (7.7 s). It stages at 401.3 m (stated 400 m), the spent stage hits at 95 m/s and breaks (72 beams, 5 vessels), and the upper stage climbs every second to burnout at 5281 m. The upper engine sits on the decoupler by a new engine option, `nozzlePort`.
 - [x] **21.6 Determinism and cost** (weight 5, **Sonnet**; **Opus** if a hash differs). *Observable:* every new scene gives one hash on 1, 2 and 8 threads and in WebAssembly, and fuel flow adds under 1% to the tall rocket's step.
   - *Done 2026-12-09:* `test/fuel-threads.test.ts` tapes the four new scenes in WebAssembly and the planet tape replay runs them natively on 1, 2 and 8 threads: one hash each. Fuel takes 0.77% of the tall rocket's step (median of 9, by a new fuel timer in the step's profile; `core/examples/fuel_cost.rs`).
-- [ ] **21.7 Page and video** (weight 15, **Sonnet**; ticks and re-records **Haiku**). *Observable:*
+- [x] **21.7 Page and video** (weight 15, **Sonnet**; ticks and re-records **Haiku**). *Observable:*
   - The craft page has a Rockets group: "Burn to empty", "Tall rocket burn", "Two-stage rocket" (with a Stage button) and "Two-stage flight".
   - A fuel gauge per tank.
   - A narrated video kept local, with audio checked.
   - The roadmap's five checks ticked.
+  - *Done 2026-12-10:* the Rockets group and per-tank gauges on the craft page (`src/rocket-page.ts`, `test/rocket-page.test.ts`), a narrated 82 s video kept local (12 of 12 segments framed and drawn, audio −23 dB mean), the full TypeScript and Rust suites at the milestone end.
 
 ## Open questions
 

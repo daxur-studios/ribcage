@@ -6,7 +6,8 @@
  * (core/examples) times the tall rocket's tape with and without its fuel. scripts/run-21-6-checks.sh
  * runs all three.
  * The scenes: the 21.1 burn to empty, the 21.2 tall rocket burn, the 21.3 two-stage rocket staged
- * on the pad (fuelled, as the craft file of 21.4 builds it), and the 21.5 two-stage flight.
+ * on the pad (fuelled, as the craft file of 21.4 builds it), the 21.5 two-stage flight, and the
+ * craft page's "Burn to empty" (21.7).
  * Value: the scenes are written by the host's own run functions, unchanged; the tape listens on
  * `World.apply` and `World.step`, so what is taped is exactly what ran.
  */
@@ -17,6 +18,7 @@ import test from "node:test";
 import { CommandBatch } from "../src/commands.ts";
 import { Core } from "../src/core.ts";
 import { DEFAULT_CHECKPOINT_EVERY, encodeRecording, replayRecording, type Recording } from "../src/recording.ts";
+import { BURN_EMPTY_STEPS, rocketScenario } from "../src/rocket-page.ts";
 import { prepareTwoStage, TWO_STAGE_IMPULSE, TWO_STAGE_LIST } from "../src/staging.ts";
 import { runRocketBurn } from "../src/tall-rocket.ts";
 import { runTwoStageFlight } from "../src/two-stage-flight.ts";
@@ -134,6 +136,14 @@ const SCENES: [string, (core: Core) => World | void][] = [
   }],
   // 21.5: the two-stage flight, lift-off to the upper stage's burnout.
   ["fuel-two-stage-flight", (core) => void runTwoStageFlight(core)],
+  // 21.7: the craft page's "Burn to empty", the clamped pad rocket burning its lower tank dry.
+  ["fuel-burn-to-empty-pad", (core) => {
+    const s = rocketScenario("burnempty", "");
+    const w = new World(core);
+    w.apply(s.flight.setup);
+    for (let k = 0; k < BURN_EMPTY_STEPS; k++) w.step();
+    return w;
+  }],
 ];
 
 test("every fuel and staging scene tapes and replays to its own hash in WebAssembly", async () => {
