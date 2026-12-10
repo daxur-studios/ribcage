@@ -13,6 +13,7 @@ pub mod collide;
 pub mod command;
 pub mod contact;
 pub mod debug;
+pub mod energy_monitor;
 pub mod estimate;
 pub mod event;
 pub mod failure;

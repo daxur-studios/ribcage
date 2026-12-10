@@ -289,6 +289,9 @@ pub struct World {
     /// node's force and environment force here just before clearing them. In no hash and read by
     /// nothing in the step.
     pub debug_keep_forces: bool,
+    /// The debug energy monitor (Plan 013, 13.7): on in debug builds, off in release. Not state:
+    /// in no hash, no save, read by nothing in the step.
+    pub energy_monitor: crate::energy_monitor::EnergyMonitor,
     pub debug_force: Vec<Vec3>,
     pub debug_env_force: Vec<Vec3>,
 }
@@ -422,6 +425,7 @@ impl Default for World {
             aero_flow: Vec::new(),
             water_wet: Vec::new(),
             debug_keep_forces: false,
+            energy_monitor: crate::energy_monitor::EnergyMonitor::default(),
             debug_force: Vec::new(),
             debug_env_force: Vec::new(),
         }

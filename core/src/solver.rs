@@ -2179,7 +2179,9 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
         isl.pos[i] = p;
         isl.vel[i] = isl.body_vel[b] + isl.body_omega[b].cross(p - isl.body_centre[b]);
     }
+    let mut sw = crate::clock::Stopwatch::start();
     damp_structure(isl);
+    crate::clock::add_damp(sw.lap());
     for j in 0..joints {
         let end = joint_angle_at(isl, j);
         let d = if isl.joint_spec[j].kind == JOINT_SLIDER {

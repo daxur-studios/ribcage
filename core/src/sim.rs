@@ -72,6 +72,9 @@ pub struct Profile {
     pub task_max: u64,
     /// The merge loop: copy back, events, impulses, stamp requests queued.
     pub merge: u64,
+    /// The structural damping pass (Plan 013's E7): its pieces found in `build` and the pass in
+    /// the tasks, summed over islands (so part of `build` and `task_sum`, not added to them).
+    pub damp: u64,
     /// Stamps, breaches, flooding, vessels, the estimate and sleeping, forces cleared.
     pub after: u64,
 }
@@ -103,6 +106,7 @@ pub fn step_with_substeps(world: &mut World, substeps: u32) -> u32 {
 }
 
 fn step_inner(world: &mut World, choice: Choice) -> StepStats {
+    crate::clock::DAMP_NANOS.store(0, std::sync::atomic::Ordering::Relaxed);
     let mut begun = begin_step(world, choice.substeps());
     let outs = {
         let shared = Shared {
@@ -116,6 +120,7 @@ fn step_inner(world: &mut World, choice: Choice) -> StepStats {
         begun.profile.tasks = sw.lap();
         begun.profile.task_sum = nanos.iter().sum();
         begun.profile.task_max = nanos.iter().copied().max().unwrap_or(0);
+        begun.profile.damp = crate::clock::DAMP_NANOS.load(std::sync::atomic::Ordering::Relaxed);
         outs
     };
     finish_step(world, begun, outs)
@@ -234,6 +239,10 @@ pub fn finish_step(world: &mut World, begun: Begun, outs: Vec<crate::task::Islan
     // Impact rows (plan 024, phase 24.1), per island in island order: closing speeds read before
     // the copy-back, sums after it. Read off only.
     let mut impacts = Vec::new();
+    if world.energy_monitor.on {
+        let solved: Vec<bool> = outs.iter().map(|o| o.solved).collect();
+        crate::energy_monitor::before_merge(world, &islands, &solved);
+    }
     for (isl, out) in islands.iter().zip(outs) {
         if !out.solved {
             continue;
@@ -306,6 +315,8 @@ pub fn finish_step(world: &mut World, begun: Begun, outs: Vec<crate::task::Islan
     world.park_after_step();
     // The debug view's force arrows (plan 026): a copy before the clear, only when asked. In no
     // hash and read by nothing in the step.
+    // The debug energy monitor reads the step's end (not state; off in release by default).
+    crate::energy_monitor::after_step(world, &islands, done);
     if world.debug_keep_forces {
         world.debug_force.clone_from(&world.force);
         world.debug_env_force.clone_from(&world.env_force);
