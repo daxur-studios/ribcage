@@ -663,6 +663,51 @@ impl World {
         // node (`rspeed`) and not by the world speed: the exact test measures a pair against its
         // relative velocity, so these boxes keep every pair the world-speed boxes kept, and a
         // craft flying fast makes small boxes, a handful of cells each.
+        // The self stage's coarse per-part level (plan 025, 25.1). Per vessel and part, the box of
+        // its tagged features and the box of those active or new (a feature spanning two parts
+        // counts for both). A self pair needs four different parts and an active or new side, so a
+        // feature can be in one only if, for some part `q` not its own, its box meets `q`'s active
+        // box, or it is active or new and meets `q`'s box. Every other feature is dropped: the
+        // candidates are the same, without trying a whole craft when one part of it is active.
+        let selfish = |f: &Feature| self_on && vself[f.vessel as usize] && f.part0 != NO_PART && f.part1 != NO_PART;
+        let mut pbox: Vec<(u32, u32, Vec3, Vec3, Option<(Vec3, Vec3)>)> = Vec::new();
+        if self_on {
+            let mut entries: Vec<(u32, u32, u32)> = Vec::new();
+            for (n, f) in feats.iter().enumerate() {
+                if selfish(f) {
+                    entries.push((f.vessel, f.part0, n as u32));
+                    if f.part1 != f.part0 {
+                        entries.push((f.vessel, f.part1, n as u32));
+                    }
+                }
+            }
+            entries.sort_unstable();
+            for &(v, q, n) in &entries {
+                let f = &feats[n as usize];
+                let hot = f.act || f.new;
+                match pbox.last_mut() {
+                    Some(b) if b.0 == v && b.1 == q => {
+                        b.2 = vmin(b.2, f.slo);
+                        b.3 = vmax(b.3, f.shi);
+                        if hot {
+                            b.4 = Some(match b.4 {
+                                Some((lo, hi)) => (vmin(lo, f.slo), vmax(hi, f.shi)),
+                                None => (f.slo, f.shi),
+                            });
+                        }
+                    }
+                    _ => pbox.push((v, q, f.slo, f.shi, if hot { Some((f.slo, f.shi)) } else { None })),
+                }
+            }
+        }
+        let self_reach = |f: &Feature| {
+            let start = pbox.partition_point(|b| b.0 < f.vessel);
+            pbox[start..].iter().take_while(|b| b.0 == f.vessel).any(|b| {
+                b.1 != f.part0
+                    && b.1 != f.part1
+                    && (b.4.is_some_and(|(lo, hi)| overlaps(f.slo, f.shi, lo, hi)) || ((f.act || f.new) && overlaps(f.slo, f.shi, b.2, b.3)))
+            })
+        };
         let mut kept: Vec<u32> = Vec::new();
         let mut skept: Vec<u32> = Vec::new();
         for (n, f) in feats.iter().enumerate() {
@@ -670,7 +715,7 @@ impl World {
             if cross {
                 kept.push(n as u32);
             }
-            if self_on && vself[f.vessel as usize] && f.part0 != NO_PART && f.part1 != NO_PART {
+            if selfish(f) && self_reach(f) {
                 skept.push(n as u32);
             }
         }
@@ -770,7 +815,13 @@ impl World {
         // The exact test in canonical form, after the rules. A same-vessel candidate first passes
         // filter 1 (plan 016, 16.1): dropped when a node of one feature is a node of the other or
         // joined to one directly by a live link (an intact beam, a live joint, a live wheel).
-        let links = if self_on { self.live_links() } else { Vec::new() };
+        // Built only when a candidate is of one vessel: an intact craft's search has none, and the
+        // list costs a pass over every beam and joint and a sort (plan 025, 25.1).
+        let links = if self_on && cand.iter().any(|&(i, j)| feats[i as usize].vessel == feats[j as usize].vessel) {
+            self.live_links()
+        } else {
+            Vec::new()
+        };
         let linked = |a: u32, b: u32| a == b || links.binary_search(&(a.min(b), a.max(b))).is_ok();
         let ends = |f: &Feature| {
             if f.capsule {
@@ -779,16 +830,18 @@ impl World {
                 [f.index, f.index]
             }
         };
-        let filtered: Vec<bool> = cand
-            .iter()
-            .map(|&(i, j)| {
-                let (f, g) = (&feats[i as usize], &feats[j as usize]);
-                f.vessel == g.vessel && {
-                    let (ef, eg) = (ends(f), ends(g));
-                    ef.iter().any(|&x| eg.iter().any(|&y| linked(x, y)))
-                }
-            })
-            .collect();
+        let filtered: Vec<bool> = crate::task::par_chunks(pool, workers, cand.len(), chunks, &|lo, hi| {
+            cand[lo..hi]
+                .iter()
+                .map(|&(i, j)| {
+                    let (f, g) = (&feats[i as usize], &feats[j as usize]);
+                    f.vessel == g.vessel && {
+                        let (ef, eg) = (ends(f), ends(g));
+                        ef.iter().any(|&x| eg.iter().any(|&y| linked(x, y)))
+                    }
+                })
+                .collect()
+        });
         stats.self_filtered = filtered.iter().filter(|&&d| d).count() as u32;
         // The rest-overlap table (16.2) from every candidate, filter 1 or not.
         if self_on {
