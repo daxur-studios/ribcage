@@ -2,8 +2,7 @@
  * Purpose: plan 028, an early part of phase 28.10. The human, the robot and the cat side by side,
  * live in the core, with controls to steer, push, knock them down and toss the cat.
  * Value: the gait tests check distance and direction, not how a walk looks; this page is where a
- * person judges it. Everything drawn is placed from the simulated nodes: no pose is invented here,
- * so a part the core does not simulate (arms, head) is not drawn.
+ * person judges it. Everything drawn is placed from the simulated nodes: no pose is invented here.
  */
 
 import { CommandBatch } from '../src/commands.ts';
@@ -19,6 +18,7 @@ import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, DoubleS
 import { Stage } from './stage3d.ts';
 
 const DT = 1 / 60;
+const ROBOT_COLOUR = 0xe08a3c;
 const SETTLE_STEPS = 60;
 
 const el = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -89,6 +89,8 @@ interface Parts {
   limbs: Mesh[];
   joints: Mesh[];
   feet: Mesh[];
+  /** A walker's head; the cat has none. */
+  head: Mesh | null;
   dots: Mesh[];
 }
 
@@ -140,8 +142,10 @@ function makeParts(colour: number, walker: Walker | Cat): Parts {
   dotMaterial.depthTest = false;
   return {
     torso,
-    limbs: Array.from({ length: 'ankles' in walker ? 4 : 8 }, (_, i) => mesh(unitCylinder, i % 2 ? dark : skin)),
-    joints: Array.from({ length: 'ankles' in walker ? 6 : 8 }, () => mesh(unitSphere, dark)),
+    limbs: Array.from({ length: 8 }, (_, i) => mesh(unitCylinder, i % 2 ? dark : skin)),
+    // A walker's: six leg joints, four arm joints and two hands.
+    joints: Array.from({ length: 'ankles' in walker ? 12 : 8 }, () => mesh(unitSphere, dark)),
+    head: 'ankles' in walker ? mesh(colour === ROBOT_COLOUR ? new BoxGeometry(1.7, 1.7, 1.7) : new SphereGeometry(1, 16, 12), skin) : null,
     feet: 'ankles' in walker ? [0, 1].map(() => mesh(new BoxGeometry(1, 1, 1), skin)) : [0, 1, 2, 3].map(() => mesh(unitSphere, front)),
     dots: Array.from({ length: walker.nodeCount }, () => {
       const d = mesh(unitSphere, dotMaterial);
@@ -168,6 +172,10 @@ function drawGrid(): void {
 function removeParts(p: Parts): void {
   for (const m of [p.torso, ...p.limbs, ...p.joints, ...p.feet, ...p.dots]) stage.scene.remove(m);
   p.torso.geometry.dispose();
+  if (p.head) {
+    stage.scene.remove(p.head);
+    p.head.geometry.dispose();
+  }
   // The cat's paws share one sphere; only the walkers' feet own their boxes.
   for (const f of p.feet) if (f.geometry !== unitSphere) f.geometry.dispose();
 }
@@ -270,6 +278,28 @@ function drawBiped(f: Figure, walker: Walker, p: Float64Array): void {
     box.quaternion.setFromRotationMatrix(box.matrix);
     box.scale.set(width + 0.04, 0.06, length + 0.06);
   }
+  for (let arm = 0; arm < 2; arm++) {
+    const { shoulder: s, elbow: e } = walker.armHinges[arm]!;
+    const shoulder = mean(p, [s, s + 1], new Vector3());
+    const elbow = mean(p, [e, e + 1], new Vector3());
+    const hand = mean(p, [walker.hands[arm]!], new Vector3());
+    limb(parts.limbs[4 + 2 * arm]!, shoulder, elbow, thick * 0.65);
+    limb(parts.limbs[5 + 2 * arm]!, elbow, hand, thick * 0.55);
+    for (const [k, at] of [shoulder, elbow, hand].entries()) {
+      const j = parts.joints[6 + 3 * arm + k]!;
+      j.position.copy(at);
+      j.scale.setScalar(thick * (k === 2 ? 0.75 : 0.7));
+    }
+  }
+  // The head is part of the torso body, so it turns with it.
+  const head = parts.head!;
+  mean(p, [walker.head], head.position);
+  const t = walker.torso;
+  const x = mean(p, [t[1]!], new Vector3()).sub(mean(p, [t[0]!], A)).normalize();
+  const y = mean(p, [t[2]!], new Vector3()).sub(mean(p, [t[0]!], B)).normalize();
+  head.matrix.makeBasis(x, y, x.clone().cross(y));
+  head.quaternion.setFromRotationMatrix(head.matrix);
+  head.scale.setScalar(0.11);
 }
 
 function chosen(): Figure[] {
@@ -301,7 +331,7 @@ function restart(): void {
   if (result.rejected) throw new Error(`${result.rejected} commands refused`);
   figures = [
     figure('human', human, 0x4aa3ff, 1),
-    figure('robot', robot, 0xe08a3c, 90 / 46),
+    figure('robot', robot, ROBOT_COLOUR, 90 / 46),
     figure('cat', cat, 0x8fa37a, 0.2),
   ];
   stream.on(EVENT_FOOTSTEP, (e) => figures[e.index]!.footsteps++);

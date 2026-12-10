@@ -17,7 +17,7 @@ export const ROBOT_WALKER: WalkerStyle = {
   stride: 1.95,
 };
 
-/** Appends a robot walker (about 134 kg, 1.5 m tall) to `batch`. */
+/** Appends a robot walker (about 134 kg, 1.8 m tall) to `batch`. */
 export function addRobot(
   batch: CommandBatch,
   first: { node: number; segment: number; joint: number; character: number },

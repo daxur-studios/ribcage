@@ -1,7 +1,8 @@
-// Plan 028, phase 28.2: a two-legged walker, tier T1. A torso (eight nodes, one rigid body), two
-// thighs, two shins and two feet of four nodes (each its own rigid body) on hip, knee and ankle
-// hinges, and a character whose gait swings those servos from its heading and speed. The human and
-// the robot (`human.ts`, `robot.ts`) are two sets of numbers for this one builder.
+// Plan 028, phase 28.2: a two-legged walker, tier T1. A torso (eight nodes and a head node, one
+// rigid body), two thighs, two shins and two feet of four nodes (each its own rigid body) on hip,
+// knee and ankle hinges, two arms of two pieces hanging free on shoulder and elbow hinges, and a
+// character whose gait swings the leg servos from its heading and speed. The human and the robot
+// (`human.ts`, `robot.ts`) are two sets of numbers for this one builder.
 //
 // The numbers were found by walking the Rust scene in core/tests/character_gait.rs; keep them in
 // step with it.
@@ -10,7 +11,7 @@ import { CommandBatch, NO_SEGMENT } from '../commands.ts';
 
 /** The numbers that make one walker different from another. */
 export interface WalkerStyle {
-  /** Masses in kilograms: torso, one thigh, one shin (with its foot: 1.25 times `shinKg` in all). */
+  /** Masses in kilograms: upper body (trunk, head and arms), one thigh, one shin (with its foot: 1.25 times `shinKg` in all). */
   torsoKg: number;
   thighKg: number;
   shinKg: number;
@@ -33,6 +34,13 @@ export interface Walker {
   hips: number[];
   knees: number[];
   ankles: number[];
+  /** The head node, each arm's joints and hand node, left first. */
+  head: number;
+  shoulders: number[];
+  elbows: number[];
+  hands: number[];
+  /** Each arm's shoulder and elbow hinge nodes (the first node of each axis), for drawing. */
+  armHinges: { shoulder: number; elbow: number }[];
   character: number;
   /** Nodes, segments, joints and characters this walker used, to keep counting. */
   nodeCount: number;
@@ -55,6 +63,21 @@ const KNEE_Y = 0.49;
 const ANKLE_Y = 0.1;
 const HIP_Y = 0.94;
 const TOP_Y = 1.54;
+/** Head and arms: their share of `torsoKg`, which stays the whole upper body's mass. */
+const HEAD_SHARE = 0.11;
+const UPPER_ARM_SHARE = 0.045;
+const FOREARM_SHARE = 0.035;
+const HEAD_Y = 1.69;
+const HEAD_R = 0.11;
+const SHOULDER_Y = 1.46;
+const ELBOW_Y = 1.16;
+const HAND_Y = 0.86;
+const HAND_R = 0.045;
+/** How far an arm hangs outside the torso's side. */
+const ARM_OUT = 0.08;
+const SHOULDER_LIMIT = 2.0;
+const ELBOW_MIN = -0.05;
+const ELBOW_MAX = 2.2;
 /** The hover height as a share of the straight-leg reach: a little over it, so the swinging leg has room. */
 const HOVER_SHARE = 1.03;
 const TILT_LIMIT = Math.PI / 3;
@@ -85,6 +108,12 @@ export function addWalker(
   const thighSeg = [seg(), seg()];
   const shinSeg = [seg(), seg()];
   const footSeg = [seg(), seg()];
+  const upperSeg = [seg(), seg()];
+  const foreSeg = [seg(), seg()];
+  const headKg = s.torsoKg * HEAD_SHARE;
+  const upperKg = s.torsoKg * UPPER_ARM_SHARE;
+  const foreKg = s.torsoKg * FOREARM_SHARE;
+  const trunkKg = s.torsoKg - headKg - 2 * (upperKg + foreKg);
   const add = (x: number, y: number, z: number, kg: number, r: number, segment: number): number => {
     batch.addNode(at.x + x, at.y + y, at.z + z, 1 / kg, r);
     batch.setNodeSegment(node, segment);
@@ -96,7 +125,7 @@ export function addWalker(
     const x = k & 1 ? s.halfWidth : -s.halfWidth;
     const y = k & 2 ? TOP_Y : HIP_Y;
     const z = k & 4 ? 0.12 : -0.12;
-    torso.push(add(x, y, z, s.torsoKg / 8, 0.03, torsoSeg));
+    torso.push(add(x, y, z, trunkKg / 8, 0.03, torsoSeg));
   }
   const feet: number[] = [];
   const lx = [s.legX, -s.legX];
@@ -124,7 +153,20 @@ export function addWalker(
     const ab = triple(x, ANKLE_Y, false, footSeg[leg]!, s.shinKg / 12);
     hinges.push([ta, hb, ka, kb, aa, ab]);
   }
-  for (const seg of [torsoSeg, ...thighSeg, ...shinSeg, ...footSeg]) batch.makeRigid(seg);
+  // The head is welded to the torso.
+  const head = add(0, HEAD_Y, 0, headKg, HEAD_R, torsoSeg);
+  // Arms hang free: a shoulder and an elbow hinge, no servo.
+  const hands: number[] = [];
+  const arms = [1, -1].map((side, arm) => {
+    const x = side * (s.halfWidth + ARM_OUT);
+    const ta = triple(x, SHOULDER_Y, true, torsoSeg, 0.1);
+    const ub = triple(x, SHOULDER_Y, true, upperSeg[arm]!, upperKg / 6);
+    const ea = triple(x, ELBOW_Y, true, upperSeg[arm]!, upperKg / 6);
+    const fb = triple(x, ELBOW_Y, true, foreSeg[arm]!, foreKg / 6);
+    hands.push(add(x, HAND_Y, 0, foreKg / 2, HAND_R, foreSeg[arm]!));
+    return [ta, ub, ea, fb] as const;
+  });
+  for (const seg of [torsoSeg, ...thighSeg, ...shinSeg, ...footSeg, ...upperSeg, ...foreSeg]) batch.makeRigid(seg);
 
   const hips: number[] = [];
   const knees: number[] = [];
@@ -139,9 +181,20 @@ export function addWalker(
     ankles.push(joint++);
   }
 
+  const shoulders: number[] = [];
+  const elbows: number[] = [];
+  for (const [ta, ub, ea, fb] of arms) {
+    batch.addJoint(ta[0], ta[1], ta[2], ub[0], ub[1], ub[2], -SHOULDER_LIMIT, SHOULDER_LIMIT);
+    shoulders.push(joint++);
+    batch.addJoint(ea[0], ea[1], ea[2], fb[0], fb[1], fb[2], ELBOW_MIN, ELBOW_MAX);
+    elbows.push(joint++);
+  }
+
   const k = s.torsoKg / 46;
   const hip = (TOP_Y + HIP_Y) / 2 - FOOT_R;
-  batch.addCharacter(torso[0]!, feet[0]!, 8, hip * HOVER_SHARE, 3000 * k, 1400 * k, 1400 * k, TILT_LIMIT);
+  // The head raises the torso body's centre, which is what the hover holds.
+  const lift = (headKg * (HEAD_Y - (TOP_Y + HIP_Y) / 2)) / (trunkKg + headKg);
+  batch.addCharacter(torso[0]!, feet[0]!, 8, hip * HOVER_SHARE + lift, 3000 * k, 1400 * k, 1400 * k, TILT_LIMIT);
   batch.setCharacterGait(first.character, s.hipAmp, s.kneeAmp, s.stride, s.cap, s.rate);
   for (let leg = 0; leg < 2; leg++) batch.addCharacterLeg(first.character, leg + 1, hips[leg]!, knees[leg]!, 0.5 * leg, ankles[leg]!);
 
@@ -151,6 +204,11 @@ export function addWalker(
     hips,
     knees,
     ankles,
+    head,
+    shoulders,
+    elbows,
+    hands,
+    armHinges: arms.map(([ta, , ea]) => ({ shoulder: ta[0], elbow: ea[0] })),
     character: first.character,
     nodeCount: node - first.node,
     segmentCount: segments,

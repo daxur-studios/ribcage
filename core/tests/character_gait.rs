@@ -15,6 +15,10 @@ pub struct Walker {
     pub hips: [u32; 2],
     pub knees: [u32; 2],
     pub ankles: [u32; 2],
+    pub head: u32,
+    pub shoulders: [u32; 2],
+    pub elbows: [u32; 2],
+    pub hands: [u32; 2],
     pub ch: u32,
     pub all: Vec<u32>,
 }
@@ -71,6 +75,18 @@ const KNEE_Y: Real = 0.49;
 const ANKLE_Y: Real = 0.1;
 const HIP_Y: Real = 0.94;
 const TOP_Y: Real = 1.54;
+/// Head and arms: their share of `torso_kg`, which stays the whole upper body's mass.
+const HEAD_SHARE: Real = 0.11;
+const UPPER_ARM_SHARE: Real = 0.045;
+const FOREARM_SHARE: Real = 0.035;
+const HEAD_Y: Real = 1.69;
+const HEAD_R: Real = 0.11;
+const SHOULDER_Y: Real = 1.46;
+const ELBOW_Y: Real = 1.16;
+const HAND_Y: Real = 0.86;
+const HAND_R: Real = 0.045;
+/// How far an arm hangs outside the torso's side.
+const ARM_OUT: Real = 0.08;
 
 fn node(w: &mut World, p: Vec3, kg: Real, r: Real, seg: u32) -> u32 {
     let n = w.add_node(p, 1.0 / kg, r).index;
@@ -83,6 +99,11 @@ pub fn walker(w: &mut World, at: Vec3, s: Style) -> Walker {
     let seg = |w: &mut World| w.add_segment(u32::MAX, 0, 0.01, 1e-5).expect("segment");
     let (st, sth, ssh) = (seg(w), [seg(w), seg(w)], [seg(w), seg(w)]);
     let sf = [seg(w), seg(w)];
+    let (sua, sfa) = ([seg(w), seg(w)], [seg(w), seg(w)]);
+    let head_kg = s.torso_kg * HEAD_SHARE;
+    let upper_kg = s.torso_kg * UPPER_ARM_SHARE;
+    let fore_kg = s.torso_kg * FOREARM_SHARE;
+    let trunk_kg = s.torso_kg - head_kg - 2.0 * (upper_kg + fore_kg);
     let mut all = Vec::new();
     // Torso: eight corners.
     let mut torso = Vec::new();
@@ -90,7 +111,7 @@ pub fn walker(w: &mut World, at: Vec3, s: Style) -> Walker {
         let x = if k & 1 != 0 { s.half_w } else { -s.half_w };
         let y = if k & 2 != 0 { TOP_Y } else { HIP_Y };
         let z = if k & 4 != 0 { 0.12 } else { -0.12 };
-        torso.push(node(w, at + Vec3::new(x, y, z), s.torso_kg / 8.0, 0.03, st));
+        torso.push(node(w, at + Vec3::new(x, y, z), trunk_kg / 8.0, 0.03, st));
     }
     // Feet: four nodes per foot, contiguous.
     let mut feet = Vec::new();
@@ -128,10 +149,32 @@ pub fn walker(w: &mut World, at: Vec3, s: Style) -> Walker {
             all.push(*n);
         }
     }
+    // The head is welded to the torso.
+    let head = node(w, at + Vec3::new(0.0, HEAD_Y, 0.0), head_kg, HEAD_R, st);
+    all.push(head);
+    // Arms hang free: a shoulder and an elbow hinge, no servo.
+    let mut arms = Vec::new();
+    let mut hands = [0u32; 2];
+    for arm in 0..2 {
+        let side: Real = if arm == 0 { 1.0 } else { -1.0 };
+        let x = side * (s.half_w + ARM_OUT);
+        let ta = triple(w, x, SHOULDER_Y, true, st, 0.1);
+        let ub = triple(w, x, SHOULDER_Y, true, sua[arm], upper_kg / 6.0);
+        let ea = triple(w, x, ELBOW_Y, true, sua[arm], upper_kg / 6.0);
+        let fb = triple(w, x, ELBOW_Y, true, sfa[arm], fore_kg / 6.0);
+        hands[arm] = node(w, at + Vec3::new(x, HAND_Y, 0.0), fore_kg / 2.0, HAND_R, sfa[arm]);
+        for n in ta.iter().chain(&ub).chain(&ea).chain(&fb) {
+            all.push(*n);
+        }
+        all.push(hands[arm]);
+        arms.push((ta, ub, ea, fb));
+    }
     let mut segs = vec![st];
     segs.extend(sth);
     segs.extend(ssh);
     segs.extend(sf);
+    segs.extend(sua);
+    segs.extend(sfa);
     for s in segs {
         w.make_rigid(&[s]).expect("a walker part is not degenerate");
     }
@@ -146,6 +189,16 @@ pub fn walker(w: &mut World, at: Vec3, s: Style) -> Walker {
             .add_joint([aa[0], aa[1], aa[2], ab[0], ab[1], ab[2]], -1.2, 1.2)
             .expect("ankle");
     }
+    let mut shoulders = [0u32; 2];
+    let mut elbows = [0u32; 2];
+    for (arm, (ta, ub, ea, fb)) in arms.iter().enumerate() {
+        shoulders[arm] = w
+            .add_joint([ta[0], ta[1], ta[2], ub[0], ub[1], ub[2]], -2.0, 2.0)
+            .expect("shoulder");
+        elbows[arm] = w
+            .add_joint([ea[0], ea[1], ea[2], fb[0], fb[1], fb[2]], -0.05, 2.2)
+            .expect("elbow");
+    }
     all.extend(&torso);
     all.extend(&feet);
     // The hover height: torso centre over the feet's centres.
@@ -154,7 +207,9 @@ pub fn walker(w: &mut World, at: Vec3, s: Style) -> Walker {
         c = c + w.pos[n as usize];
     }
     c = c / 8.0;
-    let hip = (c.y - FOOT_R - at.y) * HOVER_SHARE;
+    // The head raises the torso body's centre, which is what the hover holds.
+    let lift = head_kg * (HEAD_Y - (TOP_Y + HIP_Y) / 2.0) / (trunk_kg + head_kg);
+    let hip = (c.y - FOOT_R - at.y) * HOVER_SHARE + lift;
     let ch = w
         .add_character(torso[0], feet[0], 8, hip, 3000.0 * s.torso_kg / 46.0, 1400.0 * s.torso_kg / 46.0, 1400.0 * s.torso_kg / 46.0, 1.0471975511965976)
         .expect("character");
@@ -162,7 +217,7 @@ pub fn walker(w: &mut World, at: Vec3, s: Style) -> Walker {
     for leg in 0..2 {
         assert!(w.add_character_leg(ch, hips[leg], knees[leg], Some(ankles[leg]), 0.5 * leg as Real));
     }
-    Walker { torso, feet, hips, knees, ankles, ch, all }
+    Walker { torso, feet, hips, knees, ankles, head, shoulders, elbows, hands, ch, all }
 }
 
 pub fn centre(w: &World, k: &Walker) -> Vec3 {
@@ -444,5 +499,66 @@ fn crosses_rough_ground_and_rocks() {
             assert_eq!(falls, 0, "{name} fell on {ground}");
             assert!(z > 12.0, "{name} only reached z {z:.2} on {ground}");
         }
+    }
+}
+
+/// Turns the torso over as the preview page's "Knock down" does, until it falls; then waits.
+#[test]
+fn knocked_over_gets_up_again() {
+    for (name, s) in STYLES {
+        for side in [Vec3::new(1.0, 0.0, 0.0), Vec3::new(-1.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 1.0), Vec3::new(0.0, 0.0, -1.0)] {
+            let mut w = flat_world();
+            let k = walker(&mut w, Vec3::ZERO, s);
+            settle(&mut w);
+            let force = 1500.0 * s.torso_kg / 46.0;
+            let mut down = false;
+            for _ in 0..40 {
+                for (i, &n) in k.torso.iter().enumerate() {
+                    let sign: Real = if i & 2 != 0 { 1.0 } else { -1.0 };
+                    w.add_force(n, side * (sign * force));
+                }
+                step(&mut w);
+                if fell(&w) > 0 {
+                    down = true;
+                    break;
+                }
+            }
+            let mut up = None;
+            for i in 0..900 {
+                step(&mut w);
+                down |= fell(&w) > 0;
+                if down && up.is_none() && w.chars[0].state == 0 {
+                    up = Some(i);
+                }
+            }
+            println!("{name} pushed ({}, {}): down {down}, up after {up:?} steps, state {}", side.x, side.z, w.chars[0].state);
+            assert!(down, "{name} did not fall");
+            assert_eq!(w.chars[0].state, 0, "{name} did not get up");
+        }
+    }
+}
+
+/// The head rides on top and the arms hang below the shoulders and swing while walking.
+#[test]
+fn head_stays_up_and_arms_swing() {
+    for (name, s) in STYLES {
+        let mut w = flat_world();
+        let k = walker(&mut w, Vec3::ZERO, s);
+        settle(&mut w);
+        let head0 = w.pos[k.head as usize].y;
+        assert!((head0 - HEAD_Y).abs() < 0.08, "{name} stands with its head at {head0:.2}");
+        w.set_character_move(k.ch, Vec3::new(0.0, 0.0, 1.0), 1.2);
+        let (mut near, mut far) = (Real::MAX, Real::MIN);
+        let mut highest: Real = 0.0;
+        for _ in 0..900 {
+            step(&mut w);
+            let reach = w.pos[k.hands[0] as usize].z - centre(&w, &k).z;
+            near = near.min(reach);
+            far = far.max(reach);
+            highest = highest.max(w.pos[k.hands[0] as usize].y);
+        }
+        println!("{name}: head {head0:.2}, hand swings {near:.2} to {far:.2} m, highest {highest:.2} m");
+        assert!(far - near > 0.05, "{name}'s arm does not move");
+        assert!(highest < SHOULDER_Y, "{name}'s hand flew over its shoulder");
     }
 }

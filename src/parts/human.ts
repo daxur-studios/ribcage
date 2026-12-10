@@ -16,7 +16,7 @@ export const HUMAN_WALKER: WalkerStyle = {
   stride: 1.55,
 };
 
-/** Appends a human walker (about 66 kg, 1.5 m tall) to `batch`. */
+/** Appends a human walker (about 66 kg, 1.8 m tall) to `batch`. */
 export function addHuman(
   batch: CommandBatch,
   first: { node: number; segment: number; joint: number; character: number },

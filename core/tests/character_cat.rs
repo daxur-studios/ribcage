@@ -415,3 +415,30 @@ fn one_hash_on_every_thread_count() {
     assert_eq!(run(2), one);
     assert_eq!(run(8), one);
 }
+
+/// Turned over as the preview page's "Knock down" does it: every fall it reports is followed by a
+/// stood-up report, also when it rights itself out of the air.
+#[test]
+fn knocked_over_reports_standing_again() {
+    for side in [Vec3::new(1.0, 0.0, 0.0), Vec3::new(-1.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 1.0), Vec3::new(0.0, 0.0, -1.0)] {
+        let mut w = flat_world();
+        let c = cat(&mut w, Vec3::ZERO);
+        settle(&mut w);
+        let (mut falls, mut stood) = (0, 0);
+        for i in 0..900 {
+            if i < 40 && falls == 0 {
+                for (k, &n) in c.torso.iter().enumerate() {
+                    let sign: Real = if k & 2 != 0 { 300.0 } else { -300.0 };
+                    w.add_force(n, side * sign);
+                }
+            }
+            step(&mut w);
+            falls += fell(&w);
+            stood += w.events.iter().filter(|e| e.kind == beam_core::event::EVENT_CHARACTER_STOOD).count();
+        }
+        println!("pushed ({}, {}): {falls} falls, {stood} stood, state {}", side.x, side.z, w.chars[0].state);
+        assert!(falls > 0, "the cat did not fall");
+        assert_eq!(w.chars[0].state, 0, "the cat did not get up");
+        assert_eq!(stood, falls);
+    }
+}

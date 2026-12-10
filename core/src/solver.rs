@@ -2280,6 +2280,18 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
         // A character that rights itself stands while it is in the air: it cannot fall there, and
         // lands with its legs set (phase 28.3).
         if char_airborne[c] && isl.chars[c].dial > 0.0 {
+            // One that was down is back up from here: report it, so every fall has its stood event.
+            if isl.chars[c].state != crate::character::CHAR_STANDING {
+                let ch = isl.chars[c];
+                let at = isl.node_body[ch.node as usize] as usize;
+                let up = crate::planet::up_at(&isl.planet, isl.body_centre[at]);
+                events.push(Event {
+                    kind: crate::event::EVENT_CHARACTER_STOOD,
+                    index: isl.char_world[c],
+                    step: 0,
+                    value: crate::character::tilt_of(&ch, isl.body_rot[at], up),
+                });
+            }
             isl.chars[c].state = crate::character::CHAR_STANDING;
             isl.chars[c].timer = crate::character::LAND_STEPS;
             isl.chars[c].cap_steps = 0;
