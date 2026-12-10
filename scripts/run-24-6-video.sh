@@ -6,8 +6,6 @@
 set -u
 cd "$(dirname "$0")/.."
 mkdir -p artifacts/24-6 artifacts/videos/events
-export STOP_MOTION_CLI="${STOP_MOTION_CLI:-D:/code/stop-motion-ui/bin/stop-motion-ui.mjs}"
-export STOP_MOTION_LIB="${STOP_MOTION_LIB:-file:///D:/code/stop-motion-ui/lib/index.mjs}"
 steps=(build-package build-web typecheck events-test site-test video audio)
 cmds=(
   "node scripts/build-package.mjs"
