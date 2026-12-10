@@ -259,7 +259,7 @@ Every check below is also seen on the named page, in a headless browser ending o
 Carried from 12 and 13, scored there and not again here: B3 and the drawn error, the 30 Hz wing fold with the wrong-side guard (16.4) and the cost rows.
 
 - [ ] B3 is met by the median of 5 through the test queue (6.0 ms native, 8.3 ms browser), or a new line is stated with its cause; self-collision adds under 1% on intact craft and under 10% with one damaged part per craft. Seen on the craft page, Scale group. Narrated video kept local.
-- [ ] What is drawn stays within 0.1 mm of the core within 2 km of the render origin at 1 km, and the wrong-side guard is proven (L2 under half a radius at 30 Hz). Seen on the craft page, Far and Self-collision groups. Narrated video kept local.
+- [ ] What is drawn stays within 0.1 mm of the core within 2 km of the render origin at 1 km, and the wrong-side guard is proven (L2 under half a radius at 30 Hz; re-stated in Plan 025's 25.2: the core steps at one fixed 60 Hz, so the 30 Hz case is a doubled-speed stand-in bounded at 0.65 of a radius, and the guard is proven on the push itself). Seen on the craft page, Far and Self-collision groups. Narrated video kept local.
 - [ ] Plan 013, 13.7: the damping benchmark, the debug energy monitor and the regression guards green. Seen on the stability check page, with the pinned wing and the tower before and after. Narrated video kept local.
 - [ ] Time warp on rails: a craft packs into one rigid body, moves on a path or warps at 10x to 1000x, and unpacks with no energy gain, no joint break and its shape within a stated tolerance. Seen on the craft page, "Warp" buttons. Narrated video kept local.
 

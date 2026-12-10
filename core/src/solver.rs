@@ -2518,4 +2518,47 @@ mod tests {
         }
         assert_ne!(state_hash(&a), state_hash(&c));
     }
+
+    /// Plan 025, 25.2 (Plan 016's 16.4): the wrong-side guard, on the push itself. A sphere that
+    /// starts a substep 2 cm past a capsule's centre line, having come from above (the recorded
+    /// side `+y`), is pushed back above with the guard and out below without it. A pair still on
+    /// its own side is pushed the same either way. No scene was found where the guard changes an
+    /// outcome (ER 016): each substep pushes along its starting direction, which undoes a crossing
+    /// within the substep, so the guard is proven here, where a crossing is given.
+    #[test]
+    fn wrong_side_guard_pushes_back_to_the_recorded_side() {
+        let run = |sphere_y: Real, guard: bool| -> (Vec3, Vec3) {
+            let p0 = [Vec3::new(-1.0, 0.0, 0.0), Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, sphere_y, 0.0)];
+            let (mut pos, mut start, mut pred) = (p0, p0, p0);
+            let inv = [0.0, 0.0, 1.0];
+            let m = Mass::nodes(&inv);
+            let (dl, dir, _) = push_craft_contact(
+                &mut Pose::nodes(&mut pos),
+                &mut Pose::nodes(&mut start),
+                &mut Pose::nodes(&mut pred),
+                &m,
+                Endpoint::Point(0, 1, 0.5),
+                Endpoint::Node(2),
+                0.1,
+                Vec3::new(0.0, 1.0, 0.0),
+                1.0e9,
+                1.0 / 240.0,
+                guard,
+            );
+            assert!(dl > 0.0);
+            (pos[2], dir)
+        };
+        let (on, dir_on) = run(-0.02, true);
+        let (off, dir_off) = run(-0.02, false);
+        assert!((on.y - 0.1).abs() < 1e-12, "guarded sphere at {:?}", on);
+        assert!(dir_on.y == 1.0);
+        assert!((off.y + 0.1).abs() < 1e-12, "unguarded sphere at {:?}", off);
+        assert!(dir_off.y == -1.0);
+        // Same side: the guard changes nothing, bit for bit.
+        let (a, da) = run(0.03, true);
+        let (b, db) = run(0.03, false);
+        assert_eq!((a.x.to_bits(), a.y.to_bits(), a.z.to_bits()), (b.x.to_bits(), b.y.to_bits(), b.z.to_bits()));
+        assert_eq!(da.y.to_bits(), db.y.to_bits());
+        assert!((a.y - 0.1).abs() < 1e-12);
+    }
 }
