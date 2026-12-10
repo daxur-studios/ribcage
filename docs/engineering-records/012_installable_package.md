@@ -54,3 +54,7 @@ Entries start with the plan's phases (12.0 onward). The phases and checks P1 to 
 - **[verified]** `node --test test/index.test.ts test/package.test.ts`: 3 tests, 3 pass, 15 s. The entry alone reloads the wasm and replays the plane circuit (5999 steps, `0x5e15eafd98b72994`); `npm pack` then install in a scratch folder replays the same hash through the installed entry, resolves `ribcage/sim-worker.js`, `ribcage/pool-worker.js` and `ribcage/beam_core.wasm`, and type-checks a consumer file under `nodenext` with `skipLibCheck: false`. `pnpm typecheck` clean.
 - **[finding]** P2 (every golden unchanged) was proven in 12.1, 12.2 and again in the Plan 011 wrap; it was not re-run here because the working tree carries another session's uncommitted core work, and 012 changes no engine file. P1 and P3 hold from 12.1 and 12.2.
 - **[decision]** **Plan 012 is done.** All four phases are ticked and both tags exist. The roadmap gets the one-line pointer under milestone 10 that the plan asks for, with no weight and no percentage change.
+
+## 2026-12-10: package renamed and marked public (owner request)
+
+- **[decision]** The package is now `@daxur-studios/ribcage` (the unscoped npm name belongs to an unrelated package), `"private": true` is gone and `publishConfig.access` is `public`. Nothing is published yet; there is no LICENSE or README. A consumer that repacks gets the new name and a `daxur-studios-ribcage-<version>.tgz` filename, so its imports and dependency key change with it. `node --test test/package.test.ts` passed against the existing `pkg/` (not rebuilt).

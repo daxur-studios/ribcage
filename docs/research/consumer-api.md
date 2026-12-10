@@ -1,6 +1,6 @@
 # Consumer API
 
-What a game (or any host) may import from the package entry, `src/index.ts`. Anything not listed here is internal and may change without notice. Plan: [Plan 012](/docs/plans/012_installable_package.md). The package has no runtime dependency: the entry imports no Three.js (the debug view adapter, `ribcage/three`, is the one module that does; `three` is an optional peer dependency).
+What a game (or any host) may import from the package entry, `src/index.ts`. Anything not listed here is internal and may change without notice. Plan: [Plan 012](/docs/plans/012_installable_package.md). The package has no runtime dependency: the entry imports no Three.js (the debug view adapter, `@daxur-studios/ribcage/three`, is the one module that does; `three` is an optional peer dependency).
 
 ## Entry points and what they hold
 
@@ -42,11 +42,11 @@ Added by Plan 016. Once a craft is damaged, its own parts push each other instea
 
 ## Debug view (what the physics sees)
 
-Added by Plan 026. `core.writeDebug(host, mask, origin)` returns flat 12-number records (`DEBUG_RECORD_F32`: kind, category bit index, point `a` (3), point or axis `b` (3), radius, value, index, sub; layout in `core/src/debug.rs`); points are relative to the render origin. No mask changes the state hash. `createDebugView` draws the records with Three.js. It imports `three`, so it is not in the package entry: import it from `ribcage/three` (`three` is an optional peer dependency).
+Added by Plan 026. `core.writeDebug(host, mask, origin)` returns flat 12-number records (`DEBUG_RECORD_F32`: kind, category bit index, point `a` (3), point or axis `b` (3), radius, value, index, sub; layout in `core/src/debug.rs`); points are relative to the render origin. No mask changes the state hash. `createDebugView` draws the records with Three.js. It imports `three`, so it is not in the package entry: import it from `@daxur-studios/ribcage/three` (`three` is an optional peer dependency).
 
 ```ts
-import { DEBUG } from 'ribcage';
-import { createDebugView } from 'ribcage/three';
+import { DEBUG } from '@daxur-studios/ribcage';
+import { createDebugView } from '@daxur-studios/ribcage/three';
 
 const view = createDebugView(scene, world, { effects: () => fx.debugLines(positions) });
 view.setMask(DEBUG.colliders | DEBUG.contacts | DEBUG.effects); // 0 = off, nothing is read
