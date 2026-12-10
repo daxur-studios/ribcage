@@ -36,6 +36,7 @@ const PAGES: { name: string; path: string }[] = [
   { name: "terrain", path: "/web/terrain.html" },
   { name: "craft", path: "/web/craft.html" },
   { name: "planet", path: "/web/planet.html" },
+  { name: "parts", path: "/web/parts.html" },
   { name: "debug", path: "/web/debug.html" },
   { name: "events", path: "/web/events.html" },
   { name: "threads", path: "/web/threads.html" },

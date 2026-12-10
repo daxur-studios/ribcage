@@ -464,7 +464,8 @@ export function craftVersion(file: CraftFile): number {
   return moving ? 2 : 1;
 }
 
-function buildPart(spec: CraftPartSpec): Part {
+/** Builds one part from its spec with its generator (the generator refuses bad parameters by throwing). */
+export function buildPart(spec: CraftPartSpec): Part {
   switch (spec.type) {
     case 'tank':
       return tank(spec.params);
