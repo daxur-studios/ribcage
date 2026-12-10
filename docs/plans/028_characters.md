@@ -80,7 +80,7 @@ Every phase that adds core behaviour keeps one hash on 1, 2 and 8 threads and in
   - It stands level on a 20° slope.
   - One hash on 1, 2 and 8 threads and in WebAssembly.
 
-- [ ] **28.4 Pin break** (weight 5, **Opus**). First, read Plan 022's state and any uncommitted changes to `joint.rs`, `solver.rs`, `vessel.rs`, `park.rs` and `sleep.rs`; log what is shared before editing. Then: a hinge gets a pin-force threshold (new command, infinite by default). When the pin push in a step, over the step time, passes it, the joint is marked `joint_dead`, like a unit whose lock broke. Fix `vessel.rs` and `park.rs` to skip dead joints when joining groups, and the sleep rule to ignore nodes held only by dead joints. *Observable:*
+- [x] **28.4 Pin break** (weight 5, **Opus**). First, read Plan 022's state and any uncommitted changes to `joint.rs`, `solver.rs`, `vessel.rs`, `park.rs` and `sleep.rs`; log what is shared before editing. Then: a hinge gets a pin-force threshold (new command, infinite by default). When the pin push in a step, over the step time, passes it, the joint is marked `joint_dead`, like a unit whose lock broke. Fix `vessel.rs` and `park.rs` to skip dead joints when joining groups, and the sleep rule to ignore nodes held only by dead joints. *Observable:*
   - A two-capsule arm on a hinge with a 2,000 N threshold, pulled at 1,500 N, stays joined; at 2,500 N it comes apart and the two pieces become separate vessels.
   - A dead unit joint (existing case) also splits its vessel now; its existing tests still pass.
   - A world with no threshold set hashes as before.

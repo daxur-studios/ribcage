@@ -34,3 +34,12 @@ Append-only. Newest section last.
 - Walker tests pass with arms (walk, turn, slope, stop, footsteps, rough ground and rocks, threads), plus two new ones: hands swing and stay below the shoulders, and both get up after a knock-down from four sides. Getting up takes 170 to 234 steps (2.8 to 3.9 s); one baseline run before the arms took 151 to 183.
 - Fixed from 28.3: a knocked-down cat that left the ground was set to standing with no stood-up event, so a host kept it as down. It now sends the event (`character_cat.rs`, `knocked_over_reports_standing_again`). State hashes unchanged.
 - Run: the four character test files in Rust, `test/character.test.ts`, type check, and the page by eye on flat ground. Not run: the full suites; arms on the slope, rough ground and rocks by eye.
+
+## 2026-12-10: 28.4 pin break (ABI 49, package 0.15.0)
+
+- Plan 022 is unstarted and had no changes in `joint.rs`, `solver.rs`, `vessel.rs`, `park.rs` or `sleep.rs`, so nothing was shared.
+- A hinge takes a pin-force threshold (`CMD_SET_JOINT_PIN_BREAK`, 63; none by default). The force is the length of the summed pin corrections of a step over h squared times the substep count, checked at the end of the step. Past it the joint is `joint_dead` and sends the joint-broken event with the threshold as its value. Hinges only.
+- Vessel splitting, park grouping, sleep and teleport now skip dead joints, so a dead unit joint splits its vessel too. Worlds with no threshold and no dead joint hash as before.
+- On the page, human and robot shoulders break at 4,000 N (scaled by weight) and "Pull off an arm" pulls at 6,000 N. At 2,000 N an ordinary knock-down tore arms off.
+- A torn-off leg gets no special handling yet: the gait and assist do not know about it (28.5).
+- Recordings only had their ABI field moved from 48 to 49.

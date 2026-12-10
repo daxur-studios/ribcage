@@ -271,7 +271,11 @@ impl World {
                 mass[s as usize] = true;
             }
         }
+        // A dead joint holds nothing, so it keeps nothing awake (plan 028, phase 28.4).
         for j in 0..self.joint_nodes.len() {
+            if self.joint_dead[j] {
+                continue;
+            }
             for &n in &self.joint_nodes[j] {
                 let s = self.node_segment[n as usize];
                 if s != NO_SEGMENT {
@@ -287,7 +291,7 @@ impl World {
             let group = self.park_groups();
             let mut jointed = vec![false; self.pos.len()];
             for j in 0..self.joint_nodes.len() {
-                if self.joint_nodes_live(j) {
+                if self.joint_nodes_live(j) && !self.joint_dead[j] {
                     for &n in &self.joint_nodes[j] {
                         jointed[group[n as usize] as usize] = true;
                     }

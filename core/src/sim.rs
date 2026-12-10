@@ -700,6 +700,13 @@ fn physics_hash_state(world: &World) -> u64 {
                 mix(&mut h, world.joint_dead[j] as u64);
             }
         }
+        // Pin thresholds (ABI 49, plan 028 phase 28.4), only once one has been set.
+        if world.joint_pins_used {
+            for j in 0..world.joint_count() as usize {
+                mix_real(&mut h, world.joint_pin_break[j]);
+                mix(&mut h, world.joint_dead[j] as u64);
+            }
+        }
     }
     // Wheels (plan 014, phase 14.3), only once one exists: a world that never made one hashes as
     // before. Inputs only, in index order.

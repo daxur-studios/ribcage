@@ -7,7 +7,7 @@
 
 import { CommandBatch } from '../src/commands.ts';
 import { addCat, type Cat } from '../src/parts/cat.ts';
-import { Core, EVENT_CHARACTER_FELL, EVENT_CHARACTER_STOOD, EVENT_CHARACTER_STUCK, EVENT_FOOTSTEP } from '../src/core.ts';
+import { Core, EVENT_CHARACTER_FELL, EVENT_CHARACTER_STOOD, EVENT_CHARACTER_STUCK, EVENT_FOOTSTEP, EVENT_JOINT_BROKEN } from '../src/core.ts';
 import { EventStream } from '../src/events.ts';
 import { addHuman } from '../src/parts/human.ts';
 import { addRobot } from '../src/parts/robot.ts';
@@ -20,6 +20,9 @@ import { Stage } from './stage3d.ts';
 const DT = 1 / 60;
 const ROBOT_COLOUR = 0xe08a3c;
 const SETTLE_STEPS = 60;
+/** The human's shoulder lets go past this pin force, newtons, and a pull on the hand uses more; both scale with weight. */
+const SHOULDER_BREAK = 4000;
+const ARM_PULL = 6000;
 
 const el = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const canvas = el<HTMLCanvasElement>('canvas');
@@ -81,6 +84,9 @@ interface Figure {
   stands: number;
   stuck: number;
   down: boolean;
+  /** Arms torn off, and the arm being pulled now with the steps left. */
+  lost: boolean[];
+  yank: { arm: number; left: number };
   parts: Parts;
 }
 
@@ -280,7 +286,9 @@ function drawBiped(f: Figure, walker: Walker, p: Float64Array): void {
   }
   for (let arm = 0; arm < 2; arm++) {
     const { shoulder: s, elbow: e } = walker.armHinges[arm]!;
-    const shoulder = mean(p, [s, s + 1], new Vector3());
+    // Each piece is drawn from its own nodes (a hinge's second side sits three after the first),
+    // so a torn-off arm is drawn where it lies.
+    const shoulder = mean(p, [s + 3, s + 4], new Vector3());
     const elbow = mean(p, [e, e + 1], new Vector3());
     const hand = mean(p, [walker.hands[arm]!], new Vector3());
     limb(parts.limbs[4 + 2 * arm]!, shoulder, elbow, thick * 0.65);
@@ -327,6 +335,9 @@ function restart(): void {
   const human = addHuman(b, { node: 0, segment: 0, joint: 0, character: 0 }, { x: -1.2, y: 0, z: 0 });
   const robot = addRobot(b, { node: human.nodeCount, segment: human.segmentCount, joint: human.jointCount, character: 1 }, { x: 1.2, y: 0, z: 0 });
   const cat = addCat(b, { node: human.nodeCount + robot.nodeCount, segment: human.segmentCount + robot.segmentCount, joint: human.jointCount + robot.jointCount, character: 2 }, { x: -2.4, y: 0, z: 0 });
+  for (const [walker, weight] of [[human, 1], [robot, 90 / 46]] as const) {
+    for (const joint of walker.shoulders) b.setJointPinBreak(joint, SHOULDER_BREAK * weight);
+  }
   const result = world.apply(b);
   if (result.rejected) throw new Error(`${result.rejected} commands refused`);
   figures = [
@@ -347,6 +358,16 @@ function restart(): void {
     f.stands++;
     f.down = false;
   });
+  stream.on(EVENT_JOINT_BROKEN, (e) => {
+    for (const f of figures) {
+      if (!('shoulders' in f.walker)) continue;
+      const arm = f.walker.shoulders.indexOf(e.index);
+      if (arm >= 0) {
+        f.lost[arm] = true;
+        f.yank.left = 0;
+      }
+    }
+  });
   steps = 0;
   toss = 0;
   stage.setView([-5.5, 2, 1], [0, 0.8, 0.5]);
@@ -354,7 +375,7 @@ function restart(): void {
 }
 
 function figure(name: string, walker: Walker | Cat, colour: number, weight: number): Figure {
-  return { name, walker, heading: 0, weight, push: 0, knock: false, footsteps: 0, falls: 0, stands: 0, stuck: 0, down: false, parts: makeParts(colour, walker) };
+  return { name, walker, heading: 0, weight, push: 0, knock: false, footsteps: 0, falls: 0, stands: 0, stuck: 0, down: false, lost: [false, false], yank: { arm: 0, left: 0 }, parts: makeParts(colour, walker) };
 }
 
 function step(): void {
@@ -372,6 +393,18 @@ function step(): void {
       const force = f.knock ? (k & 2 ? 1 : -1) * 1500 * f.weight : 35 * f.weight;
       b.addForce(t[k]!, force, 0, 0);
     }
+  }
+  for (const f of figures) {
+    if (f.yank.left <= 0 || !('shoulders' in f.walker)) continue;
+    f.yank.left--;
+    pushing = true;
+    // The hand is pulled outward and up, the torso held back by the same force.
+    const p = world.positions();
+    const side = mean(p, [f.walker.armHinges[f.yank.arm]!.shoulder], new Vector3()).sub(mean(p, f.walker.torso, new Vector3()));
+    side.y = 0;
+    side.normalize().multiplyScalar(ARM_PULL * f.weight);
+    b.addForce(f.walker.hands[f.yank.arm]!, side.x, 0, side.z);
+    for (const n of f.walker.torso) b.addForce(n, -side.x / 8, 0, -side.z / 8);
   }
   if (toss > 0) {
     toss--;
@@ -428,7 +461,7 @@ function show(): void {
   stage.controls.update();
   stage.render();
   plain.textContent = figures
-    .map((f) => `${f.name}: ${f.down ? 'down' : 'standing'}, ${f.footsteps} footsteps, ${f.falls} falls, ${f.stands} get-ups, ${f.stuck} stuck`)
+    .map((f) => `${f.name}: ${f.down ? 'down' : 'standing'}, ${f.footsteps} footsteps, ${f.falls} falls, ${f.stands} get-ups, ${f.stuck} stuck${f.lost.some(Boolean) ? `, ${f.lost.filter(Boolean).length} arms off` : ''}`)
     .join('\n');
 }
 
@@ -460,6 +493,12 @@ async function start(): Promise<void> {
   };
   el('nudge').addEventListener('click', () => push(false, 12));
   el('knock').addEventListener('click', () => push(true, 40));
+  el('pull').addEventListener('click', () => {
+    for (const f of chosen()) {
+      const arm = f.lost.indexOf(false);
+      if ('shoulders' in f.walker && arm >= 0) f.yank = { arm, left: 20 };
+    }
+  });
   el('toss').addEventListener('click', () => (toss = 12));
   // The cat is a quarter of a walker's height: following it moves the camera in.
   followBox.addEventListener('change', () => {

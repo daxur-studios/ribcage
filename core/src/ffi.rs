@@ -163,7 +163,10 @@ use crate::world::{BeamSpec, World};
 /// joint plus one), kept in the character record; a walking character's hover follows its stance feet.
 /// 48 adds the cat's balance (plan 028, phase 28.3): `CMD_SET_CHARACTER_BALANCE` (kind 62: level with the
 /// ground, mid-air righting), two fields in the character record. `CMD_SET_CHARACTER_GAIT` moves from kind 60 to 61.
-pub const ABI_VERSION: u32 = 48;
+/// 49 adds breaking pins (plan 028, phase 28.4): `CMD_SET_JOINT_PIN_BREAK` (kind 63), reported with
+/// `EVENT_JOINT_BROKEN`, a hash section once a threshold is set. Dead joints (broken wheel units
+/// included) now split their vessel and no longer keep segments awake.
+pub const ABI_VERSION: u32 = 49;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

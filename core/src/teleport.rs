@@ -150,7 +150,7 @@ impl World {
             }
         }
         for j in 0..self.joint_count() as usize {
-            if self.joint_nodes_live(j) {
+            if self.joint_nodes_live(j) && !self.joint_dead[j] {
                 let ns = self.joint_nodes[j];
                 if ns.iter().any(|&x| moved[x as usize] != moved[ns[0] as usize]) {
                     return false;

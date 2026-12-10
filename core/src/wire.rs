@@ -185,6 +185,7 @@ impl Wire for JointSpec {
             v.put(o);
         }
         self.dead.put(o);
+        self.pin_break.put(o);
     }
     fn get(i: &mut In) -> Result<JointSpec, WireError> {
         Ok(JointSpec {
@@ -209,6 +210,7 @@ impl Wire for JointSpec {
             spin_cap: Real::get(i)?,
             unit_break: Real::get(i)?,
             dead: bool::get(i)?,
+            pin_break: Real::get(i)?,
         })
     }
 }
@@ -434,7 +436,7 @@ macro_rules! island_fields {
             body_world, body_centre, body_rot, body_vel, body_omega, body_mass, body_inv_mass,
             body_inertia, body_inv_inertia, body_force, body_torque, body_pred_centre,
             body_pred_rot, spin_form, max_angular_speed, planet, hold, joint_world, joint_ends, joint_spec,
-            joint_angle, joint_torque, joint_peak, joint_moved, joint_broke, wheel_world, wheel_ends,
+            joint_angle, joint_torque, joint_peak, joint_moved, joint_broke, joint_torn, wheel_world, wheel_ends,
             wheel_spec, wheel_contact, wheel_normal, wheel_offset, wheel_material, wheel_jn,
             contact_impulse, damp_dv, mean_lambda, craft_a, craft_b,
             craft_radius, craft_normal, craft_self, craft_jn, craft_mu, craft_recovery, node_piece, body_piece, piece_rate,
@@ -450,7 +452,7 @@ macro_rules! reply_fields {
         $m!(
             pos, vel, rest, beam_flags, last_lambda, contact_jn, beam_contact_jn, body_centre,
             body_rot, body_vel, body_omega, body_pred_centre, body_pred_rot, joint_angle,
-            joint_torque, joint_peak, joint_moved, joint_broke, wheel_jn, contact_impulse, damp_dv,
+            joint_torque, joint_peak, joint_moved, joint_broke, joint_torn, wheel_jn, contact_impulse, damp_dv,
             mean_lambda, craft_jn, chars, char_work
         )
     };
@@ -614,7 +616,7 @@ fn reply_fits(isl: &Island) -> bool {
             .iter()
             .chain(&[isl.body_pred_centre.len(), isl.body_pred_rot.len()])
             .all(|&l| l == bodies)
-        && [isl.joint_angle.len(), isl.joint_torque.len(), isl.joint_peak.len(), isl.joint_moved.len(), isl.joint_broke.len()]
+        && [isl.joint_angle.len(), isl.joint_torque.len(), isl.joint_peak.len(), isl.joint_moved.len(), isl.joint_broke.len(), isl.joint_torn.len()]
             .iter()
             .all(|&l| l == joints)
 }

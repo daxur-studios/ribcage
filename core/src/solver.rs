@@ -1422,6 +1422,8 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     // Locks (phase 14.1): held until one breaks, then off for the rest of the step.
     let mut lock_on: Vec<bool> = isl.joint_spec.iter().map(|j| j.locked).collect();
     let mut joint_broke = vec![false; joints];
+    // Pin thresholds (plan 028, phase 28.4): each pin's push over the whole step, as a vector.
+    let mut pin_push = vec![Vec3::ZERO; joints];
     // Characters (plan 028, phase 28.0): the assist's work, the substeps each had a term at its
     // cap, and the normal impulses seen so far (to read each substep's load from the difference).
     let nchars = isl.chars.len();
@@ -1612,6 +1614,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                     lock_on[j] = false;
                     joint_broke[j] = true;
                 }
+                pin_push[j] = pin_push[j] + out.push;
                 let t = out.torque;
                 joint_torque[j] = t;
                 let a = if t < 0.0 { -t } else { t };
@@ -2257,6 +2260,8 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
         isl.joint_peak[j] = joint_peak[j];
         isl.joint_moved[j] = d > JOINT_MOVE_EPS || d < -JOINT_MOVE_EPS;
         isl.joint_broke[j] = joint_broke[j];
+        // The mean pin force over the step: the summed push over `h²` and the substeps.
+        isl.joint_torn[j] = pin_push[j].length() / (h * h * n as Real) > isl.joint_spec[j].pin_break;
     }
     let mut events = check_failure(isl, &flags_before);
     // Broken locks after the beam events, ascending joint (phase 14.1).
@@ -2271,6 +2276,14 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                 } else {
                     isl.joint_spec[j].lock_break
                 },
+            });
+        }
+        if isl.joint_torn[j] {
+            events.push(Event {
+                kind: EVENT_JOINT_BROKEN,
+                index: isl.joint_world[j],
+                step: 0,
+                value: isl.joint_spec[j].pin_break,
             });
         }
     }

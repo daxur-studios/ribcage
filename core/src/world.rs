@@ -221,6 +221,10 @@ pub struct World {
     pub joint_dead: Vec<bool>,
     /// A wheel unit was added: the unit fields join the hash from then on (older hashes unchanged).
     pub joint_units_used: bool,
+    /// Hinges' pin-force thresholds (plan 028, phase 28.4), infinite for none, and whether one
+    /// was ever set: they join the hash from then on.
+    pub joint_pin_break: Vec<Real>,
+    pub joint_pins_used: bool,
     /// Wheels (plan 014, phase 14.3; see [`crate::wheel`]). Only ever added, so an index is
     /// stable. The two hub nodes and their generations when the wheel was made (a wheel with a
     /// dead or reused node does nothing) and its settings. In the hash only once a wheel exists.
@@ -395,6 +399,8 @@ impl Default for World {
             joint_unit_break: Vec::new(),
             joint_dead: Vec::new(),
             joint_units_used: false,
+            joint_pin_break: Vec::new(),
+            joint_pins_used: false,
             wheel_nodes: Vec::new(),
             wheel_gen: Vec::new(),
             wheel_spec: Vec::new(),

@@ -156,6 +156,7 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 | 0.12.0 | 47 | Walkers have ankles: `addCharacterLeg` takes an optional ankle joint, `addHuman` and `addRobot` build a foot as its own body, and a walking character holds its height over the foot in stance (faster uphill). Walker node and joint counts changed. Recordings only had their ABI field moved. |
 | 0.13.0 | 48 | The cat (`addCat`) and `setCharacterBalance`: a character can level with the ground under it and turn feet-down in the air. `CMD_SET_CHARACTER_GAIT` moved from 60 to 61, so a recording from ABI 46 or 47 that sets a gait no longer replays; other recordings only had their ABI field moved. |
 | 0.14.0 | 48 | `addHuman` and `addRobot` have a head welded to the torso and two arms hanging free on shoulder and elbow hinges (total mass unchanged; node, segment and joint counts changed; `Walker` has `head`, `shoulders`, `elbows`, `hands`, `armHinges`). A character that rights itself in the air after a fall now sends the stood-up event. |
+| 0.15.0 | 49 | `setJointPinBreak(joint, force)`: a hinge comes apart when its mean pin force in a step passes the threshold, sends the joint-broken event (value: the threshold) and its two sides become separate vessels. A unit joint whose lock broke now splits its vessel too. Recordings only had their ABI field moved. |
 
 ## Hosting the workers and the wasm
 

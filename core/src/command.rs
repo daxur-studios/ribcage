@@ -372,6 +372,12 @@ pub const CMD_SET_CHARACTER_GAIT: u32 = 61;
 /// the mid-air righting turn (0: none). Rejected for an unknown character, `f[0]` not 0 or 1, or a
 /// negative or non-finite cap. Result: 1.
 pub const CMD_SET_CHARACTER_BALANCE: u32 = 62;
+/// Sets a hinge's pin-force threshold (ABI 49, plan 028, phase 28.4): `a` = joint, `f[0]` = the
+/// force in newtons, above zero (infinity never breaks). A step whose mean pin force passes it
+/// leaves the joint dead, with an `EVENT_JOINT_BROKEN` whose value is the threshold, and the next
+/// split check puts its two sides in separate vessels. Rejected for an unknown joint, a slider or
+/// wheel unit, a dead joint, or a force not above zero. Result: 1.
+pub const CMD_SET_JOINT_PIN_BREAK: u32 = 63;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -1089,6 +1095,12 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
         }
         CMD_SET_CHARACTER_ASSIST => {
             if !finite(&c.f[0..1]) || !w.set_character_assist(c.a, c.f[0]) {
+                return REJECTED;
+            }
+            1
+        }
+        CMD_SET_JOINT_PIN_BREAK => {
+            if !w.set_joint_pin_break(c.a, c.f[0]) {
                 return REJECTED;
             }
             1

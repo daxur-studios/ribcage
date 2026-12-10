@@ -115,7 +115,7 @@ impl World {
         match c.kind {
             // Read at the start of the step, or nothing that moves a node.
             CMD_ADD_FORCE | CMD_SET_THROTTLE | CMD_SET_MOVE | CMD_SET_SLEEPING => {}
-            CMD_SET_JOINT_TARGET | CMD_SET_JOINT_LOCK => {
+            CMD_SET_JOINT_TARGET | CMD_SET_JOINT_LOCK | CMD_SET_JOINT_PIN_BREAK => {
                 if let Some(ns) = self.joint_nodes.get(c.a as usize) {
                     self.park.pending.push((ns[0], WAKE_JOINT));
                 }
@@ -205,7 +205,7 @@ impl World {
             }
         }
         for j in 0..self.joint_nodes.len() {
-            if self.joint_nodes_live(j) {
+            if self.joint_nodes_live(j) && !self.joint_dead[j] {
                 let ns = self.joint_nodes[j];
                 for &x in &ns[1..] {
                     if self.park_movable(ns[0] as usize) && self.park_movable(x as usize) {

@@ -297,7 +297,7 @@ codec!(World {
     joint_lock_break, joint_broken, joint_locks_used, joint_kind, joint_slide_zero,
     joint_stiffness, joint_damping, joint_spring_rest, joint_sliders_used, joint_slide_min,
     joint_slide_max, joint_spin_target, joint_spin_cap, joint_unit_break, joint_dead,
-    joint_units_used, wheel_nodes, wheel_gen, wheel_spec, chars, characters_used, assist_work, seg_triggered,
+    joint_units_used, joint_pin_break, joint_pins_used, wheel_nodes, wheel_gen, wheel_spec, chars, characters_used, assist_work, seg_triggered,
     est, sleep, park, vessel, air, planet, planet_ever, planet_ground, planet_ground_ever, water,
     hull, aero_el, collide, aero_force, aero_flow, water_wet, teleport, hooks, fuel,
     debug_keep_forces, debug_force, debug_env_force,

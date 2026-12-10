@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { CommandBatch } from '../src/commands.ts';
-import { Core, EVENT_CHARACTER_FELL, EVENT_CHARACTER_STOOD, EVENT_FOOTSTEP } from '../src/core.ts';
+import { Core, EVENT_CHARACTER_FELL, EVENT_CHARACTER_STOOD, EVENT_FOOTSTEP, EVENT_JOINT_BROKEN } from '../src/core.ts';
 import { EventStream } from '../src/events.ts';
 import { addCapsule } from '../src/parts/character.ts';
 import { addCat } from '../src/parts/cat.ts';
@@ -194,6 +194,42 @@ test('a cat walks in WebAssembly and reaches the native hash', () => {
     assert.ok(z > 4, `the cat reached only z = ${z.toFixed(2)}`);
     // Pinned from the native run in core/tests/character_cat.rs.
     assert.equal(w.stateHash, 0x618e6957466812f5n);
+  } finally {
+    w.free();
+  }
+});
+
+test('a hinge breaks under its pin threshold in WebAssembly and reaches the native hash', () => {
+  const w = new World(core);
+  const stream = new EventStream(core, w.host);
+  const broken: { index: number; value: number }[] = [];
+  stream.on(EVENT_JOINT_BROKEN, (e) => broken.push({ index: e.index, value: e.value }));
+  try {
+    // The two-piece arm of core/tests/pin_break.rs.
+    const b = new CommandBatch();
+    for (const [side, x] of [-1, 1].entries()) {
+      b.addSegment(0xffffffff, 0, 0.01, 1e-5);
+      const places = [[0, 0, -0.1], [0, 0, 0.1], [0.5 * x, 0.1, 0], [x, 0, 0]] as const;
+      for (const [k, [px, py, pz]] of places.entries()) {
+        b.addNode(px, 100 + py, pz, 1, 0.02);
+        b.setNodeSegment(4 * side + k, side);
+      }
+      b.makeRigid(side);
+    }
+    b.addJoint(0, 1, 2, 4, 5, 6);
+    b.setJointPinBreak(0, 2000);
+    assert.equal(w.apply(b).rejected, 0);
+    for (let i = 0; i < 30; i++) {
+      const f = new CommandBatch();
+      f.addForce(3, -2500, 0, 0);
+      f.addForce(7, 2500, 0, 0);
+      w.apply(f);
+      w.step();
+      stream.pull();
+    }
+    assert.deepEqual(broken, [{ index: 0, value: 2000 }]);
+    // Pinned from the native run in core/tests/pin_break.rs.
+    assert.equal(w.stateHash, 0xf55c6f09210f3e1bn);
   } finally {
     w.free();
   }

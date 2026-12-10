@@ -255,6 +255,9 @@ pub struct JointSpec {
     pub spin_cap: Real,
     pub unit_break: Real,
     pub dead: bool,
+    /// A hinge's pin-force threshold in newtons (plan 028, phase 28.4): a mean pin force over a
+    /// step above it tears the joint apart. Infinite never does.
+    pub pin_break: Real,
 }
 
 /// What [`solve_joint`] did in one substep.
@@ -264,6 +267,9 @@ pub struct JointOut {
     pub torque: Real,
     /// The lock reached its break torque in this substep.
     pub broke: bool,
+    /// The two pin points' corrections over the passes, summed as vectors: this over `h²` is the
+    /// pin force in newtons. Zero for a hinge with no pin threshold, and for other kinds.
+    pub push: Vec3,
 }
 
 /// Passes over one joint per substep. One pass leaves a body side short: the angular push turns a
@@ -314,11 +320,23 @@ pub fn solve_joint(
     let mut total: Real = 0.0;
     let mut broke = false;
     let passes = if locked { LOCK_PASSES } else { JOINT_PASSES };
+    let weighed = j.pin_break < Real::INFINITY;
+    let mut push = Vec3::ZERO;
     for _ in 0..passes {
-        let mut rest: Real = 0.0;
-        solve_distance(s, m, e[0], e[3], &mut rest, Real::INFINITY, 0.0, h);
-        rest = 0.0;
-        solve_distance(s, m, e[1], e[4], &mut rest, Real::INFINITY, 0.0, h);
+        for (a, b) in [(e[0], e[3]), (e[1], e[4])] {
+            // The pin's direction, read before the correction closes the gap along it.
+            let gap = if weighed {
+                b.place(m, s.pos, s.centre, s.rot) - a.place(m, s.pos, s.centre, s.rot)
+            } else {
+                Vec3::ZERO
+            };
+            let mut rest: Real = 0.0;
+            let (dl, _) = solve_distance(s, m, a, b, &mut rest, Real::INFINITY, 0.0, h);
+            let len = gap.length();
+            if len > 0.0 {
+                push = push + gap / len * dl;
+            }
+        }
         if (driven || locked) && !broke {
             if let Some(g) = geometry(m, s.pos, s.centre, s.rot, e, j.zero) {
                 let (dl, bound) =
@@ -358,6 +376,7 @@ pub fn solve_joint(
     JointOut {
         torque: total / (h * h),
         broke,
+        push,
     }
 }
 
@@ -545,6 +564,7 @@ pub fn solve_slider(
     JointOut {
         torque: total / (h * h),
         broke,
+        push: Vec3::ZERO,
     }
 }
 
@@ -761,6 +781,7 @@ pub fn solve_unit(
     JointOut {
         torque: total / (h * h),
         broke: broke || load > brk,
+        push: Vec3::ZERO,
     }
 }
 
@@ -831,6 +852,7 @@ impl World {
         self.joint_spin_cap.push(0.0);
         self.joint_unit_break.push(Real::INFINITY);
         self.joint_dead.push(false);
+        self.joint_pin_break.push(Real::INFINITY);
         Some(self.joint_count() - 1)
     }
 
@@ -946,7 +968,34 @@ impl World {
             spin_cap: self.joint_spin_cap[j],
             unit_break: self.joint_unit_break[j],
             dead: self.joint_dead[j],
+            pin_break: self.joint_pin_break[j],
         }
+    }
+
+    /// Sets a hinge's pin-force threshold in newtons (above zero; infinite never breaks).
+    /// Returns `false` and changes nothing for an unknown joint, a slider or wheel unit, a joint
+    /// already dead, or a force that is not above zero (NaN included).
+    pub fn set_joint_pin_break(&mut self, j: u32, force: Real) -> bool {
+        if j >= self.joint_count() || !(force > 0.0) {
+            return false;
+        }
+        let u = j as usize;
+        if self.joint_kind[u] != JOINT_HINGE || self.joint_dead[u] {
+            return false;
+        }
+        self.joint_pins_used = true;
+        self.joint_pin_break[u] = force;
+        true
+    }
+
+    /// A pin that passed its threshold in the last step: the joint is dead, as a broken wheel
+    /// unit is, and the next split check sees its two sides apart.
+    pub(crate) fn joint_pin_broke(&mut self, j: usize) {
+        self.joint_dead[j] = true;
+        self.joint_locked[j] = false;
+        self.joint_mode[j] = JOINT_FREE;
+        self.joint_cap[j] = 0.0;
+        self.vessel_structure_changed();
     }
 
     /// Locks a joint at its current angle with a break torque in newton-metres (above zero; an
@@ -994,6 +1043,7 @@ impl World {
     pub(crate) fn joint_lock_broke(&mut self, j: usize) {
         if self.joint_kind[j] == JOINT_UNIT {
             self.joint_dead[j] = true;
+            self.vessel_structure_changed();
             return;
         }
         self.joint_locked[j] = false;

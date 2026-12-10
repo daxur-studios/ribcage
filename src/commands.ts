@@ -117,6 +117,8 @@ export const CMD_SET_CHARACTER_ASSIST = 56;
 export const CMD_SET_CHARACTER_GAIT = 61;
 /** Sets how a character balances (plan 028, phase 28.3). See `CommandBatch.setCharacterBalance`. */
 export const CMD_SET_CHARACTER_BALANCE = 62;
+/** Sets the force that tears a hinge apart (plan 028, phase 28.4). See `CommandBatch.setJointPinBreak`. */
+export const CMD_SET_JOINT_PIN_BREAK = 63;
 /**
  * Self-collision modes: off (the core's default), on with activation (16.3: damaged, folded and
  * driven parts collide with the rest of their craft; the assembler's default), or every tagged
@@ -388,6 +390,16 @@ export class CommandBatch {
    */
   setJointLock(joint: number, lock: boolean, breakTorque = Infinity): number {
     return this.#push(CMD_SET_JOINT_LOCK, joint, lock ? 1 : 0, [breakTorque]);
+  }
+
+  /**
+   * Sets the pin force in newtons that tears a hinge apart (ABI 49; above zero, `Infinity` never
+   * does). A step whose mean pin force passes it leaves the joint dead with an
+   * `EVENT_JOINT_BROKEN` (value: the threshold), and the two sides become separate vessels.
+   * Result: 1, or rejected (not a hinge, already dead).
+   */
+  setJointPinBreak(joint: number, force: number): number {
+    return this.#push(CMD_SET_JOINT_PIN_BREAK, joint, 0, [force]);
   }
 
   /**

@@ -192,11 +192,41 @@ impl World {
                 }
             }
         }
+        // A dead joint (a broken wheel unit, a torn pin) holds nothing together (phase 28.4).
         for j in 0..self.joint_count() as usize {
-            if self.joint_nodes_live(j) {
+            if self.joint_nodes_live(j) && !self.joint_dead[j] {
                 let nodes = self.joint_nodes[j];
                 for k in 1..6 {
                     join(&mut root, nodes[0], nodes[k]);
+                }
+            }
+        }
+        // Once joints can come apart, a rigid body that no beam touches (a capsule, a limb) is
+        // one piece by itself: nothing else would hold its loose nodes to it. A body with beams
+        // is left to them, as before. Worlds with no breakable or dead joint are unchanged.
+        if self.joint_pins_used || self.joint_dead.iter().any(|&d| d) {
+            let slots = self.body_slot_count() as usize;
+            let mut beamed = vec![false; slots];
+            for k in 0..self.beam_a.len() as u32 {
+                if self.beam_alive(k) {
+                    for i in [self.beam_a[k as usize], self.beam_b[k as usize]] {
+                        let b = self.node_body[i as usize];
+                        if b != crate::body::NO_BODY {
+                            beamed[b as usize] = true;
+                        }
+                    }
+                }
+            }
+            let mut first = vec![u32::MAX; slots];
+            for i in 0..n as u32 {
+                let b = self.node_body[i as usize];
+                if b == crate::body::NO_BODY || !alive(self, i) || beamed[b as usize] {
+                    continue;
+                }
+                if first[b as usize] == u32::MAX {
+                    first[b as usize] = i;
+                } else {
+                    join(&mut root, first[b as usize], i);
                 }
             }
         }

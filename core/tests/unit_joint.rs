@@ -195,6 +195,9 @@ fn a_side_load_breaks_the_unit() {
         println!("rated {load} N: broke {broke}, wheel at z {z:.3} m");
         assert_eq!(broke, breaks);
         assert_eq!(z > 3.0, breaks, "a broken unit leaves, a held one is stopped");
+        // A broken unit no longer joins its two sides into one vessel (plan 028, phase 28.4).
+        let apart = w.node_vessel(u.nodes[0]) != w.node_vessel(u.nodes[3]);
+        assert_eq!(apart, breaks);
     }
 }
 
