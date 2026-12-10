@@ -114,7 +114,9 @@ export const CMD_SET_CHARACTER_MOVE = 55;
 /** Sets a character's assist dial. See `CommandBatch.setCharacterAssist`. */
 export const CMD_SET_CHARACTER_ASSIST = 56;
 /** Sets a character's gait, or adds a leg to it (plan 028, phase 28.2). See `CommandBatch.setCharacterGait` and `addCharacterLeg`. */
-export const CMD_SET_CHARACTER_GAIT = 60;
+export const CMD_SET_CHARACTER_GAIT = 61;
+/** Sets how a character balances (plan 028, phase 28.3). See `CommandBatch.setCharacterBalance`. */
+export const CMD_SET_CHARACTER_BALANCE = 62;
 /**
  * Self-collision modes: off (the core's default), on with activation (16.3: damaged, folded and
  * driven parts collide with the rest of their craft; the assembler's default), or every tagged
@@ -791,6 +793,14 @@ export class CommandBatch {
    */
   setCharacterGait(character: number, hipAmp: number, kneeAmp: number, stride: number, cap: number, rate: number): number {
     return this.#push(CMD_SET_CHARACTER_GAIT, character, 0, [hipAmp, kneeAmp, stride, cap, rate]);
+  }
+
+  /**
+   * Sets how a character balances (plan 028, phase 28.3): `levelGround` stands it level with the
+   * slope under its feet, and `airCap` (N·m, 0 for none) is the torque that turns it feet-down in mid-air.
+   */
+  setCharacterBalance(character: number, levelGround: boolean, airCap: number): number {
+    return this.#push(CMD_SET_CHARACTER_BALANCE, character, 0, [levelGround ? 1 : 0, airCap]);
   }
 
   /**

@@ -161,7 +161,9 @@ use crate::world::{BeamSpec, World};
 /// in the character record (hashed, saved and sent with it), `EVENT_FOOTSTEP` (21) and `EVENT_CHARACTER_STUCK` (22).
 /// 47 adds ankles (plan 028): a leg may name a third hinge (`CMD_SET_CHARACTER_GAIT` leg records, `f[3]` the
 /// joint plus one), kept in the character record; a walking character's hover follows its stance feet.
-pub const ABI_VERSION: u32 = 47;
+/// 48 adds the cat's balance (plan 028, phase 28.3): `CMD_SET_CHARACTER_BALANCE` (kind 62: level with the
+/// ground, mid-air righting), two fields in the character record. `CMD_SET_CHARACTER_GAIT` moves from kind 60 to 61.
+pub const ABI_VERSION: u32 = 48;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

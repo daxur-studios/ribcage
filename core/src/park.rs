@@ -124,7 +124,7 @@ impl World {
             // touches by the touch rule when the islands are next built.
             CMD_SET_INV_MASS => self.park.pending.push((c.a, WAKE_COMMAND)),
             // A character command wakes the character's own island, and its torso is on it.
-            CMD_SET_CHARACTER_MOVE | CMD_SET_CHARACTER_ASSIST | CMD_SET_CHARACTER_GAIT => {
+            CMD_SET_CHARACTER_MOVE | CMD_SET_CHARACTER_ASSIST | CMD_SET_CHARACTER_GAIT | CMD_SET_CHARACTER_BALANCE => {
                 if let Some(s) = self.chars.get(c.a as usize) {
                     self.park.pending.push((s.node, WAKE_CHARACTER));
                 }

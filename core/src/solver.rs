@@ -1439,9 +1439,32 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
         );
         crate::character::drive_legs(&isl.chars, &mut isl.joint_spec, &lean);
     }
+    // Each character's own rigid bodies, torso and legs: what its parts touching each other are
+    // told apart from the world by (phase 28.3). Only for one that rights itself.
+    let char_own: Vec<Vec<u32>> = (0..nchars)
+        .map(|c| {
+            let ch = &isl.chars[c];
+            if !(ch.air_cap > 0.0) {
+                return Vec::new();
+            }
+            let mut own = vec![isl.node_body[ch.node as usize]];
+            for k in 0..ch.leg_count as usize {
+                for j in [ch.leg_hip[k], ch.leg_knee[k], ch.leg_ankle[k]] {
+                    if j != crate::character::NO_LEG {
+                        own.extend(isl.joint_ends[j as usize].iter().map(|&n| isl.node_body[n as usize]));
+                    }
+                }
+            }
+            own.sort_unstable();
+            own.dedup();
+            own
+        })
+        .collect();
     let mut char_work: Real = 0.0;
     let mut char_capped_subs = vec![0u32; nchars];
     let mut char_load = vec![0.0 as Real; nchars];
+    // In the air at the last substep (phase 28.3).
+    let mut char_airborne = vec![false; nchars];
     let mut char_ground_jn: Vec<Real> = if nchars > 0 { isl.contact_jn.clone() } else { Vec::new() };
     let mut char_craft_jn: Vec<Real> = if nchars > 0 { isl.craft_jn.clone() } else { Vec::new() };
     for substep in 1..=n {
@@ -1608,6 +1631,27 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                         } else {
                             char_load[c]
                         };
+                        // The ground under the feet (phase 28.3), for a character that levels with it.
+                        let mut normal = Vec3::ZERO;
+                        if ch.level_ground != 0 {
+                            for k in 0..nc {
+                                if feet.contains(&isl.contact_node[k]) {
+                                    normal = normal + isl.contact_normal[k];
+                                }
+                            }
+                            let l = normal.length();
+                            normal = if l > 0.0 { normal / l } else { Vec3::ZERO };
+                        }
+                        // Nothing outside itself near any of its parts: a character that rights itself is in the air.
+                        let airborne = ch.air_cap > 0.0 && {
+                            let any = |n: u32| feet.contains(&n) || char_own[c].binary_search(&m.node_body[n as usize]).is_ok();
+                            !(0..nc).any(|k| any(isl.contact_node[k]))
+                                && !(0..crafts).any(|k| {
+                                    let (sa, sb) = craft_sides[k];
+                                    let side = |s: CraftSide| any(s.0) || (s.1 != crate::island::NO_NODE && any(s.1));
+                                    side(sa) != side(sb)
+                                })
+                        };
                         // A rising character rests on any node of its body, not only its feet.
                         let body = m.node_body[ch.node as usize];
                         let rising = ch.state == crate::character::CHAR_RISING;
@@ -1615,22 +1659,25 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                         for k in 0..nc {
                             if mine(isl.contact_node[k]) {
                                 let mu = isl.mat_friction[isl.contact_material[k] as usize];
-                                return crate::character::Support { end: Some(Endpoint::Fixed), mu, load };
+                                return crate::character::Support { end: Some(Endpoint::Fixed), mu, load, normal, airborne };
                             }
                         }
                         for k in 0..crafts {
                             let (sa, sb) = craft_sides[k];
                             let in_side = |side: CraftSide| mine(side.0) || (side.1 != crate::island::NO_NODE && mine(side.1));
                             if in_side(sa) && !in_side(sb) {
-                                return crate::character::Support { end: Some(craft_end(&m, sb)), mu: isl.craft_mu, load };
+                                return crate::character::Support { end: Some(craft_end(&m, sb)), mu: isl.craft_mu, load, normal, airborne };
                             }
                             if in_side(sb) && !in_side(sa) {
-                                return crate::character::Support { end: Some(craft_end(&m, sa)), mu: isl.craft_mu, load };
+                                return crate::character::Support { end: Some(craft_end(&m, sa)), mu: isl.craft_mu, load, normal, airborne };
                             }
                         }
-                        crate::character::Support { end: None, mu: 0.0, load }
+                        crate::character::Support { end: None, mu: 0.0, load, normal, airborne }
                     })
                     .collect();
+                for c in 0..nchars {
+                    char_airborne[c] = support[c].airborne;
+                }
                 let mut capped = vec![false; nchars];
                 let v = Vel {
                     node: &mut isl.vel,
@@ -2230,6 +2277,14 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     // Characters (phase 28.0): the step's work, the run of steps at a cap and the fall.
     isl.char_work = char_work;
     for c in 0..nchars {
+        // A character that rights itself stands while it is in the air: it cannot fall there, and
+        // lands with its legs set (phase 28.3).
+        if char_airborne[c] && isl.chars[c].dial > 0.0 {
+            isl.chars[c].state = crate::character::CHAR_STANDING;
+            isl.chars[c].timer = crate::character::LAND_STEPS;
+            isl.chars[c].cap_steps = 0;
+            continue;
+        }
         let ch = isl.chars[c];
         if ch.state == crate::character::CHAR_STANDING {
             // The gait clock and its footsteps (phase 28.2): one event per leg as it touches down.
@@ -2314,14 +2369,19 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             }
             continue;
         }
-        let steps = if char_capped_subs[c] >= n { ch.cap_steps + 1 } else { 0 };
+        let landing = ch.timer > 0;
+        let steps = if char_capped_subs[c] >= n && !landing { ch.cap_steps + 1 } else { 0 };
+        if landing {
+            isl.chars[c].timer = ch.timer - 1;
+        }
         let b = isl.node_body[ch.node as usize] as usize;
         let up = crate::planet::up_at(&isl.planet, isl.body_centre[b]);
         let tilt = crate::character::tilt_of(&ch, isl.body_rot[b], up);
-        let fell = ch.dial > 0.0 && (steps >= crate::character::CAP_STEPS_FALL || tilt > ch.tilt_limit);
+        let fell = ch.dial > 0.0 && !landing && (steps >= crate::character::CAP_STEPS_FALL || tilt > ch.tilt_limit);
         isl.chars[c].cap_steps = steps;
         if fell {
             isl.chars[c].state = crate::character::CHAR_DOWN;
+            isl.chars[c].timer = 0;
             events.push(Event {
                 kind: crate::event::EVENT_CHARACTER_FELL,
                 index: isl.char_world[c],

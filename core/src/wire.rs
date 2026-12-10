@@ -296,6 +296,8 @@ impl Wire for crate::character::CharSpec {
         self.stuck_t.put(o);
         self.stuck_x.put(o);
         self.stuck_on.put(o);
+        self.level_ground.put(o);
+        self.air_cap.put(o);
     }
     fn get(i: &mut In) -> Result<crate::character::CharSpec, WireError> {
         let mut c = crate::character::CharSpec {
@@ -334,6 +336,8 @@ impl Wire for crate::character::CharSpec {
         c.stuck_t = u32::get(i)?;
         c.stuck_x = Vec3::get(i)?;
         c.stuck_on = u32::get(i)?;
+        c.level_ground = u32::get(i)?;
+        c.air_cap = Real::get(i)?;
         Ok(c)
     }
 }

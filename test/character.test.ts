@@ -8,6 +8,7 @@ import { CommandBatch } from '../src/commands.ts';
 import { Core, EVENT_CHARACTER_FELL, EVENT_CHARACTER_STOOD, EVENT_FOOTSTEP } from '../src/core.ts';
 import { EventStream } from '../src/events.ts';
 import { addCapsule } from '../src/parts/character.ts';
+import { addCat } from '../src/parts/cat.ts';
 import { addHuman } from '../src/parts/human.ts';
 import { addRobot } from '../src/parts/robot.ts';
 import { World } from '../src/world.ts';
@@ -172,5 +173,28 @@ test('a human and a robot walker walk 20 m along the line in WebAssembly and sen
     } finally {
       w.free();
     }
+  }
+});
+
+test('a cat walks in WebAssembly and reaches the native hash', () => {
+  const w = new World(core);
+  try {
+    const b = new CommandBatch();
+    b.setTerrain(2, 2, -200, -200, 400, 0.8);
+    const k = addCat(b, { node: 0, segment: 0, joint: 0, character: 0 }, { x: 0, y: 0, z: 0 });
+    assert.equal(w.apply(b).rejected, 0);
+    for (let i = 0; i < 120; i++) w.step();
+    const m = new CommandBatch();
+    m.setCharacterMove(k.character, 0, 0, 1, 1);
+    assert.equal(w.apply(m).rejected, 0);
+    for (let i = 0; i < 480; i++) w.step();
+    const p = w.positions();
+    let z = 0;
+    for (const n of k.torso) z += p[3 * n + 2]! / 8;
+    assert.ok(z > 4, `the cat reached only z = ${z.toFixed(2)}`);
+    // Pinned from the native run in core/tests/character_cat.rs.
+    assert.equal(w.stateHash, 0x618e6957466812f5n);
+  } finally {
+    w.free();
   }
 });

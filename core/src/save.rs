@@ -238,7 +238,7 @@ codec!(WheelSpec { radius, patch, crr, grip_long, grip_lat });
 codec!(CharSpec {
     node, gen, foot_first, foot_count, hip, cap_twist, cap_hover, cap_push, tilt_limit, heading,
     speed, dial, up_local, fwd_local, state, cap_steps, timer, leg_count, leg_hip, leg_knee, leg_ankle, leg_offset,
-    gait_hip, gait_knee, gait_stride, gait_cap, gait_rate, phase, stuck_t, stuck_x, stuck_on,
+    gait_hip, gait_knee, gait_stride, gait_cap, gait_rate, phase, stuck_t, stuck_x, stuck_on, level_ground, air_cap,
 });
 codec!(SwitchCheck { kind, momentum_before, spin_before, energy_before, momentum_after, spin_after, energy_after });
 codec!(Estimate {

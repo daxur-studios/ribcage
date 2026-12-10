@@ -748,6 +748,11 @@ fn physics_hash_state(world: &World) -> u64 {
             for v in [s.gait_hip, s.gait_knee, s.gait_stride, s.gait_cap, s.gait_rate, s.phase] {
                 mix_real(&mut h, v);
             }
+            // Balance (phase 28.3): only a character that has it adds to the hash.
+            if s.level_ground != 0 || s.air_cap != 0.0 {
+                mix(&mut h, s.level_ground as u64);
+                mix_real(&mut h, s.air_cap);
+            }
             mix_vec(&mut h, s.stuck_x);
         }
         mix_real(&mut h, world.assist_work);

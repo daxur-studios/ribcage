@@ -1,12 +1,13 @@
 /**
- * Purpose: plan 028, an early part of phase 28.10. The human and the robot walker side by side,
- * live in the core, with controls to steer, push and knock them down.
+ * Purpose: plan 028, an early part of phase 28.10. The human, the robot and the cat side by side,
+ * live in the core, with controls to steer, push, knock them down and toss the cat.
  * Value: the gait tests check distance and direction, not how a walk looks; this page is where a
  * person judges it. Everything drawn is placed from the simulated nodes: no pose is invented here,
  * so a part the core does not simulate (arms, head) is not drawn.
  */
 
 import { CommandBatch } from '../src/commands.ts';
+import { addCat, type Cat } from '../src/parts/cat.ts';
 import { Core, EVENT_CHARACTER_FELL, EVENT_CHARACTER_STOOD, EVENT_CHARACTER_STUCK, EVENT_FOOTSTEP } from '../src/core.ts';
 import { EventStream } from '../src/events.ts';
 import { addHuman } from '../src/parts/human.ts';
@@ -68,7 +69,7 @@ function ground(kind: string): Terrain {
 
 interface Figure {
   name: string;
-  walker: Walker;
+  walker: Walker | Cat;
   heading: number;
   /** Mass over the human torso's: forces scale with it. */
   weight: number;
@@ -104,6 +105,8 @@ let world: World | null = null;
 let stream: EventStream | null = null;
 let figures: Figure[] = [];
 let steps = 0;
+/** Steps of the cat's toss left. */
+let toss = 0;
 let paused = false;
 
 function material(color: number): MeshStandardMaterial {
@@ -117,7 +120,7 @@ function mesh(geometry: BufferGeometry, m: MeshStandardMaterial): Mesh {
   return out;
 }
 
-function makeParts(colour: number, walker: Walker): Parts {
+function makeParts(colour: number, walker: Walker | Cat): Parts {
   const skin = material(colour);
   const dark = material(0x39414f);
   const front = material(0xf2f4f8);
@@ -137,9 +140,9 @@ function makeParts(colour: number, walker: Walker): Parts {
   dotMaterial.depthTest = false;
   return {
     torso,
-    limbs: [skin, dark, skin, dark].map((m) => mesh(unitCylinder, m)),
-    joints: Array.from({ length: 6 }, () => mesh(unitSphere, dark)),
-    feet: [0, 1].map(() => mesh(new BoxGeometry(1, 1, 1), skin)),
+    limbs: Array.from({ length: 'ankles' in walker ? 4 : 8 }, (_, i) => mesh(unitCylinder, i % 2 ? dark : skin)),
+    joints: Array.from({ length: 'ankles' in walker ? 6 : 8 }, () => mesh(unitSphere, dark)),
+    feet: 'ankles' in walker ? [0, 1].map(() => mesh(new BoxGeometry(1, 1, 1), skin)) : [0, 1, 2, 3].map(() => mesh(unitSphere, front)),
     dots: Array.from({ length: walker.nodeCount }, () => {
       const d = mesh(unitSphere, dotMaterial);
       d.scale.setScalar(0.02);
@@ -165,7 +168,8 @@ function drawGrid(): void {
 function removeParts(p: Parts): void {
   for (const m of [p.torso, ...p.limbs, ...p.joints, ...p.feet, ...p.dots]) stage.scene.remove(m);
   p.torso.geometry.dispose();
-  for (const f of p.feet) f.geometry.dispose();
+  // The cat's paws share one sphere; only the walkers' feet own their boxes.
+  for (const f of p.feet) if (f.geometry !== unitSphere) f.geometry.dispose();
 }
 
 const A = new Vector3();
@@ -202,6 +206,40 @@ function draw(f: Figure, p: Float64Array): void {
   }
   corners.needsUpdate = true;
   parts.torso.geometry.computeVertexNormals();
+  if ('ankles' in walker) drawBiped(f, walker, p);
+  else drawCat(walker, parts, p);
+  const show = nodesBox.checked;
+  for (let i = 0; i < parts.dots.length; i++) {
+    const d = parts.dots[i]!;
+    d.visible = show;
+    const n = first + i;
+    d.position.set(p[3 * n]!, p[3 * n + 1]!, p[3 * n + 2]!);
+  }
+}
+
+/** Four legs from hip to knee to paw; a paw is the middle of its two nodes. */
+function drawCat(cat: Cat, parts: Parts, p: Float64Array): void {
+  for (let leg = 0; leg < 4; leg++) {
+    const { hip: h, knee: k } = cat.hinges[leg]!;
+    const hip = mean(p, [h, h + 1], new Vector3());
+    const knee = mean(p, [k, k + 1], new Vector3());
+    const paw = mean(p, cat.feet.slice(2 * leg, 2 * leg + 2), new Vector3());
+    limb(parts.limbs[2 * leg]!, hip, knee, 0.028);
+    limb(parts.limbs[2 * leg + 1]!, knee, paw, 0.02);
+    for (const [i, at] of [hip, knee].entries()) {
+      const j = parts.joints[2 * leg + i]!;
+      j.position.copy(at);
+      j.scale.setScalar(0.028);
+    }
+    const foot = parts.feet[leg]!;
+    foot.position.copy(paw);
+    foot.scale.setScalar(0.027);
+  }
+}
+
+function drawBiped(f: Figure, walker: Walker, p: Float64Array): void {
+  const { parts } = f;
+  const first = walker.torso[0]!;
   const thick = f.weight > 1 ? 0.075 : 0.06;
   for (let leg = 0; leg < 2; leg++) {
     // The builder's order: torso 8, feet 4 + 4, then per leg six hinge triples.
@@ -232,17 +270,10 @@ function draw(f: Figure, p: Float64Array): void {
     box.quaternion.setFromRotationMatrix(box.matrix);
     box.scale.set(width + 0.04, 0.06, length + 0.06);
   }
-  const show = nodesBox.checked;
-  for (let i = 0; i < parts.dots.length; i++) {
-    const d = parts.dots[i]!;
-    d.visible = show;
-    const n = first + i;
-    d.position.set(p[3 * n]!, p[3 * n + 1]!, p[3 * n + 2]!);
-  }
 }
 
 function chosen(): Figure[] {
-  return figures.filter((f) => whoBox.value === 'both' || f.name === whoBox.value);
+  return figures.filter((f) => whoBox.value === 'all' || f.name === whoBox.value);
 }
 
 function sendMoves(): void {
@@ -265,11 +296,13 @@ function restart(): void {
   compileTerrain(b, t);
   const human = addHuman(b, { node: 0, segment: 0, joint: 0, character: 0 }, { x: -1.2, y: 0, z: 0 });
   const robot = addRobot(b, { node: human.nodeCount, segment: human.segmentCount, joint: human.jointCount, character: 1 }, { x: 1.2, y: 0, z: 0 });
+  const cat = addCat(b, { node: human.nodeCount + robot.nodeCount, segment: human.segmentCount + robot.segmentCount, joint: human.jointCount + robot.jointCount, character: 2 }, { x: -2.4, y: 0, z: 0 });
   const result = world.apply(b);
   if (result.rejected) throw new Error(`${result.rejected} commands refused`);
   figures = [
     figure('human', human, 0x4aa3ff, 1),
     figure('robot', robot, 0xe08a3c, 90 / 46),
+    figure('cat', cat, 0x8fa37a, 0.2),
   ];
   stream.on(EVENT_FOOTSTEP, (e) => figures[e.index]!.footsteps++);
   stream.on(EVENT_CHARACTER_STUCK, (e) => figures[e.index]!.stuck++);
@@ -285,11 +318,12 @@ function restart(): void {
     f.down = false;
   });
   steps = 0;
+  toss = 0;
   stage.setView([-5.5, 2, 1], [0, 0.8, 0.5]);
   followed = '';
 }
 
-function figure(name: string, walker: Walker, colour: number, weight: number): Figure {
+function figure(name: string, walker: Walker | Cat, colour: number, weight: number): Figure {
   return { name, walker, heading: 0, weight, push: 0, knock: false, footsteps: 0, falls: 0, stands: 0, stuck: 0, down: false, parts: makeParts(colour, walker) };
 }
 
@@ -308,6 +342,13 @@ function step(): void {
       const force = f.knock ? (k & 2 ? 1 : -1) * 1500 * f.weight : 35 * f.weight;
       b.addForce(t[k]!, force, 0, 0);
     }
+  }
+  if (toss > 0) {
+    toss--;
+    pushing = true;
+    // Up on every torso node, and a roll (top one way, bottom the other) so it comes down turning.
+    const cat = figures.find((f) => f.name === 'cat')!;
+    for (let k = 0; k < 8; k++) b.addForce(cat.walker.torso[k]!, k & 2 ? 12 : -12, 28, 0);
   }
   if (pushing) world.apply(b);
   world.step();
@@ -389,6 +430,16 @@ async function start(): Promise<void> {
   };
   el('nudge').addEventListener('click', () => push(false, 12));
   el('knock').addEventListener('click', () => push(true, 40));
+  el('toss').addEventListener('click', () => (toss = 12));
+  // The cat is a quarter of a walker's height: following it moves the camera in.
+  followBox.addEventListener('change', () => {
+    const f = figures.find((x) => x.name === followBox.value);
+    if (!f || !world) return;
+    const at = mean(world.positions(), f.walker.torso, new Vector3());
+    const near = f.name === 'cat' ? 0.35 : 1;
+    stage.setView([at.x - 5.5 * near, at.y + 1.2 * near, at.z + 0.5 * near], [at.x, at.y, at.z]);
+    followed = '';
+  });
   pauseButton.addEventListener('click', () => {
     paused = !paused;
     pauseButton.textContent = paused ? 'Play' : 'Pause';

@@ -73,7 +73,7 @@ Every phase that adds core behaviour keeps one hash on 1, 2 and 8 threads and in
   - Footstep events alternate left and right.
   - One hash on 1, 2 and 8 threads and in WebAssembly; a world with no character hashes as before.
 
-- [ ] **28.3 Cat** (weight 10, **Opus** for the righting turn and the slope rule, **Sonnet** for the generator). Four legs on the same gait. The upright twist levels the body with the ground's slope under it, not the local up. In mid-air the cat turns feet-down with a capped twist (the one declared cheat, logged in the record). The cat profile is indestructible: never hurt, never torn (28.5 builds the profiles; until then the cat has none). Generator `src/parts/cat.ts`. *Observable:*
+- [x] **28.3 Cat** (weight 10, **Opus** for the righting turn and the slope rule, **Sonnet** for the generator). Four legs on the same gait. The upright twist levels the body with the ground's slope under it, not the local up. In mid-air the cat turns feet-down with a capped twist (the one declared cheat, logged in the record). The cat profile is indestructible: never hurt, never torn (28.5 builds the profiles; until then the cat has none). Generator `src/parts/cat.ts`. *Observable:*
   - The cat walks 10 m, turns and stops, as in 28.2.
   - Dropped upside down from 2 m, it lands on its feet 20 times out of 20 (20 seeded starting spins).
   - Thrown tumbling from 20 m at 5 m/s, it lands on its feet 20 out of 20.

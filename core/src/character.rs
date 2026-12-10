@@ -39,7 +39,7 @@
 //! **Get-up (28.1).** A down character waits `DOWN_STEPS`, then `state` 2 (rising) ramps the hover
 //! then the twist with raised caps and no push. Upright within 5° and nearly still it stands again
 //! and raises [`crate::event::EVENT_CHARACTER_STOOD`]; past the tilt limit after `RISE_FAIL_STEPS`
-//! it goes back to down and waits again. `timer` counts the steps in the current state.
+//! it goes back to down and waits again. `timer` counts the steps in the current state (standing, it counts a landing's grace down).
 //!
 //! **Gait (28.2).** A standing character with legs (`add_character_leg`: a hip and a knee joint
 //! and a phase offset each) and a set speed runs a phase clock, `phase += speed · dt / stride`.
@@ -51,6 +51,13 @@
 //! crossing the start of its stance) raises [`crate::event::EVENT_FOOTSTEP`], from the clock, so
 //! it is deterministic. No progress for [`STUCK_STEPS`] steps below [`STUCK_SHARE`] of the set
 //! distance raises [`crate::event::EVENT_CHARACTER_STUCK`] once until the character moves again.
+//!
+//! **Balance (28.3, the cat).** `set_character_balance` turns on two things. *Level with the
+//! ground:* the twist aims the torso's up axis at the normal of the ground under its feet, the
+//! hover measures the height along that normal, and the hips do not lean back to the world's up.
+//! *Air righting:* while nothing touches the torso or the feet, a twist of at most `air_cap` turns
+//! the torso feet-down and takes out its spin. This is the one declared cheat: nothing takes the
+//! opposite torque. Airborne, the character counts as standing, so it lands with its legs set.
 //!
 //! Only `+ − × ÷` and `sqrt`, own `atan2`, ascending order throughout.
 
@@ -72,6 +79,13 @@ pub const HOVER_DEAD: Real = 0.001;
 pub const SPEED_DEAD: Real = 0.01;
 /// Whole steps with a term at its cap that knock a character down.
 pub const CAP_STEPS_FALL: u32 = 12;
+/// Steps after a character with an air twist was last airborne during which it cannot fall (1.5 s):
+/// a landing holds the assist at its caps far longer than `CAP_STEPS_FALL`.
+pub const LAND_STEPS: u32 = 90;
+/// A ground-levelling character's twist: stiffness in N·m per radian per N·m of its twist cap, and
+/// damping as a share of the stiffness, seconds.
+const LEVEL_STIFF: Real = 4.0;
+const LEVEL_DAMP: Real = 0.05;
 
 /// A character's state: standing (the assist runs), down (it does not) or rising (a get-up).
 pub const CHAR_STANDING: u32 = 0;
@@ -159,6 +173,10 @@ pub struct CharSpec {
     pub stuck_t: u32,
     pub stuck_x: Vec3,
     pub stuck_on: u32,
+    /// Phase 28.3: 1 levels the body with the ground under it rather than the local up.
+    pub level_ground: u32,
+    /// Phase 28.3: the most torque, N·m, that turns the body feet-down in mid-air (0: none).
+    pub air_cap: Real,
 }
 
 /// Most legs a character can have (a cat's four).
@@ -277,6 +295,8 @@ impl World {
             stuck_t: 0,
             stuck_x: Vec3::ZERO,
             stuck_on: 0,
+            level_ground: 0,
+            air_cap: 0.0,
         });
         self.characters_used = true;
         Some(self.chars.len() as u32 - 1)
@@ -298,6 +318,19 @@ impl World {
         s.gait_stride = stride;
         s.gait_cap = cap;
         s.gait_rate = rate;
+        true
+    }
+
+    /// Sets how a character balances (phase 28.3): `level_ground` to stand level with the slope
+    /// under it, and `air_cap` the torque (N·m, not negative, 0 for none) that rights it in mid-air.
+    /// `false` and nothing changed for an unknown character or a bad number.
+    pub fn set_character_balance(&mut self, c: u32, level_ground: bool, air_cap: Real) -> bool {
+        if c as usize >= self.chars.len() || !air_cap.is_finite() || air_cap < 0.0 {
+            return false;
+        }
+        let s = &mut self.chars[c as usize];
+        s.level_ground = u32::from(level_ground);
+        s.air_cap = air_cap;
         true
     }
 
@@ -375,6 +408,11 @@ pub struct Support {
     pub mu: Real,
     /// Normal force the feet gave in the last substep, newtons.
     pub load: Real,
+    /// The ground's unit normal under the feet, for a character that levels with it; zero when
+    /// not asked for or no foot is on the ground.
+    pub normal: Vec3,
+    /// Nothing touches the torso or the feet (only worked out for a character that rights itself).
+    pub airborne: bool,
 }
 
 fn turn_by(m: &Mass, q: Quat, b: usize, x: Vec3) -> Vec3 {
@@ -414,6 +452,10 @@ pub fn assist_substep(
     let k_vel = 2.0 * DAMPING_RATIO * omega;
     for (c, ch) in chars.iter().enumerate() {
         let sup = &support[c];
+        if sup.airborne && ch.air_cap > 0.0 && ch.dial > 0.0 {
+            work += right_in_air(s, m, v, ch, inertia, planet, h);
+            continue;
+        }
         let end = match sup.end {
             Some(e) if (ch.state == CHAR_STANDING || ch.state == CHAR_RISING) && ch.dial > 0.0 => e,
             _ => continue,
@@ -434,14 +476,16 @@ pub fn assist_substep(
         let centre_end = Endpoint::Riding(b, Vec3::ZERO);
         let up = up_at(planet, s.centre[bu]);
         let h2 = h * h;
+        // What the body levels with: the local up, or the ground under its feet.
+        let level = if ch.level_ground != 0 && sup.normal.length() > 0.5 { sup.normal } else { up };
 
         // Twist.
         {
             let q = s.rot[bu];
             let a = q.rotate(ch.up_local);
-            let cr = a.cross(up);
+            let cr = a.cross(level);
             let sin = cr.length();
-            let theta = atan2(sin, a.dot(up));
+            let theta = atan2(sin, a.dot(level));
             let mut e = Vec3::ZERO;
             let mut active = false;
             if theta > TILT_DEAD && sin > 1.0e-12 {
@@ -463,6 +507,20 @@ pub fn assist_substep(
             if active && twist_k > 0.0 {
                 let om = v.ang[bu];
                 let mut dth = (e * k_pos - om * k_vel) * h2;
+                if ch.level_ground != 0 {
+                    // The torso is a small part of the whole cat, so the plain law (scaled to the
+                    // torso's inertia) cannot roll it off one side's paws. A stiffer spring-damper in
+                    // newton metres, taken implicitly so the torso alone stays stable.
+                    let stiff = LEVEL_STIFF * ch.cap_twist;
+                    let damp = stiff * LEVEL_DAMP;
+                    let want = e * stiff - om * damp;
+                    let len = want.length();
+                    if len > 0.0 {
+                        let n = want / len;
+                        let along = n.dot(turn_by_inertia(inertia, q, bu, n));
+                        dth = want * (h2 / (along + damp * h + stiff * h2));
+                    }
+                }
                 let mut t = turn_by_inertia(inertia, q, bu, dth) / h2;
                 let tl = t.length();
                 let cap = ch.dial * ch.cap_twist * cap_k * twist_k;
@@ -501,7 +559,7 @@ pub fn assist_substep(
             let mut stance = Real::NEG_INFINITY;
             for i in ch.foot_first..ch.foot_first + ch.foot_count {
                 let p = m.end(i).place(m, s.pos, s.centre, s.rot);
-                let d = (centre - p).dot(up);
+                let d = (centre - p).dot(level);
                 if (walker && d > low) || (!walker && d < low) {
                     low = d;
                 }
@@ -578,6 +636,45 @@ pub fn assist_substep(
     work
 }
 
+/// One substep of the mid-air righting twist (phase 28.3): the up axis toward the local up and the
+/// spin taken out, capped at `air_cap`, with no opposite torque anywhere (the declared cheat).
+/// Returns the work it did, joules.
+fn right_in_air(s: &mut Pose, m: &Mass, v: &Vel, ch: &CharSpec, inertia: &[Sym3], planet: &Option<Planet>, h: Real) -> Real {
+    let b = m.node_body[ch.node as usize];
+    if b == NO_BODY {
+        return 0.0;
+    }
+    let bu = b as usize;
+    let q = s.rot[bu];
+    let up = up_at(planet, s.centre[bu]);
+    let a = q.rotate(ch.up_local);
+    let cr = a.cross(up);
+    let sin = cr.length();
+    let theta = atan2(sin, a.dot(up));
+    // Exactly upside down there is no one way round: roll about the forward axis.
+    let e = if sin > 1.0e-6 {
+        cr * (theta / sin)
+    } else if a.dot(up) < 0.0 {
+        q.rotate(ch.fwd_local) * theta
+    } else {
+        Vec3::ZERO
+    };
+    let omega = 2.0 * crate::maths::PI * NATURAL_HZ;
+    let h2 = h * h;
+    let om = v.ang[bu];
+    let mut dth = (e * (omega * omega) - om * (2.0 * DAMPING_RATIO * omega)) * h2;
+    let mut t = turn_by_inertia(inertia, q, bu, dth) / h2;
+    let tl = t.length();
+    let cap = ch.dial * ch.air_cap;
+    if tl > cap {
+        let k = if tl > 0.0 { cap / tl } else { 0.0 };
+        dth = dth * k;
+        t = t * k;
+    }
+    s.rot[bu] = spin(q, dth);
+    t.dot(om * h + dth * 0.5)
+}
+
 fn turn_by_inertia(inertia: &[Sym3], q: Quat, b: usize, x: Vec3) -> Vec3 {
     q.rotate(inertia[b].mul_vec(q.inv_rotate(x)))
 }
@@ -604,6 +701,9 @@ pub fn hip_leans(
             let mut out = [0.0; MAX_LEGS];
             let b = node_body[ch.node as usize];
             if b == NO_BODY || ch.leg_count == 0 {
+                return out;
+            }
+            if ch.level_ground != 0 {
                 return out;
             }
             let bu = b as usize;

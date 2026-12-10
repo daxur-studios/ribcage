@@ -154,6 +154,7 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 | 0.10.0 | 45 | Characters get up: a knocked-down character waits, rises and stands again, event 20 (`EVENT_CHARACTER_STOOD`). Character state carries a step timer (hash and save only once a character exists). Recordings only had their ABI field moved. |
 | 0.11.0 | 46 | Characters walk: `CMD_SET_CHARACTER_GAIT` (`setCharacterGait`, `addCharacterLeg`) gives a character a gait of hip and knee servos on a phase clock; events 21 (`EVENT_FOOTSTEP`, one per touch-down, clock-based) and 22 (`EVENT_CHARACTER_STUCK`); generators `addHuman` and `addRobot`. The gait state (clock, stuck watch) is hashed and saved only once a character exists. Recordings only had their ABI field moved. |
 | 0.12.0 | 47 | Walkers have ankles: `addCharacterLeg` takes an optional ankle joint, `addHuman` and `addRobot` build a foot as its own body, and a walking character holds its height over the foot in stance (faster uphill). Walker node and joint counts changed. Recordings only had their ABI field moved. |
+| 0.13.0 | 48 | The cat (`addCat`) and `setCharacterBalance`: a character can level with the ground under it and turn feet-down in the air. `CMD_SET_CHARACTER_GAIT` moved from 60 to 61, so a recording from ABI 46 or 47 that sets a gait no longer replays; other recordings only had their ABI field moved. |
 
 ## Hosting the workers and the wasm
 

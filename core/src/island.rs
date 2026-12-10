@@ -480,6 +480,9 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
             pack_joints(world, &mut isl, &joints[id], ns);
             pack_wheels(world, &mut isl, &wheels[id], ns);
             pack_chars(world, &mut isl, &chars[id], ns);
+            // A character that levels with the ground stands on slopes: its paws, two points on a
+            // rigid shin, take parking's extra friction passes (`HOLD_PASSES`) or creep downhill.
+            isl.hold = isl.hold || isl.chars.iter().any(|c| c.level_ground != 0);
             pack_crafts(world, &mut isl, &crafts[id], ns);
             for &b in &inner[id] {
                 isl.inner_a.push(local(ns, world.beam_a[b as usize]));
