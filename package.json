@@ -2,6 +2,11 @@
   "name": "@daxur-studios/ribcage",
   "version": "0.10.0",
   "description": "Real-time node-beam physics engine: Rust core in WebAssembly with a TypeScript host.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/daxur-studios/ribcage.git"
+  },
   "publishConfig": {
     "access": "public"
   },

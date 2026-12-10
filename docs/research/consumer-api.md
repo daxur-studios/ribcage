@@ -257,7 +257,7 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 - In an Angular (esbuild) app, serve the installed package's `pkg` folder with an assets entry in both the build and test targets, then pass URLs under it (checked in phase 12.2):
 
 ```json
-{ "glob": "**/*", "input": "node_modules/ribcage/pkg", "output": "/ribcage" }
+{ "glob": "**/*", "input": "node_modules/@daxur-studios/ribcage/pkg", "output": "/ribcage" }
 ```
 
 ```ts

@@ -58,3 +58,4 @@ Entries start with the plan's phases (12.0 onward). The phases and checks P1 to 
 ## 2026-12-10: package renamed and marked public (owner request)
 
 - **[decision]** The package is now `@daxur-studios/ribcage` (the unscoped npm name belongs to an unrelated package), `"private": true` is gone and `publishConfig.access` is `public`. Nothing is published yet; there is no LICENSE or README. A consumer that repacks gets the new name and a `daxur-studios-ribcage-<version>.tgz` filename, so its imports and dependency key change with it. `node --test test/package.test.ts` passed against the existing `pkg/` (not rebuilt).
+- **[decision]** README and MIT LICENSE added (owner approved), with `license` and `repository` in `package.json`; the consumer notes' assets path now uses the scoped folder. The README example ran against the existing `pkg/`; `npm pack --dry-run` includes both files. Still unpublished.
