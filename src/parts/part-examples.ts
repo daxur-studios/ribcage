@@ -5,6 +5,7 @@
  */
 
 import type { CraftPartSpec, CraftPartType } from './craft-file.ts';
+import { gridFinParams } from './grid-fin.ts';
 
 export const PART_EXAMPLES: Readonly<Record<CraftPartType, CraftPartSpec>> = {
   tank: { id: 'tank', type: 'tank', params: { radius: 1, length: 2.5, ringNodes: 8, rings: 5, material: 'aluminium', wallArea: 0.0005, mass: 2000 } },
@@ -25,4 +26,5 @@ export const PART_EXAMPLES: Readonly<Record<CraftPartType, CraftPartSpec>> = {
   legfoot: { id: 'legfoot', type: 'legfoot', params: { end: 2.3, shock: 0.6, width: 0.3, reach: 0.5, pad: 0.35, lean: 0.45, material: 'aluminium', memberArea: 0.0002, mass: 30 } },
   legcarriage: { id: 'legcarriage', type: 'legcarriage', params: { end: 0.8, shock: 0.5, width: 0.2, reach: 0.2, track: 1.2, stub: 0.15, material: 'aluminium', memberArea: 0.0004, mass: 60, dragArea: 0.05 } },
   rotorhub: { id: 'rotorhub', type: 'rotorhub', params: { radius: 0.3, width: 0.3, material: 'aluminium', memberArea: 0.0001, mass: 4 } },
+  custom: { id: 'gridfin', type: 'custom', params: gridFinParams() },
 };

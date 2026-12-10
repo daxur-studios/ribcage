@@ -16,7 +16,8 @@ import { partBudget, partMass, type Part, type PartBudget, type V3 } from './par
 import { RING_COUNTS } from './shared.ts';
 
 /** What kind of value a parameter takes. */
-export type ParamKind = 'number' | 'material' | 'section' | 'boolean';
+/** `list` is a custom part's list of points, members, rings, patches, air elements or quads (`custom.ts`). */
+export type ParamKind = 'number' | 'material' | 'section' | 'boolean' | 'list';
 
 /**
  * One declared parameter: its name, unit, limits and meaning. The limits here are the ones the
@@ -277,6 +278,15 @@ const TYPED: Readonly<Record<CraftPartType, Readonly<Record<string, Decl>>>> = {
     height: ['m', 'bottom ring to top ring', POS],
     impulse: ['N s', 'push on each side when it fires (0 for none)', { min: 0 }],
   },
+  custom: {
+    material: ["", "the members' material unless a member names its own"],
+    points: ['', 'the nodes in order, each {id, at [x, y, z] in m, mass in kg, radius?, segment?, surface?}'],
+    members: ['', 'the beams, each {a, b (point ids), area in m^2, material?, zeta?, surface?}'],
+    rings: ['', 'weld rings, each {id, points in order round the ring}; flat, round and evenly spaced to 1 mm'],
+    patches: ['', 'mount patches, each {id, four points: a pair, then the pair beside it}; flat to 1 mm'],
+    aero: ['', 'air elements, each {kind station, strip or plate, segment, five coef, nodes {point, weight}, frame points, control?}'],
+    quads: ['', 'surface quads of four points, held to the gap rule'],
+  },
 };
 
 const PARAMS: Readonly<Record<CraftPartType, readonly ParamDecl[]>> = Object.fromEntries(
@@ -302,6 +312,7 @@ export function partParams(type: CraftPartType): readonly ParamDecl[] {
 /** Why a value breaks its declaration, or null when it keeps it. */
 export function paramProblem(decl: ParamDecl, value: unknown): string | null {
   if (value === undefined) return decl.optional ? null : `${decl.key} is missing`;
+  if (decl.kind === 'list') return Array.isArray(value) ? null : `${decl.key} must be a list`;
   if (decl.kind === 'boolean') return typeof value === 'boolean' ? null : `${decl.key} must be true or false`;
   if (decl.choices !== undefined) return decl.choices.includes(value as number | string) ? null : `${decl.key} must be one of ${decl.choices.join(', ')}, not ${String(value)}`;
   if (typeof value !== 'number' || !Number.isFinite(value)) return `${decl.key} must be a finite number`;

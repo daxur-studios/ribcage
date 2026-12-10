@@ -27,9 +27,12 @@
  * (each {engine, flow, tanks}: an engine part, kilograms a second at full throttle, and tank parts
  * in draw order) feeds the engine's thruster. `staging` is the staging list: each stage a list of
  * actions, {decouple} (a decoupler part) or {engine, throttle} (0 to 1).
+ * Version 4 (plan 018, phase 18.5) adds the part type `custom`: a part whose params are its
+ * skeleton as data (points, members, rings, patches, air elements and surface quads; `custom.ts`),
+ * built with the same compiler and refused by the same budget as a generated part.
  * A file is saved at the lowest version that says it, so a craft with no moving part is still
- * written as version 1, and one with no rocket part or list as version 1 or 2, byte for byte as
- * before.
+ * written as version 1, one with no rocket part or list as version 1 or 2, and one with no custom
+ * part as version 3 or lower, byte for byte as before.
  */
 
 import { JOINT_MODES, type CraftAction, type JointMode } from './actions.ts';
@@ -39,6 +42,7 @@ import { wheel, type WheelParams } from './wheel.ts';
 import { armLink, rotorHub, type ArmLinkParams, type RotorHubParams } from './arm.ts';
 import { catchArm, catchPin, catchTower, type CatchArmParams, type CatchPinParams, type CatchTowerParams } from './catch.ts';
 import { legBracket, legCarriage, legFoot, legStrut, type LegBracketParams, type LegCarriageParams, type LegFootParams, type LegStrutParams } from './gear.ts';
+import { customPart, readCustomParams, type CustomParams } from './custom.ts';
 import { decoupler, type DecouplerParams } from './decoupler.ts';
 import { engine, type EngineParams } from './engine.ts';
 import { leg, type LegParams } from './leg.ts';
@@ -50,7 +54,7 @@ import { truss, type TrussParams } from './truss.ts';
 import { wing, type WingParams } from './wing.ts';
 
 export const CRAFT_FORMAT = 'ribcage-craft';
-export const CRAFT_VERSION = 3;
+export const CRAFT_VERSION = 4;
 
 /** Why a craft file is refused. */
 export type CraftFileRefusal =
@@ -92,12 +96,15 @@ export type CraftPartSpec =
   | { id: string; type: 'catchtower'; params: CatchTowerParams }
   | { id: string; type: 'catcharm'; params: CatchArmParams }
   | { id: string; type: 'catchpin'; params: CatchPinParams }
-  | { id: string; type: 'decoupler'; params: DecouplerParams };
+  | { id: string; type: 'decoupler'; params: DecouplerParams }
+  | { id: string; type: 'custom'; params: CustomParams };
 
 /** The part types a version 1 file may not use. */
 const V2_TYPES: readonly string[] = ['wheel', 'chassis', 'legbracket', 'legstrut', 'legfoot', 'legcarriage', 'armlink', 'rotorhub', 'catchtower', 'catcharm', 'catchpin'];
 /** The part types a version 1 or 2 file may not use. */
 const V3_TYPES: readonly string[] = ['decoupler'];
+/** The part types a version 1, 2 or 3 file may not use. */
+const V4_TYPES: readonly string[] = ['custom'];
 
 export type CraftPartType = CraftPartSpec['type'];
 
@@ -134,7 +141,8 @@ export interface CraftFeed {
 /** One action of a stage in a file (version 3): fire a decoupler part, or set an engine part's throttle. */
 export type CraftStageAction = { decouple: string } | { engine: string; throttle: number };
 
-type Kind = 'number' | 'material' | 'section' | 'boolean';
+/** `list` is a custom part's lists (points, members and so on), read by `readCustomParams`. */
+type Kind = 'number' | 'material' | 'section' | 'boolean' | 'list';
 /** One parameter of a part type: its key, what kind of value it takes, and whether it may be left out. */
 export interface Field {
   key: string;
@@ -178,6 +186,7 @@ const SCHEMAS: Readonly<Record<CraftPartType, readonly Field[]>> = {
   catchtower: [num('height'), num('width'), num('armGap'), num('hingeSpan'), num('headHalfWidth'), num('bays'), material, num('memberArea'), num('braceArea', true), num('mass'), num('nodeRadius', true), num('skin', true)],
   catcharm: [num('length'), num('width'), num('height'), num('trough'), num('bays'), num('railRadius'), material, num('memberArea'), num('webArea', true), num('mass'), num('nodeRadius', true), num('inverted', true)],
   decoupler: [num('radius'), num('height'), num('ringNodes'), material, num('memberArea'), num('mass'), num('impulse'), num('nodeRadius', true), num('turn', true)],
+  custom: [material, { key: 'points', kind: 'list' }, { key: 'members', kind: 'list' }, { key: 'rings', kind: 'list', optional: true }, { key: 'patches', kind: 'list', optional: true }, { key: 'aero', kind: 'list', optional: true }, { key: 'quads', kind: 'list', optional: true }],
   catchpin: [num('mountWidth'), num('mountHeight'), num('offset'), num('tip'), num('tipRadius'), material, num('memberArea'), num('mass'), num('nodeRadius', true)],
   wing: [
     num('span'),
@@ -252,6 +261,11 @@ function text(v: unknown, where: string): string {
 }
 
 function readParams(type: CraftPartType, raw: unknown, where: string): Raw {
+  if (type === 'custom') {
+    return readCustomParams(raw, where, (code, message) => {
+      throw new CraftFileError(code, message);
+    }) as unknown as Raw;
+  }
   const schema = SCHEMAS[type];
   const obj = exactKeys(raw, schema.map((f) => f.key), schema.filter((f) => f.optional).map((f) => f.key), where);
   const out: Raw = {};
@@ -283,6 +297,7 @@ function readFile(raw: unknown): CraftFile {
   if (v > CRAFT_VERSION) throw new CraftFileError('version', `the file is version ${v}, and this build reads versions up to ${CRAFT_VERSION}`);
   const v2 = v >= 2;
   const v3 = v >= 3;
+  const v4 = v >= 4;
   const keys = ['format', 'version', 'root', 'place', 'parts', 'joins', ...(v2 ? ['actions'] : []), ...(v3 ? ['tanks', 'feeds', 'staging'] : [])];
   const top = exactKeys(raw, keys, ['actions', 'tanks', 'feeds', 'staging'], 'the craft file');
 
@@ -302,6 +317,7 @@ function readFile(raw: unknown): CraftFile {
     }
     if (!v2 && V2_TYPES.includes(type)) throw new CraftFileError('unknown-part-type', `${where} (${id}) is a ${type}, which needs version 2`);
     if (!v3 && V3_TYPES.includes(type)) throw new CraftFileError('unknown-part-type', `${where} (${id}) is a ${type}, which needs version 3`);
+    if (!v4 && V4_TYPES.includes(type)) throw new CraftFileError('unknown-part-type', `${where} (${id}) is a ${type}, which needs version 4`);
     const params = readParams(type as CraftPartType, o.params, `${where}.params`);
     if (!v3 && type === 'engine' && (params as { nozzlePort?: boolean }).nozzlePort !== undefined) throw new CraftFileError('shape', `${where} (${id}) is an engine with a nozzle port, which needs version 3`);
     return { id, type, params } as unknown as CraftPartSpec;
@@ -453,11 +469,12 @@ export function saveCraft(file: CraftFile): string {
 }
 
 /**
- * The lowest version that says the file: 3 once it has a decoupler, an engine with a nozzle port,
+ * The lowest version that says the file: 4 once it has a custom part; 3 once it has a decoupler, an engine with a nozzle port,
  * a tank, a feed or a staging
  * list; else 2 once it has a wheel, a chassis, a hinge, a slider or an action; else 1.
  */
 export function craftVersion(file: CraftFile): number {
+  if (file.parts.some((p) => V4_TYPES.includes(p.type))) return 4;
   const rocket = file.tanks !== undefined || file.feeds !== undefined || file.staging !== undefined || file.parts.some((p) => V3_TYPES.includes(p.type) || (p.type === 'engine' && p.params.nozzlePort !== undefined));
   if (rocket) return 3;
   const moving = file.actions !== undefined || file.joins.some((j) => j.hinge !== undefined || j.slider !== undefined || j.unit !== undefined) || file.parts.some((p) => V2_TYPES.includes(p.type));
@@ -503,6 +520,8 @@ export function buildPart(spec: CraftPartSpec): Part {
       return catchPin(spec.params);
     case 'decoupler':
       return decoupler(spec.params);
+    case 'custom':
+      return customPart(spec.params);
   }
 }
 

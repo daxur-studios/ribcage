@@ -17,6 +17,7 @@ const PINNED: Readonly<Record<CraftPartType, readonly [string, string]>> = {
   pod: ['a15d2f3565d8009f', 'bottom'],
   engine: ['6543e38e8643ec0b', 'top thrust0'],
   leg: ['f61f3997cf0fa166', 'mount'],
+  custom: ['823c6d213dad6438', 'mount'],
   truss: ['1fbbdd73f3419e38', 'bottom top side-0-0 side-0-1 side-0-2 side-0-3 side-1-0 side-1-1 side-1-2 side-1-3 side-2-0 side-2-1 side-2-2 side-2-3'],
   wing: ['8dcd34b0d6173c65', 'root mount carry'],
   chassis: ['e55d36d83cb955c4', 'axle0 axle1 axle2 axle3 steer0 steer1 steer2 steer3'],
