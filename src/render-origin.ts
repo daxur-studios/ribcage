@@ -7,16 +7,19 @@
  * to 25 km from it, however far the scene is from the world origin. The core's state and hashes
  * never see the origin; it lives only in the reads that cast to 32 bits.
  *
- * The rule (15.4): zero while the camera target is within `RENDER_ORIGIN_SNAP` of the world origin
+ * The rule (15.4, snap halved to 512 m in Plan 025's 25.2): zero while the camera target is within `RENDER_ORIGIN_SNAP` of the world origin
  * on every axis, else the target rounded to a multiple of `RENDER_ORIGIN_SNAP` on each axis. The
  * snap is a power of two, so every origin and every shift between two origins is exact in 64 and
- * in 32 bits, and near the world origin nothing changes from the plain cast.
+ * in 32 bits, and near the world origin nothing changes from the plain cast. 512 m rather than
+ * 1,024 m: the effect and skin kernels do several 32-bit operations on positions relative to the
+ * origin and land near twice the cast's half-step, 1.1e-4 m at 1 km; at 512 m they stay under 0.1 mm
+ * for everything near the camera target.
  */
 
 export type Vec3 = readonly [number, number, number];
 
 /** The snap of the render origin, m: a power of two, so origins and shifts are exact. */
-export const RENDER_ORIGIN_SNAP = 1024;
+export const RENDER_ORIGIN_SNAP = 512;
 
 /** The world origin, as a render origin: what every read used before ABI 31. */
 export const WORLD_ORIGIN: Vec3 = [0, 0, 0];

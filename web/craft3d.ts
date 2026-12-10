@@ -283,7 +283,7 @@ let run: Run | null = null;
 
 /**
  * The render origin (plan 015, phase 15.6): the page draws everything relative to it, so a craft far from
- * the world origin keeps sub-millimetre detail in 32 bits. It follows the camera target in steps of 1,024 m
+ * the world origin keeps sub-millimetre detail in 32 bits. It follows the camera target in steps of 512 m
  * (`src/render-origin.ts`); node positions come from the core already relative to it, and the camera,
  * look-at point and the pictures held are moved by each shift so nothing on screen jumps.
  */

@@ -82,7 +82,7 @@ view.update(origin);
 
 Added in package 0.4.0 (Plan 015). The core computes in 64 bits around the world origin and never shifts itself; the render origin lives only in the reads that cast to 32 bits, and never changes the state or the hash.
 
-- `renderOriginFor(target)` is zero while the camera target is within `RENDER_ORIGIN_SNAP` (1,024 m) of the world origin on every axis, else the target rounded to a multiple of it. `new RenderOrigin()` with `update(targetInRenderSpace)` keeps it on the camera and returns the shift to take off the camera, or `null`.
+- `renderOriginFor(target)` is zero while the camera target is within `RENDER_ORIGIN_SNAP` (512 m) of the world origin on every axis, else the target rounded to a multiple of it. `new RenderOrigin()` with `update(targetInRenderSpace)` keeps it on the camera and returns the shift to take off the camera, or `null`.
 - Drawn node positions are within 0.1 mm of the core within 2,048 m of the render origin and within 1 mm out to 25 km. Effect records and skinned panels read 0.11 mm at 1 km (where the origin is still zero), so they miss the 0.1 mm line by 0.01 mm.
 - Host-side 32-bit data of your own must be taken relative to the same origin in 64 bits first (`relativeTo`).
 
