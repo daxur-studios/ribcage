@@ -18,7 +18,7 @@ Roadmap milestone 19. Drafted before the milestone started.
 
 ## Part A: leftovers (planned)
 
-- [x] **25.1 B3 and self-collision cost** (weight 15, **Opus**). Plan 015's B3, and the self-collision cost on the stated scenes. *Observable:* as written in Plan 015, with costs in the engineering record. **Done 2026-12-10 (ER 025): measured. B3 missed and re-stated with its cause (9.2 ms native, 8.9 ms browser); both self-collision rows missed (+12% intact, +72% with one damaged part); the roadmap check stays open.**
+- [x] **25.1 B3 and self-collision cost** (weight 15, **Opus**). Plan 015's B3, and the self-collision cost on the stated scenes. *Observable:* as written in Plan 015, with costs in the engineering record. **Done 2026-12-10 (ER 025): measured. B3 missed and re-stated with its cause (9.2 ms native, 8.9 ms browser); both self-collision rows missed (+12% intact, +72% with one damaged part); the roadmap check stays open. Follow-up 2026-12-10 (2f3f872): the intact row is met (B3 with self-collision on, median 9.53 ms against plain 9.59, 4 threads, 11% busy at start); one damaged part per craft is still missed (21.5 ms, +124%), cause and next step in the ER.**
 - [ ] **25.2 Drawn error and the wrong-side guard** (weight 15, **Opus**). Plan 015's drawn error, and Plan 016's 16.2 (rest-overlap margin) and 16.4 (wrong-side guard). *Observable:* as written in those plans.
 - [ ] **25.3 Plan 013, phase 13.7** (weight 10, **Sonnet**; **Opus** for the guards). Cost, guards and the demo. *Observable:* as written in Plan 013.
 

@@ -28,7 +28,7 @@ import { browserPath, stopBrowser } from "./browser-page.ts";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const DIST = join(ROOT, "dist");
 const SHOTS = join(ROOT, "artifacts", "ui");
-const BASELINE_COMMIT = "45a5f5d"; // moved from 5e0246f: 45a5f5d split collision-browser over files with its checks unchanged
+const BASELINE_COMMIT = "5066dee"; // moved from 45a5f5d: 5066dee let the threads test accept the browser's clean exit code 0, hashes unchanged (earlier: 45a5f5d split collision-browser over files)
 
 /** The pages, as served. */
 const PAGES: { name: string; path: string }[] = [
