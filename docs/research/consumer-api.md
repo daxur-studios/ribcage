@@ -13,6 +13,7 @@ What a game (or any host) may import from the package entry, `src/index.ts`. Any
 | Record and replay | `Recorder`, `Player`, `ListRecorder`, `ListPlayer`, `encodeRecording`, `decodeRecording`, `replayRecording` | Same bytes replay to the same hash |
 | World save | `World.save()`, `World.load(bytes)`; `SimClient.saveWorld()`, `SimClient.loadWorld(bytes)` | Save a game mid-flight, wrecks and all, and load it back; see [World save](#world-save) |
 | Parts | `wing`, `tank`, `truss`, `pod`, `engine`, `leg`, `wheel`, `rover` with their `*Params` types, `MATERIALS`, `MaterialId` | Parametric generators; each returns a part (nodes, beams, panels, segments, mount rings) or refuses with numbers. A `wing` takes `thickness` (the wall width) or `thicknessRatio` (share of chord, tapers with it) with `mountThickness` (the wall it stands on; a root adapter of `adapterLength` and `adapterArea` bridges the two), `ribArea`, `sweep`, `dihedral`, `incidence`, and up to three control strips `control`/`control2`/`control3` (each a number: 0 none, 1 aileron, 2 elevator, 3 rudder, 4 flap, with `controlBays`, `controlBays2`, `controlBays3` and `controlTau`, `controlTau2`, `controlTau3`); a flap is a strip, not a moving part. Existing wings and the plane circuit hash are unchanged |
+| Part contract and CAD | `generatePart`, `PartContract`, `customPart` with `CustomParams`, `gridFinParams`, `gridFinRocket`, `contractToCad`, `checkConformance`, `toCad`, `fromCad`, `exampleExports`, `DEFAULT_TOLERANCE` | What each part promises, a part given as data, and the check against a CAD export; see [Parts from CAD](#parts-from-cad-the-contract-custom-parts-and-the-conformance-check) |
 | Assembly and craft file | `assemble`, `compileCraft` (craft to commands), `AssemblyError`, `parseCraft`, `saveCraft`, `loadCraft`, `buildAssembly`, `CraftFileError`, types | Weld parts into a craft; save and load the JSON craft file |
 | Drawing helpers | `placeBeam`, `newPlacement`, `rotateBy`, `lerpPositions`, `pickNode`, `terrainTriangles` | Plain-number geometry for any renderer |
 | Workers | `SimClient`, `SimOptions`, `SimStats`, `PoolFailure` | Run the simulation on a worker with an optional pool |
@@ -134,6 +135,100 @@ Added in package 0.4.0 (Plan 015, ABI 32 and 33). Commands are recorded and repl
 ## Game events
 
 Added in package 0.5.0 (Plan 024, ABI 40). After each `world.step()`, `events.pull()` reads that step's events and calls the listeners added with `events.on(kind, fn, { vessel, minSize })`. Reading events never changes the world or its hash. The [events guide](/docs/guides/events.md) covers every kind, the reused event object, the ring and the cost. `src/examples/game-fx.ts` is a sound and effects example to copy; it is not part of the package.
+
+## Parts from CAD: the contract, custom parts and the conformance check
+
+Added in Plan 018 (phases 18.2, 18.5 and 18.6). A consuming game draws its parts in a CAD program and must be sure the drawing and the physics describe the same part. ribcage states what each part promises as data (its **contract**). The game checks its CAD export against that contract, and the result is a list of named differences, not a guess. Seen on the Parts page (`web/parts.html`), views "Part contract", "Custom part" and "Consumer recipe".
+
+### The contract
+
+`generatePart(spec)` takes a craft-file part spec and returns `{ part, contract }`. The contract (`PartContract`) holds:
+
+- **`params`**: every craft-file field of the type, as a `ParamDecl` with its unit, meaning and limits. `paramProblem(decl, value)` says why a value is refused, or returns `null`.
+- **`values`**: the values the part was built from.
+- **`datums`**: the frames the CAD side must match, each with an `id`, a `kind`, an `origin` (metres), a unit `axis` and a `size`:
+
+  | Kind | Origin | Axis | Size |
+  | --- | --- | --- | --- |
+  | `ring` | ring centre | out of the part | radius, m |
+  | `patch` (a mount face) | face centre | outward normal, away from the centre of mass | diagonal, m |
+  | `axle` | first axle node | along the axle | length, m |
+  | `wheel` | axle midpoint | along the axle | rolling radius, m |
+  | `thrust` | tail | tail to head | maximum thrust, N |
+
+- **`mass`** (kg) and **`centreOfMass`** (m).
+- **`contacts`**: which nodes touch the ground and how.
+- **`budget`**: substeps, mass ratio and gaps, the same numbers the generator refuses on.
+
+The contract is worked out from the part a generator already returns, so reading it never changes a part, a compiled byte or a hash. Every one of the 18 generators returns one, and `test/part-contract.test.ts` pins each type.
+
+### A part given as data (`custom`)
+
+A one-off that no generator draws, such as a grid fin, goes in a craft file (version 4) as `type: "custom"`. Its params (`CustomParams`) hold:
+
+- named `points` with their mass;
+- `members` between points, each with a section area and a material;
+- `rings` and `patches` (mount faces) by point id, with segment flags;
+- `aero` elements (`station`, `strip` or `plate`) by point id.
+
+`customPart(params)` builds the same `Part` a generator returns, so it compiles through the same path with no ABI or layout change.
+
+The loader refuses what a generator would refuse, and names the reason:
+
+- an unknown or unused point, or an unknown field;
+- a mass ratio above 10 inside the part, or more than 24 substeps;
+- a gap of 0.1 m or more;
+- a patch that is not flat, or a ring whose points are not evenly spaced round it.
+
+`gridFinParams()` and `gridFinRocket(hopper)` are the worked example: 28 points, 104 members and 196 kg, welded four times to a hopper's tank. It flies on the Parts page and in `test/custom-part.test.ts`. The fixture is `test/fixtures/grid-fin-rocket.craft.json`.
+
+### The conformance recipe
+
+The check reads only the contract, never a part's nodes or its generator, so a game can run it on its own CAD build of any part:
+
+1. **Write the CAD sheet.** `contractToCad(contract)` returns every parameter with its unit and meaning, plus every datum in CAD units. This is what the CAD program draws to. `src/parts/conformance.ts` is the example converter. A game's own converter (to its CAD program's parameter file) lives in the game's repository and must read only this contract.
+2. **Export from CAD.** The CAD program exports its datums as a `CadPart`: the frames of its rings, mount faces, axles, wheels and thrust lines, with the same ids. Add its mass and centre of mass if it computes them.
+3. **Check.** `checkConformance(contract, cad, tolerance?)` brings the export back to ribcage's frame and compares it datum by datum. It returns `{ ok, checked, issues }`, where each issue names a datum, a kind (`missing`, `extra`, `kind`, `origin`, `axis`, `size`, `mass` or `centre of mass`) and how far off it is. Every difference is listed, not only the first. Run it in the game's tests for every part it ships.
+
+The two frames:
+
+- **ribcage**: metres, Y up, right handed.
+- **CAD**: millimetres, Z up, right handed.
+- **Converting**: a CAD point `(x, y, z)` is the ribcage point `(x, z, −y) / 1000`. `toCad` and `fromCad` do it.
+- **Sizes**: a datum's size is in millimetres on the CAD side, except a thrust, which stays in newtons.
+
+`DEFAULT_TOLERANCE` is 0.1 mm in position, 0.1° in angle and 0.1 % in size and mass. Pass a looser `Tolerance` for a CAD bake that rounds.
+
+`exampleExports(contract)` gives two exports to try the check on:
+
+- **matching**: conforms.
+- **mismatched**: one ring moved 3 mm, one face or thrust axis turned 2°, one datum dropped and a stray one added.
+
+On a tank, the mismatched export reports exactly those four differences.
+
+### Adding a part family
+
+| Step | ribcage does | The consuming game does |
+| --- | --- | --- |
+| 1. Shape | A generator in `src/parts/` (or a `custom` part in a craft file), within the part budget | Decides the part is needed and what it must do |
+| 2. Fields | Declares every craft-file field in `contract.ts` with its unit, meaning and limits (an undeclared field throws) | Picks values inside those limits |
+| 3. Datums | Names its rings, mount faces, axles, wheels and thrust lines so they come out as datums | Draws the CAD model from `contractToCad`'s sheet, with the same datum ids |
+| 4. Tests | Pins the type's compiled bytes and contract in `test/part-contract.test.ts`; existing hashes unchanged | Runs `checkConformance` against its CAD export in its own tests, for the defaults and the limits |
+| 5. Seen | A view or example on the Parts page | Its own build of the part in game |
+
+### Aero maths (shared, not a model)
+
+ribcage does not ship an aerodynamic model a game must copy. It ships the formulas the core uses, so a CAD or game tool can predict what the core will do. All of them are in `core/src/aero.rs`.
+
+- **Wing strips (lifting line).** A wing is cut into strips. Each strip uses the whole wing's aspect ratio `A = 2 span² / S` (the root is a reflection plane; `src/parts/wing.ts`).
+  - Lift slope: `a = 2πA / (2 + √(4 + A²β²))`.
+  - Attached flow: `C_L = aα`; induced drag `C_L² / (π e A)` with `e = 0.8`.
+  - Stall: the strip blends to a flat plate (`C_L = 2 sin α cos α`, `C_D = 2 sin² α`) between 14° and 24°.
+  - Sweep: only the chordwise part of the flow makes lift; the spanwise part adds friction.
+- **Mach curves.** Prandtl–Glauert `β = √(1 − M²)` with `M` held at 0.7. Elements above Mach 0.85 are counted, so a game can see when a flight leaves the model's range.
+- **Body stations.** Axial drag uses the axial dynamic pressure. The normal force is slender-body lift plus crossflow drag (`A_b sin 2α cos(α/2) + η C_dc A_p sin² α`). A grid fin is a body station with `C_A = 0.6`.
+- **Plates** (airbrakes): `C_N = 1.2 sin α (1 + 0.67 cos α)`, scaled by the deploy fraction.
+- **Per-planet air.** `CMD_SET_AIR` sets the sea-level density `ρ0`, the scale height `H`, the wind and the speed of sound. Density is `ρ0 · exp(−h / H)`, computed with the core's own `exp`, so it gives the same answer on every platform. The defaults are Earth's (1.225 kg/m³, 8,500 m, 340 m/s). A game sets one air per planet; on a round planet, height is measured as the [round-planets brief](/docs/research/round-planets-design-brief.md) states.
 
 ## Versions and the ABI
 

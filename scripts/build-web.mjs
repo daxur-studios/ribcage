@@ -57,6 +57,7 @@ copyFileSync(join(root, 'web', 'craft.html'), join(dist, 'web', 'craft.html'));
 copyFileSync(join(root, 'test', 'fixtures', 'hopper.craft.json'), join(dist, 'web', 'hopper.craft.json'));
 copyFileSync(join(root, 'test', 'fixtures', 'tall-rocket.craft.json'), join(dist, 'web', 'tall-rocket.craft.json'));
 copyFileSync(join(root, 'test', 'fixtures', 'plane.craft.json'), join(dist, 'web', 'plane.craft.json'));
+copyFileSync(join(root, 'test', 'fixtures', 'grid-fin-rocket.craft.json'), join(dist, 'web', 'grid-fin-rocket.craft.json'));
 // The Flight scenes replay these recordings (plan 017, 17.5): the runway flight, the two crash landings and the wing fold.
 for (const f of ['flight.rcrd', 'plane-belly-landing.rcrd', 'plane-hard-landing.rcrd', 'self-wing.rcrd']) copyFileSync(join(root, 'test', 'fixtures', f), join(dist, 'web', f));
 copyFileSync(join(root, 'test', 'fixtures', 'raft.craft.json'), join(dist, 'web', 'raft.craft.json'));
@@ -85,6 +86,8 @@ if (existsSync(rows)) copyFileSync(rows, join(dist, 'web', 'scale-rows.jsonl'));
 // The tiny planet page (plan 020, phase 20.8): the page and the small tapes it plays (test/fixtures, made by
 // scripts/slim-planet-tapes.ts). The rover lap's tape is too big to commit; it is gzipped here when this machine has recorded it.
 copyFileSync(join(root, 'web', 'planet.html'), join(dist, 'web', 'planet.html'));
+// The Parts page (plan 018): part contracts, the custom part and the consumer recipe.
+copyFileSync(join(root, 'web', 'parts.html'), join(dist, 'web', 'parts.html'));
 // The debug view page (plan 026, phase 26.4): the scenes are committed recordings (the raft's is copied here); the sixteen-craft
 // scene of the timing study is copied beside them when this machine has it, and the page offers it only then.
 copyFileSync(join(root, 'web', 'debug.html'), join(dist, 'web', 'debug.html'));
