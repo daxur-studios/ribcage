@@ -363,6 +363,11 @@ pub const CMD_SET_FUEL: u32 = 59;
 /// impulses are `±J` along the direction, shared evenly over the ends behind and ahead; sends
 /// `EVENT_STAGED`. Rejected, and nothing changed, as `World::fire_decoupler` says. Result: 1.
 pub const CMD_FIRE_DECOUPLER: u32 = 60;
+/// Sets the movement clamp's limit (ABI 46, plan 025, phase 25.3a): `f[0]` = the largest speed in
+/// metres per second a node or body may move at relative to its island's mean velocity
+/// ([`crate::solver::clamp_frame`]), above zero and finite. Rejected, and nothing changed,
+/// otherwise. Result: 1.
+pub const CMD_SET_MAX_SPEED: u32 = 61;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -526,6 +531,15 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 list[k] = (x as u32, c.f[2 * k + 1]);
             }
             if w.add_tank_nodes(c.a, &list[..n]) {
+                1
+            } else {
+                REJECTED
+            }
+        }
+        CMD_SET_MAX_SPEED => {
+            let v = c.f[0];
+            if v.is_finite() && v > 0.0 {
+                w.max_speed = v;
                 1
             } else {
                 REJECTED

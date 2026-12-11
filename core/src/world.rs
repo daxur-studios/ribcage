@@ -20,8 +20,10 @@ pub const NODE_FROZEN: u32 = 4;
 /// Default for [`World::max_speed`], in metres per second.
 ///
 /// **[assumption]** 1000 m/s: far above anything a bridge or a vehicle reaches at milestone 1
-/// scale, and far below the point where a substep of motion breaks the solver. Orbital speeds
-/// (KSP scale) are for a floating origin or rigid bodies later, not for this clamp.
+/// scale, and far below the point where a substep of motion breaks the solver. Since plan 025,
+/// phase 25.3a, the limit is on speed relative to the island's mean velocity
+/// ([`crate::solver::clamp_frame`]), so a craft in orbit (2 to 8 km/s) coasts unclamped; the host
+/// can change it with `CMD_SET_MAX_SPEED`.
 pub const DEFAULT_MAX_SPEED: Real = 1000.0;
 
 pub const BEAM_ALIVE: u32 = 1;
@@ -88,7 +90,8 @@ pub struct World {
     pub events: Vec<Event>,
     /// Integer step counter; time is derived from it, never accumulated.
     pub step_count: u64,
-    /// Speed limit for every node, in metres per second ([`DEFAULT_MAX_SPEED`]). After each
+    /// Speed limit for every node, in metres per second ([`DEFAULT_MAX_SPEED`]), measured from its
+    /// island's mean velocity (or from rest if the island holds a pinned node). After each
     /// substep a faster node is scaled down to this speed and its position is reset to match.
     pub max_speed: Real,
     /// Threads the island tasks of a step run on (plan 008, phase 8.1). Default 1. Changes no

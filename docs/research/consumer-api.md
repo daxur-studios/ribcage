@@ -247,6 +247,7 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 | 0.8.0 | 43 | Fuel `addTank`, `addTankNodes`, `addFeed` and `setFuel` on the command batch; a fed thruster burns its tanks in order, its tank nodes get lighter, and it flames out (event 16, `EVENT_FLAMEOUT`) when they run dry; `Core.tankFuel` reads the levels (Plan 021). Worlds without tanks hash as before; recordings only had their ABI field moved. |
 | 0.9.0 | 44 | Characters and fuel together: ABI 42 (characters) and 43 (fuel) merged; no command, record or hash changes of their own. Recordings only had their ABI field moved. |
 | 0.10.0 | 45 | Decouplers: `fireDecoupler` on the command batch breaks a break group and pushes its two sides apart by a stated impulse, with no momentum added; event 17, `EVENT_STAGED` (Plan 021). Worlds that never fire hash as before; recordings only had their ABI field moved. |
+| 0.11.0 | 46 | Orbital speeds: the movement clamp measures from each island's mean velocity, so a craft coasts at kilometres per second; `setMaxSpeed` on the command batch sets the limit (default 1000 m/s). An island with a pinned node clamps as before; committed recordings replay to the same hashes (Plan 025, 25.3a). |
 
 ## Hosting the workers and the wasm
 

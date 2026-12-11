@@ -24,6 +24,12 @@ Roadmap milestone 19. Drafted before the milestone started.
 
 Before starting, re-read Plans 013, 015 and 016: any of these may have been done since this plan was written.
 
+- [x] **25.3a Orbital speeds** (weight 5, **Opus**; added 2026-12-11 at the owner's request, before 25.4). The movement clamp (`max_speed`, 1000 m/s) was on absolute speed, so a rocket could never pass 1 km/s; a consuming game needs 2 to 8 km/s.
+  - The clamp measures from each island's mass-weighted mean velocity at the step's start (`solver::clamp_frame`); an island holding a pinned node measures from rest, so anchored scenes clamp exactly as before. A craft coasting as one piece is never clamped; a part flying off within it still is.
+  - `CMD_SET_MAX_SPEED` (kind 61, ABI 46, package 0.11.0) lets the host set the limit; `CommandBatch.setMaxSpeed`.
+  - Positions are f64, so a craft 1000 km out still resolves 2.3e-10 m; no velocity frame or extra rebase is needed for the solve.
+  - *Observable:* a ringing free truss at 6 km/s for 3 minutes: no clamp, no yield or break, beam lengths within 0.1 mm of the same truss at rest, internal energy never rising (`core/tests/orbital_speed.rs`). A node flung within a coasting truss is clamped relative to it. The committed recordings replay to the same hashes. *Done 2026-12-11 (ER 025).*
+
 ## Part B: rails, time warp and save (pre-plan)
 
 - [ ] **25.4 Rails and time warp** (weight 25, **Opus** designs; build split after).

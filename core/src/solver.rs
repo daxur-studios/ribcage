@@ -7,7 +7,8 @@
 //! once after the last substep ([`crate::failure`]).
 //! Broken beams are not in the island, so neither the solve nor the substep rule sees them.
 //! Stability guards (phase 1.6) sit around the solver, not in it: after each substep's damping
-//! pass a node faster than `max_speed` is clamped ([`solve_island`]), and a non-finite position
+//! pass a node faster than `max_speed`, measured from its island's mean velocity, is clamped
+//! ([`solve_island`]), and a non-finite position
 //! or velocity freezes the island ([`SolveOutput::frozen`]).
 
 use crate::body::{degenerate_or_inverse, derive_body, predict_body, NO_BODY};
@@ -1122,8 +1123,9 @@ fn soil_of(stiffness: &[Real; MAX_MATERIALS], damping: &[Real; MAX_MATERIALS], m
 /// inside the substeps (the force cap in [`solve_distance`], which sets the `YIELDED` flag).
 /// After the last substep, break is checked once and the events returned ([`check_failure`]).
 ///
-/// **Movement clamp.** A movable node whose speed is above `max_speed` has its velocity scaled
-/// to `max_speed` (one square root, one divide) and its position reset to the substep's start
+/// **Movement clamp.** Speeds are measured from the island's [`clamp_frame`] (phase 25.3a). A
+/// movable node whose speed from it is above `max_speed` has that relative velocity scaled to
+/// `max_speed` (one square root, one divide) and its position reset to the substep's start
 /// position plus the clamped velocity times `h`, so position and velocity stay consistent. A
 /// speed that is NaN is not above anything and is left to the bad-number check. A body's linear
 /// speed is scaled the same way, its pose left as it is (phase 5.2).
@@ -1258,6 +1260,39 @@ fn damp_pieces(isl: &mut Island, pieces: usize) {
     }
 }
 
+/// The velocity the movement clamp measures from (plan 025, phase 25.3a): the mass-weighted mean
+/// of the island's movable node and body velocities as they stand, in ascending order, or zero if
+/// any node is pinned (held still or moved by the host) or the island has no mass. An island at
+/// rest or anchored to the ground gets exactly zero, so its clamp is the old absolute one, bit for
+/// bit; a craft coasting at orbital speed is clamped only for motion within itself.
+pub fn clamp_frame(isl: &Island) -> Vec3 {
+    let mut sum = Vec3::ZERO;
+    let mut mass: Real = 0.0;
+    for i in 0..isl.pos.len() {
+        if isl.inv_mass[i] == 0.0 {
+            if isl.rides(i) {
+                continue;
+            }
+            return Vec3::ZERO;
+        }
+        let m = 1.0 / isl.inv_mass[i];
+        sum = sum + isl.vel[i] * m;
+        mass += m;
+    }
+    for b in 0..isl.body_vel.len() {
+        let m = isl.body_mass[b];
+        sum = sum + isl.body_vel[b] * m;
+        mass += m;
+    }
+    if mass > 0.0 && mass.is_finite() {
+        let v = sum * (1.0 / mass);
+        if v.is_finite() {
+            return v;
+        }
+    }
+    Vec3::ZERO
+}
+
 pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     let h = STEP_SECONDS / n as Real;
     let nodes = isl.pos.len();
@@ -1274,6 +1309,10 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     let start_rest = isl.rest.clone();
     let start_lambda = isl.last_lambda.clone();
     let mut was_clamped = vec![false; nodes];
+    // The clamp's frame (plan 025, phase 25.3a): the island's mass-weighted mean velocity at the
+    // step's start, or still if any node is pinned. A craft in orbit moves at kilometres per
+    // second as one piece; only motion relative to the rest of its island can be a runaway.
+    let frame = clamp_frame(isl);
     // Ground points (phase 20.3): the node contacts, then under a planet the midpoint of each
     // body's inner beam in ground contact, one more point of its body ([`Island::inner_a`]). A
     // body meets a curve where its live beams did (a tank ring's cross beams under the rim's
@@ -2099,9 +2138,10 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             if isl.inv_mass[i] == 0.0 {
                 continue;
             }
-            let speed = isl.vel[i].length();
+            let rel = isl.vel[i] - frame;
+            let speed = rel.length();
             if speed > max_speed {
-                isl.vel[i] = isl.vel[i] * (max_speed / speed);
+                isl.vel[i] = frame + rel * (max_speed / speed);
                 isl.pos[i] = prev[i] + isl.vel[i] * h;
                 if !was_clamped[i] {
                     was_clamped[i] = true;
@@ -2120,9 +2160,10 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             }
         }
         for b in 0..bodies {
-            let speed = isl.body_vel[b].length();
+            let rel = isl.body_vel[b] - frame;
+            let speed = rel.length();
             if speed > max_speed {
-                isl.body_vel[b] = isl.body_vel[b] * (max_speed / speed);
+                isl.body_vel[b] = frame + rel * (max_speed / speed);
             }
             if !(isl.body_centre[b].is_finite()
                 && isl.body_rot[b].is_finite()

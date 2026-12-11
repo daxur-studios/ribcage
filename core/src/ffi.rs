@@ -157,7 +157,10 @@ use crate::world::{BeamSpec, World};
 /// 44 is the merge of 42 (characters) and 43 (fuel); no command, record or hash changes of its own.
 /// 45 adds decouplers (plan 021, phase 21.3): `CMD_FIRE_DECOUPLER` (kind 60) and event 17 staged. A
 /// fire waiting for its step is saved with the tanks. Every older recording replays unchanged.
-pub const ABI_VERSION: u32 = 45;
+/// 46 makes the movement clamp measure from each island's mean velocity, so a craft can coast at
+/// orbital speed (plan 025, phase 25.3a), and adds `CMD_SET_MAX_SPEED` (kind 61). An island with a
+/// pinned node clamps as before; the committed recordings replay to the same hashes.
+pub const ABI_VERSION: u32 = 46;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

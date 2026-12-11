@@ -109,6 +109,8 @@ export const CMD_ADD_FEED = 58;
 export const CMD_SET_FUEL = 59;
 /** Fires a decoupler (plan 021, phase 21.3). See `CommandBatch.fireDecoupler`. */
 export const CMD_FIRE_DECOUPLER = 60;
+/** Sets the movement clamp's limit (plan 025, phase 25.3a). See `CommandBatch.setMaxSpeed`. */
+export const CMD_SET_MAX_SPEED = 61;
 /** Adds a character on a rigid body (plan 028, phase 28.0). See `CommandBatch.addCharacter`. */
 export const CMD_ADD_CHARACTER = 54;
 /** Sets a character's heading and speed. See `CommandBatch.setCharacterMove`. */
@@ -339,6 +341,16 @@ export class CommandBatch {
    */
   fireDecoupler(group: number, impulse: number, dx: number, dy: number, dz: number): number {
     return this.#push(CMD_FIRE_DECOUPLER, group, 0, [impulse, dx, dy, dz]);
+  }
+
+  /**
+   * Sets the movement clamp's limit (plan 025, phase 25.3a): the largest speed, in m/s, a node may
+   * move at relative to the mean velocity of its island (default 1000). A craft coasting at orbital
+   * speed is not clamped; only parts flying apart within it are. An island holding a pinned node
+   * measures from rest. Rejected unless above zero and finite.
+   */
+  setMaxSpeed(speed: number): number {
+    return this.#push(CMD_SET_MAX_SPEED, 0, 0, [speed]);
   }
 
   /**

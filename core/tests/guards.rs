@@ -2,7 +2,8 @@
 //!
 //! Islands are connected components of movable nodes; pinned nodes join no island (they are
 //! copied into every island that has a beam to them). The clamp scales a node faster than
-//! `max_speed` down to it and resets its position to match. A non-finite position or velocity
+//! `max_speed`, measured from its island's mean velocity (from rest if the island holds a pin;
+//! phase 25.3a), down to it and resets its position to match. A non-finite position or velocity
 //! freezes the whole island and leaves every other island untouched.
 //!
 //! Expected values come from the rules above, never from measured output. Where a test compares
@@ -241,23 +242,24 @@ fn events_are_joined_in_island_order() {
 // Clamp
 // ---------------------------------------------------------------------------------------------
 
-/// A node thrown at 5000 m/s ends the step at `max_speed`, its position consistent with the
-/// clamped velocity (start plus velocity times the substep length, exactly, for one substep),
-/// and the counter says one node.
+/// A node of a pinned truss thrown at 5000 m/s ends the step at `max_speed` (the island holds a
+/// pin, so its clamp frame is rest), its position consistent with the clamped velocity (start
+/// plus velocity times the substep length, exactly, for one substep), and the counter says one
+/// node.
 #[test]
 fn clamp_limits_speed_and_resets_position() {
     assert_eq!(World::new().max_speed, DEFAULT_MAX_SPEED);
-    let mut w = World::new();
-    let start = Vec3::new(1.0, 2.0, 3.0);
-    w.add_node(start, 1.0, 0.1);
-    w.vel[0] = Vec3::new(5000.0, 0.0, 0.0);
+    let mut w = two_trusses();
+    let i = (A_FIRST + STRUCT_NODES - 1) as usize;
+    let start = w.pos[i];
+    w.vel[i] = Vec3::new(5000.0, 0.0, 0.0);
     step_with_substeps(&mut w, 1);
-    let speed = w.vel[0].length();
+    let speed = w.vel[i].length();
     assert!(speed <= DEFAULT_MAX_SPEED * (1.0 + 4.0 * Real::EPSILON), "speed {speed}");
     assert!(speed > 0.999 * DEFAULT_MAX_SPEED, "speed {speed}");
-    assert!(w.vel[0].x > 0.0 && w.vel[0].y < 0.0, "direction lost: {:?}", w.vel[0]);
+    assert!(w.vel[i].x > 0.0, "direction lost: {:?}", w.vel[i]);
     // One substep of length h = STEP_SECONDS: position is the start plus the clamped velocity times h.
-    assert_eq!(bits(w.pos[0]), bits(start + w.vel[0] * STEP_SECONDS));
+    assert_eq!(bits(w.pos[i]), bits(start + w.vel[i] * STEP_SECONDS));
     assert_eq!(w.clamped_nodes, 1);
 }
 
@@ -265,19 +267,33 @@ fn clamp_limits_speed_and_resets_position() {
 /// farther than `max_speed` times the step; the counter resets on the next step.
 #[test]
 fn clamp_counts_each_node_once_per_step_and_resets() {
-    let mut w = World::new();
-    let start = Vec3::new(0.0, 0.0, 0.0);
-    w.add_node(start, 1.0, 0.1);
-    w.add_node(Vec3::new(10.0, 0.0, 0.0), 1.0, 0.1); // a second, slow, lone node
-    w.vel[0] = Vec3::new(0.0, 5000.0, 0.0);
-    step(&mut w); // the rule gives a lone island the minimum count
-    assert!(w.vel[0].length() <= DEFAULT_MAX_SPEED * (1.0 + 4.0 * Real::EPSILON));
-    let moved = (w.pos[0] - start).length();
+    let mut w = two_trusses();
+    let i = (A_FIRST + STRUCT_NODES - 1) as usize;
+    let start = w.pos[i];
+    w.vel[i] = Vec3::new(0.0, 5000.0, 0.0);
+    step(&mut w);
+    assert!(w.vel[i].length() <= DEFAULT_MAX_SPEED * (1.0 + 4.0 * Real::EPSILON));
+    let moved = (w.pos[i] - start).length();
     assert!(moved <= DEFAULT_MAX_SPEED * STEP_SECONDS * (1.0 + 1e-12), "moved {moved}");
     assert_eq!(w.clamped_nodes, 1, "one node, however many substeps clamped it");
-    w.vel[0] = Vec3::ZERO;
+    for v in w.vel.iter_mut() {
+        *v = Vec3::ZERO;
+    }
     step(&mut w);
     assert_eq!(w.clamped_nodes, 0);
+}
+
+/// A lone node is its own island and its own frame (phase 25.3a): thrown at 5000 m/s it coasts,
+/// unclamped, exactly as integration says.
+#[test]
+fn a_lone_node_coasts_past_the_limit() {
+    let mut w = World::new();
+    let start = Vec3::new(1.0, 2.0, 3.0);
+    w.add_node(start, 1.0, 0.1);
+    w.vel[0] = Vec3::new(5000.0, 0.0, 0.0);
+    step_with_substeps(&mut w, 1);
+    assert_eq!(w.clamped_nodes, 0);
+    assert!(w.vel[0].x == 5000.0, "speed kept: {:?}", w.vel[0]);
 }
 
 /// A scene that stays under `max_speed` gives the same bits whatever the setting.
