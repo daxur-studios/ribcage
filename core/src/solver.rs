@@ -11,7 +11,7 @@
 //! or velocity freezes the island ([`SolveOutput::frozen`]).
 
 use crate::body::{degenerate_or_inverse, derive_body, predict_body, NO_BODY};
-use crate::event::{Event, EVENT_FREEZE, EVENT_JOINT_BROKEN};
+use crate::event::{Event, EVENT_FREEZE, EVENT_JOINT_BROKEN, EVENT_JOINT_HURT, EVENT_LIMB_LOST};
 use crate::failure::check_failure;
 use crate::island::{Island, NO_PIECE};
 use crate::joint::{
@@ -2261,7 +2261,10 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
         isl.joint_moved[j] = d > JOINT_MOVE_EPS || d < -JOINT_MOVE_EPS;
         isl.joint_broke[j] = joint_broke[j];
         // The mean pin force over the step: the summed push over `h²` and the substeps.
-        isl.joint_torn[j] = pin_push[j].length() / (h * h * n as Real) > isl.joint_spec[j].pin_break;
+        let load = pin_push[j].length() / (h * h * n as Real);
+        isl.joint_torn[j] = load > isl.joint_spec[j].pin_break;
+        let sp = &isl.joint_spec[j];
+        isl.joint_hurt_now[j] = sp.hurtable && !sp.hurt && !isl.joint_torn[j] && load > sp.hurt_force;
     }
     let mut events = check_failure(isl, &flags_before);
     // Broken locks after the beam events, ascending joint (phase 14.1).
@@ -2285,11 +2288,73 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                 step: 0,
                 value: isl.joint_spec[j].pin_break,
             });
+            if isl.joint_spec[j].hurtable {
+                events.push(Event {
+                    kind: EVENT_LIMB_LOST,
+                    index: isl.joint_world[j],
+                    step: 0,
+                    value: isl.joint_spec[j].pin_break,
+                });
+            }
+        }
+        if isl.joint_hurt_now[j] {
+            events.push(Event {
+                kind: EVENT_JOINT_HURT,
+                index: isl.joint_world[j],
+                step: 0,
+                value: isl.joint_spec[j].hurt_force,
+            });
         }
     }
     // Characters (phase 28.0): the step's work, the run of steps at a cap and the fall.
     isl.char_work = char_work;
     for c in 0..nchars {
+        // Hard landings (phase 28.5): the torso's downward speed peaks in a fall; losing over half
+        // of a peak at the landing speed or more is one landing, and one at the hurt speed hurts
+        // the legs.
+        if isl.chars[c].landing_speed > 0.0 {
+            let ch = isl.chars[c];
+            let b = isl.node_body[ch.node as usize] as usize;
+            let up = crate::planet::up_at(&isl.planet, isl.body_centre[b]);
+            let down = -isl.body_vel[b].dot(up);
+            if ch.landing_hold > 0 {
+                isl.chars[c].landing_hold = ch.landing_hold - 1;
+                isl.chars[c].fall_peak = 0.0;
+            } else if down > ch.fall_peak {
+                isl.chars[c].fall_peak = down;
+            } else if down < 0.5 * ch.fall_peak {
+                if ch.fall_peak >= ch.landing_speed {
+                    isl.chars[c].landing_hold = crate::character::LANDING_HOLD_STEPS;
+                    events.push(Event {
+                        kind: crate::event::EVENT_HARD_LANDING,
+                        index: isl.char_world[c],
+                        step: 0,
+                        value: ch.fall_peak,
+                    });
+                    if ch.fall_peak >= ch.hurt_speed {
+                        for k in 0..ch.leg_count as usize {
+                            for j in [ch.leg_hip[k], ch.leg_knee[k], ch.leg_ankle[k]] {
+                                if j == crate::character::NO_LEG {
+                                    continue;
+                                }
+                                let j = j as usize;
+                                let sp = &isl.joint_spec[j];
+                                if sp.hurtable && !sp.hurt && !isl.joint_hurt_now[j] && !isl.joint_torn[j] {
+                                    isl.joint_hurt_now[j] = true;
+                                    events.push(Event {
+                                        kind: EVENT_JOINT_HURT,
+                                        index: isl.joint_world[j],
+                                        step: 0,
+                                        value: ch.fall_peak,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+                isl.chars[c].fall_peak = if ch.fall_peak >= ch.landing_speed { 0.0 } else { down.max(0.0) };
+            }
+        }
         // A character that rights itself stands while it is in the air: it cannot fall there, and
         // lands with its legs set (phase 28.3).
         if char_airborne[c] && isl.chars[c].dial > 0.0 {

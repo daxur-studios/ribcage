@@ -115,7 +115,7 @@ impl World {
         match c.kind {
             // Read at the start of the step, or nothing that moves a node.
             CMD_ADD_FORCE | CMD_SET_THROTTLE | CMD_SET_MOVE | CMD_SET_SLEEPING => {}
-            CMD_SET_JOINT_TARGET | CMD_SET_JOINT_LOCK | CMD_SET_JOINT_PIN_BREAK => {
+            CMD_SET_JOINT_TARGET | CMD_SET_JOINT_LOCK | CMD_SET_JOINT_PIN_BREAK | CMD_SET_JOINT_HURT => {
                 if let Some(ns) = self.joint_nodes.get(c.a as usize) {
                     self.park.pending.push((ns[0], WAKE_JOINT));
                 }
@@ -124,7 +124,7 @@ impl World {
             // touches by the touch rule when the islands are next built.
             CMD_SET_INV_MASS => self.park.pending.push((c.a, WAKE_COMMAND)),
             // A character command wakes the character's own island, and its torso is on it.
-            CMD_SET_CHARACTER_MOVE | CMD_SET_CHARACTER_ASSIST | CMD_SET_CHARACTER_GAIT | CMD_SET_CHARACTER_BALANCE => {
+            CMD_SET_CHARACTER_MOVE | CMD_SET_CHARACTER_ASSIST | CMD_SET_CHARACTER_GAIT | CMD_SET_CHARACTER_BALANCE | CMD_SET_CHARACTER_DAMAGE => {
                 if let Some(s) = self.chars.get(c.a as usize) {
                     self.park.pending.push((s.node, WAKE_CHARACTER));
                 }

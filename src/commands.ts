@@ -119,6 +119,10 @@ export const CMD_SET_CHARACTER_GAIT = 61;
 export const CMD_SET_CHARACTER_BALANCE = 62;
 /** Sets the force that tears a hinge apart (plan 028, phase 28.4). See `CommandBatch.setJointPinBreak`. */
 export const CMD_SET_JOINT_PIN_BREAK = 63;
+/** Makes a hinge hurtable (plan 028, phase 28.5). See `CommandBatch.setJointHurt`. */
+export const CMD_SET_JOINT_HURT = 64;
+/** Sets when a character's landings count and hurt its legs (plan 028, phase 28.5). See `CommandBatch.setCharacterDamage`. */
+export const CMD_SET_CHARACTER_DAMAGE = 65;
 /**
  * Self-collision modes: off (the core's default), on with activation (16.3: damaged, folded and
  * driven parts collide with the rest of their craft; the assembler's default), or every tagged
@@ -400,6 +404,26 @@ export class CommandBatch {
    */
   setJointPinBreak(joint: number, force: number): number {
     return this.#push(CMD_SET_JOINT_PIN_BREAK, joint, 0, [force]);
+  }
+
+  /**
+   * Makes a hinge hurtable (ABI 50, plan 028, phase 28.5). A step whose mean pin force passes
+   * `force` newtons (`Infinity` never) hurts it once: its limits widen by `widen` radians each way
+   * and its servo cap is multiplied by `weak` (0 to 1), with an `EVENT_JOINT_HURT`. Tearing is
+   * still `setJointPinBreak`; a torn hurtable joint also sends `EVENT_LIMB_LOST`.
+   * Result: 1, or rejected (not a hinge, dead, or numbers out of range).
+   */
+  setJointHurt(joint: number, force: number, widen: number, weak: number): number {
+    return this.#push(CMD_SET_JOINT_HURT, joint, 0, [force, widen, weak]);
+  }
+
+  /**
+   * Turns on a character's fall damage (ABI 50): a landing at `landingSpeed` m/s downward or more
+   * sends one `EVENT_HARD_LANDING` (0 for none), and one at `hurtSpeed` or more also hurts every
+   * hurtable leg joint. Result: 1, or rejected.
+   */
+  setCharacterDamage(character: number, landingSpeed: number, hurtSpeed: number): number {
+    return this.#push(CMD_SET_CHARACTER_DAMAGE, character, 0, [landingSpeed, hurtSpeed]);
   }
 
   /**

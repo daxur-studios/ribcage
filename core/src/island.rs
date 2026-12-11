@@ -119,6 +119,8 @@ pub struct Island {
     pub joint_broke: Vec<bool>,
     /// The joint's pin passed its threshold in this step (plan 028, phase 28.4).
     pub joint_torn: Vec<bool>,
+    /// The joint was hurt in this step (plan 028, phase 28.5).
+    pub joint_hurt_now: Vec<bool>,
     // Per packed wheel (plan 014, phase 14.3), ascending world index. Ends are the two packed hub
     // nodes.
     pub wheel_world: Vec<u32>,
@@ -711,6 +713,7 @@ fn pack_joints(world: &World, island: &mut Island, joints: &[u32], nodes: &[u32]
         island.joint_moved.push(false);
         island.joint_broke.push(false);
         island.joint_torn.push(false);
+        island.joint_hurt_now.push(false);
     }
 }
 
@@ -823,6 +826,8 @@ pub fn copy_back(world: &mut World, island: &Island) {
         world.chars[c].stuck_t = s.stuck_t;
         world.chars[c].stuck_x = s.stuck_x;
         world.chars[c].stuck_on = s.stuck_on;
+        world.chars[c].fall_peak = s.fall_peak;
+        world.chars[c].landing_hold = s.landing_hold;
     }
     world.assist_work += island.char_work;
     for (p, &w) in island.node_world.iter().enumerate() {
@@ -853,6 +858,9 @@ pub fn copy_back(world: &mut World, island: &Island) {
         }
         if island.joint_broke[p] {
             world.joint_lock_broke(j);
+        }
+        if island.joint_hurt_now[p] {
+            world.joint_hurt_now(j);
         }
         if island.joint_torn[p] {
             world.joint_pin_broke(j);

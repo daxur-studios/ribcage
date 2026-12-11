@@ -258,6 +258,14 @@ pub struct JointSpec {
     /// A hinge's pin-force threshold in newtons (plan 028, phase 28.4): a mean pin force over a
     /// step above it tears the joint apart. Infinite never does.
     pub pin_break: Real,
+    /// Damage (plan 028, phase 28.5): whether the joint can be hurt, the mean pin force that hurts
+    /// it, how far its limits widen when it is, the share of its servo cap it keeps, and whether
+    /// it is hurt now.
+    pub hurtable: bool,
+    pub hurt_force: Real,
+    pub hurt_widen: Real,
+    pub hurt_weak: Real,
+    pub hurt: bool,
 }
 
 /// What [`solve_joint`] did in one substep.
@@ -320,7 +328,7 @@ pub fn solve_joint(
     let mut total: Real = 0.0;
     let mut broke = false;
     let passes = if locked { LOCK_PASSES } else { JOINT_PASSES };
-    let weighed = j.pin_break < Real::INFINITY;
+    let weighed = j.pin_break < Real::INFINITY || (j.hurtable && !j.hurt && j.hurt_force < Real::INFINITY);
     let mut push = Vec3::ZERO;
     for _ in 0..passes {
         for (a, b) in [(e[0], e[3]), (e[1], e[4])] {
@@ -853,6 +861,11 @@ impl World {
         self.joint_unit_break.push(Real::INFINITY);
         self.joint_dead.push(false);
         self.joint_pin_break.push(Real::INFINITY);
+        self.joint_hurt_force.push(Real::INFINITY);
+        self.joint_hurt_widen.push(0.0);
+        self.joint_hurt_weak.push(0.0);
+        self.joint_hurtable.push(false);
+        self.joint_hurt.push(false);
         Some(self.joint_count() - 1)
     }
 
@@ -946,13 +959,20 @@ impl World {
 
     /// A joint's settings.
     pub fn joint_spec(&self, j: usize) -> JointSpec {
+        // A hurt hinge's limits are wider and its servo weaker (plan 028, phase 28.5).
+        let hurt = self.joint_hurt[j];
+        let (lo, hi, weak) = if hurt {
+            (self.joint_min[j] - self.joint_hurt_widen[j], self.joint_max[j] + self.joint_hurt_widen[j], self.joint_hurt_weak[j])
+        } else {
+            (self.joint_min[j], self.joint_max[j], 1.0)
+        };
         JointSpec {
             mode: self.joint_mode[j],
-            min: self.joint_min[j],
-            max: self.joint_max[j],
+            min: lo,
+            max: hi,
             target: self.joint_target[j],
             rate: self.joint_rate[j],
-            cap: self.joint_cap[j],
+            cap: self.joint_cap[j] * weak,
             zero: self.joint_zero[j],
             locked: self.joint_locked[j],
             lock_angle: self.joint_lock_angle[j],
@@ -969,7 +989,38 @@ impl World {
             unit_break: self.joint_unit_break[j],
             dead: self.joint_dead[j],
             pin_break: self.joint_pin_break[j],
+            hurtable: self.joint_hurtable[j],
+            hurt_force: self.joint_hurt_force[j],
+            hurt_widen: self.joint_hurt_widen[j],
+            hurt_weak: self.joint_hurt_weak[j],
+            hurt,
         }
+    }
+
+    /// Makes a hinge hurtable (plan 028, phase 28.5): a mean pin force over a step above `force`
+    /// (above zero; infinite means only a hard landing hurts it), or a hard landing of its
+    /// character, hurts it. A hurt hinge's limits widen by `widen` radians (not negative) and its
+    /// servo keeps `weak` of its cap, `[0, 1]`. Returns `false` and changes nothing for an unknown
+    /// joint, a slider or wheel unit, a dead joint, or a number out of range (NaN included).
+    pub fn set_joint_hurt(&mut self, j: u32, force: Real, widen: Real, weak: Real) -> bool {
+        if j >= self.joint_count() || !(force > 0.0) || !widen.is_finite() || widen < 0.0 || !(0.0..=1.0).contains(&weak) {
+            return false;
+        }
+        let u = j as usize;
+        if self.joint_kind[u] != JOINT_HINGE || self.joint_dead[u] {
+            return false;
+        }
+        self.joint_hurts_used = true;
+        self.joint_hurtable[u] = true;
+        self.joint_hurt_force[u] = force;
+        self.joint_hurt_widen[u] = widen;
+        self.joint_hurt_weak[u] = weak;
+        true
+    }
+
+    /// A hinge that was hurt in the last step.
+    pub(crate) fn joint_hurt_now(&mut self, j: usize) {
+        self.joint_hurt[j] = true;
     }
 
     /// Sets a hinge's pin-force threshold in newtons (above zero; infinite never breaks).

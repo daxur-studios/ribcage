@@ -707,6 +707,15 @@ fn physics_hash_state(world: &World) -> u64 {
                 mix(&mut h, world.joint_dead[j] as u64);
             }
         }
+        // Hurt hinges (ABI 50, phase 28.5), only once one has been set.
+        if world.joint_hurts_used {
+            for j in 0..world.joint_count() as usize {
+                mix(&mut h, world.joint_hurtable[j] as u64 | (world.joint_hurt[j] as u64) << 1);
+                mix_real(&mut h, world.joint_hurt_force[j]);
+                mix_real(&mut h, world.joint_hurt_widen[j]);
+                mix_real(&mut h, world.joint_hurt_weak[j]);
+            }
+        }
     }
     // Wheels (plan 014, phase 14.3), only once one exists: a world that never made one hashes as
     // before. Inputs only, in index order.
@@ -759,6 +768,13 @@ fn physics_hash_state(world: &World) -> u64 {
             if s.level_ground != 0 || s.air_cap != 0.0 {
                 mix(&mut h, s.level_ground as u64);
                 mix_real(&mut h, s.air_cap);
+            }
+            // Damage (phase 28.5): likewise.
+            if s.landing_speed != 0.0 {
+                mix_real(&mut h, s.landing_speed);
+                mix_real(&mut h, s.hurt_speed);
+                mix_real(&mut h, s.fall_peak);
+                mix(&mut h, s.landing_hold as u64);
             }
             mix_vec(&mut h, s.stuck_x);
         }

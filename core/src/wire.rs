@@ -186,6 +186,11 @@ impl Wire for JointSpec {
         }
         self.dead.put(o);
         self.pin_break.put(o);
+        self.hurtable.put(o);
+        self.hurt_force.put(o);
+        self.hurt_widen.put(o);
+        self.hurt_weak.put(o);
+        self.hurt.put(o);
     }
     fn get(i: &mut In) -> Result<JointSpec, WireError> {
         Ok(JointSpec {
@@ -211,6 +216,11 @@ impl Wire for JointSpec {
             unit_break: Real::get(i)?,
             dead: bool::get(i)?,
             pin_break: Real::get(i)?,
+            hurtable: bool::get(i)?,
+            hurt_force: Real::get(i)?,
+            hurt_widen: Real::get(i)?,
+            hurt_weak: Real::get(i)?,
+            hurt: bool::get(i)?,
         })
     }
 }
@@ -300,6 +310,10 @@ impl Wire for crate::character::CharSpec {
         self.stuck_on.put(o);
         self.level_ground.put(o);
         self.air_cap.put(o);
+        self.landing_speed.put(o);
+        self.hurt_speed.put(o);
+        self.fall_peak.put(o);
+        self.landing_hold.put(o);
     }
     fn get(i: &mut In) -> Result<crate::character::CharSpec, WireError> {
         let mut c = crate::character::CharSpec {
@@ -340,6 +354,10 @@ impl Wire for crate::character::CharSpec {
         c.stuck_on = u32::get(i)?;
         c.level_ground = u32::get(i)?;
         c.air_cap = Real::get(i)?;
+        c.landing_speed = Real::get(i)?;
+        c.hurt_speed = Real::get(i)?;
+        c.fall_peak = Real::get(i)?;
+        c.landing_hold = u32::get(i)?;
         Ok(c)
     }
 }
@@ -436,7 +454,7 @@ macro_rules! island_fields {
             body_world, body_centre, body_rot, body_vel, body_omega, body_mass, body_inv_mass,
             body_inertia, body_inv_inertia, body_force, body_torque, body_pred_centre,
             body_pred_rot, spin_form, max_angular_speed, planet, hold, joint_world, joint_ends, joint_spec,
-            joint_angle, joint_torque, joint_peak, joint_moved, joint_broke, joint_torn, wheel_world, wheel_ends,
+            joint_angle, joint_torque, joint_peak, joint_moved, joint_broke, joint_torn, joint_hurt_now, wheel_world, wheel_ends,
             wheel_spec, wheel_contact, wheel_normal, wheel_offset, wheel_material, wheel_jn,
             contact_impulse, damp_dv, mean_lambda, craft_a, craft_b,
             craft_radius, craft_normal, craft_self, craft_jn, craft_mu, craft_recovery, node_piece, body_piece, piece_rate,
@@ -452,7 +470,7 @@ macro_rules! reply_fields {
         $m!(
             pos, vel, rest, beam_flags, last_lambda, contact_jn, beam_contact_jn, body_centre,
             body_rot, body_vel, body_omega, body_pred_centre, body_pred_rot, joint_angle,
-            joint_torque, joint_peak, joint_moved, joint_broke, joint_torn, wheel_jn, contact_impulse, damp_dv,
+            joint_torque, joint_peak, joint_moved, joint_broke, joint_torn, joint_hurt_now, wheel_jn, contact_impulse, damp_dv,
             mean_lambda, craft_jn, chars, char_work
         )
     };
@@ -616,7 +634,7 @@ fn reply_fits(isl: &Island) -> bool {
             .iter()
             .chain(&[isl.body_pred_centre.len(), isl.body_pred_rot.len()])
             .all(|&l| l == bodies)
-        && [isl.joint_angle.len(), isl.joint_torque.len(), isl.joint_peak.len(), isl.joint_moved.len(), isl.joint_broke.len(), isl.joint_torn.len()]
+        && [isl.joint_angle.len(), isl.joint_torque.len(), isl.joint_peak.len(), isl.joint_moved.len(), isl.joint_broke.len(), isl.joint_torn.len(), isl.joint_hurt_now.len()]
             .iter()
             .all(|&l| l == joints)
 }

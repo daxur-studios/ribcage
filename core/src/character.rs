@@ -177,7 +177,18 @@ pub struct CharSpec {
     pub level_ground: u32,
     /// Phase 28.3: the most torque, N·m, that turns the body feet-down in mid-air (0: none).
     pub air_cap: Real,
+    /// Phase 28.5: the downward speed, m/s, that makes a landing hard (0: none watched), the speed
+    /// that also hurts the legs (infinite: never) and the fastest downward speed of the fall so far.
+    pub landing_speed: Real,
+    pub hurt_speed: Real,
+    pub fall_peak: Real,
+    /// Steps left in which no further landing counts: a limp body folding after the landing is
+    /// not a second fall.
+    pub landing_hold: u32,
 }
+
+/// Steps after a hard landing in which none counts again: 2 s at 60 Hz **[guess]**.
+pub const LANDING_HOLD_STEPS: u32 = 120;
 
 /// Most legs a character can have (a cat's four).
 pub const MAX_LEGS: usize = 4;
@@ -297,6 +308,10 @@ impl World {
             stuck_on: 0,
             level_ground: 0,
             air_cap: 0.0,
+            landing_speed: 0.0,
+            hurt_speed: Real::INFINITY,
+            fall_peak: 0.0,
+            landing_hold: 0,
         });
         self.characters_used = true;
         Some(self.chars.len() as u32 - 1)
@@ -331,6 +346,22 @@ impl World {
         let s = &mut self.chars[c as usize];
         s.level_ground = u32::from(level_ground);
         s.air_cap = air_cap;
+        true
+    }
+
+    /// Sets what a hard landing does (phase 28.5): a fall that reaches `landing_speed` m/s (0: none
+    /// watched) and then loses over half of it sends one `EVENT_HARD_LANDING`; one that reached
+    /// `hurt_speed` (above zero, infinite never) also hurts every hurtable leg joint. `false` and
+    /// nothing changed for an unknown character or a bad number.
+    pub fn set_character_damage(&mut self, c: u32, landing_speed: Real, hurt_speed: Real) -> bool {
+        if c as usize >= self.chars.len() || !landing_speed.is_finite() || landing_speed < 0.0 || !(hurt_speed > 0.0) {
+            return false;
+        }
+        let s = &mut self.chars[c as usize];
+        s.landing_speed = landing_speed;
+        s.hurt_speed = hurt_speed;
+        s.fall_peak = 0.0;
+        s.landing_hold = 0;
         true
     }
 
@@ -811,7 +842,8 @@ pub fn drive_legs(chars: &[CharSpec], specs: &mut [crate::joint::JointSpec], lea
                 sp.mode = crate::joint::JOINT_SERVO;
                 sp.target = target;
                 sp.rate = ch.gait_rate;
-                sp.cap = cap;
+                // A hurt joint keeps only its share of the servo (phase 28.5): the leg limps.
+                sp.cap = if sp.hurt { cap * sp.hurt_weak } else { cap };
             }
         }
     }

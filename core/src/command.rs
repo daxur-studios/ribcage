@@ -378,6 +378,17 @@ pub const CMD_SET_CHARACTER_BALANCE: u32 = 62;
 /// split check puts its two sides in separate vessels. Rejected for an unknown joint, a slider or
 /// wheel unit, a dead joint, or a force not above zero. Result: 1.
 pub const CMD_SET_JOINT_PIN_BREAK: u32 = 63;
+/// Makes a hinge hurtable (ABI 50, plan 028, phase 28.5): `a` = joint, `f[0]` = the mean pin force
+/// in newtons that hurts it (above zero; infinity: only a hard landing does), `f[1]` = how far its
+/// limits widen once hurt, radians, not negative, `f[2]` = the share of its servo cap it keeps,
+/// `[0, 1]`. A hurt hinge sends one `EVENT_JOINT_HURT`; one that is hurtable and then torn also sends
+/// `EVENT_LIMB_LOST`. Rejected for an unknown joint, a slider or wheel unit, a dead joint, or a
+/// number out of range. Result: 1.
+pub const CMD_SET_JOINT_HURT: u32 = 64;
+/// Sets what a hard landing does (ABI 50): `a` = character, `f[0]` = the downward speed in m/s that
+/// makes a landing hard (0 watches none), `f[1]` = the speed that also hurts the leg joints (above
+/// zero; infinity never). Rejected for an unknown character or a bad number. Result: 1.
+pub const CMD_SET_CHARACTER_DAMAGE: u32 = 65;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -1101,6 +1112,18 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
         }
         CMD_SET_JOINT_PIN_BREAK => {
             if !w.set_joint_pin_break(c.a, c.f[0]) {
+                return REJECTED;
+            }
+            1
+        }
+        CMD_SET_JOINT_HURT => {
+            if c.f[0].is_nan() || !finite(&c.f[1..3]) || !w.set_joint_hurt(c.a, c.f[0], c.f[1], c.f[2]) {
+                return REJECTED;
+            }
+            1
+        }
+        CMD_SET_CHARACTER_DAMAGE => {
+            if c.f[1].is_nan() || !finite(&c.f[0..1]) || !w.set_character_damage(c.a, c.f[0], c.f[1]) {
                 return REJECTED;
             }
             1

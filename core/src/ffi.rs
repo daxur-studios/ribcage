@@ -166,7 +166,10 @@ use crate::world::{BeamSpec, World};
 /// 49 adds breaking pins (plan 028, phase 28.4): `CMD_SET_JOINT_PIN_BREAK` (kind 63), reported with
 /// `EVENT_JOINT_BROKEN`, a hash section once a threshold is set. Dead joints (broken wheel units
 /// included) now split their vessel and no longer keep segments awake.
-pub const ABI_VERSION: u32 = 49;
+/// 50 adds damage (plan 028, phase 28.5): `CMD_SET_JOINT_HURT` (kind 64) and `CMD_SET_CHARACTER_DAMAGE`
+/// (kind 65), `EVENT_JOINT_HURT` (23), `EVENT_LIMB_LOST` (24) and `EVENT_HARD_LANDING` (25); per-joint hurt
+/// state and three fields in the character record, hashed only once set.
+pub const ABI_VERSION: u32 = 50;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

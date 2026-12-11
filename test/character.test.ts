@@ -5,10 +5,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { CommandBatch } from '../src/commands.ts';
-import { Core, EVENT_CHARACTER_FELL, EVENT_CHARACTER_STOOD, EVENT_FOOTSTEP, EVENT_JOINT_BROKEN } from '../src/core.ts';
+import { Core, EVENT_CHARACTER_FELL, EVENT_CHARACTER_STOOD, EVENT_FOOTSTEP, EVENT_HARD_LANDING, EVENT_JOINT_BROKEN, EVENT_JOINT_HURT } from '../src/core.ts';
 import { EventStream } from '../src/events.ts';
 import { addCapsule } from '../src/parts/character.ts';
 import { addCat } from '../src/parts/cat.ts';
+import { addDamage, HUMAN_DAMAGE } from '../src/parts/damage.ts';
 import { addHuman } from '../src/parts/human.ts';
 import { addRobot } from '../src/parts/robot.ts';
 import { World } from '../src/world.ts';
@@ -232,5 +233,37 @@ test('a hinge breaks under its pin threshold in WebAssembly and reaches the nati
     assert.equal(w.stateHash, 0xf55c6f09210f3e1bn);
   } finally {
     w.free();
+  }
+});
+
+test('a human dropped from 3 m is hurt in both legs with one hard landing, and a cat dropped from 20 m is never hurt, in WebAssembly', () => {
+  for (const [name, height, hurtLegs] of [['human', 3, true], ['cat', 20, false]] as const) {
+    const w = new World(core);
+    const stream = new EventStream(core, w.host);
+    const hurt: number[] = [];
+    const landings: number[] = [];
+    stream.on(EVENT_JOINT_HURT, (e) => hurt.push(e.index));
+    stream.on(EVENT_HARD_LANDING, (e) => landings.push(e.value));
+    try {
+      const b = new CommandBatch();
+      b.setTerrain(2, 2, -200, -200, 400, 0.8);
+      const k = name === 'human' ? addHuman(b, { node: 0, segment: 0, joint: 0, character: 0 }, { x: 0, y: height, z: 0 }) : addCat(b, { node: 0, segment: 0, joint: 0, character: 0 }, { x: 0, y: height, z: 0 });
+      if ('shoulders' in k) addDamage(b, k, HUMAN_DAMAGE);
+      assert.equal(w.apply(b).rejected, 0);
+      for (let i = 0; i < 600; i++) {
+        w.step();
+        stream.pull();
+      }
+      if (hurtLegs) {
+        const walker = k as ReturnType<typeof addHuman>;
+        for (const j of [...walker.hips, ...walker.knees, ...walker.ankles]) assert.ok(hurt.includes(j), `joint ${j} was not hurt`);
+        assert.equal(landings.length, 1);
+        assert.ok(landings[0]! > 6);
+      } else {
+        assert.deepEqual(hurt, []);
+      }
+    } finally {
+      w.free();
+    }
   }
 });

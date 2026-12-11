@@ -225,6 +225,15 @@ pub struct World {
     /// was ever set: they join the hash from then on.
     pub joint_pin_break: Vec<Real>,
     pub joint_pins_used: bool,
+    /// Hurtable hinges (plan 028, phase 28.5): the pin load that hurts one (infinite: only a hard
+    /// landing does), how far its limits widen and the share of its servo cap it keeps once hurt,
+    /// whether it is hurtable at all and whether it is hurt. In the hash once one is set.
+    pub joint_hurt_force: Vec<Real>,
+    pub joint_hurt_widen: Vec<Real>,
+    pub joint_hurt_weak: Vec<Real>,
+    pub joint_hurtable: Vec<bool>,
+    pub joint_hurt: Vec<bool>,
+    pub joint_hurts_used: bool,
     /// Wheels (plan 014, phase 14.3; see [`crate::wheel`]). Only ever added, so an index is
     /// stable. The two hub nodes and their generations when the wheel was made (a wheel with a
     /// dead or reused node does nothing) and its settings. In the hash only once a wheel exists.
@@ -401,6 +410,12 @@ impl Default for World {
             joint_units_used: false,
             joint_pin_break: Vec::new(),
             joint_pins_used: false,
+            joint_hurt_force: Vec::new(),
+            joint_hurt_widen: Vec::new(),
+            joint_hurt_weak: Vec::new(),
+            joint_hurtable: Vec::new(),
+            joint_hurt: Vec::new(),
+            joint_hurts_used: false,
             wheel_nodes: Vec::new(),
             wheel_gen: Vec::new(),
             wheel_spec: Vec::new(),

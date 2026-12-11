@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 49;
+export const ABI_VERSION = 50;
 
 /** 32-bit floats per debug-view primitive (`RECORD_F32` in core/src/debug.rs): kind, category, a (3), b (3), radius, value, index, sub. */
 export const DEBUG_RECORD_F32 = 12;
@@ -370,6 +370,16 @@ export const EVENT_FOOTSTEP = 21;
  * `index` the character, `value` the distance it moved in that time, metres. Once until it moves again.
  */
 export const EVENT_CHARACTER_STUCK = 22;
+/**
+ * A hurtable hinge went from healthy to hurt (ABI 50, plan 028, phase 28.5): its servo is weaker
+ * and its limits wider. `index` the joint, `value` the pin force that did it, or the landing speed
+ * when a hard landing hurt a leg.
+ */
+export const EVENT_JOINT_HURT = 23;
+/** A hinge that could be hurt tore apart (ABI 50): sent beside `EVENT_JOINT_BROKEN`. `index` the joint, `value` the threshold. */
+export const EVENT_LIMB_LOST = 24;
+/** A character landed hard (ABI 50): once per fall. `index` the character, `value` its downward speed, m/s. */
+export const EVENT_HARD_LANDING = 25;
 /** `CoreImpact.vesselB` of an impact with the ground (`hooks::GROUND`). */
 export const IMPACT_GROUND = 0xffff_fffe;
 /** `CoreImpact.material` of a craft-against-craft impact (`hooks::NO_MATERIAL`). */

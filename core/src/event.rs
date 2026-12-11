@@ -102,6 +102,20 @@ pub const EVENT_FOOTSTEP: u32 = 21;
 /// asked and then stuck again.
 pub const EVENT_CHARACTER_STUCK: u32 = 22;
 
+/// A hinge was hurt (ABI 50, plan 028, phase 28.5): the pin load it carried in one step passed its
+/// hurt threshold, or its character landed hard. `index` is the joint, `value` the pin force in
+/// newtons, or the landing speed in metres per second for a hurt landing. Sent once per joint.
+pub const EVENT_JOINT_HURT: u32 = 23;
+
+/// A limb tore off (ABI 50): a joint that can be hurt had its pin break. Sent with
+/// `EVENT_JOINT_BROKEN` for the same joint; `index` is the joint, `value` the pin force limit.
+pub const EVENT_LIMB_LOST: u32 = 24;
+
+/// A character landed hard (ABI 50): after falling at least its landing speed, its torso lost over
+/// half of its downward speed in one step. `index` is the character, `value` the speed it landed at,
+/// metres per second. One per fall.
+pub const EVENT_HARD_LANDING: u32 = 25;
+
 /// One event. `index` is a world index (a beam for yield and break, a node for freeze), never a
 /// packed one.
 /// `step` is the world's step count after the step that produced the event. `value` is the
