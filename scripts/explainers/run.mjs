@@ -137,6 +137,21 @@ SHORTS.worldsave = {
   ],
 };
 
+SHORTS.characters = {
+  audio: 'characters',
+  page: 'characters.html',
+  out: ['artifacts', 'videos', 'characters'],
+  segments: [
+    ['intro', 'Characters, plan twenty eight. A human, a robot and a cat walk on a flat floor. They are rigid parts on hinges with motors, not bending beams, so they can fall and get up, and they can come apart at a joint.'],
+    ['knock', 'Knock them down. Each one falls, then gets itself back up. The status line counts footsteps, falls and get ups.'],
+    ['slope', 'Now a fifteen degree slope. Same walkers, same controller, lifting the feet to follow the ground.'],
+    ['rocks', 'And a field of rocks. They stumble, and the counters show how often they get stuck.'],
+    ['cat', 'The cat is a quarter of the height. Follow it, and toss it. It lands on its feet, or rights itself.'],
+    ['arm', 'New in this step: hinge pins break. Each shoulder has a force limit. Pull hard on the human arm enough and the pin gives, the arm becomes its own object, and the human keeps standing.'],
+    ['close', 'Same result on one, two or eight threads, and in the browser. Not shown yet: damage that hurts the walker, seats, crowds and blasts. Those are the next phases.'],
+  ],
+};
+
 const short = SHORTS[name];
 if (!short) {
   console.error(`usage: node scripts/explainers/run.mjs <${Object.keys(SHORTS).join('|')}> [--no-voice] [--skip-build]`);
