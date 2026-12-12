@@ -59,8 +59,8 @@ Append-only. Newest section last.
 - **[finding]** The plan disagreed with itself: 23.3 says the rope's slack-or-taut choice is made per pass from the current length, while the determinism line said start-of-substep lengths.
 - **[decision]** The choice is made per pass from the current length, as the review asked. It stays deterministic because the beam order is fixed in both passes. The determinism line in the plan was corrected to match.
 - **[note]** Where it goes:
-  - The flag is `BEAM_ROPE` = 8, the next free bit after `BEAM_YIELDED` in `world.rs`. Nodes and beams are set by the reserved `CMD_SET_BEAM_ROPE` 65, with the beam index in `a`, the on/off switch in `b`, and the rope's own break strain in `f[0]`. This keeps `CMD_ADD_BEAM` and its ABI as they are.
+  - The flag is `BEAM_ROPE` = 8, the next free bit after `BEAM_YIELDED` in `world.rs`. A beam is made a rope by the reserved `CMD_SET_BEAM_ROPE` 65, with the beam index in `a`, the on/off switch in `b`, and the rope's own break strain in `f[0]`. This keeps `CMD_ADD_BEAM` and its ABI as they are.
   - The clamp sits in the symmetric two-pass beam loop in `solver.rs` (before the `solve_distance_carried` call). For a rope whose current length is at or below `rest`, the carried `last_lambda[k]` is set to 0 and the beam is skipped for that pass.
-  - The yield return-mapping after the passes must skip ropes, or a slack rope's zero lambda is harmless but a compressed cap branch must never shorten a rope's rest.
+  - The yield step after the passes must skip ropes, so a rope's rest length is never shortened.
   - Damping is a separate pass (`damp_beam`): it skips a rope that is slack at that point.
   - Break uses the rope's own strain. A world with no rope takes none of these branches, so its hash is unchanged.
