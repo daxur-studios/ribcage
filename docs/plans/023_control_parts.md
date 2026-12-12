@@ -90,5 +90,5 @@ Roadmap milestone 17. Weight 6. Drafted before the milestone started.
 
 ## Rules this plan keeps
 
-- Deterministic: the rope branch is decided from start-of-substep lengths, and controller commands are recorded.
+- Deterministic: the rope branch is decided per pass from the current length in the fixed beam order, and controller commands are recorded.
 - Old recordings keep their hashes. Strips with no joint keep the number path.
