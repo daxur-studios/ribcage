@@ -145,7 +145,7 @@ test("anything that is not exactly a recording is refused, with a reason", async
   assert.throws(() => decodeRecording(withByte(8, 99)), /core ABI 99/);
   assert.throws(() => decodeRecording(withByte(8, 1)), new RegExp(`core ABI 1, this build reads ABI 2 to ${ABI_VERSION}`));
   assert.throws(() => decodeRecording(withByte(8, ABI_VERSION + 1)), new RegExp(`core ABI ${ABI_VERSION + 1}`));
-  // ABI 2 (before the terrain commands) and ABI 3 (before the thrusters) are still read; ABI 4 to 48 too; ABI 49 is the current one.
+  // ABI 2 (before the terrain commands) and ABI 3 (before the thrusters) are still read; ABI 4 to 49 too; ABI 50 is the current one.
   assert.equal(decodeRecording(withByte(8, 2)).steps, 10);
   assert.equal(decodeRecording(withByte(8, 3)).steps, 10);
   assert.equal(decodeRecording(withByte(8, 4)).steps, 10);

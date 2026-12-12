@@ -117,6 +117,8 @@ export const CMD_PACK_VESSEL = 62;
 export const CMD_UNPACK_VESSEL = 63;
 /** Sets up or steers a thruster's gimbal (plan 023, phase 23.1). See `CommandBatch.setupGimbal` and `CommandBatch.setGimbal`. */
 export const CMD_SET_GIMBAL = 64;
+/** Makes a beam a rope or a beam again (plan 023, phase 23.3). See `CommandBatch.setBeamRope`. */
+export const CMD_SET_BEAM_ROPE = 65;
 /** Adds a character on a rigid body (plan 028, phase 28.0). See `CommandBatch.addCharacter`. */
 export const CMD_ADD_CHARACTER = 54;
 /** Sets a character's heading and speed. See `CommandBatch.setCharacterMove`. */
@@ -124,19 +126,19 @@ export const CMD_SET_CHARACTER_MOVE = 55;
 /** Sets a character's assist dial. See `CommandBatch.setCharacterAssist`. */
 export const CMD_SET_CHARACTER_ASSIST = 56;
 /** Sets a character's gait, or adds a leg to it (plan 028, phase 28.2). See `CommandBatch.setCharacterGait` and `addCharacterLeg`. */
-export const CMD_SET_CHARACTER_GAIT = 65;
+export const CMD_SET_CHARACTER_GAIT = 66;
 /** Sets how a character balances (plan 028, phase 28.3). See `CommandBatch.setCharacterBalance`. */
-export const CMD_SET_CHARACTER_BALANCE = 66;
+export const CMD_SET_CHARACTER_BALANCE = 67;
 /** Sets the force that tears a hinge apart (plan 028, phase 28.4). See `CommandBatch.setJointPinBreak`. */
-export const CMD_SET_JOINT_PIN_BREAK = 67;
+export const CMD_SET_JOINT_PIN_BREAK = 68;
 /** Makes a hinge hurtable (plan 028, phase 28.5). See `CommandBatch.setJointHurt`. */
-export const CMD_SET_JOINT_HURT = 68;
+export const CMD_SET_JOINT_HURT = 69;
 /** Sets when a character's landings count and hurt its legs (plan 028, phase 28.5). See `CommandBatch.setCharacterDamage`. */
-export const CMD_SET_CHARACTER_DAMAGE = 69;
+export const CMD_SET_CHARACTER_DAMAGE = 70;
 /** Seats a character in a rover (plan 028, phase 28.6). See `CommandBatch.seatCharacter`. */
-export const CMD_SEAT_CHARACTER = 70;
+export const CMD_SEAT_CHARACTER = 71;
 /** Throws a seated character out (plan 028, phase 28.6). See `CommandBatch.ejectCharacter`. */
-export const CMD_EJECT_CHARACTER = 71;
+export const CMD_EJECT_CHARACTER = 72;
 /**
  * Self-collision modes: off (the core's default), on with activation (16.3: damaged, folded and
  * driven parts collide with the rest of their craft; the assembler's default), or every tagged
@@ -327,6 +329,15 @@ export class CommandBatch {
     return this.#push(CMD_SET_GIMBAL, thruster, 0, [p, q]);
   }
 
+  /**
+   * Makes `beam` a rope (`rope` true) or a beam again (phase 23.3). A rope pulls when stretched
+   * past its rest length and gives no force, and no damping, when slack; it breaks at its own
+   * break strain, in tension only.
+   */
+  setBeamRope(beam: number, rope: boolean): number {
+    return this.#push(CMD_SET_BEAM_ROPE, beam, rope ? 1 : 0, []);
+  }
+
   /** Sets a thruster's throttle, 0 to 1. It pushes every step from now until it is set again. */
   setThrottle(thruster: number, throttle: number): number {
     return this.#push(CMD_SET_THROTTLE, thruster, 0, [throttle]);
@@ -471,7 +482,7 @@ export class CommandBatch {
   }
 
   /**
-   * Sets the pin force in newtons that tears a hinge apart (ABI 49; above zero, `Infinity` never
+   * Sets the pin force in newtons that tears a hinge apart (ABI 50; above zero, `Infinity` never
    * does). A step whose mean pin force passes it leaves the joint dead with an
    * `EVENT_JOINT_BROKEN` (value: the threshold), and the two sides become separate vessels.
    * Result: 1, or rejected (not a hinge, already dead).
@@ -481,7 +492,7 @@ export class CommandBatch {
   }
 
   /**
-   * Makes a hinge hurtable (ABI 49, plan 028, phase 28.5). A step whose mean pin force passes
+   * Makes a hinge hurtable (ABI 50, plan 028, phase 28.5). A step whose mean pin force passes
    * `force` newtons (`Infinity` never) hurts it once: its limits widen by `widen` radians each way
    * and its servo cap is multiplied by `weak` (0 to 1), with an `EVENT_JOINT_HURT`. Tearing is
    * still `setJointPinBreak`; a torn hurtable joint also sends `EVENT_LIMB_LOST`.
@@ -492,7 +503,7 @@ export class CommandBatch {
   }
 
   /**
-   * Turns on a character's fall damage (ABI 49): a landing at `landingSpeed` m/s downward or more
+   * Turns on a character's fall damage (ABI 50): a landing at `landingSpeed` m/s downward or more
    * sends one `EVENT_HARD_LANDING` (0 for none), and one at `hurtSpeed` or more also hurts every
    * hurtable leg joint. Result: 1, or rejected.
    */
@@ -501,7 +512,7 @@ export class CommandBatch {
   }
 
   /**
-   * Seats a character in a rover (plan 028, phase 28.6, ABI 49). `seat`, `ref0` and `ref1` are three
+   * Seats a character in a rover (plan 028, phase 28.6, ABI 50). `seat`, `ref0` and `ref1` are three
    * nodes of the rover not on a line (the rover's `seat` field). At the next step the character
    * becomes one rigid body held to them by six beams, its mass joins the rover's and
    * `EVENT_SEATED` is sent. It is thrown out by `ejectCharacter`, or when the seat node's velocity

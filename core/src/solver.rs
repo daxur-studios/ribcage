@@ -23,7 +23,7 @@ use crate::maths::{Quat, Sym3, PI};
 use crate::real::{Real, Vec3};
 use crate::planet::gravity_at;
 use crate::terrain::{MAX_MATERIALS, MIN_FOOTPRINT_RADIUS};
-use crate::world::BEAM_YIELDED;
+use crate::world::{BEAM_ROPE, BEAM_YIELDED};
 use crate::STEP_SECONDS;
 
 /// The island's [`Mass`], borrowed field by field so the solve can move positions beside it.
@@ -1559,6 +1559,20 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                     } else {
                         isl.yield_strain[k] * isl.rest0[k]
                     };
+                    // A rope (phase 23.3) is a one-sided clamp decided in this pass from its
+                    // current length: slack, it gives no correction and its multiplier resets.
+                    // Taut with `lambda` at or below zero, the projection keeps it in tension.
+                    if isl.beam_flags[k] & BEAM_ROPE != 0 {
+                        let a = m.end(isl.beam_a[k]);
+                        let b = m.end(isl.beam_b[k]);
+                        let len = (b.place(&m, s.pos, s.centre, s.rot)
+                            - a.place(&m, s.pos, s.centre, s.rot))
+                        .length();
+                        if len <= isl.rest[k] {
+                            isl.last_lambda[k] = 0.0;
+                            continue;
+                        }
+                    }
                     let (_, _) = solve_distance_carried(
                         &mut s,
                         &m,
@@ -2186,6 +2200,17 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                 ang: &mut isl.body_omega,
             };
             for k in 0..beams {
+                // A slack rope has no damper (phase 23.3).
+                if isl.beam_flags[k] & BEAM_ROPE != 0 {
+                    let a = m.end(isl.beam_a[k]);
+                    let b = m.end(isl.beam_b[k]);
+                    let len = (b.place(&m, &isl.pos, &isl.body_centre, &isl.body_rot)
+                        - a.place(&m, &isl.pos, &isl.body_centre, &isl.body_rot))
+                    .length();
+                    if len <= isl.rest[k] {
+                        continue;
+                    }
+                }
                 damp_beam(
                     &isl.pos,
                     &isl.body_centre,

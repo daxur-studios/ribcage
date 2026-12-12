@@ -104,25 +104,25 @@ pub const EVENT_FOOTSTEP: u32 = 21;
 /// asked and then stuck again.
 pub const EVENT_CHARACTER_STUCK: u32 = 22;
 
-/// A hinge was hurt (ABI 49, plan 028, phase 28.5): the pin load it carried in one step passed its
+/// A hinge was hurt (ABI 50, plan 028, phase 28.5): the pin load it carried in one step passed its
 /// hurt threshold, or its character landed hard. `index` is the joint, `value` the pin force in
 /// newtons, or the landing speed in metres per second for a hurt landing. Sent once per joint.
 pub const EVENT_JOINT_HURT: u32 = 23;
 
-/// A limb tore off (ABI 49): a joint that can be hurt had its pin break. Sent with
+/// A limb tore off (ABI 50): a joint that can be hurt had its pin break. Sent with
 /// `EVENT_JOINT_BROKEN` for the same joint; `index` is the joint, `value` the pin force limit.
 pub const EVENT_LIMB_LOST: u32 = 24;
 
-/// A character landed hard (ABI 49): after falling at least its landing speed, its torso lost over
+/// A character landed hard (ABI 50): after falling at least its landing speed, its torso lost over
 /// half of its downward speed in one step. `index` is the character, `value` the speed it landed at,
 /// metres per second. One per fall.
 pub const EVENT_HARD_LANDING: u32 = 25;
 
-/// A character took its seat in a rover (ABI 49, plan 028, phase 28.6). `index` is the character,
+/// A character took its seat in a rover (ABI 50, plan 028, phase 28.6). `index` is the character,
 /// `value` the seat node.
 pub const EVENT_SEATED: u32 = 26;
 
-/// A character left its seat, thrown out by an impact or by command (ABI 49). `index` is the
+/// A character left its seat, thrown out by an impact or by command (ABI 50). `index` is the
 /// character, `value` its speed just after, metres per second.
 pub const EVENT_EJECTED: u32 = 27;
 

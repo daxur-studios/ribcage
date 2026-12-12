@@ -165,15 +165,17 @@ use crate::world::{BeamSpec, World};
 /// that never packs hashes as before.
 /// 48 adds the gimbal (plan 023, phase 23.1): `CMD_SET_GIMBAL` (64). A world with no gimbal hashes
 /// and steps as before; a save carries the gimbal state.
-/// 49 adds characters that move (plan 028, phases 28.1 to 28.6, built on a branch and numbered here
+/// 49 adds rope lines (plan 023, phase 23.3): `CMD_SET_BEAM_ROPE` (65) and beam flag 8. A world
+/// with no rope hashes and steps as before.
+/// 50 adds characters that move (plan 028, phases 28.1 to 28.6, built on a branch and numbered here
 /// as one step). Get-up: state 2 (rising), a step timer in the character record and event 20,
-/// `EVENT_CHARACTER_STOOD`. Walking: `CMD_SET_CHARACTER_GAIT` (kind 65), legs with optional ankles,
-/// `EVENT_FOOTSTEP` (21) and `EVENT_CHARACTER_STUCK` (22). Balance: `CMD_SET_CHARACTER_BALANCE` (66).
-/// Breaking pins: `CMD_SET_JOINT_PIN_BREAK` (67); dead joints now split their vessel and no longer
-/// keep segments awake. Damage: `CMD_SET_JOINT_HURT` (68), `CMD_SET_CHARACTER_DAMAGE` (69), events
-/// 23 to 25. Seats: `CMD_SEAT_CHARACTER` (70), `CMD_EJECT_CHARACTER` (71), events 26 and 27.
+/// `EVENT_CHARACTER_STOOD`. Walking: `CMD_SET_CHARACTER_GAIT` (kind 66), legs with optional ankles,
+/// `EVENT_FOOTSTEP` (21) and `EVENT_CHARACTER_STUCK` (22). Balance: `CMD_SET_CHARACTER_BALANCE` (67).
+/// Breaking pins: `CMD_SET_JOINT_PIN_BREAK` (68); dead joints now split their vessel and no longer
+/// keep segments awake. Damage: `CMD_SET_JOINT_HURT` (69), `CMD_SET_CHARACTER_DAMAGE` (70), events
+/// 23 to 25. Seats: `CMD_SEAT_CHARACTER` (71), `CMD_EJECT_CHARACTER` (72), events 26 and 27.
 /// All new state is hashed only once used.
-pub const ABI_VERSION: u32 = 49;
+pub const ABI_VERSION: u32 = 50;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

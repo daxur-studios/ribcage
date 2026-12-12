@@ -53,3 +53,23 @@ Append-only. Newest section last.
 - **[decision]** The controller's closing gain is 0.25 s: at one step (1/60 s) it chatters, 361 pulses for the same turn, and at 0.1 s it takes 74.
 - **[decision]** Every block point weighs 7 kg (63 kg a block): lighter nozzles put the craft over its node mass ratio of 20 next to the tank, and thinner members over the 24-substep budget.
 - **[result]** Checks run (`scripts/run-23-2-checks.sh`, queued): wasm build and typecheck; Rust rcs, thrust, gimbal (18 tests) pass; TypeScript rcs-turn, custom-part, craft-file, conformance, part-contract, craft-rocket, parts-page, package, package-version, gimbal-hold, recording: 66 of 66. No format, ABI or recording change, so no save or replay fixture moves.
+
+## 2026-12-12 — 23.3 design note (before the work)
+
+- **[finding]** The plan disagreed with itself: 23.3 says the rope's slack-or-taut choice is made per pass from the current length, while the determinism line said start-of-substep lengths.
+- **[decision]** The choice is made per pass from the current length, as the review asked. It stays deterministic because the beam order is fixed in both passes. The determinism line in the plan was corrected to match.
+- **[note]** Where it goes:
+  - The flag is `BEAM_ROPE` = 8, the next free bit after `BEAM_YIELDED` in `world.rs`. A beam is made a rope by the reserved `CMD_SET_BEAM_ROPE` 65, with the beam index in `a`, the on/off switch in `b`, and the rope's own break strain in `f[0]`. This keeps `CMD_ADD_BEAM` and its ABI as they are.
+  - The clamp sits in the symmetric two-pass beam loop in `solver.rs` (before the `solve_distance_carried` call). For a rope whose current length is at or below `rest`, the carried `last_lambda[k]` is set to 0 and the beam is skipped for that pass.
+  - The yield step after the passes must skip ropes, so a rope's rest length is never shortened.
+  - Damping is a separate pass (`damp_beam`): it skips a rope that is slack at that point.
+  - Break uses the rope's own strain. A world with no rope takes none of these branches, so its hash is unchanged.
+
+## 2026-12-12 — 23.3 Rope lines
+
+- **[change]** `core/src/world.rs`: beam flag `BEAM_ROPE` (8). `core/src/command.rs`: `CMD_SET_BEAM_ROPE` (65), `a` the beam, `b` 1 rope or 0 beam; rejected for a beam out of range, dead or broken, or another `b`. The rope breaks at the beam's own `break_strain`, so the command needs no number (this replaces the design note's `f[0]`). ABI 49, package 0.14.0, `CommandBatch.setBeamRope`, consumer-api row.
+- **[change]** `core/src/solver.rs`: in each of the two beam passes, a rope at or below its rest length gets no correction and its carried multiplier goes to 0; a taut rope is projected as a beam. A slack rope is skipped by the damping pass. `core/src/failure.rs`: a rope breaks in tension only. The plastic step needs no change: a rope's multiplier never goes above 0, so its rest length is never shortened.
+- **[result]** `core/tests/rope.rs` (6 tests): a taut rope hangs exactly as the beam, to the bit, with the static stretch m g c within 1%; a slack fall matches a free fall to the bit; a rope pushed together carries nothing and does not break; 500 kg dropped 2 m snaps a 5% rope once, in tension, at the catch, where a beam would break at once; ten minutes of undamped bouncing never rise above the starting energy (1079.1 J); rejected records, the flag in a save, and a flag set then cleared hashing as a plain beam.
+- **[finding]** The solver loses energy on a fast spring: an undamped 10 kg mass on a 1e-4 m/N beam settles within 2 s, and on a rope of the same stiffness it bounces 12 times over 10 minutes before settling. This is the position solver's own loss, not the rope's; the rope loses less because it carries nothing while slack.
+- **[change]** 43 recordings under `test/fixtures/` patched from ABI 47 to 49 (the header word only, byte 8; replays end on the same hashes, as in ER 015, 016 and 020). 23.1's bump to 48 left them at 47; its scoped checks did not replay them, so the full run here caught it. The five fixtures kept at ABI 26 and 27 on purpose are untouched.
+- **[result]** Full `cargo test --release`: pass. Full `pnpm test`: pass but for the four K7 far rows (known, 15.8) and three browser tests that failed on the harness (a locked DevTools port file, a scene list timeout), rerun on their own afterwards (the three page-scale files and `site.test.ts`): pass; wasm build and `pnpm typecheck` pass.

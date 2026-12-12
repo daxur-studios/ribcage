@@ -43,7 +43,7 @@ Roadmap milestone 17. Weight 6. Drafted before the milestone started.
     - the momentum and spin changes equal the sum of the pulse impulses to 1e-9;
     - the pod turns 90° and stops within 1°;
     - one hash on replay.
-- [ ] **23.3 Rope lines** (weight 15, **Opus**).
+- [x] **23.3 Rope lines** (weight 15, **Opus**).
   - A beam flag for a rope: it pulls when stretched past its rest length and gives no force when slack, with its own break strain.
   - Solved in the same XPBD pass as a one-sided clamp decided per pass from the current length (review, 2026-12-05): a rope that goes slack in a pass gives zero correction in that pass, and its compliance multiplier resets. Slack ropes get no damping.
   - *Observable:*
@@ -90,5 +90,5 @@ Roadmap milestone 17. Weight 6. Drafted before the milestone started.
 
 ## Rules this plan keeps
 
-- Deterministic: the rope branch is decided from start-of-substep lengths, and controller commands are recorded.
+- Deterministic: the rope branch is decided per pass from the current length in the fixed beam order, and controller commands are recorded.
 - Old recordings keep their hashes. Strips with no joint keep the number path.

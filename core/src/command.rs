@@ -388,7 +388,12 @@ pub const CMD_UNPACK_VESSEL: u32 = 63;
 /// Rejected, and nothing changed, for a thruster out of range, another `b` or a value not finite.
 /// Result: 1. ABI 48.
 pub const CMD_SET_GIMBAL: u32 = 64;
-/// Sets a character's gait (ABI 49, plan 028, phase 28.2; see [`crate::character`]). `a` =
+/// Makes beam `a` a rope (`b` 1) or a beam again (`b` 0) (plan 023, phase 23.3;
+/// [`crate::world::BEAM_ROPE`]). A rope pulls when stretched past its rest length and gives no
+/// force when slack; it breaks at its own `break_strain`, in tension only. Rejected, and nothing
+/// changed, for a beam out of range, dead or broken, or another `b`. Result: 1. ABI 49.
+pub const CMD_SET_BEAM_ROPE: u32 = 65;
+/// Sets a character's gait (ABI 50, plan 028, phase 28.2; see [`crate::character`]). `a` =
 /// character. With `b` = 0: the settings, `f[0]` = hip swing in radians, `f[1]` = knee swing in
 /// radians (neither negative), `f[2]` = stride in metres a whole cycle carries the body (above
 /// zero), `f[3]` = hip and knee servo cap in N·m (not negative), `f[4]` = servo rate in rad/s (above
@@ -398,40 +403,40 @@ pub const CMD_SET_GIMBAL: u32 = 64;
 /// positive knee angles bend the shin back, so the hinges are built that way. Rejected, and nothing
 /// changed, for an unknown character or joint, a joint that is not a hinge, a bad number, a leg out
 /// of order or a fifth leg. Result: 1.
-pub const CMD_SET_CHARACTER_GAIT: u32 = 65;
+pub const CMD_SET_CHARACTER_GAIT: u32 = 66;
 /// Sets how a character balances (plan 028, phase 28.3): `a` = character, `f[0]` = 1 to level the
 /// body with the ground under it or 0 for the local up, `f[1]` = the torque cap in newton-metres of
 /// the mid-air righting turn (0: none). Rejected for an unknown character, `f[0]` not 0 or 1, or a
 /// negative or non-finite cap. Result: 1.
-pub const CMD_SET_CHARACTER_BALANCE: u32 = 66;
-/// Sets a hinge's pin-force threshold (ABI 49, plan 028, phase 28.4): `a` = joint, `f[0]` = the
+pub const CMD_SET_CHARACTER_BALANCE: u32 = 67;
+/// Sets a hinge's pin-force threshold (ABI 50, plan 028, phase 28.4): `a` = joint, `f[0]` = the
 /// force in newtons, above zero (infinity never breaks). A step whose mean pin force passes it
 /// leaves the joint dead, with an `EVENT_JOINT_BROKEN` whose value is the threshold, and the next
 /// split check puts its two sides in separate vessels. Rejected for an unknown joint, a slider or
 /// wheel unit, a dead joint, or a force not above zero. Result: 1.
-pub const CMD_SET_JOINT_PIN_BREAK: u32 = 67;
-/// Makes a hinge hurtable (ABI 49, plan 028, phase 28.5): `a` = joint, `f[0]` = the mean pin force
+pub const CMD_SET_JOINT_PIN_BREAK: u32 = 68;
+/// Makes a hinge hurtable (ABI 50, plan 028, phase 28.5): `a` = joint, `f[0]` = the mean pin force
 /// in newtons that hurts it (above zero; infinity: only a hard landing does), `f[1]` = how far its
 /// limits widen once hurt, radians, not negative, `f[2]` = the share of its servo cap it keeps,
 /// `[0, 1]`. A hurt hinge sends one `EVENT_JOINT_HURT`; one that is hurtable and then torn also sends
 /// `EVENT_LIMB_LOST`. Rejected for an unknown joint, a slider or wheel unit, a dead joint, or a
 /// number out of range. Result: 1.
-pub const CMD_SET_JOINT_HURT: u32 = 68;
-/// Sets what a hard landing does (ABI 49): `a` = character, `f[0]` = the downward speed in m/s that
+pub const CMD_SET_JOINT_HURT: u32 = 69;
+/// Sets what a hard landing does (ABI 50): `a` = character, `f[0]` = the downward speed in m/s that
 /// makes a landing hard (0 watches none), `f[1]` = the speed that also hurts the leg joints (above
 /// zero; infinity never). Rejected for an unknown character or a bad number. Result: 1.
-pub const CMD_SET_CHARACTER_DAMAGE: u32 = 69;
-/// Seats a character in a rover (plan 028, phase 28.6; ABI 49): `a` = character, `b` = the seat node,
+pub const CMD_SET_CHARACTER_DAMAGE: u32 = 70;
+/// Seats a character in a rover (plan 028, phase 28.6; ABI 50): `a` = character, `b` = the seat node,
 /// `f[0]` and `f[1]` = two more nodes of the rover (whole numbers; the seat and these three are not
 /// on a line), `f[2]` = the change of the seat node's velocity in one step, m/s, that throws the
 /// character out (`Infinity`: only by command). At the next step the character becomes one rigid
 /// body held to the rover by six beams, with `EVENT_SEATED`. Rejected for an unknown, dead, seated
 /// or asked character, nodes that are not three different live nodes outside it, or a limit not
 /// above zero. Result: 1.
-pub const CMD_SEAT_CHARACTER: u32 = 70;
-/// Throws a seated character out at the next step (ABI 49): `a` = character. `EVENT_EJECTED`.
+pub const CMD_SEAT_CHARACTER: u32 = 71;
+/// Throws a seated character out at the next step (ABI 50): `a` = character. `EVENT_EJECTED`.
 /// Rejected if it is not seated. Result: 1.
-pub const CMD_EJECT_CHARACTER: u32 = 71;
+pub const CMD_EJECT_CHARACTER: u32 = 72;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -666,6 +671,18 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 return REJECTED;
             }
             w.thr_throttle[c.a as usize] = c.f[0];
+            1
+        }
+        CMD_SET_BEAM_ROPE => {
+            if c.a >= w.beam_count() || !w.beam_alive(c.a) || c.b > 1 {
+                return REJECTED;
+            }
+            let k = c.a as usize;
+            if c.b == 1 {
+                w.beam_flags[k] |= crate::world::BEAM_ROPE;
+            } else {
+                w.beam_flags[k] &= !crate::world::BEAM_ROPE;
+            }
             1
         }
         CMD_SET_GIMBAL => {
