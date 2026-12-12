@@ -117,6 +117,8 @@ export const CMD_PACK_VESSEL = 62;
 export const CMD_UNPACK_VESSEL = 63;
 /** Sets up or steers a thruster's gimbal (plan 023, phase 23.1). See `CommandBatch.setupGimbal` and `CommandBatch.setGimbal`. */
 export const CMD_SET_GIMBAL = 64;
+/** Makes a beam a rope or a beam again (plan 023, phase 23.3). See `CommandBatch.setBeamRope`. */
+export const CMD_SET_BEAM_ROPE = 65;
 /** Adds a character on a rigid body (plan 028, phase 28.0). See `CommandBatch.addCharacter`. */
 export const CMD_ADD_CHARACTER = 54;
 /** Sets a character's heading and speed. See `CommandBatch.setCharacterMove`. */
@@ -311,6 +313,15 @@ export class CommandBatch {
    */
   setGimbal(thruster: number, p: number, q: number): number {
     return this.#push(CMD_SET_GIMBAL, thruster, 0, [p, q]);
+  }
+
+  /**
+   * Makes `beam` a rope (`rope` true) or a beam again (phase 23.3). A rope pulls when stretched
+   * past its rest length and gives no force, and no damping, when slack; it breaks at its own
+   * break strain, in tension only.
+   */
+  setBeamRope(beam: number, rope: boolean): number {
+    return this.#push(CMD_SET_BEAM_ROPE, beam, rope ? 1 : 0, []);
   }
 
   /** Sets a thruster's throttle, 0 to 1. It pushes every step from now until it is set again. */

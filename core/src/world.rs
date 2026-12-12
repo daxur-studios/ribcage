@@ -30,6 +30,10 @@ pub const BEAM_ALIVE: u32 = 1;
 pub const BEAM_BROKEN: u32 = 2;
 /// Set the first time a beam yields (its `rest` has moved at least once).
 pub const BEAM_YIELDED: u32 = 4;
+/// A rope (plan 023, phase 23.3; `CMD_SET_BEAM_ROPE`): it pulls when longer than its rest length
+/// and carries nothing when slack. Decided per solver pass from the current length; a slack rope
+/// gets no correction and no damping, and it breaks only in tension.
+pub const BEAM_ROPE: u32 = 8;
 /// `beam_group` value for a beam in no break group.
 pub const NO_GROUP: u32 = u32::MAX;
 

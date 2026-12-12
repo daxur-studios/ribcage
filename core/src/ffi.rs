@@ -165,7 +165,9 @@ use crate::world::{BeamSpec, World};
 /// that never packs hashes as before.
 /// 48 adds the gimbal (plan 023, phase 23.1): `CMD_SET_GIMBAL` (64). A world with no gimbal hashes
 /// and steps as before; a save carries the gimbal state.
-pub const ABI_VERSION: u32 = 48;
+/// 49 adds rope lines (plan 023, phase 23.3): `CMD_SET_BEAM_ROPE` (65) and beam flag 8. A world
+/// with no rope hashes and steps as before.
+pub const ABI_VERSION: u32 = 49;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

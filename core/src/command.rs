@@ -388,6 +388,11 @@ pub const CMD_UNPACK_VESSEL: u32 = 63;
 /// Rejected, and nothing changed, for a thruster out of range, another `b` or a value not finite.
 /// Result: 1. ABI 48.
 pub const CMD_SET_GIMBAL: u32 = 64;
+/// Makes beam `a` a rope (`b` 1) or a beam again (`b` 0) (plan 023, phase 23.3;
+/// [`crate::world::BEAM_ROPE`]). A rope pulls when stretched past its rest length and gives no
+/// force when slack; it breaks at its own `break_strain`, in tension only. Rejected, and nothing
+/// changed, for a beam out of range, dead or broken, or another `b`. Result: 1. ABI 49.
+pub const CMD_SET_BEAM_ROPE: u32 = 65;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -622,6 +627,18 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 return REJECTED;
             }
             w.thr_throttle[c.a as usize] = c.f[0];
+            1
+        }
+        CMD_SET_BEAM_ROPE => {
+            if c.a >= w.beam_count() || !w.beam_alive(c.a) || c.b > 1 {
+                return REJECTED;
+            }
+            let k = c.a as usize;
+            if c.b == 1 {
+                w.beam_flags[k] |= crate::world::BEAM_ROPE;
+            } else {
+                w.beam_flags[k] &= !crate::world::BEAM_ROPE;
+            }
             1
         }
         CMD_SET_GIMBAL => {

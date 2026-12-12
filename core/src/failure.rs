@@ -18,7 +18,7 @@
 use crate::event::{Event, EVENT_BREAK, EVENT_YIELD};
 use crate::island::Island;
 use crate::real::Real;
-use crate::world::{BEAM_BROKEN, BEAM_YIELDED};
+use crate::world::{BEAM_BROKEN, BEAM_ROPE, BEAM_YIELDED};
 
 /// Decides break for every live beam of the island, reports newly yielded beams, and returns
 /// the events, with `step` left at zero for the caller to stamp.
@@ -33,7 +33,9 @@ pub fn check_failure(isl: &mut Island, flags_before: &[u32]) -> Vec<Event> {
         let len = (isl.pos[isl.beam_b[k] as usize] - isl.pos[isl.beam_a[k] as usize]).length();
         let index = isl.beam_world[k];
         let total: Real = (len - r0) / r0;
-        if total.abs() > isl.break_strain[k] {
+        // A rope breaks in tension only: slack is not strain (phase 23.3).
+        let strain = if isl.beam_flags[k] & BEAM_ROPE != 0 { total } else { total.abs() };
+        if strain > isl.break_strain[k] {
             isl.beam_flags[k] |= BEAM_BROKEN;
             isl.last_lambda[k] = 0.0; // a broken beam carries nothing
             events.push(Event { kind: EVENT_BREAK, index, step: 0, value: total });
