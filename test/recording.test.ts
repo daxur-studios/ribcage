@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import test from "node:test";
 import { CommandBatch } from "../src/commands.ts";
-import { Core } from "../src/core.ts";
+import { ABI_VERSION, Core } from "../src/core.ts";
 import { bridgeDesign, STRONG_BRIDGE, WEAK_BRIDGE, type BridgeSpec } from "../src/bridge.ts";
 import { compileDesign, deckOf, rollLoad, STANDARD_TRUCK } from "../src/design.ts";
 import {
@@ -143,9 +143,9 @@ test("anything that is not exactly a recording is refused, with a reason", async
   assert.throws(() => decodeRecording(withByte(0, 0x58)), /first bytes/);
   assert.throws(() => decodeRecording(withByte(4, 9)), /format 9/);
   assert.throws(() => decodeRecording(withByte(8, 99)), /core ABI 99/);
-  assert.throws(() => decodeRecording(withByte(8, 1)), /core ABI 1, this build reads ABI 2 to 47/);
-  assert.throws(() => decodeRecording(withByte(8, 48)), /core ABI 48/);
-  // ABI 2 (before the terrain commands) and ABI 3 (before the thrusters) are still read; ABI 4 to 46 too; ABI 47 is the current one.
+  assert.throws(() => decodeRecording(withByte(8, 1)), new RegExp(`core ABI 1, this build reads ABI 2 to ${ABI_VERSION}`));
+  assert.throws(() => decodeRecording(withByte(8, ABI_VERSION + 1)), new RegExp(`core ABI ${ABI_VERSION + 1}`));
+  // ABI 2 (before the terrain commands) and ABI 3 (before the thrusters) are still read; ABI 4 to 47 too; ABI 48 is the current one.
   assert.equal(decodeRecording(withByte(8, 2)).steps, 10);
   assert.equal(decodeRecording(withByte(8, 3)).steps, 10);
   assert.equal(decodeRecording(withByte(8, 4)).steps, 10);

@@ -289,6 +289,7 @@ codec!(World {
     events, step_count, max_speed, threads,
     clamped_nodes, self_impulse, aero_mach_clamped, water_drag_capped, buoyancy_lead, terrain,
     thr_tail, thr_head, thr_tail_gen, thr_head_gen, thr_max, thr_throttle,
+    thr_gim_ref, thr_gim_ref_gen, thr_gim_limit, thr_gim_rate, thr_gim_target, thr_gim_angle, gimbals_used,
     node_segment, seg_flags, seg_parent, seg_seam, seg_mass, seam_a, seam_b, seam_area, seam_bending,
     node_body, node_offset, struct_damp, struct_damp_on, seg_body, body_flags, body_centre, body_rot,
     body_vel, body_omega, body_mass, body_inertia, body_inv_inertia, body_prev_centre, body_prev_rot,

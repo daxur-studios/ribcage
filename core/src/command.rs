@@ -380,6 +380,14 @@ pub const CMD_PACK_VESSEL: u32 = 62;
 /// node out of range or not packed, a value not finite, or a staged move the teleport refuses.
 /// Result: 1. ABI 47.
 pub const CMD_UNPACK_VESSEL: u32 = 63;
+/// Gimbal of thruster `a` (plan 023, phase 23.1; [`crate::thrust`]). `b` 1 sets it up: `f[0]` the
+/// limit in radians on each angle (0 to 0.5), `f[1]` the slew rate in radians per second (above
+/// 0), `f[2]` the node that fixes the engine's frame (a live node, not the tail or head); both
+/// angles and targets go back to 0. `b` 0 sets the target angles `f[0]` (about the frame's x) and
+/// `f[1]` (about its y), radians, held within the limit; rejected for a thruster with no gimbal.
+/// Rejected, and nothing changed, for a thruster out of range, another `b` or a value not finite.
+/// Result: 1. ABI 48.
+pub const CMD_SET_GIMBAL: u32 = 64;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -614,6 +622,39 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 return REJECTED;
             }
             w.thr_throttle[c.a as usize] = c.f[0];
+            1
+        }
+        CMD_SET_GIMBAL => {
+            let t = c.a as usize;
+            if c.a >= w.thruster_count() || !finite(&c.f[0..3]) {
+                return REJECTED;
+            }
+            match c.b {
+                0 => {
+                    if w.thr_gim_ref[t] == crate::island::NO_NODE {
+                        return REJECTED;
+                    }
+                    w.thr_gim_target[t] = [c.f[0], c.f[1]];
+                }
+                1 => {
+                    let (lim, rate, r) = (c.f[0], c.f[1], c.f[2]);
+                    if !(0.0..=0.5).contains(&lim) || !(rate > 0.0) || !(r >= 0.0 && r.fract() == 0.0 && r < u32::MAX as Real) {
+                        return REJECTED;
+                    }
+                    let r = r as u32;
+                    if !node_ok(w, r) || r == w.thr_tail[t] || r == w.thr_head[t] {
+                        return REJECTED;
+                    }
+                    w.thr_gim_ref[t] = r;
+                    w.thr_gim_ref_gen[t] = w.node_gen[r as usize];
+                    w.thr_gim_limit[t] = lim;
+                    w.thr_gim_rate[t] = rate;
+                    w.thr_gim_target[t] = [0.0; 2];
+                    w.thr_gim_angle[t] = [0.0; 2];
+                    w.gimbals_used = true;
+                }
+                _ => return REJECTED,
+            }
             1
         }
         CMD_ADD_SEGMENT => match w.add_segment(c.a, c.b, c.f[0], c.f[1]) {

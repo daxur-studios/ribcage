@@ -115,6 +115,8 @@ export const CMD_SET_MAX_SPEED = 61;
 export const CMD_PACK_VESSEL = 62;
 /** Unpacks a packed vessel. See `CommandBatch.unpackVessel`. */
 export const CMD_UNPACK_VESSEL = 63;
+/** Sets up or steers a thruster's gimbal (plan 023, phase 23.1). See `CommandBatch.setupGimbal` and `CommandBatch.setGimbal`. */
+export const CMD_SET_GIMBAL = 64;
 /** Adds a character on a rigid body (plan 028, phase 28.0). See `CommandBatch.addCharacter`. */
 export const CMD_ADD_CHARACTER = 54;
 /** Sets a character's heading and speed. See `CommandBatch.setCharacterMove`. */
@@ -290,6 +292,25 @@ export class CommandBatch {
    */
   addThruster(tail: number, head: number, maxThrust: number): number {
     return this.#push(CMD_ADD_THRUSTER, tail, head, [maxThrust]);
+  }
+
+  /**
+   * Gives `thruster` a gimbal (phase 23.1): each of its two angles held within ±`limit` radians
+   * (0 to 0.5) and turned at most `rate` radians a second. `refNode` (not the tail or head) fixes
+   * the engine's frame: `z` tail to head, `x` toward `refNode` square to `z`, `y = z × x`. Angles
+   * and targets start at 0.
+   */
+  setupGimbal(thruster: number, limit: number, rate: number, refNode: number): number {
+    return this.#push(CMD_SET_GIMBAL, thruster, 1, [limit, rate, refNode]);
+  }
+
+  /**
+   * Steers a gimballed thruster (phase 23.1): target angles `p` about the engine frame's x and `q`
+   * about its y, radians, held within the limit. The push runs along
+   * `sin(q)cos(p) x − sin(p) y + cos(p)cos(q) z`; the angles move toward the targets at the rate.
+   */
+  setGimbal(thruster: number, p: number, q: number): number {
+    return this.#push(CMD_SET_GIMBAL, thruster, 0, [p, q]);
   }
 
   /** Sets a thruster's throttle, 0 to 1. It pushes every step from now until it is set again. */

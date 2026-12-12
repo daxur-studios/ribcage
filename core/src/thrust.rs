@@ -9,14 +9,65 @@
 //!
 //! A thruster whose tail or head has been deleted (even if the slot was reused since: the node
 //! generation is kept) gives nothing, and so does one whose two nodes are on top of each other.
-//! There is no gimbal. Fuel flow (plan 021) is `crate::fuel`: it drains tanks and scales the throttle
+//! **Gimbal** (plan 023, phase 23.1). A thruster given a gimbal by `CMD_SET_GIMBAL` turns its push
+//! away from the tail-to-head line by two angles in the engine's own frame: `z` the tail-to-head
+//! unit, `x` the part of (reference node − tail) square to `z`, `y = z × x`. The push runs along
+//! `sin(q) cos(p) x − sin(p) y + cos(p) cos(q) z` (a unit), `p` the angle about `x` and `q` about
+//! `y`. Each step, before the push, each angle moves toward its target (held within ±limit) by at
+//! most rate × step. No node or beam is added: the push still goes half on the tail and half on the
+//! head, so the engine stays rigid with its mount. A gimbal whose reference node has been deleted,
+//! or lies on the thrust line, pushes straight. Fuel flow (plan 021) is `crate::fuel`: it drains tanks and scales the throttle
 //! before this runs, so a fed thruster's throttle here is already the share its feed got.
 
-use crate::real::Real;
+use crate::island::NO_NODE;
+use crate::maths::sin_cos;
+use crate::real::{Real, Vec3};
 use crate::world::World;
+
+/// Moves every gimballed thruster's angles toward their targets by at most rate × `dt`.
+fn slew(world: &mut World, dt: Real) {
+    for t in 0..world.thr_tail.len() {
+        if world.thr_gim_ref[t] == NO_NODE {
+            continue;
+        }
+        let lim = world.thr_gim_limit[t];
+        let step = world.thr_gim_rate[t] * dt;
+        for k in 0..2 {
+            let goal = world.thr_gim_target[t][k].clamp(-lim, lim);
+            let now = world.thr_gim_angle[t][k];
+            world.thr_gim_angle[t][k] = now + (goal - now).clamp(-step, step);
+        }
+    }
+}
+
+/// The push direction of thruster `t`, given its tail-to-head unit `z`.
+fn gimballed(world: &World, t: usize, z: Vec3) -> Vec3 {
+    let r = world.thr_gim_ref[t];
+    if r == NO_NODE || !world.node_alive(r) || world.node_gen[r as usize] != world.thr_gim_ref_gen[t] {
+        return z;
+    }
+    let [p, q] = world.thr_gim_angle[t];
+    if p == 0.0 && q == 0.0 {
+        return z;
+    }
+    let d = world.pos[r as usize] - world.pos[world.thr_tail[t] as usize];
+    let side = d - z * d.dot(z);
+    let len = side.length();
+    if !(len > 1e-9) || !len.is_finite() {
+        return z;
+    }
+    let x = side * (1.0 / len);
+    let y = z.cross(x);
+    let (sp, cp) = sin_cos(p);
+    let (sq, cq) = sin_cos(q);
+    x * (sq * cp) - y * sp + z * (cp * cq)
+}
 
 /// Adds the force of every thruster with a throttle above zero, in ascending thruster order.
 pub fn apply_thrust(world: &mut World) {
+    if world.gimbals_used {
+        slew(world, crate::STEP_SECONDS);
+    }
     for t in 0..world.thr_tail.len() {
         let throttle = world.thr_throttle[t];
         if throttle <= 0.0 {
@@ -32,7 +83,8 @@ pub fn apply_thrust(world: &mut World) {
             continue;
         }
         let half: Real = 0.5 * throttle * world.thr_max[t];
-        let push = d * (half / len);
+        // Without gimbals the push is the one from before ABI 48, bit for bit.
+        let push = if world.gimbals_used { gimballed(world, t, d * (1.0 / len)) * half } else { d * (half / len) };
         world.add_force(tail, push);
         world.add_force(head, push);
     }

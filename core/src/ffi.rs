@@ -163,7 +163,9 @@ use crate::world::{BeamSpec, World};
 /// 47 adds packing for rails (plan 025, phase 25.4): `CMD_PACK_VESSEL` (62) and
 /// `CMD_UNPACK_VESSEL` (63), node flag 16 packed, and `rc_pack_count` / `rc_pack_ptr`. A world
 /// that never packs hashes as before.
-pub const ABI_VERSION: u32 = 47;
+/// 48 adds the gimbal (plan 023, phase 23.1): `CMD_SET_GIMBAL` (64). A world with no gimbal hashes
+/// and steps as before; a save carries the gimbal state.
+pub const ABI_VERSION: u32 = 48;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

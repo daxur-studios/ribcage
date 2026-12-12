@@ -624,6 +624,18 @@ fn physics_hash_state(world: &World) -> u64 {
             mix_real(&mut h, world.thr_max[t]);
             mix_real(&mut h, world.thr_throttle[t]);
         }
+        // Gimbals (phase 23.1), only once one was set up: a world without them hashes as before.
+        if world.gimbals_used {
+            for t in 0..world.thr_tail.len() {
+                mix(&mut h, world.thr_gim_ref[t] as u64);
+                mix_real(&mut h, world.thr_gim_limit[t]);
+                mix_real(&mut h, world.thr_gim_rate[t]);
+                for k in 0..2 {
+                    mix_real(&mut h, world.thr_gim_target[t][k]);
+                    mix_real(&mut h, world.thr_gim_angle[t][k]);
+                }
+            }
+        }
     }
     // Tanks and feeds (plan 021, phase 21.1), only once one exists: a world without them hashes
     // as before. The node generations are left out, as the thrusters' are.

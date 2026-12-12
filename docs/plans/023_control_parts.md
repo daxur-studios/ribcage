@@ -33,7 +33,7 @@ Roadmap milestone 17. Weight 6. Drafted before the milestone started.
 ## Phases and acceptance
 
 - [x] **23.0 Inventory and decisions** (weight 5, **Opus**). Confirm the facts above, and choose the ABI numbers. Write the controller rule: host controllers read the state after a step and send commands for the next, all recorded. *Observable:* one engineering-record line.
-- [ ] **23.1 Gimbal** (weight 12, **Sonnet** for the part, **Opus** reviews the controller).
+- [x] **23.1 Gimbal** (weight 12, **Sonnet** for the part, **Opus** reviews the controller).
   - A nozzle angle on the Thruster (review, 2026-12-05): two angles with limits and a slew rate, turning the thrust direction about the engine's own frame. No hinge nodes are added, so the engine mass stays rigid with its mount and nothing new can break or ring.
   - A host controller that holds a rocket upright.
   - *Observable:* "Gimbal hold": the tall rocket holds vertical within a stated angle in a 15 m/s side wind, and the swing stays inside the limit.

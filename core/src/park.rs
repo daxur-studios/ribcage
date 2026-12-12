@@ -117,7 +117,7 @@ impl World {
             // Read at the start of the step, or nothing that moves a node.
             // Packing moves nothing; an unpacked craft that lands on a parked one wakes it by the
             // touch rule (phase 25.4).
-            CMD_ADD_FORCE | CMD_SET_THROTTLE | CMD_SET_MOVE | CMD_SET_SLEEPING | CMD_PACK_VESSEL | CMD_UNPACK_VESSEL => {}
+            CMD_ADD_FORCE | CMD_SET_THROTTLE | CMD_SET_GIMBAL | CMD_SET_MOVE | CMD_SET_SLEEPING | CMD_PACK_VESSEL | CMD_UNPACK_VESSEL => {}
             CMD_SET_JOINT_TARGET | CMD_SET_JOINT_LOCK => {
                 if let Some(ns) = self.joint_nodes.get(c.a as usize) {
                     self.park.pending.push((ns[0], WAKE_JOINT));

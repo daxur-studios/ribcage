@@ -138,6 +138,19 @@ pub struct World {
     pub thr_head_gen: Vec<u32>,
     pub thr_max: Vec<Real>,
     pub thr_throttle: Vec<Real>,
+    // Per thruster gimbal (plan 023, phase 23.1; see [`crate::thrust`]). `thr_gim_ref` is the node
+    // that fixes the engine's frame (`NO_NODE` until `CMD_SET_GIMBAL` sets one up), with its
+    // generation; the limit (radians, each axis), the slew rate (radians per second), the target
+    // and the current angles, [about the frame's x, about its y]. Mixed into the hash and read by
+    // the thrust only once `gimbals_used`.
+    pub thr_gim_ref: Vec<u32>,
+    pub thr_gim_ref_gen: Vec<u32>,
+    pub thr_gim_limit: Vec<Real>,
+    pub thr_gim_rate: Vec<Real>,
+    pub thr_gim_target: Vec<[Real; 2]>,
+    pub thr_gim_angle: Vec<[Real; 2]>,
+    /// Whether any thruster was ever given a gimbal: a world without one hashes as before ABI 48.
+    pub gimbals_used: bool,
     // Segments and seams (plan 005, phase 5.1; see [`crate::segment`]). `node_segment` is per node
     // slot and always kept (`NO_SEGMENT` until a command assigns it); the rest only grow, so an
     // index is stable. Read by nothing in the solver, and in the state hash only once a segment
@@ -347,6 +360,13 @@ impl Default for World {
             thr_head_gen: Vec::new(),
             thr_max: Vec::new(),
             thr_throttle: Vec::new(),
+            thr_gim_ref: Vec::new(),
+            thr_gim_ref_gen: Vec::new(),
+            thr_gim_limit: Vec::new(),
+            thr_gim_rate: Vec::new(),
+            thr_gim_target: Vec::new(),
+            thr_gim_angle: Vec::new(),
+            gimbals_used: false,
             node_segment: Vec::new(),
             seg_flags: Vec::new(),
             seg_parent: Vec::new(),
@@ -641,6 +661,12 @@ impl World {
         self.thr_head_gen.push(self.node_gen[head as usize]);
         self.thr_max.push(max_thrust);
         self.thr_throttle.push(0.0);
+        self.thr_gim_ref.push(crate::island::NO_NODE);
+        self.thr_gim_ref_gen.push(0);
+        self.thr_gim_limit.push(0.0);
+        self.thr_gim_rate.push(0.0);
+        self.thr_gim_target.push([0.0; 2]);
+        self.thr_gim_angle.push([0.0; 2]);
         self.thruster_count() - 1
     }
 
