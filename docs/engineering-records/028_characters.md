@@ -60,3 +60,11 @@ Append-only. Newest section last.
 - Measured in `core/tests/seat.rs` (a 200 kg rigid box and a robot at 200 m, flying at 10 m/s): seated mass and centre of mass match the masses within 1e-6; a stop of the box (its velocity set to zero, **not a real wall contact**) throws the robot out with its momentum within 1% of mass times the seat's earlier velocity; seating and ejecting by command keep the momentum of the whole to 0.1% apart from gravity; a 1 m/s bump under a 3 m/s limit does not eject; one hash on 1, 2 and 8 threads, repeated, and after a save and load. In WebAssembly: seat and eject by command with both events.
 - `Rover.seat` names chassis corners 4, 5 and 6 (top face). The impact limit (3 m/s per step) is a **[guess]**; no scene yet drives a real rover into a wall, which the plan's check names, so the check stays open until 28.10 or a rover scene.
 - Run: `seat`, plus the type check, wasm tests for characters, events and recordings. Not run: the full suites; other character test files (nothing they use changed except the record's new fields and the island's character filter).
+
+## 2026-12-12: 28.6 wall check on the real rover
+
+- `src/seat-scenes.ts`: the ground-scenes rover with a robot on its roof, seated on `Rover.seat`, driven by its wheels into a 2 m terrain wall 40 m away. One batch of commands, written to `test/fixtures/seat-wall.cmds` by `scripts/seat-wall-fixture.mjs`.
+- Measured (`test/seat-wall.test.ts`): the seat reaches 9.955 m/s, the robot is thrown out once at 9.919 m/s (0.4% under, limit 1%), moving +x. Not thrown while accelerating. This replaces the "not a real wall contact" gap above.
+- One hash natively on 1, 2 and 8 threads (`core/tests/seat.rs`) and in WebAssembly.
+- Seen, not looked into: the rover rebounds off the wall at about 8 m/s and rolls 10 m back, with no beam broken. That is much springier than a real crash; it comes from the rover and the terrain contact, not the seat.
+- The 3 m/s per step ejection limit is still a **[guess]**; it has been tried on this one crash only.

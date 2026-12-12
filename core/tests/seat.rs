@@ -6,6 +6,7 @@
 #[path = "support/walker.rs"]
 mod walker_support;
 
+use beam_core::command::{apply_commands, Command, COMMAND_BYTES, REJECTED};
 use beam_core::event::{EVENT_EJECTED, EVENT_SEATED};
 use beam_core::real::{Real, Vec3};
 use beam_core::sim::{state_hash, step};
@@ -247,4 +248,39 @@ fn bad_seats_are_rejected() {
     assert!(!sc.w.eject_character(ch), "not seated");
     assert!(sc.w.seat_character(ch, r[0], r[1], r[2], 3.0));
     assert!(!sc.w.seat_character(ch, r[0], r[1], r[2], 3.0), "already asked");
+}
+
+/// The rover-into-a-wall scene of `src/seat-scenes.ts`, as the command bytes it writes.
+const WALL: &[u8] = include_bytes!("../../test/fixtures/seat-wall.cmds");
+const WALL_STEPS: usize = 420;
+/// Pinned from the WebAssembly run in `test/seat-wall.test.ts`.
+const WALL_HASH: u64 = 0x935776899086e9fe;
+
+fn command_at(b: &[u8]) -> Command {
+    let u = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+    let w = std::mem::size_of::<Real>();
+    let mut f = [0.0; 6];
+    for (i, x) in f.iter_mut().enumerate() {
+        *x = Real::from_le_bytes(b[16 + i * w..16 + (i + 1) * w].try_into().unwrap());
+    }
+    Command { kind: u(0), a: u(4), b: u(8), reserved: u(12), f }
+}
+
+#[test]
+fn the_rover_into_a_wall_reaches_the_webassembly_hash_on_every_thread_count() {
+    let records: Vec<Command> = (0..WALL.len() / COMMAND_BYTES).map(|i| command_at(&WALL[i * COMMAND_BYTES..])).collect();
+    for threads in [1, 2, 8] {
+        let mut w = World::new();
+        w.threads = threads;
+        let mut results = Vec::new();
+        apply_commands(&mut w, &records, &mut results);
+        assert!(results.iter().all(|&r| r != REJECTED));
+        let mut out = 0;
+        for _ in 0..WALL_STEPS {
+            step(&mut w);
+            out += events(&w, EVENT_EJECTED).len();
+        }
+        assert_eq!(out, 1, "{threads} threads");
+        assert_eq!(state_hash(&w), WALL_HASH, "{threads} threads");
+    }
 }
