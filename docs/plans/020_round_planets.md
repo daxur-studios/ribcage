@@ -120,6 +120,14 @@ Order revised after the external review (brief, "Review changes"): the requireme
 
 Weights add up to 100. Tick a phase only when its observable is seen.
 
+## Consumer follow-up, outside the original score
+
+- [x] **20.9 Local terrain and atomic rebasing.** A host can replace nearby indexed triangle
+  windows between steps and keep the planet underneath. Reject incomplete uploads and invalid
+  frame shifts without moving the craft. Keep remote sites parked. Run a two-node drop across
+  a rebase on 1, 2 and 8 threads and WebAssembly with the same hash. Compare a moving rover
+  with an unshifted control during a window handoff on 600 km and 6,371 km radius worlds.
+
 ## Open questions
 
 1. **Is the page planet 250 m in radius right?** Default: yes. It is small enough to see the curve and big enough that gravity at the tower top is still 0.57 g.

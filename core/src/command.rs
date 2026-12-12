@@ -437,6 +437,15 @@ pub const CMD_SEAT_CHARACTER: u32 = 71;
 /// Throws a seated character out at the next step (ABI 50): `a` = character. `EVENT_EJECTED`.
 /// Rejected if it is not seated. Result: 1.
 pub const CMD_EJECT_CHARACTER: u32 = 72;
+/// ABI 51. Shift all live geometry and the ground together. Optional live node guards follow.
+pub const CMD_REBASE: u32 = 73;
+pub const CMD_REBASE_NODE: u32 = 74;
+/// A mesh header (id, revision, anchor xyz, material, vertex and triangle counts), followed
+/// by two local xyz vertices per record, then two index triples per record.
+pub const CMD_PLANET_MESH: u32 = 75;
+pub const CMD_MESH_VERTICES: u32 = 76;
+pub const CMD_MESH_INDICES: u32 = 77;
+pub const CMD_REMOVE_PLANET_MESH: u32 = 78;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -464,24 +473,61 @@ fn finite(v: &[Real]) -> bool {
 pub fn apply_commands(world: &mut World, cmds: &[Command], results: &mut Vec<u32>) -> u32 {
     results.clear();
     let mut rejected = 0;
-    for c in cmds {
-        let r = apply_one(world, c);
+    let mut rest = cmds;
+    while let Some(c) = rest.first() {
+        // Payload records have no independent meaning. Validate a whole group before publishing
+        // anything. A malformed length must never consume an unrelated command.
+        let (n, r) = match c.kind {
+            CMD_REBASE => {
+                let n = c.a as usize;
+                let guards = rest[1..].get(..n);
+                if guards.is_some_and(|nodes| nodes.iter().all(|g| g.kind == CMD_REBASE_NODE && node_ok(world, g.a)))
+                    && shift_ground(world, c) == 1
+                {
+                    world.rebase_positions(Vec3::new(c.f[0], c.f[1], c.f[2]));
+                    (1 + n, 1)
+                } else {
+                    (1, REJECTED)
+                }
+            }
+            CMD_PLANET_MESH => match crate::planet_mesh::upload(world, rest) {
+                Some(n) => (n, 1),
+                None => (1, REJECTED),
+            },
+            _ => (1, apply_one(world, c)),
+        };
         if r == REJECTED {
             rejected += 1;
         } else {
             // A parked island wakes for most commands (phase 20.3). No-op until parking was on.
             world.park_after_command(c);
             if let Some(tape) = world.tape.as_mut() {
-                tape.last_mut().expect("a tape has a list").push(*c);
+                tape.last_mut().expect("a tape has a list").extend_from_slice(&rest[..n]);
             }
         }
-        results.push(r);
+        results.resize(results.len() + n, r);
+        rest = &rest[n..];
     }
     rejected
 }
 
 fn node_ok(w: &World, i: u32) -> bool {
     i < w.node_count() && w.node_alive(i)
+}
+
+fn shift_ground(w: &mut World, c: &Command) -> u32 {
+    let [dx, dy, dz, ..] = c.f;
+    if (w.planet.is_none() && w.terrain.is_none())
+        || (w.planet.is_some() && !crate::planet::planet_shift_ok(dx, dy, dz))
+        || (w.terrain.is_some() && !Terrain::ground_shift_ok(dx, dy, dz))
+    {
+        return REJECTED;
+    }
+    if let Some(t) = w.terrain.as_mut() {
+        t.shift(dx, dy, dz);
+    }
+    w.shift_planet(dx, dy, dz);
+    1
 }
 
 fn apply_one(w: &mut World, c: &Command) -> u32 {
@@ -1155,30 +1201,8 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             w.set_move(shift, rot) as u32
         }
         CMD_MOVE_VESSEL => w.move_vessel(c.a, Vec3::new(c.f[0], c.f[1], c.f[2]), c.b) as u32,
-        CMD_SHIFT_GROUND => {
-            let [dx, dy, dz, ..] = c.f;
-            if w.planet.is_some() {
-                if !crate::planet::planet_shift_ok(dx, dy, dz) {
-                    return REJECTED;
-                }
-                if let Some(t) = w.terrain.as_mut() {
-                    if !Terrain::ground_shift_ok(dx, dy, dz) {
-                        return REJECTED;
-                    }
-                    t.shift(dx, dy, dz);
-                }
-                w.shift_planet(dx, dy, dz);
-                return 1;
-            }
-            let Some(t) = w.terrain.as_mut() else {
-                return REJECTED;
-            };
-            if !Terrain::ground_shift_ok(dx, dy, dz) {
-                return REJECTED;
-            }
-            t.shift(dx, dy, dz);
-            1
-        }
+        CMD_SHIFT_GROUND => shift_ground(w, c),
+        CMD_REMOVE_PLANET_MESH => crate::planet_mesh::remove(w, c.a, c.b).map_or(REJECTED, |_| 1),
         CMD_SET_PLANET => match c.a {
             0 => {
                 let [x, y, z, radius, g0, sea] = c.f;

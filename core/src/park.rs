@@ -24,6 +24,8 @@
 //! - a joint target or lock command on one of its joints, or a mass command on one of its nodes;
 //! - an island that holds parked and unparked movable nodes (a live craft touching it, the 8.6
 //!   touch rule, or a node joined to it);
+//! - changing an indexed terrain window wakes only the groups over its old or new footprint.
+//!   An atomic frame shift moves the parking anchors with the craft and leaves them parked.
 //! - any other accepted command but the read-only ones, a staged move, a force or a throttle: it
 //!   wakes every parked island (the host changed the world);
 //! - sleeping switched off or back to mode 1.
@@ -129,10 +131,12 @@ impl World {
             return;
         }
         match c.kind {
+            // Terrain streaming has already queued wakes in the affected windows.
+            CMD_PLANET_MESH | CMD_REMOVE_PLANET_MESH => {}
             // Read at the start of the step, or nothing that moves a node.
             // Packing moves nothing; an unpacked craft that lands on a parked one wakes it by the
             // touch rule (phase 25.4).
-            CMD_ADD_FORCE | CMD_SET_THROTTLE | CMD_SET_GIMBAL | CMD_SET_MOVE | CMD_SET_SLEEPING | CMD_PACK_VESSEL | CMD_UNPACK_VESSEL => {}
+            CMD_REBASE | CMD_ADD_FORCE | CMD_SET_THROTTLE | CMD_SET_GIMBAL | CMD_SET_MOVE | CMD_SET_SLEEPING | CMD_PACK_VESSEL | CMD_UNPACK_VESSEL => {}
             CMD_SET_JOINT_TARGET | CMD_SET_JOINT_LOCK | CMD_SET_JOINT_PIN_BREAK | CMD_SET_JOINT_HURT => {
                 if let Some(ns) = self.joint_nodes.get(c.a as usize) {
                     self.park.pending.push((ns[0], WAKE_JOINT));

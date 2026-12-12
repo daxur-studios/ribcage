@@ -115,7 +115,12 @@ function recordRebase(): Uint8Array {
   assert.equal(rec.setup(setup()).rejected, 0);
   for (let s = 0; s < LAND_STEPS + AFTER_STEPS; s++) {
     const b = new CommandBatch();
-    if (s === LAND_STEPS) b.sendRebase(REBASE, vesselNodes(w));
+    // Preserve the original multi-command recording for backward replay. The live test above
+    // uses the atomic rebase, which has a different encoding from ABI 51 onwards.
+    if (s === LAND_STEPS) {
+      b.shiftGround(REBASE);
+      b.sendMove(REBASE, [0, 0, 0], vesselNodes(w).map(node => ({ node, mode: 2 })));
+    }
     rec.step(b);
   }
   const bytes = encodeRecording(rec.finish());

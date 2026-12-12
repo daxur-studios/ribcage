@@ -113,7 +113,8 @@ the step counter and the last step's events all come back. The layout is in `cor
 Added in package 0.4.0 (Plan 015, ABI 32 and 33). Commands are recorded and replay to the same hash.
 
 - `batch.sendMove(shift, rotationVector, vessels)` moves the whole vessel holding each `node` by `x' = R (x - pivot) + pivot + shift`. `mode` is `MOVE_ROTATE` (default, velocities turn with it), `MOVE_ZERO` or `MOVE_KEEP`. Vessels that must stay together (a tower and its caught booster, which are two vessels) go in one call; moving the tower alone drops the booster. The rotation angle is below pi. A command result of 0 means refused with nothing changed (dead node, bad value, a vessel moved twice).
-- `batch.sendRebase(shift, vesselNodes)` is the rebase: the ground shifted (`shiftGround`, dents kept) and every listed vessel moved with world velocities kept. `x` and `z` must be whole multiples of 0.25 m. To rebase to a point `p`, the shift is `-p`. Water and air are not shifted. The host adds any frame velocity itself.
+- `batch.sendRebase(shift, vesselNodes?)` moves the ground and **all** live pieces together, including debris and packed craft. From ABI 51 the optional list is a set of live-node checks. A dead node or invalid shift rejects the group before anything moves. Use `sendMove` for selective moves. Velocities stay the same. Flat terrain requires 0.25 m multiples in x and z. A planet requires 1,024 m multiples on all three axes. Each shift component must be finite and below 1e9 m in magnitude. Flat water and air stay fixed.
+- Keep the exact camera position. Use `planetPhysicsOrigin(point)` for a separate snapped origin in body-fixed metres. Shift by old origin minus new origin. Update the host origin only after the header succeeds. For rendering subtract the camera's residual offset from the physics positions. A rotating frame change needs its own velocity transformation.
 - The destination is not checked. A craft moved into another is pushed out at up to 2 m/s; ground overlap is drained at the same cap since Plan 015 phase 15.13. Wheels and craft-craft pushes were not checked for stacked overlap.
 
 ## Range and budgets
@@ -231,6 +232,27 @@ ribcage does not ship an aerodynamic model a game must copy. It ships the formul
 - **Plates** (airbrakes): `C_N = 1.2 sin α (1 + 0.67 cos α)`, scaled by the deploy fraction.
 - **Per-planet air.** `CMD_SET_AIR` sets the sea-level density `ρ0`, the scale height `H`, the wind and the speed of sound. Density is `ρ0 · exp(−h / H)`, computed with the core's own `exp`, so it gives the same answer on every platform. The defaults are Earth's (1.225 kg/m³, 8,500 m, 340 m/s). A game sets one air per planet; on a round planet, height is measured as the [round-planets brief](/docs/research/round-planets-design-brief.md) states.
 
+## Local planet terrain
+
+After `setPlanet` and `setPlanetGround`, call
+`batch.setPlanetMesh({ id, revision, anchorM, positions, indices, material: 0 })`.
+The anchor is an xyz tuple in metres from the planet centre in simulation axes. Positions are
+xyz offsets from that anchor. Indices are triangle triples. Rebasing leaves the mesh untouched.
+Send each complete batch between steps. Inspect `results[header]` for 1 or `REJECTED`.
+
+Use small, single-valued radial terrain windows, with matching vertices and diagonals across
+handoffs. Keep the previous window loaded until its replacement succeeds. The greatest revision
+wins overlaps, then the lowest id, then the first triangle. Replacing an id requires a strictly
+newer revision. `removePlanetMesh(id, revision)` removes only that live version. Discard late
+loads on the host after eviction. The original fine patch, face grid or sphere supplies uncovered
+ground. Stream far enough ahead to avoid driving off a raised window. Triangle terrain is static
+and does not take dents. Caves and overhangs need separate colliders.
+
+Limits per world are 32 windows, each with 3–8,192 vertices and 1–16,384 triangles. Use unsigned
+32-bit ids and revisions and one surface row (0–7) per window. The spatial index rejects oversized
+windows or excessive bin overlap. A 25 × 25 vertex window takes 890 command records (56,960 bytes).
+Upload only when the window changes. The mesh and its lookup are reused on every step.
+
 ## Versions and the ABI
 
 The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.load` refuses a wasm whose ABI differs, so a game must ship the wasm from the same package as the code.
@@ -253,6 +275,7 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 | 0.13.0 | 48 | Gimbal: `setupGimbal` gives a thruster two nozzle angles with a limit and a slew rate in the engine's own frame, and `setGimbal` steers them; the push turns, no node is added. A world with no gimbal hashes as before (Plan 023, 23.1). |
 | 0.14.0 | 49 | Rope lines: `setBeamRope` makes a beam a rope that pulls when stretched and carries nothing, with no damping, when slack; it breaks in tension only. A world with no rope hashes as before (Plan 023, 23.3). Patch 0.14.1: the agent skill `skills/ribcage/SKILL.md` and this page ship in the package; `partBudget` and `PartBudget` are exported; the surface-radius fit a generator runs without `nodeRadius` is 3 to 15 times faster and gives the same radius. No ABI, record or hash change. |
 | 0.15.0 | 50 | Characters get up: a knocked-down character waits, rises and stands again, event 20 (`EVENT_CHARACTER_STOOD`). Character state carries a step timer (hash and save only once a character exists). Characters walk: `CMD_SET_CHARACTER_GAIT` (`setCharacterGait`, `addCharacterLeg`) gives a character a gait of hip and knee servos on a phase clock; events 21 (`EVENT_FOOTSTEP`, one per touch-down, clock-based) and 22 (`EVENT_CHARACTER_STUCK`); generators `addHuman` and `addRobot`. The gait state (clock, stuck watch) is hashed and saved only once a character exists. Walkers have ankles: `addCharacterLeg` takes an optional ankle joint, `addHuman` and `addRobot` build a foot as its own body, and a walking character holds its height over the foot in stance (faster uphill). Walker node and joint counts changed. The cat (`addCat`) and `setCharacterBalance`: a character can level with the ground under it and turn feet-down in the air. Also: `addHuman` and `addRobot` have a head welded to the torso and two arms hanging free on shoulder and elbow hinges (total mass unchanged; node, segment and joint counts changed; `Walker` has `head`, `shoulders`, `elbows`, `hands`, `armHinges`). A character that rights itself in the air after a fall now sends the stood-up event. `setJointPinBreak(joint, force)`: a hinge comes apart when its mean pin force in a step passes the threshold, sends the joint-broken event (value: the threshold) and its two sides become separate vessels. A unit joint whose lock broke now splits its vessel too. `setJointHurt(joint, force, widen, weak)` and `setCharacterDamage(character, landingSpeed, hurtSpeed)`: a hinge whose mean pin force in a step passes `force` is hurt once (limits widen, servo cap scaled by `weak`, joint-hurt event 23); a torn hurtable hinge also sends limb-lost (24); a character landing at `landingSpeed` sends one hard-landing (25, value: the speed) per fall and one at `hurtSpeed` hurts its hurtable legs. `src/parts/damage.ts` holds the human and robot tables; the cat has none. `seatCharacter(character, seat, ref0, ref1, limit)` and `ejectCharacter(character)`: at the next step a character becomes one rigid body tied to three nodes of a rover by six beams (seated event 26; its mass joins the rover's), and leaves it by command or when the seat node's velocity changes by more than `limit` m/s in one step (ejected event 27, a ragdoll flying on at the seat's earlier velocity). `Rover.seat` names the nodes. With `setSleeping('park')`, an island whose characters all stand at rest parks while it creeps under 4 mm a second (1 mm before) and never while one is down; `restArms(batch, walker)` in `src/parts/walker.ts` holds a walker's arms so that it can park. The character parts are in the package entry: `addCapsule`, `addHuman`, `addRobot`, `addCat`, `addWalker`, `restArms`, `addDamage` with `HUMAN_DAMAGE` and `ROBOT_DAMAGE`, and `GooglyEyes` with `walkerEyes` and `catEyes` (drawn by the host, no hash). Worlds with no character hash as before; recordings only had their ABI field moved. |
+| 0.16.0 | 51 | Atomic whole-world rebasing with optional live-node guards and indexed local planet meshes (commands 73–78). Existing recordings keep their hashes. World saves require the matching ABI. |
 
 ## Hosting the workers and the wasm
 

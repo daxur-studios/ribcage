@@ -142,6 +142,8 @@ pub struct PlanetGround {
     /// A surface command has run: the table and the cells are in the hash.
     pub surface_ever: bool,
     pub patch: Option<PlanetPatch>,
+    /// Highest revision first. The lowest id wins ties.
+    pub meshes: Vec<crate::planet_mesh::PlanetMesh>,
 }
 
 /// The fine patch (module docs).
@@ -207,6 +209,7 @@ impl PlanetGround {
             surf_max_depth: [0.0; MAX_MATERIALS],
             surface_ever: false,
             patch: None,
+            meshes: Vec::new(),
         }
     }
 
@@ -223,7 +226,7 @@ impl PlanetGround {
     /// Whether the ground is the exact sphere with nothing else: looked up by
     /// [`crate::terrain::SphereGround`], bit for bit as phase 20.3.
     pub fn is_bare(&self) -> bool {
-        self.n == 0 && self.patch.is_none() && !self.surface_ever
+        self.n == 0 && self.patch.is_none() && !self.surface_ever && self.meshes.is_empty()
     }
 
     pub fn height_count(&self) -> usize {
@@ -323,6 +326,14 @@ impl PlanetGround {
     /// The surface under `p` for a planet centred at `centre` with radius `radius`.
     pub fn surface_at(&self, centre: Vec3, radius: Real, p: Vec3) -> Surface {
         let d = p - centre;
+        for mesh in &self.meshes {
+            if let Some(s) = mesh.surface(centre, d) {
+                return s;
+            }
+        }
+        if !self.meshes.is_empty() && self.n == 0 && self.patch.is_none() && !self.surface_ever {
+            return crate::terrain::SphereGround { centre, radius, friction: self.friction }.surface_at(p);
+        }
         if let Some(patch) = &self.patch {
             if let Some((u, v)) = patch.locate(d) {
                 let (h, hu, hv, _) = crate::terrain::locate_grid(&patch.heights, PATCH_N as u32, PATCH_N as u32, patch.u0, patch.v0, patch.du, u, v);
@@ -341,7 +352,17 @@ impl PlanetGround {
         tangent(centre, radius, f, u, v, h, hu, hv, material)
     }
 
-    /// The radial height of the ground along `d` (patch first): `|q − c| − R`.
+    /// Radial height including uploaded triangle windows.
+    pub fn terrain_height(&self, d: Vec3, radius: Real) -> Real {
+        for mesh in &self.meshes {
+            if let Some((n, q, _)) = mesh.hit(d) {
+                return n.dot(q) * (d.length() / n.dot(d)) - radius;
+            }
+        }
+        self.height_along(d)
+    }
+
+    /// Radial height of the procedural ground alone (fine patch first).
     pub fn height_along(&self, d: Vec3) -> Real {
         if let Some(patch) = &self.patch {
             if let Some((u, v)) = patch.locate(d) {
@@ -459,6 +480,9 @@ impl PlanetGround {
             return None;
         }
         let d = p - centre;
+        if self.meshes.iter().any(|m| m.hit(d).is_some()) {
+            return None;
+        }
         let (u, v) = patch.locate(d)?;
         let rf = if radius > MIN_FOOTPRINT_RADIUS { radius } else { MIN_FOOTPRINT_RADIUS };
         let pressure = jn / (STEP_SECONDS * PI * rf * rf);

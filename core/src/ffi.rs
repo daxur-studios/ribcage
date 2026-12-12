@@ -175,7 +175,8 @@ use crate::world::{BeamSpec, World};
 /// keep segments awake. Damage: `CMD_SET_JOINT_HURT` (69), `CMD_SET_CHARACTER_DAMAGE` (70), events
 /// 23 to 25. Seats: `CMD_SEAT_CHARACTER` (71), `CMD_EJECT_CHARACTER` (72), events 26 and 27.
 /// All new state is hashed only once used.
-pub const ABI_VERSION: u32 = 50;
+/// 51 adds atomic whole-world rebasing and indexed planet meshes (73 to 78).
+pub const ABI_VERSION: u32 = 51;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -1330,7 +1331,7 @@ pub unsafe extern "C" fn rc_ground_sample(h: *mut Host, x: Real, y: Real, z: Rea
             let s = g.surface_at(p);
             let height = match (&w.terrain, &w.planet, &w.planet_ground) {
                 (Some(t), _, _) => t.height_at(x, z),
-                (None, Some(pl), Some(pg)) => pg.height_along(p - pl.centre),
+                (None, Some(pl), Some(pg)) => pg.terrain_height(p - pl.centre, pl.radius),
                 _ => Real::NAN,
             };
             [s.plane.normal.x, s.plane.normal.y, s.plane.normal.z, s.plane.offset, s.material as Real, height]

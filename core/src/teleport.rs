@@ -97,6 +97,44 @@ pub fn move_quat(rot: Vec3) -> Quat {
 }
 
 impl World {
+    /// A frame translation preserves contacts, shared bodies and velocities. No vessel search,
+    /// so even fragments created earlier in this batch move exactly once.
+    pub(crate) fn rebase_positions(&mut self, shift: Vec3) {
+        for i in 0..self.node_count() {
+            if self.node_alive(i) {
+                self.pos[i as usize] = self.pos[i as usize] + shift;
+            }
+        }
+        for b in 0..self.body_slot_count() {
+            if self.body_alive(b) {
+                let i = b as usize;
+                self.body_centre[i] = self.body_centre[i] + shift;
+                self.body_prev_centre[i] = self.body_prev_centre[i] + shift;
+            }
+        }
+        for pair in &mut self.collide.pairs {
+            pair.pa = pair.pa + shift;
+            pair.pb = pair.pb + shift;
+        }
+        for point in &mut self.park.last {
+            *point = *point + shift;
+        }
+        for record in &mut self.pack.list {
+            record[3] += shift.x;
+            record[4] += shift.y;
+            record[5] += shift.z;
+        }
+        for ch in &mut self.chars {
+            ch.stuck_x = ch.stuck_x + shift;
+        }
+        for impact in &mut self.hooks.impacts {
+            impact.point = impact.point + shift;
+        }
+        for splash in &mut self.hooks.splashes {
+            splash.point = splash.point + shift;
+        }
+    }
+
     /// `CMD_SET_MOVE`: stages a shift and a rotation vector for this step's moves. `false` and
     /// nothing changed for a value that is not finite or a rotation above π.
     pub fn set_move(&mut self, shift: Vec3, rot: Vec3) -> bool {

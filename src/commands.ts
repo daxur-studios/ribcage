@@ -139,6 +139,12 @@ export const CMD_SET_CHARACTER_DAMAGE = 70;
 export const CMD_SEAT_CHARACTER = 71;
 /** Throws a seated character out (plan 028, phase 28.6). See `CommandBatch.ejectCharacter`. */
 export const CMD_EJECT_CHARACTER = 72;
+export const CMD_REBASE = 73;
+export const CMD_REBASE_NODE = 74;
+export const CMD_PLANET_MESH = 75;
+export const CMD_MESH_VERTICES = 76;
+export const CMD_MESH_INDICES = 77;
+export const CMD_REMOVE_PLANET_MESH = 78;
 /**
  * Self-collision modes: off (the core's default), on with activation (16.3: damaged, folded and
  * driven parts collide with the rest of their craft; the assembler's default), or every tagged
@@ -203,6 +209,28 @@ export interface BeamSpec {
   damping: number;
   yieldStrain: number;
   breakStrain: number;
+}
+
+/** Indexed terrain relative to a double precision, planet-centred anchor in metres. */
+export interface PlanetMesh {
+  id: number;
+  revision: number;
+  material?: number;
+  anchorM: readonly [number, number, number];
+  positions: ArrayLike<number>;
+  indices: ArrayLike<number>;
+}
+
+function uint32(x: number): number {
+  if (!Number.isInteger(x) || x < 0 || x > 0xffffffff) throw new RangeError('Expected an unsigned 32-bit index');
+  return x;
+}
+
+/** The origin in body-fixed axes. Subtract the new origin from the previous one for sendRebase. */
+export function planetPhysicsOrigin(point: readonly [number, number, number]): [number, number, number] {
+  const snap = (v: number) => Math.round(v / 1024) * 1024 || 0;
+  if (!point.every(Number.isFinite)) throw new RangeError('Expected a finite origin');
+  return [snap(point[0]), snap(point[1]), snap(point[2])];
 }
 
 export class CommandBatch {
@@ -848,15 +876,40 @@ export class CommandBatch {
   }
 
   /**
-   * The game's rebase in one batch: the ground shifted by `shift` (`shiftGround`), then the same
-   * shift staged and every vessel in `vesselNodes` (one live node of each) moved by it with world
-   * velocities kept (`MOVE_KEEP`). The ground goes first, so the moves read the shifted ground.
-   * To rebase the origin to a point `p`, the shift is `-p`. Returns the indices of the commands.
+   * Atomic frame shift (ABI 51). Moves the ground and EVERY live piece, including debris and
+   * packed craft. Optional vessel nodes are live-node guards, no longer a selection. If one is
+   * dead or the shift fails shiftGround's rules nothing moves. Returns the header and guard
+   * record indices. Use sendMove for selective moves.
    */
-  sendRebase(shift: readonly [number, number, number], vesselNodes: readonly number[]): number[] {
-    const out = [this.shiftGround(shift)];
-    out.push(...this.sendMove(shift, [0, 0, 0], vesselNodes.map((node) => ({ node, mode: MOVE_KEEP }))));
+  sendRebase(shift: readonly [number, number, number], vesselNodes: readonly number[] = []): number[] {
+    for (const node of vesselNodes) uint32(node);
+    const out = [this.#push(CMD_REBASE, vesselNodes.length, 0, shift)];
+    for (const node of vesselNodes) out.push(this.#push(CMD_REBASE_NODE, node, 0, []));
     return out;
+  }
+
+  /** Install a static window between steps. Newer revisions win, then lower id. Returns the
+   * header slot. A rejected replacement leaves its predecessor in place. */
+  setPlanetMesh({ id, revision, anchorM, material = 0, positions, indices }: PlanetMesh): number {
+    const nv = positions.length / 3, nt = indices.length / 3;
+    if (!Number.isInteger(nv) || nv < 3 || nv > 8192 || !Number.isInteger(nt) || nt < 1 || nt > 16384)
+      throw new RangeError('Expected 3–8192 xyz vertices and 1–16384 index triples');
+    const header = this.#push(CMD_PLANET_MESH, uint32(id), uint32(revision), [...anchorM, material, nv, nt]);
+    const write = (kind: number, data: ArrayLike<number>) => {
+      const values = new Array<number>(6);
+      for (let i = 0; i < data.length; i += 6) {
+        for (let k = 0; k < 6; k++) values[k] = i + k < data.length ? data[i + k]! : 0;
+        this.#push(kind, 0, 0, values);
+      }
+    };
+    write(CMD_MESH_VERTICES, positions);
+    write(CMD_MESH_INDICES, indices);
+    return header;
+  }
+
+  /** Remove only this revision, so a late eviction cannot remove a replacement. */
+  removePlanetMesh(id: number, revision: number): number {
+    return this.#push(CMD_REMOVE_PLANET_MESH, uint32(id), uint32(revision), []);
   }
 
   /**

@@ -260,7 +260,7 @@ codec!(Planet { centre, mu, radius, sea_radius, r_min });
 codec!(PlanetPatch { face, u0, v0, du, heights, pending });
 codec!(PlanetGround {
     friction, n, heights, cell_material, surf_stiffness, surf_damping, surf_friction,
-    surf_bearing, surf_max_depth, surface_ever, patch,
+    surf_bearing, surf_max_depth, surface_ever, patch, meshes,
 });
 codec!(Wave { dx, dz, k, omega, amp, q, period });
 codec!(Water { ever, level, density, count, waves });

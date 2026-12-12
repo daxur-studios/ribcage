@@ -404,10 +404,10 @@ pub fn total_energy(w: &World) -> Real {
     e
 }
 
-const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+pub(crate) const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
-fn mix(h: &mut u64, v: u64) {
+pub(crate) fn mix(h: &mut u64, v: u64) {
     for k in 0..8 {
         *h ^= (v >> (8 * k)) & 0xff;
         *h = h.wrapping_mul(FNV_PRIME);
@@ -418,7 +418,7 @@ fn mix_real(h: &mut u64, r: Real) {
     mix(h, r.to_bits());
 }
 
-fn mix_vec(h: &mut u64, v: Vec3) {
+pub(crate) fn mix_vec(h: &mut u64, v: Vec3) {
     mix_real(h, v.x);
     mix_real(h, v.y);
     mix_real(h, v.z);
@@ -866,6 +866,13 @@ fn physics_hash_state(world: &World) -> u64 {
                 // Phase 20.4: the face grids, the surface table and cells, and the patch, only
                 // once there is any of them (a bare sphere hashes as in phase 20.3).
                 if !g.is_bare() {
+                    if !g.meshes.is_empty() {
+                        mix(&mut h, 0x4d455348);
+                        mix(&mut h, g.meshes.len() as u64);
+                        for m in &g.meshes {
+                            mix(&mut h, m.fingerprint);
+                        }
+                    }
                     mix(&mut h, g.n as u64);
                     for &x in &g.heights {
                         mix_real(&mut h, x);
