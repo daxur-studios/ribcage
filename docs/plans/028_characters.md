@@ -99,7 +99,7 @@ Every phase that adds core behaviour keeps one hash on 1, 2 and 8 threads and in
   - A seated character adds its mass to the rover's centre of mass as expected.
   - One hash on 1, 2 and 8 threads and in WebAssembly.
 
-- [ ] **28.7 Crowd and rest** (weight 6, **Sonnet**). *Observable:*
+- [x] **28.7 Crowd and rest** (weight 6, **Sonnet**). *Done 2026-12-12:* 50 characters cost 14.2 ms a step walking and 0.93 ms parked, all on one thread in WebAssembly; a standing crowd parks within 2.4 s. A miss: after walking, humans and robots take 4 to 7 s to park again, not 3. *Observable:*
   - 50 characters (a mix of the three) on flat ground, cost per step stated in the record (median of 5, through the test queue).
   - With `CMD_SET_SLEEPING` mode 2, every idle character parks within 3 s; a move command to one wakes only that one.
   - A parked crowd costs under a tenth of a moving one.
@@ -125,7 +125,7 @@ Every phase that adds core behaviour keeps one hash on 1, 2 and 8 threads and in
 - The assist's soft-constraint frequency and damping, and the three caps, are guesses. 28.0 tunes them against the energy and shove checks and logs the values.
 - The gait's step length and timing for the robot and the cat (28.2, 28.3).
 - Whether the seat should eject on a seat-node impact or on its beams breaking (28.6 decides).
-- Whether the crowd's cost fits a game's budget; milestone 14 already misses its step budget (28.7 states the cost, and the owner decides).
+- Whether the crowd's cost fits a game's budget (the owner decides): 50 walking characters take 14.2 ms of a 16.7 ms frame on one thread (ER 028, 28.7). Milestone 14 already misses its step budget.
 
 ## Rules this plan keeps
 

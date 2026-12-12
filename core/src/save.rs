@@ -250,7 +250,7 @@ codec!(Sleep {
     on, ever, primed, asleep, live_steps, quiet_steps, damp_left, ratio, ref_measured,
     ref_estimate, settle_left, throttle, near, pushed, flying, flight_ever, afloat, checks,
 });
-codec!(Park { on, ever, still, last, pending, wake_all });
+codec!(Park { on, ever, still, last, pending, wake_all } skip { rest = Vec::new() });
 codec!(Vessel { ever, of, seg, torn, next, pending, checks });
 codec!(Air { ever, rho0, scale_height, wind, sound_speed });
 codec!(Elements { kind, node_start, node_count, frame, frame_gen, coef, deflection, node, node_gen, weight });

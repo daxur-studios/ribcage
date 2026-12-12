@@ -10,7 +10,9 @@
 //! parked node: every movable node has stayed within [`PARK_DRIFT`] of one spot for [`PARK_STEPS`]
 //! steps in a row, no host force or thrust acts on it, no wake is pending, and it is grounded: a movable
 //! node within [`PARK_GAP`] of the ground (flat terrain or the planet's sphere), a pinned node, or
-//! a hull node afloat. With no ground and no water nothing parks. The island's movable nodes get
+//! a hull node afloat. With no ground and no water nothing parks. An island whose characters all
+//! stand at rest uses [`CHARACTER_PARK_DRIFT`] instead, and one holding a character that is down
+//! or rising never parks (plan 028, phase 28.7). The island's movable nodes get
 //! [`NODE_PARKED`], their velocities and their bodies' velocities become zero, and the island is
 //! skipped from that step on. Joints may park: the whole island freezes together, and no rigid
 //! body spans a joint.
@@ -37,6 +39,7 @@ use crate::event::{Event, EVENT_PARK, EVENT_UNPARK};
 use crate::island::Island;
 use crate::real::{Real, Vec3};
 use crate::segment::NO_SEGMENT;
+use crate::character::{CHAR_STANDING, GAIT_MIN_SPEED, SEAT_SEATED};
 use crate::sleep::{SETTLE_STEPS, WAKE_CRAFT, WAKE_FORCE, WAKE_JOINT, WAKE_OFF, WAKE_THRUST};
 use crate::world::{World, NODE_ALIVE};
 
@@ -50,6 +53,11 @@ pub const NODE_PARKED: u32 = 8;
 /// allows) while staying in place, and one resting on a slope creeps by well under 1 mm/s.
 /// One millimetre over [`PARK_STEPS`] is R5's drift bound before parking.
 pub const PARK_DRIFT: Real = 0.001;
+/// The same bound for an island with a standing character that was told to stand (plan 028, phase
+/// 28.7). A body on a balance assist sways a millimetre or two for seconds after it stops; freezing
+/// a creep of a few millimetres a second is not seen. It covers whatever the character's island
+/// holds, what it stands on included.
+pub const CHARACTER_PARK_DRIFT: Real = 0.004;
 /// Still steps in a row before an island may park: one second, the sleep pass's quiet run.
 pub const PARK_STEPS: u32 = crate::sleep::QUIET_STEPS;
 /// A movable node with its gap to the ground under this, m, grounds its island.
@@ -59,6 +67,10 @@ pub const PARK_GAP: Real = crate::contact::CONTACT_SKIN;
 pub const WAKE_COMMAND: u32 = 11;
 /// A wake from a character command (plan 028): only the character's own island wakes.
 pub const WAKE_CHARACTER: u32 = 12;
+
+const CHAR_IDLE: u8 = 1;
+const CHAR_BUSY: u8 = 2;
+const CHAR_GETTING_UP: u8 = 4;
 
 #[derive(Clone, Debug, Default)]
 pub struct Park {
@@ -70,6 +82,9 @@ pub struct Park {
     pub still: Vec<u32>,
     /// Per node: its anchor, where its still run began.
     pub last: Vec<Vec3>,
+    /// Per node: [`CHARACTER_PARK_DRIFT`] is its bound. Set from the islands and the characters
+    /// before each solve, so it is neither hashed nor saved.
+    pub rest: Vec<bool>,
     /// Wakes asked for since the last step: (node, reason). Not hashed: emptied by the next step.
     pub pending: Vec<(u32, u32)>,
     /// A wake of every parked island asked for since the last step (its reason), or 0.
@@ -141,6 +156,7 @@ impl World {
     fn park_size(&mut self) {
         let n = self.pos.len();
         self.park.still.resize(n, 0);
+        self.park.rest.resize(n, false);
         let have = self.park.last.len().min(n);
         self.park.last.truncate(have);
         self.park.last.extend_from_slice(&self.pos[have..]);
@@ -304,6 +320,8 @@ impl World {
         self.park_size();
         let afloat: Vec<u32> = if self.park.on { self.sleep_afloat_nodes() } else { Vec::new() };
         let stamps = self.terrain.as_ref().is_some_and(|t| t.grid.is_some());
+        let chars = self.park_characters();
+        self.park.rest.fill(false);
         for isl in islands.iter_mut() {
             let movable = |w: &World, i: u32| w.park_movable(i as usize);
             let mut parked = 0usize;
@@ -342,6 +360,17 @@ impl World {
             // stays awake.
             if self.over_planet_patch(&isl.node_world) {
                 continue;
+            }
+            // A character waiting to get up lies still and must not be frozen there; one that
+            // stands where it was told to has the wider bound.
+            let held = isl.node_world.iter().fold(0, |m, &i| m | chars[i as usize]);
+            if held & CHAR_GETTING_UP != 0 {
+                continue;
+            }
+            if held == CHAR_IDLE {
+                for &i in &isl.node_world {
+                    self.park.rest[i as usize] = true;
+                }
             }
             let ground = crate::terrain::ground_of(&self.terrain, &self.planet, &self.planet_ground);
             let mut grounded = false;
@@ -392,6 +421,24 @@ impl World {
         }
     }
 
+    /// Per node: what the unseated character whose torso starts there is doing, as `CHAR_*` bits.
+    fn park_characters(&self) -> Vec<u8> {
+        let mut out = vec![0; self.pos.len()];
+        for ch in &self.chars {
+            if ch.seat_state == SEAT_SEATED || ch.node as usize >= out.len() {
+                continue;
+            }
+            out[ch.node as usize] |= if ch.state != CHAR_STANDING && ch.dial > 0.0 {
+                CHAR_GETTING_UP
+            } else if ch.state == CHAR_STANDING && ch.speed <= GAIT_MIN_SPEED {
+                CHAR_IDLE
+            } else {
+                CHAR_BUSY
+            };
+        }
+        out
+    }
+
     /// At the end of a step: each unparked movable node's still count. No-op until parking was
     /// ever on.
     pub(crate) fn park_after_step(&mut self) {
@@ -399,9 +446,10 @@ impl World {
             return;
         }
         self.park_size();
-        let limit = PARK_DRIFT * PARK_DRIFT;
         for i in 0..self.pos.len() {
             let d = self.pos[i] - self.park.last[i];
+            let bound = if self.park.rest[i] { CHARACTER_PARK_DRIFT } else { PARK_DRIFT };
+            let limit = bound * bound;
             if !self.park_movable(i) || self.node_flags[i] & NODE_PARKED != 0 || d.dot(d) >= limit {
                 self.park.last[i] = self.pos[i];
                 self.park.still[i] = 0;

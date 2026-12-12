@@ -7,7 +7,7 @@
 // The numbers were found by walking the Rust scene in core/tests/character_gait.rs; keep them in
 // step with it.
 
-import { CommandBatch, NO_SEGMENT } from '../commands.ts';
+import { CommandBatch, JOINT_SERVO, NO_SEGMENT } from '../commands.ts';
 
 /** The numbers that make one walker different from another. */
 export interface WalkerStyle {
@@ -86,6 +86,18 @@ const HIP_LIMIT = 1.0;
 const KNEE_MIN = -0.05;
 const KNEE_MAX = 2.2;
 const ANKLE_LIMIT = 1.2;
+
+/** The arm hold of {@link restArms}: the turn rate in rad/s and the torque cap in N·m. */
+const ARM_HOLD_RATE = 1;
+const ARM_HOLD_CAP = 4;
+
+/**
+ * Holds the arms lightly at the sides (plan 028, phase 28.7). Free arms swing like pendulums for
+ * more than ten seconds, and a walker whose hands move cannot park. A crowd wants this.
+ */
+export function restArms(batch: CommandBatch, walker: Walker): void {
+  for (const j of [...walker.shoulders, ...walker.elbows]) batch.setJointTarget(j, JOINT_SERVO, 0, ARM_HOLD_RATE, ARM_HOLD_CAP);
+}
 
 /**
  * Appends a walker's commands to `batch`. The batch's next new node, segment, joint and character

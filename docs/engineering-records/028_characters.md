@@ -68,3 +68,15 @@ Append-only. Newest section last.
 - One hash natively on 1, 2 and 8 threads (`core/tests/seat.rs`) and in WebAssembly.
 - Seen, not looked into: the rover rebounds off the wall at about 8 m/s and rolls 10 m back, with no beam broken. That is much springier than a real crash; it comes from the rover and the terrain contact, not the seat.
 - The 3 m/s per step ejection limit is still a **[guess]**; it has been tried on this one crash only.
+
+## 2026-12-12: 28.7 crowd and rest (package 0.17.0, ABI 51)
+
+- `src/crowd-scenes.ts`: humans, robots and cats in rows 3 m apart on flat ground, parking on. One batch, six of them written to `test/fixtures/crowd.cmds` by `scripts/crowd-fixture.mjs`.
+- First run, 50 characters: only the cats parked. Free arms are undamped pendulums (hands about 3 mm/s after 11 s), and a standing body on the assist sways 1 to 2 mm for seconds, past the 1 mm rest rule.
+- **[decision]** Arms: `restArms` (opt-in host helper) holds shoulders and elbows with a servo (target 0, rate 1, cap 4). Joint friction instead parked walkers only at 5 to 10 s. `addHuman` and `addRobot` are unchanged, so earlier hashes stand.
+- **[decision]** Rest rule: an island whose characters all stand, told to stand, uses 4 mm over the 60-step window instead of 1 mm; an island with a character down or rising never parks (the get-up wait is as long as the park window, so one could have frozen lying there). Islands without characters are unchanged. `Park.rest` is rebuilt every step, neither hashed nor saved.
+- Cost, 50 characters, WebAssembly on one thread, median of 5 (`scripts/crowd-cost.mjs`, run exclusive): walking 14.16 ms per step, parked 0.93 ms (6.6% of walking, limit 10%). No falls.
+- Time to park: from spawn, human 2.37 s, robot 1.95 s, cat 1.02 s. After walking 3, 5 and 8 s and stopping: human 7.3, 3.8, 4.4 s; robot 4.9, 4.2, 4.8 s; cat about 2 s. **Miss:** the 3 s of the plan holds for a standing crowd and for cats, not for a human or robot that has just walked.
+- A move command wakes only its character. One hash on 1, 2 and 8 threads (`core/tests/crowd.rs`) and in WebAssembly (`test/crowd.test.ts`).
+- Fixed on the way: the version table had two rows for ABI 48, so `test/package-version.test.ts` had failed since 0.14.0; the 0.14.0 text now sits in the 0.13.0 row.
+- Run: `parked`, `sleep`, `crowd`, `seat`, `damage`, `character_*`, `world_save`, `event_bytes`, `threads`, `planet_threads`, the matching TypeScript files and the type check. Not run: the full suites.

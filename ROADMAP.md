@@ -48,7 +48,7 @@ Each milestone has a weight (its share of the whole) and a short list of checks.
 | 21 | Parts from CAD | 6 | 0% | [Plan 018](docs/plans/018_part_authoring_and_cad.md) drafted |
 | 22 | Debug view | 4 | 100% | done (3 of 3 checks); 26.1 the core writer (ABI 39), hash unchanged on every mask; 26.2 and 26.3 the Three.js adapter and its cost; 26.4 the Debug page (every category over six scenes, hash equal to Node with all on, B3 browser cost 1.6 ms a frame on the GPU backend) and a narrated video |
 | 23 | Fast tests | 2 | 0% | [Plan 027](docs/plans/027_fast_tests.md) drafted; Rust suite 774 s in release (debug over 55 min), TypeScript 854 s; target 300 s each; can run beside 20 |
-| 24 | Characters: humanoid walkers and cats | 6 | 0% | added 2026-12-09 after explosions; [design brief](docs/research/characters-design-brief.md) and [Plan 028](docs/plans/028_characters.md) drafted; 28.0 to 28.6 done (assist, get-up, walkers, cat, breaking pins, damage, seats; no check proven yet); 28.9 (blast) waits for Plan 022 22.1 |
+| 24 | Characters: humanoid walkers and cats | 6 | 0% | added 2026-12-09 after explosions; [design brief](docs/research/characters-design-brief.md) and [Plan 028](docs/plans/028_characters.md) drafted; 28.0 to 28.7 done (assist, get-up, walkers, cat, breaking pins, damage, seats, a parked crowd; no check proven yet); 28.9 (blast) waits for Plan 022 22.1 |
 | | **Overall** | **126** | **61%** | (55 + 8 + 4 x 0.5 + 4 + 8 x 0.75 + 4 x 0.6) / 126 = 61.4, shown as 61 |
 
 ## Who plans and builds what
