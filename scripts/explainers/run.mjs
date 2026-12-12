@@ -159,7 +159,7 @@ for (const [name, segments] of Object.entries({
     ['hash', 'Each of these scripted scenes ends on the same hash in the page as it does under Node.'],
   ],
   'characters-eyes': [
-    ['close', 'Googly eyes. The page draws them from how the head moves. The core never reads them, so they cannot change the result.'],
+    ['close', 'Googly eyes. Standing still, they look straight ahead, and movement jiggles them. The page draws them; the core never reads them.'],
     ['knock', 'Knock them down, and the pupils swing with the fall.'],
     ['toss', 'Toss the cat, and watch its eyes.'],
     ['off', 'They can be switched off.'],

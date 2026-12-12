@@ -1,7 +1,8 @@
 /**
  * Purpose: plan 028, phase 28.8: googly eyes. Each eye is a white disc on a head with a pupil, a
- * small damped weight that gravity and the head's acceleration push round inside the disc and that
- * bounces off its rim. Drawn only: the eyes read node positions and write nothing to the sim, so no
+ * small damped weight on a soft spring to the middle of the disc, that the head's acceleration pushes
+ * round and that bounces off the rim. A still head's eyes look straight ahead, however it is tilted;
+ * in a fall the pupils float up, and they slam down on landing. Drawn only: the eyes read node positions and write nothing to the sim, so no
  * hash sees them. Call {@link GooglyEyes.step} once after each sim step, never once per drawn frame,
  * and the eyes look the same at any frame rate.
  */
@@ -45,6 +46,8 @@ export interface Eye {
 const DT = 1 / 60;
 /** The pupil is stepped in finer pieces than the sim, so that it does not jump across the eye. */
 const SUBSTEPS = 4;
+/** The spring back to the middle, per second squared: loose, about 1.8 swings a second. */
+const PULL = 120;
 /** Share of the pupil's speed lost, per second. */
 const DRAG = 3;
 /** Speed kept in a bounce off the rim; a hit slower than `REST_SPEED` m/s does not bounce. */
@@ -95,12 +98,13 @@ export class GooglyEyes {
   }
 
   /** Moves the pupils on by one sim step, from the node positions after it. */
-  step(p: Float64Array, gravity: Vec3 = [0, -9.81, 0]): void {
+  step(p: Float64Array): void {
     for (const eye of this.eyes) {
       place(eye, p);
       const [before, earlier] = eye.past;
-      // What the pupil feels in the eye's own frame: gravity less the eye's acceleration.
-      const push: Vec3 = [...gravity];
+      // What the pupil feels in the eye's own frame: the eye's acceleration, the other way. Gravity is
+      // left out on purpose, so that the pupil rests in the middle and not at the bottom.
+      const push: Vec3 = [0, 0, 0];
       if (before && earlier) {
         for (let k = 0; k < 3; k++) push[k]! -= (eye.centre[k]! - 2 * before[k]! + earlier[k]!) / (DT * DT);
       }
@@ -115,8 +119,8 @@ function roll(eye: Eye, ax: number, ay: number): void {
   const h = DT / SUBSTEPS;
   const keep = Math.exp(-DRAG * h);
   for (let i = 0; i < SUBSTEPS; i++) {
-    eye.vx = (eye.vx + ax * h) * keep;
-    eye.vy = (eye.vy + ay * h) * keep;
+    eye.vx = (eye.vx + (ax - PULL * eye.x) * h) * keep;
+    eye.vy = (eye.vy + (ay - PULL * eye.y) * h) * keep;
     eye.x += eye.vx * h;
     eye.y += eye.vy * h;
     const r = Math.hypot(eye.x, eye.y);

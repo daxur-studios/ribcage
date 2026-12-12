@@ -97,3 +97,8 @@ Append-only. Newest section last.
 - **[correction]** of the 28.6 wall check: the rover does not rebound at 8 m/s. The bounce is about 2.5 m/s; the motors, still driving, then yaw it away. The page cuts the throttle on ejection.
 - Four narrated videos (assist, walking, injury, eyes) under `artifacts/videos/characters/`, local only.
 - Run: the two new test files, the package entry and version tests, the type check. Not run: the full suites.
+
+## 2026-12-12: eyes rest in the middle
+
+- [correction] to 28.8, on the owner's call: with gravity in the push the pupils hung at the bottom and the faces always seemed to look down. The push is now the eye's acceleration alone, reversed, with a soft spring to the middle (`PULL` 120 per second squared **[guess]**, drag unchanged). A still head's eyes are centred however it is tilted; in a fall they float up. `GooglyEyes.step` no longer takes gravity.
+- `test/googly.test.ts`, 3 pass: standing 0.001 m/s and centred within 2 mm, knocked 2.19 m/s and out past 17 mm of the 19 mm room. Hashes unaffected. Eyes video re-recorded.

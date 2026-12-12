@@ -76,14 +76,16 @@ test('the pupils match at 30, 60 and 144 frames a second', () => {
   assert.deepEqual(run(144, 300, true).trace, at60);
 });
 
-test('pupils rest at the bottom of a standing head, and a knock sends them spinning', () => {
+test('pupils rest in the middle of a standing head, and a knock sends them to the rim', () => {
   const { trace } = run(60, SETTLE + 120, true);
   const quiet = fastest(trace, SETTLE - 30, SETTLE);
   const knocked = fastest(trace, SETTLE, SETTLE + 120);
   console.log(`pupil speed: standing ${quiet.toFixed(3)} m/s, knocked ${knocked.toFixed(3)} m/s`);
   assert.ok(quiet < 0.05, `a standing head's pupils move at ${quiet} m/s`);
   assert.ok(knocked > 0.5, `a knocked head's pupils only reach ${knocked} m/s`);
-  // At rest the pupil hangs at the bottom of the disc: the room is 36 mm less 17 mm.
+  // At rest the pupil is in the middle of the disc; the room to the rim is 36 mm less 17 mm.
   const [x, y] = trace[SETTLE - 1]!;
-  assert.ok(Math.abs(y! + 0.019) < 0.002 && Math.abs(x!) < 0.006, `rest at ${x}, ${y}`);
+  assert.ok(Math.hypot(x!, y!) < 0.002, `rest at ${x}, ${y}`);
+  const reach = Math.max(...trace.slice(SETTLE).map((s) => Math.hypot(s[0]!, s[1]!)));
+  assert.ok(reach > 0.017, `a knocked head's pupils only swing ${reach} m out`);
 });
