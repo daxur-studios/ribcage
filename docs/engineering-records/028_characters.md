@@ -80,3 +80,11 @@ Append-only. Newest section last.
 - A move command wakes only its character. One hash on 1, 2 and 8 threads (`core/tests/crowd.rs`) and in WebAssembly (`test/crowd.test.ts`).
 - Fixed on the way: the version table had two rows for ABI 48, so `test/package-version.test.ts` had failed since 0.14.0; the 0.14.0 text now sits in the 0.13.0 row.
 - Run: `parked`, `sleep`, `crowd`, `seat`, `damage`, `character_*`, `world_save`, `event_bytes`, `threads`, `planet_threads`, the matching TypeScript files and the type check. Not run: the full suites.
+
+## 2026-12-12: 28.8 googly eyes (host only)
+
+- `src/googly.ts`: a pupil is a point in the disc's plane, pushed by gravity less the eye's acceleration (second difference of its centre over the last three steps), stepped four times a sim step, drag 3 per second, bounce 0.6 off the rim and none under 0.1 m/s so that a standing head's pupils come to rest. It reads node positions only. The sizes and constants are **[guess]**, picked by look.
+- Walkers carry the eyes on the head node; the cat has no head node and carries them on the front of its torso.
+- `test/googly.test.ts`: same hash with and without eyes; the same pupil trace at 30, 60 and 144 frames a second; standing 0.000 m/s, knocked 2.2 m/s.
+- Seen on the Characters page (checkbox "Googly eyes"), standing and knocked down. No video yet (28.10).
+- Run: the new test and the type check. Not run: the full suites.

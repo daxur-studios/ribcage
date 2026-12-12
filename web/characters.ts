@@ -9,12 +9,13 @@ import { CommandBatch } from '../src/commands.ts';
 import { addCat, type Cat } from '../src/parts/cat.ts';
 import { Core, EVENT_CHARACTER_FELL, EVENT_CHARACTER_STOOD, EVENT_CHARACTER_STUCK, EVENT_FOOTSTEP, EVENT_JOINT_BROKEN } from '../src/core.ts';
 import { EventStream } from '../src/events.ts';
+import { catEyes, GooglyEyes, walkerEyes, type Eye } from '../src/googly.ts';
 import { addHuman } from '../src/parts/human.ts';
 import { addRobot } from '../src/parts/robot.ts';
 import type { Walker } from '../src/parts/walker.ts';
 import { compileTerrain, flatTerrain, type Terrain } from '../src/terrain.ts';
 import { World } from '../src/world.ts';
-import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, DoubleSide, Mesh, MeshStandardMaterial, SphereGeometry, MeshBasicNodeMaterial, Vector3 } from 'three/webgpu';
+import { BoxGeometry, BufferAttribute, BufferGeometry, CircleGeometry, CylinderGeometry, DoubleSide, Mesh, MeshStandardMaterial, SphereGeometry, MeshBasicNodeMaterial, Vector3 } from 'three/webgpu';
 import { Stage } from './stage3d.ts';
 
 const DT = 1 / 60;
@@ -32,6 +33,7 @@ const speedText = el('speedText');
 const whoBox = el<HTMLSelectElement>('who');
 const followBox = el<HTMLSelectElement>('follow');
 const nodesBox = el<HTMLInputElement>('nodes');
+const eyesBox = el<HTMLInputElement>('eyes');
 const pauseButton = el<HTMLButtonElement>('pause');
 const plain = el('plain');
 
@@ -88,6 +90,7 @@ interface Figure {
   lost: boolean[];
   yank: { arm: number; left: number };
   parts: Parts;
+  eyes: GooglyEyes;
 }
 
 interface Parts {
@@ -98,10 +101,15 @@ interface Parts {
   /** A walker's head; the cat has none. */
   head: Mesh | null;
   dots: Mesh[];
+  /** A white disc and a pupil for each googly eye. */
+  eyes: { white: Mesh; pupil: Mesh }[];
 }
 
 const unitCylinder = new CylinderGeometry(1, 1, 1, 12);
 const unitSphere = new SphereGeometry(1, 12, 8);
+const unitDisc = new CircleGeometry(1, 24);
+const eyeWhite = new MeshBasicNodeMaterial({ color: 0xffffff });
+const eyeBlack = new MeshBasicNodeMaterial({ color: 0x101216 });
 /** The torso's six faces over its eight corners (bit 0 x, bit 1 y, bit 2 z). */
 const FACES = [
   [0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5],
@@ -123,6 +131,13 @@ function material(color: number): MeshStandardMaterial {
 
 function mesh(geometry: BufferGeometry, m: MeshStandardMaterial): Mesh {
   const out = new Mesh(geometry, m);
+  out.frustumCulled = false;
+  stage.scene.add(out);
+  return out;
+}
+
+function disc(m: MeshBasicNodeMaterial): Mesh {
+  const out = new Mesh(unitDisc, m);
   out.frustumCulled = false;
   stage.scene.add(out);
   return out;
@@ -159,6 +174,7 @@ function makeParts(colour: number, walker: Walker | Cat): Parts {
       d.renderOrder = 1;
       return d;
     }),
+    eyes: [0, 1].map(() => ({ white: disc(eyeWhite), pupil: disc(eyeBlack) })),
   };
 }
 
@@ -176,7 +192,7 @@ function drawGrid(): void {
 }
 
 function removeParts(p: Parts): void {
-  for (const m of [p.torso, ...p.limbs, ...p.joints, ...p.feet, ...p.dots]) stage.scene.remove(m);
+  for (const m of [p.torso, ...p.limbs, ...p.joints, ...p.feet, ...p.dots, ...p.eyes.flatMap((e) => [e.white, e.pupil])]) stage.scene.remove(m);
   p.torso.geometry.dispose();
   if (p.head) {
     stage.scene.remove(p.head);
@@ -222,6 +238,7 @@ function draw(f: Figure, p: Float64Array): void {
   parts.torso.geometry.computeVertexNormals();
   if ('ankles' in walker) drawBiped(f, walker, p);
   else drawCat(walker, parts, p);
+  f.eyes.eyes.forEach((eye, i) => drawEye(eye, parts.eyes[i]!));
   const show = nodesBox.checked;
   for (let i = 0; i < parts.dots.length; i++) {
     const d = parts.dots[i]!;
@@ -229,6 +246,21 @@ function draw(f: Figure, p: Float64Array): void {
     const n = first + i;
     d.position.set(p[3 * n]!, p[3 * n + 1]!, p[3 * n + 2]!);
   }
+}
+
+/** The disc faces out of the head; the pupil sits a little in front of it. Placed once a step has run. */
+function drawEye(eye: Eye, m: { white: Mesh; pupil: Mesh }): void {
+  m.white.visible = m.pupil.visible = eyesBox.checked && eye.past.length > 0;
+  const right = A.set(...eye.right);
+  const up = B.set(...eye.up);
+  const forward = new Vector3(...eye.forward);
+  m.white.matrix.makeBasis(right, up, forward);
+  m.white.quaternion.setFromRotationMatrix(m.white.matrix);
+  m.pupil.quaternion.copy(m.white.quaternion);
+  m.white.position.set(...eye.centre);
+  m.pupil.position.set(...eye.centre).addScaledVector(right, eye.x).addScaledVector(up, eye.y).addScaledVector(forward, 0.002);
+  m.white.scale.setScalar(eye.mount.radius);
+  m.pupil.scale.setScalar(eye.mount.pupil);
 }
 
 /** Four legs from hip to knee to paw; a paw is the middle of its two nodes. */
@@ -375,7 +407,9 @@ function restart(): void {
 }
 
 function figure(name: string, walker: Walker | Cat, colour: number, weight: number): Figure {
-  return { name, walker, heading: 0, weight, push: 0, knock: false, footsteps: 0, falls: 0, stands: 0, stuck: 0, down: false, lost: [false, false], yank: { arm: 0, left: 0 }, parts: makeParts(colour, walker) };
+  // The robot's box of a head has its face a little nearer the middle than the human's round one.
+  const eyes = new GooglyEyes('ankles' in walker ? walkerEyes(walker, colour === ROBOT_COLOUR ? 0.097 : 0.11) : catEyes(walker));
+  return { name, walker, eyes, heading: 0, weight, push: 0, knock: false, footsteps: 0, falls: 0, stands: 0, stuck: 0, down: false, lost: [false, false], yank: { arm: 0, left: 0 }, parts: makeParts(colour, walker) };
 }
 
 function step(): void {
@@ -416,6 +450,9 @@ function step(): void {
   if (pushing) world.apply(b);
   world.step();
   stream.pull();
+  // The eyes move with the sim's steps, not with the screen's frames.
+  const after = world.positions();
+  for (const f of figures) f.eyes.step(after);
   steps++;
 }
 

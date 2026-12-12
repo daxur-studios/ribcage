@@ -105,7 +105,7 @@ Every phase that adds core behaviour keeps one hash on 1, 2 and 8 threads and in
   - A parked crowd costs under a tenth of a moving one.
   - One hash on 1, 2 and 8 threads and in WebAssembly.
 
-- [ ] **28.8 Googly eyes** (weight 5, **Sonnet**). Host only, in `src/`: a white disc with a damped pupil on a circle, pushed by gravity and the head's acceleration, bouncing off the rim, stepped at 60 Hz from sim state. *Observable:*
+- [x] **28.8 Googly eyes** (weight 5, **Sonnet**). *Done 2026-12-12:* `src/googly.ts`, stepped once per sim step and drawn on the Characters page with a toggle; a standing head's pupils hang still, a knocked one's reach 2.2 m/s (test line 0.5 m/s); `test/googly.test.ts`. Host only, in `src/`: a white disc with a damped pupil on a circle, pushed by gravity and the head's acceleration, bouncing off the rim, stepped at 60 Hz from sim state. *Observable:*
   - The hash is the same with eyes on and off.
   - The pupils match at 30, 60 and 144 frames a second for the same steps.
   - A knock sends them spinning (pupil speed above a stated value).
@@ -126,6 +126,7 @@ Every phase that adds core behaviour keeps one hash on 1, 2 and 8 threads and in
 - The gait's step length and timing for the robot and the cat (28.2, 28.3).
 - Whether the seat should eject on a seat-node impact or on its beams breaking (28.6 decides).
 - Whether the crowd's cost fits a game's budget (the owner decides): 50 walking characters take 14.2 ms of a 16.7 ms frame on one thread (ER 028, 28.7). Milestone 14 already misses its step budget.
+- The package entry (`src/index.ts`) exports no character parts, `restArms` or googly eyes, so a consuming game cannot use them yet. Decide before 28.10 closes.
 
 ## Rules this plan keeps
 
