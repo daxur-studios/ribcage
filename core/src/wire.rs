@@ -314,6 +314,16 @@ impl Wire for crate::character::CharSpec {
         self.hurt_speed.put(o);
         self.fall_peak.put(o);
         self.landing_hold.put(o);
+        self.seat_state.put(o);
+        self.seat_node.put(o);
+        for k in 0..2 {
+            self.seat_ref[k].put(o);
+        }
+        for k in 0..6 {
+            self.seat_beam[k].put(o);
+        }
+        self.seat_limit.put(o);
+        self.seat_vel.put(o);
     }
     fn get(i: &mut In) -> Result<crate::character::CharSpec, WireError> {
         let mut c = crate::character::CharSpec {
@@ -358,6 +368,16 @@ impl Wire for crate::character::CharSpec {
         c.hurt_speed = Real::get(i)?;
         c.fall_peak = Real::get(i)?;
         c.landing_hold = u32::get(i)?;
+        c.seat_state = u32::get(i)?;
+        c.seat_node = u32::get(i)?;
+        for k in 0..2 {
+            c.seat_ref[k] = u32::get(i)?;
+        }
+        for k in 0..6 {
+            c.seat_beam[k] = u32::get(i)?;
+        }
+        c.seat_limit = Real::get(i)?;
+        c.seat_vel = Vec3::get(i)?;
         Ok(c)
     }
 }

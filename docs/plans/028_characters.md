@@ -93,7 +93,7 @@ Every phase that adds core behaviour keeps one hash on 1, 2 and 8 threads and in
   - The cat dropped from 20 m and hit by the block at 15 m/s is never hurt and lands on its feet.
   - One hash on 1, 2 and 8 threads and in WebAssembly.
 
-- [ ] **28.6 Seat in a rover, with ejection** (weight 8, **Opus** for the seat and the ejection, **Sonnet** for the rover scene). A seat node on the rover (`src/parts/rover.ts`). Seating takes the character out of the solve and adds its mass to the seat node. Ejection, by command or when the seat node's impact passes a threshold, spawns it again as a ragdoll at the seat pose with the seat's velocity plus spin times offset. Events `EVENT_SEATED` (26) and `EVENT_EJECTED` (27). *Observable:*
+- [x] **28.6 Seat in a rover, with ejection** (weight 8, **Opus** for the seat and the ejection, **Sonnet** for the rover scene). A seat node on the rover (`src/parts/rover.ts`). Seating takes the character out of the solve and adds its mass to the seat node. Ejection, by command or when the seat node's impact passes a threshold, spawns it again as a ragdoll at the seat pose with the seat's velocity plus spin times offset. Events `EVENT_SEATED` (26) and `EVENT_EJECTED` (27). *Observable:*
   - The robot seated in a rover driven into a wall at 10 m/s is thrown out, and its momentum just after ejection matches the seat's within 1%.
   - Total momentum of rover and character is kept across seating and ejection within 0.1%.
   - A seated character adds its mass to the rover's centre of mass as expected.

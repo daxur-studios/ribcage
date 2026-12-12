@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 50;
+export const ABI_VERSION = 51;
 
 /** 32-bit floats per debug-view primitive (`RECORD_F32` in core/src/debug.rs): kind, category, a (3), b (3), radius, value, index, sub. */
 export const DEBUG_RECORD_F32 = 12;
@@ -380,6 +380,10 @@ export const EVENT_JOINT_HURT = 23;
 export const EVENT_LIMB_LOST = 24;
 /** A character landed hard (ABI 50): once per fall. `index` the character, `value` its downward speed, m/s. */
 export const EVENT_HARD_LANDING = 25;
+/** A character took its seat in a rover (ABI 51). `index` is the character, `value` the seat node. */
+export const EVENT_SEATED = 26;
+/** A character left its seat, by impact or command (ABI 51). `index` is the character, `value` its speed just after. */
+export const EVENT_EJECTED = 27;
 /** `CoreImpact.vesselB` of an impact with the ground (`hooks::GROUND`). */
 export const IMPACT_GROUND = 0xffff_fffe;
 /** `CoreImpact.material` of a craft-against-craft impact (`hooks::NO_MATERIAL`). */

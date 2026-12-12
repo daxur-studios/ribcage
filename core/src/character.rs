@@ -185,7 +185,23 @@ pub struct CharSpec {
     /// Steps left in which no further landing counts: a limp body folding after the landing is
     /// not a second fall.
     pub landing_hold: u32,
+    /// Phase 28.6: [`SEAT_NONE`], [`SEAT_ASKED`] (a seat command waits for the next step),
+    /// [`SEAT_SEATED`] or [`SEAT_EJECT`] (an ejection command waits). The seat node and the two
+    /// reference nodes it was tied to, the six holding beams, the seat-node speed change in one
+    /// step that throws the character out (infinite: only by command) and the seat node's
+    /// velocity at the last step before that.
+    pub seat_state: u32,
+    pub seat_node: u32,
+    pub seat_ref: [u32; 2],
+    pub seat_beam: [u32; 6],
+    pub seat_limit: Real,
+    pub seat_vel: Vec3,
 }
+
+pub const SEAT_NONE: u32 = 0;
+pub const SEAT_ASKED: u32 = 1;
+pub const SEAT_SEATED: u32 = 2;
+pub const SEAT_EJECT: u32 = 3;
 
 /// Steps after a hard landing in which none counts again: 2 s at 60 Hz **[guess]**.
 pub const LANDING_HOLD_STEPS: u32 = 120;
@@ -312,6 +328,12 @@ impl World {
             hurt_speed: Real::INFINITY,
             fall_peak: 0.0,
             landing_hold: 0,
+            seat_state: SEAT_NONE,
+            seat_node: 0,
+            seat_ref: [0; 2],
+            seat_beam: [0; 6],
+            seat_limit: Real::INFINITY,
+            seat_vel: Vec3::ZERO,
         });
         self.characters_used = true;
         Some(self.chars.len() as u32 - 1)

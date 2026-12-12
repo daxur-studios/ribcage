@@ -409,7 +409,7 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
     // Characters (phase 28.0): to the island of their torso body.
     let mut chars: Vec<Vec<u32>> = vec![Vec::new(); count as usize];
     for c in 0..world.chars.len() {
-        if world.character_live(c) && movable(world.chars[c].node as usize) {
+        if world.character_live(c) && world.chars[c].seat_state != crate::character::SEAT_SEATED && movable(world.chars[c].node as usize) {
             let id = island_of_root[find(&mut parent, world.chars[c].node) as usize] as usize;
             // Legs on other bodies (phase 28.2): every foot must be in the torso's island, or the
             // character sits out (a leg torn off by a dead joint is no longer part of it).

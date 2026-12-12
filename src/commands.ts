@@ -123,6 +123,10 @@ export const CMD_SET_JOINT_PIN_BREAK = 63;
 export const CMD_SET_JOINT_HURT = 64;
 /** Sets when a character's landings count and hurt its legs (plan 028, phase 28.5). See `CommandBatch.setCharacterDamage`. */
 export const CMD_SET_CHARACTER_DAMAGE = 65;
+/** Seats a character in a rover (plan 028, phase 28.6). See `CommandBatch.seatCharacter`. */
+export const CMD_SEAT_CHARACTER = 66;
+/** Throws a seated character out (plan 028, phase 28.6). See `CommandBatch.ejectCharacter`. */
+export const CMD_EJECT_CHARACTER = 67;
 /**
  * Self-collision modes: off (the core's default), on with activation (16.3: damaged, folded and
  * driven parts collide with the rest of their craft; the assembler's default), or every tagged
@@ -424,6 +428,24 @@ export class CommandBatch {
    */
   setCharacterDamage(character: number, landingSpeed: number, hurtSpeed: number): number {
     return this.#push(CMD_SET_CHARACTER_DAMAGE, character, 0, [landingSpeed, hurtSpeed]);
+  }
+
+  /**
+   * Seats a character in a rover (plan 028, phase 28.6, ABI 51). `seat`, `ref0` and `ref1` are three
+   * nodes of the rover not on a line (the rover's `seat` field). At the next step the character
+   * becomes one rigid body held to them by six beams, its mass joins the rover's and
+   * `EVENT_SEATED` is sent. It is thrown out by `ejectCharacter`, or when the seat node's velocity
+   * changes by more than `limit` m/s in one step (a crash; `Infinity` for command only), with
+   * `EVENT_EJECTED`: the pieces fly on at the seat's velocity before the impact, as a ragdoll.
+   * Result: 1, or rejected (unknown, dead or already seated character, bad nodes, `limit <= 0`).
+   */
+  seatCharacter(character: number, seat: number, ref0: number, ref1: number, limit: number = Infinity): number {
+    return this.#push(CMD_SEAT_CHARACTER, character, seat, [ref0, ref1, limit]);
+  }
+
+  /** Throws a seated character out at the next step. Result: 1, or rejected if it is not seated. */
+  ejectCharacter(character: number): number {
+    return this.#push(CMD_EJECT_CHARACTER, character, 0, []);
   }
 
   /**

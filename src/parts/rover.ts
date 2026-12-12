@@ -48,6 +48,8 @@ export interface Rover {
   /** The whole rover in the part shape: chassis nodes first, then each wheel's. */
   craft: Part;
   chassisNodes: number[];
+  /** A seat for a character (plan 028, phase 28.6): the seat node and two more chassis nodes, for `seatCharacter`. */
+  seat: { node: number; ref0: number; ref1: number };
   wheels: RoverWheel[];
   /** Wheel rolling radius in metres: the rim radius. A rim of node spheres travels its perimeter per turn, so the node radius adds nothing (ER 005, phase 5.6). */
   rollingRadius: number;
@@ -130,7 +132,7 @@ export function rover(p: RoverParams): Rover {
     // reference. Wheel side: its inboard and outboard hub nodes and rim node 0 as the reference.
     wheels.push({ segment, hinge: [i, 8 + i, 4 + i, base + rim, base + rim + 1, base], nodes, side: outward > 0 ? 1 : -1 });
   }
-  return { craft, chassisNodes, wheels, rollingRadius: p.wheel.radius };
+  return { craft, chassisNodes, seat: { node: 4, ref0: 5, ref1: 6 }, wheels, rollingRadius: p.wheel.radius };
 }
 
 export interface RoverCompiled {

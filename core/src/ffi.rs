@@ -169,7 +169,9 @@ use crate::world::{BeamSpec, World};
 /// 50 adds damage (plan 028, phase 28.5): `CMD_SET_JOINT_HURT` (kind 64) and `CMD_SET_CHARACTER_DAMAGE`
 /// (kind 65), `EVENT_JOINT_HURT` (23), `EVENT_LIMB_LOST` (24) and `EVENT_HARD_LANDING` (25); per-joint hurt
 /// state and three fields in the character record, hashed only once set.
-pub const ABI_VERSION: u32 = 50;
+/// 51 adds seats (plan 028, phase 28.6): `CMD_SEAT_CHARACTER` (kind 66) and `CMD_EJECT_CHARACTER` (kind 67), `EVENT_SEATED` (26)
+/// and `EVENT_EJECTED` (27); seat fields in the character record, hashed only while seated.
+pub const ABI_VERSION: u32 = 51;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

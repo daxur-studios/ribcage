@@ -29,6 +29,7 @@ pub mod planet_ground;
 pub mod real;
 pub mod rest;
 pub mod save;
+pub mod seat;
 pub mod segment;
 pub mod sim;
 pub mod sleep;

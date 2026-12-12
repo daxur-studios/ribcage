@@ -244,6 +244,8 @@ pub struct World {
     /// is stable. In the hash only once one exists.
     pub chars: Vec<crate::character::CharSpec>,
     pub characters_used: bool,
+    /// Set by the first seat command (plan 028, phase 28.6): the seat pass runs from then on.
+    pub seats_used: bool,
     /// Joules the balance assists have put into the world, summed in island order each step.
     pub assist_work: Real,
     /// Per segment: a moving joint touched it in the last step (phase 5.8 reads it). Sized and
@@ -421,6 +423,7 @@ impl Default for World {
             wheel_spec: Vec::new(),
             chars: Vec::new(),
             characters_used: false,
+            seats_used: false,
             assist_work: 0.0,
             seg_triggered: Vec::new(),
             est: crate::estimate::Estimate::default(),

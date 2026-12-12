@@ -239,6 +239,7 @@ codec!(CharSpec {
     node, gen, foot_first, foot_count, hip, cap_twist, cap_hover, cap_push, tilt_limit, heading,
     speed, dial, up_local, fwd_local, state, cap_steps, timer, leg_count, leg_hip, leg_knee, leg_ankle, leg_offset,
     gait_hip, gait_knee, gait_stride, gait_cap, gait_rate, phase, stuck_t, stuck_x, stuck_on, level_ground, air_cap, landing_speed, hurt_speed, fall_peak, landing_hold,
+    seat_state, seat_node, seat_ref, seat_beam, seat_limit, seat_vel,
 });
 codec!(SwitchCheck { kind, momentum_before, spin_before, energy_before, momentum_after, spin_after, energy_after });
 codec!(Estimate {
@@ -297,7 +298,7 @@ codec!(World {
     joint_lock_break, joint_broken, joint_locks_used, joint_kind, joint_slide_zero,
     joint_stiffness, joint_damping, joint_spring_rest, joint_sliders_used, joint_slide_min,
     joint_slide_max, joint_spin_target, joint_spin_cap, joint_unit_break, joint_dead,
-    joint_units_used, joint_pin_break, joint_pins_used, joint_hurt_force, joint_hurt_widen, joint_hurt_weak, joint_hurtable, joint_hurt, joint_hurts_used, wheel_nodes, wheel_gen, wheel_spec, chars, characters_used, assist_work, seg_triggered,
+    joint_units_used, joint_pin_break, joint_pins_used, joint_hurt_force, joint_hurt_widen, joint_hurt_weak, joint_hurtable, joint_hurt, joint_hurts_used, wheel_nodes, wheel_gen, wheel_spec, chars, characters_used, seats_used, assist_work, seg_triggered,
     est, sleep, park, vessel, air, planet, planet_ever, planet_ground, planet_ground_ever, water,
     hull, aero_el, collide, aero_force, aero_flow, water_wet, teleport, hooks, fuel,
     debug_keep_forces, debug_force, debug_env_force,

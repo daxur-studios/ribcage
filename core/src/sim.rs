@@ -140,6 +140,8 @@ pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
     world.events.clear();
     // Events a teleport's forced vessel check raised at command time (phase 15.7).
     world.events.append(&mut world.teleport.events);
+    // Seats asked for and thrown out (plan 028, phase 28.6).
+    world.seat_pass(world.step_count + 1);
     world.clamped_nodes = 0;
     world.self_impulse = 0.0;
     world.hooks.overflow = 0;
@@ -775,6 +777,17 @@ fn physics_hash_state(world: &World) -> u64 {
                 mix_real(&mut h, s.hurt_speed);
                 mix_real(&mut h, s.fall_peak);
                 mix(&mut h, s.landing_hold as u64);
+            }
+            // Seat (phase 28.6): likewise.
+            if s.seat_state != 0 {
+                mix(&mut h, s.seat_state as u64);
+                mix(&mut h, s.seat_node as u64);
+                mix(&mut h, ((s.seat_ref[0] as u64) << 32) | s.seat_ref[1] as u64);
+                for b in s.seat_beam {
+                    mix(&mut h, b as u64);
+                }
+                mix_real(&mut h, s.seat_limit);
+                mix_vec(&mut h, s.seat_vel);
             }
             mix_vec(&mut h, s.stuck_x);
         }

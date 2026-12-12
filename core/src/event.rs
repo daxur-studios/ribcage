@@ -116,6 +116,14 @@ pub const EVENT_LIMB_LOST: u32 = 24;
 /// metres per second. One per fall.
 pub const EVENT_HARD_LANDING: u32 = 25;
 
+/// A character took its seat in a rover (ABI 51, plan 028, phase 28.6). `index` is the character,
+/// `value` the seat node.
+pub const EVENT_SEATED: u32 = 26;
+
+/// A character left its seat, thrown out by an impact or by command (ABI 51). `index` is the
+/// character, `value` its speed just after, metres per second.
+pub const EVENT_EJECTED: u32 = 27;
+
 /// One event. `index` is a world index (a beam for yield and break, a node for freeze), never a
 /// packed one.
 /// `step` is the world's step count after the step that produced the event. `value` is the

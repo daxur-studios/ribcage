@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { CommandBatch } from '../src/commands.ts';
-import { Core, EVENT_CHARACTER_FELL, EVENT_CHARACTER_STOOD, EVENT_FOOTSTEP, EVENT_HARD_LANDING, EVENT_JOINT_BROKEN, EVENT_JOINT_HURT } from '../src/core.ts';
+import { Core, EVENT_CHARACTER_FELL, EVENT_CHARACTER_STOOD, EVENT_FOOTSTEP, EVENT_HARD_LANDING, EVENT_JOINT_BROKEN, EVENT_JOINT_HURT, EVENT_SEATED, EVENT_EJECTED } from '../src/core.ts';
 import { EventStream } from '../src/events.ts';
 import { addCapsule } from '../src/parts/character.ts';
 import { addCat } from '../src/parts/cat.ts';
@@ -267,3 +267,53 @@ test('a human dropped from 3 m is hurt in both legs with one hard landing, and a
     }
   }
 });
+
+test('a robot is seated in a box and thrown out by command, in WebAssembly', () => {
+  const w = new World(core);
+  const stream = new EventStream(core, w.host);
+  const seated: number[] = [];
+  const ejected: number[] = [];
+  stream.on(EVENT_SEATED, (e) => seated.push(e.index));
+  stream.on(EVENT_EJECTED, (e) => ejected.push(e.value));
+  try {
+    const b = new CommandBatch();
+    b.setTerrain(2, 2, -200, -200, 400, 0.8);
+    b.addSegment(0xffffffff, 0, 0.01, 1e-5);
+    for (let c = 0; c < 8; c++) {
+      b.addNode(-0.9 + (c & 1 ? 0.2 : -0.2), 200.9 + (c & 2 ? 0.2 : -0.2), c & 4 ? 0.2 : -0.2, 0.04, 0.08);
+      b.setNodeSegment(c, 0);
+    }
+    b.makeRigid(0);
+    addRobot(b, { node: 8, segment: 1, joint: 0, character: 0 }, { x: 0, y: 200, z: 0 });
+    assert.equal(w.apply(b).rejected, 0);
+    assert.equal(seat(w).rejected, 0);
+    for (let i = 0; i < 60; i++) {
+      w.step();
+      stream.pull();
+    }
+    assert.deepEqual(seated, [0]);
+    assert.deepEqual(ejected, []);
+    // Reject a second seat for the same character.
+    assert.equal(seat(w).rejected, 1);
+    assert.equal(eject(w).rejected, 0);
+    for (let i = 0; i < 4; i++) {
+      w.step();
+      stream.pull();
+    }
+    assert.equal(ejected.length, 1);
+  } finally {
+    w.free();
+  }
+});
+
+function seat(w: World) {
+  const b = new CommandBatch();
+  b.seatCharacter(0, 0, 1, 2, 3);
+  return w.apply(b);
+}
+
+function eject(w: World) {
+  const b = new CommandBatch();
+  b.ejectCharacter(0);
+  return w.apply(b);
+}

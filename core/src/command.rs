@@ -389,6 +389,17 @@ pub const CMD_SET_JOINT_HURT: u32 = 64;
 /// makes a landing hard (0 watches none), `f[1]` = the speed that also hurts the leg joints (above
 /// zero; infinity never). Rejected for an unknown character or a bad number. Result: 1.
 pub const CMD_SET_CHARACTER_DAMAGE: u32 = 65;
+/// Seats a character in a rover (plan 028, phase 28.6; ABI 51): `a` = character, `b` = the seat node,
+/// `f[0]` and `f[1]` = two more nodes of the rover (whole numbers; the seat and these three are not
+/// on a line), `f[2]` = the change of the seat node's velocity in one step, m/s, that throws the
+/// character out (`Infinity`: only by command). At the next step the character becomes one rigid
+/// body held to the rover by six beams, with `EVENT_SEATED`. Rejected for an unknown, dead, seated
+/// or asked character, nodes that are not three different live nodes outside it, or a limit not
+/// above zero. Result: 1.
+pub const CMD_SEAT_CHARACTER: u32 = 66;
+/// Throws a seated character out at the next step (ABI 51): `a` = character. `EVENT_EJECTED`.
+/// Rejected if it is not seated. Result: 1.
+pub const CMD_EJECT_CHARACTER: u32 = 67;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -1118,6 +1129,19 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
         }
         CMD_SET_JOINT_HURT => {
             if c.f[0].is_nan() || !finite(&c.f[1..3]) || !w.set_joint_hurt(c.a, c.f[0], c.f[1], c.f[2]) {
+                return REJECTED;
+            }
+            1
+        }
+        CMD_SEAT_CHARACTER => {
+            let whole = |x: Real| x >= 0.0 && x < 4.0e9 && x == x.trunc();
+            if !whole(c.f[0]) || !whole(c.f[1]) || c.f[2].is_nan() || !w.seat_character(c.a, c.b, c.f[0] as u32, c.f[1] as u32, c.f[2]) {
+                return REJECTED;
+            }
+            1
+        }
+        CMD_EJECT_CHARACTER => {
+            if !w.eject_character(c.a) {
                 return REJECTED;
             }
             1
