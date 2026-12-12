@@ -270,6 +270,68 @@ fn two_hundred_random_scenes_match_brute_force_in_order_at_every_cell_size() {
 }
 
 #[test]
+fn cruising_together_does_not_fill_the_grid_with_false_contacts() {
+    let mut w = World::new();
+    // The two rows are a metre apart. World-speed boxes at 75 m/s overlap
+    // along their entire length. Only the last node is approaching the other row.
+    for i in 0..128u32 {
+        let p = Vec3::new((i % 64) as Real * 0.1, 3.0 + (i / 64) as Real, 0.0);
+        w.add_node(p, 1.0, 0.04);
+        w.vel[i as usize] = Vec3::new(0.0, if i == 127 { -60.0 } else { 0.0 }, 75.0);
+        if i % 64 != 0 {
+            w.add_beam(i - 1, i, SPEC);
+        }
+    }
+    set_flags(&mut w, false, &[true; 128]);
+    let stats = w.find_craft_pairs();
+    let want = brute_force(&w);
+    assert!(!want.is_empty());
+    same(w.craft_pairs(), &want, "coasting");
+    assert!(stats.candidates <= 64, "more than one node's worth of candidates: {stats:?}");
+}
+
+#[test]
+fn fast_fragments_match_brute_force_after_a_split() {
+    // Most of the aircraft still travels together. A few pieces peel away at very
+    // different velocities. Large boxes share many cells, including clamped cells.
+    for drift in [75.0, -180.0, 500.0] {
+        let mut w = World::new();
+        let mut cuts = Vec::new();
+        for i in 0..256u32 {
+            let p = Vec3::new(1_100_000.0 + (i % 16) as Real * 0.2, 3.0, (i / 16) as Real * 0.21);
+            w.add_node(p, 1.0, 0.095);
+            w.vel[i as usize] = Vec3::new((i % 3) as Real, 0.0, if i % 37 == 0 { -drift } else { drift });
+            if i != 0 {
+                let k = w.add_beam(i - 1, i, SPEC).index;
+                if [1, 19, 92, 241].contains(&i) {
+                    cuts.push(k);
+                }
+            }
+        }
+        set_flags(&mut w, false, &[true; 256]);
+        set_flags(&mut w, true, &[true; 255]);
+        w.find_craft_pairs();
+        assert!(w.craft_pairs().is_empty());
+        for k in cuts {
+            w.delete_beam(k);
+        }
+        // A deletion alone updates vessel IDs at step end. Resend the flags so the
+        // search refreshes them immediately, before any integration or solving.
+        set_flags(&mut w, false, &[true; 256]);
+        w.find_craft_pairs();
+        assert_ne!(w.node_vessel(0), w.node_vessel(1));
+        let want = brute_force(&w);
+        assert!(!want.is_empty());
+        for (threads, cell_size) in [(1, 1.0), (2, 0.1), (8, 10.0)] {
+            w.threads = threads;
+            w.set_cell_size(cell_size);
+            w.find_craft_pairs();
+            same(w.craft_pairs(), &want, "fast fragments");
+        }
+    }
+}
+
+#[test]
 fn a_pair_just_under_the_margin_is_in_and_just_over_is_out() {
     for (gap, listed) in [(0.0099, true), (0.0101, false), (-0.05, true)] {
         let mut w = World::new();

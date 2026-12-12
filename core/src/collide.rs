@@ -22,7 +22,9 @@
 //!    feature of the other vessel is not shown out of reach (by lying in one of that vessel's
 //!    shapes that is out of reach, or by a direct distance). A feature inside a shape that is not
 //!    hot is dropped.
-//! 3. *Sorted cell keys.* Each feature left adds `(key, feature)` for every cell its box touches;
+//! 3. *Sorted cell keys.* After a fast craft splits, the pieces often travel together. In that
+//!    case grow the grid boxes by speeds relative to a shared velocity (see [`grid_speeds`]).
+//!    Each feature left adds `(key, feature)` for every cell its box touches;
 //!    the list is sorted, and features sharing a key from different vessels whose boxes overlap
 //!    are candidates. A feature over more than [`MAX_CELLS_PER_FEATURE`] cells is tried against
 //!    every kept feature instead.
@@ -562,13 +564,15 @@ impl World {
         } else {
             Vec::new()
         };
+        let cross_speed = if vpairs.is_empty() { None } else { grid_speeds(self, &active, &nspeed) };
+        let grid_speed = cross_speed.as_deref().unwrap_or(&nspeed);
         let feats = {
             let w: &World = self;
             let mut f = crate::task::par_chunks(pool, workers, w.node_count() as usize, chunks, &|lo, hi| {
-                node_features(w, lo as u32, hi as u32, reach0, &made, &nspeed, &rspeed)
+                node_features(w, lo as u32, hi as u32, reach0, &made, grid_speed, &rspeed)
             });
             f.extend(crate::task::par_chunks(pool, workers, w.beam_count() as usize, chunks, &|lo, hi| {
-                beam_features(w, lo as u32, hi as u32, reach0, &made, &nspeed, &rspeed)
+                beam_features(w, lo as u32, hi as u32, reach0, &made, grid_speed, &rspeed)
             }));
             f
         };
@@ -899,6 +903,44 @@ impl World {
         self.collide.pairs = pairs;
         self.collide.stats = stats;
     }
+}
+
+/// Pick one moving frame for the entire cross-vessel grid. The exact test measures
+/// |va - vb|, bounded by |va - ref| + |vb - ref| for ANY shared ref. Interpolated
+/// beam velocities are bounded by the faster endpoint in that same frame. Never
+/// choose a different frame per vessel, or the smaller speed per node.
+///
+/// Only switch for substantial common motion. The vessel sweep and coarse shapes
+/// still use world speeds. Self contacts still use their own per-vessel frames.
+fn grid_speeds(w: &World, active: &[bool], world: &[Real]) -> Option<Vec<Real>> {
+    let included = |i| w.node_alive(i) && active.get(w.node_vessel(i) as usize) == Some(&true);
+    let mut sum = Vec3::ZERO;
+    let mut speed = 0.0;
+    let mut count = 0u32;
+    for i in 0..w.node_count() {
+        if included(i) {
+            sum = sum + node_velocity(w, i);
+            speed += world[i as usize];
+            count += 1;
+        }
+    }
+    if count == 0 || speed * STEP_SECONDS < count as Real * DEFAULT_CELL_SIZE * 0.25 || !sum.is_finite() {
+        return None;
+    }
+    let reference = sum / count as Real;
+    let mut relative = vec![0.0; world.len()];
+    let mut total = 0.0;
+    for i in 0..w.node_count() {
+        // Cover even an endpoint attributed to another vessel (e.g. a fixed support).
+        if w.node_alive(i) {
+            let s = (node_velocity(w, i) - reference).length();
+            relative[i as usize] = s;
+            if included(i) {
+                total += s;
+            }
+        }
+    }
+    (total * 2.0 < speed).then_some(relative)
 }
 
 /// Per vessel, the box, the fastest speed and the largest radius of the surface points taken so
