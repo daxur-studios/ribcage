@@ -42,6 +42,59 @@ function segmentDistance(p: V3, a: V3, b: V3): number {
 
 /** The widest opening of every face, as a diameter in metres, in face order (hull triangles, then quads). */
 export function faceOpenings(part: Part, coarse = false): number[] {
+  return openings(part, coarse, Infinity) ?? [];
+}
+
+/**
+ * `largestOpening(part, coarse) < limit`, the same answer to the bit, found faster (ER 025,
+ * the fit cost). A face stops as soon as one of its points reaches half the limit (the opening is
+ * then at least the limit), and a face skips its hill-climb when no point of it can reach half
+ * the limit: the clearance is 1-Lipschitz, so no point inside the face lies more than half a
+ * grid cell's diagonal above the grid's best value.
+ */
+export function openingUnder(part: Part, coarse: boolean, limit: number): boolean {
+  const faces = openings(part, coarse, limit);
+  if (faces === null) return false;
+  let widest = 0;
+  for (const d of faces) if (d > widest) widest = d;
+  return widest < limit;
+}
+
+/** Boxes [`closedBelow`] may split before it gives up. */
+const BOUND_BOXES = 4096;
+
+/**
+ * True when `clearance` is provably under `half` everywhere in the box: each box is bounded by its
+ * centre's value plus half its diagonal (the clearance is 1-Lipschitz; outside the face it reads
+ * the edge distance, which is no lower than the full clearance), and a box whose bound reaches
+ * `half` is split in four. False (not proven) when a box gets small or too many are split; the
+ * caller then measures the face in full, so a false here never changes an answer.
+ */
+function closedBelow(clearance: (x: number, y: number) => number, x0: number, x1: number, y0: number, y1: number, half: number): boolean {
+  const stack: number[] = [x0, x1, y0, y1];
+  const smallest = half / 4;
+  let boxes = 0;
+  while (stack.length > 0) {
+    const b1 = stack.pop()!;
+    const b0 = stack.pop()!;
+    const a1 = stack.pop()!;
+    const a0 = stack.pop()!;
+    const hx = (a1 - a0) / 2;
+    const hy = (b1 - b0) / 2;
+    const reach = Math.sqrt(hx * hx + hy * hy);
+    if (clearance(a0 + hx, b0 + hy) + reach + 1e-9 < half) continue;
+    if (reach < smallest || ++boxes > BOUND_BOXES) return false;
+    stack.push(a0, a0 + hx, b0, b0 + hy, a0 + hx, a1, b0, b0 + hy, a0, a0 + hx, b0 + hy, b1, a0 + hx, a1, b0 + hy, b1);
+  }
+  return true;
+}
+
+/**
+ * Each face's opening, as [`faceOpenings`] measures it. With a finite `limit`: null as soon as an
+ * opening is known to be at least `limit`, and a face that provably stays under it is entered as 0.
+ */
+function openings(part: Part, coarse: boolean, limit: number): number[] | null {
+  const bounded = limit !== Infinity;
   const faces: (readonly number[])[] = [];
   for (const t of part.hull) faces.push(t.nodes);
   for (const q of part.quads) faces.push(q);
@@ -106,16 +159,47 @@ export function faceOpenings(part: Part, coarse = false): number[] {
       maxY = Math.max(maxY, y);
     }
     const N = coarse ? 10 : 24;
+    const at = (i: number, j: number): number => clearance(minX + ((maxX - minX) * i) / N, minY + ((maxY - minY) * j) / N);
+    // With a limit: sample the grid coarse to fine first, on every `s`-th point (the same points,
+    // so the same values). A point at half the limit settles the answer; a level whose best plus
+    // half its cell diagonal stays under half the limit proves the face stays under it.
+    const seen = new Float64Array((N + 1) * (N + 1)).fill(NaN);
+    if (bounded) {
+      for (const s of coarse ? [5, 2] : [8, 4, 2]) {
+        for (let i = 0; i <= N; i += s) {
+          for (let j = 0; j <= N; j += s) {
+            const k = i * (N + 1) + j;
+            let c = seen[k]!;
+            if (Number.isNaN(c)) seen[k] = c = at(i, j);
+            if (2 * c >= limit) return null;
+          }
+        }
+      }
+      if (closedBelow(clearance, minX, maxX, minY, maxY, limit / 2)) {
+        out.push(0);
+        continue;
+      }
+    }
     const cells: { x: number; y: number; c: number }[] = [];
     for (let i = 0; i <= N; i++) {
       for (let j = 0; j <= N; j++) {
         const x = minX + ((maxX - minX) * i) / N;
         const y = minY + ((maxY - minY) * j) / N;
-        cells.push({ x, y, c: clearance(x, y) });
+        const k = i * (N + 1) + j;
+        cells.push({ x, y, c: Number.isNaN(seen[k]!) ? clearance(x, y) : seen[k]! });
       }
     }
     cells.sort((p, q) => q.c - p.c || p.x - q.x || p.y - q.y);
     let best = Math.max(0, cells[0]!.c);
+    if (bounded) {
+      if (2 * best >= limit) return null;
+      const hx = (maxX - minX) / N;
+      const hy = (maxY - minY) / N;
+      if (best + 0.5 * Math.sqrt(hx * hx + hy * hy) + 1e-9 < limit / 2) {
+        out.push(0);
+        continue;
+      }
+    }
     const step0 = Math.max(maxX - minX, maxY - minY) / N;
     for (const start of cells.slice(0, coarse ? 3 : 6)) {
       let { x, y, c } = start;
@@ -131,6 +215,7 @@ export function faceOpenings(part: Part, coarse = false): number[] {
             y = cy;
             c = cc;
             moved = true;
+            if (bounded && 2 * c >= limit) return null;
           }
         }
         if (!moved) step /= 2;
@@ -182,26 +267,28 @@ export function fitSurfaceRadius(part: Part): void {
   const key = geometryKey(part) + ',' + current;
   let r = fitted.get(key);
   if (r === undefined) {
-    const at = (x: number, coarse: boolean): number => {
+    // `under(x, coarse, limit)` is `largestOpening(part, coarse) < limit` with every surface radius
+    // at x, answered by `openingUnder` (same bits, early exits).
+    const under = (x: number, coarse: boolean, limit: number): boolean => {
       for (const n of part.nodes) if (n.surface) n.radius = x;
-      return largestOpening(part, coarse);
+      return openingUnder(part, coarse, limit);
     };
     const keep = part.nodes.map((n) => n.radius);
     r = current;
-    if (!(at(r, true) < FIT_TARGET)) {
+    if (!under(r, true, FIT_TARGET)) {
       let hi = Math.max(2 * r, RADIUS_STEP);
-      while (!(at(hi, true) < FIT_TARGET)) {
+      while (!under(hi, true, FIT_TARGET)) {
         hi *= 2;
         if (hi > 4) throw new Error(`the ${part.type}'s surface net cannot be closed to ${PROBE_DIAMETER} m with radii alone (radius 4 m still leaves an opening)`);
       }
       let lo = r;
       for (let k = 0; k < 9; k++) {
         const mid = (lo + hi) / 2;
-        if (at(mid, true) < FIT_TARGET) hi = mid;
+        if (under(mid, true, FIT_TARGET)) hi = mid;
         else lo = mid;
       }
       r = Math.ceil(hi / RADIUS_STEP) * RADIUS_STEP;
-      while (!(at(r, false) < PROBE_DIAMETER)) r += RADIUS_STEP;
+      while (!under(r, false, PROBE_DIAMETER)) r += RADIUS_STEP;
     }
     for (const [i, n] of part.nodes.entries()) n.radius = keep[i]!;
     fitted.set(key, r);

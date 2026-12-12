@@ -28,7 +28,9 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "pkg"
+    "pkg",
+    "skills",
+    "docs/research/consumer-api.md"
   ],
   "engines": {
     "node": ">=22.18"

@@ -21,6 +21,8 @@ export * from './recording.ts';
 
 // Parts, materials, assembly and the craft file.
 export { MATERIALS, type MaterialId, type PartMaterial } from './parts/material.ts';
+// What a part will cost the core (substeps, mass ratio, gap problems): skills/ribcage/SKILL.md, trap 1.
+export { partBudget, type PartBudget } from './parts/part.ts';
 export { wing, WING_CONTROLS, type WingParams } from './parts/wing.ts';
 export { tank, type TankParams } from './parts/tank.ts';
 export { truss, type TrussParams } from './parts/truss.ts';
