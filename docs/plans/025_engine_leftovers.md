@@ -47,7 +47,7 @@ Before starting, re-read Plans 013, 015 and 016: any of these may have been done
   - Pre-plan: decide whether the snapshot is the core's own byte layout or a stated format, and how it survives an ABI bump.
   - It must hold wrecks: broken and bent beams, split vessels, and the dented ground.
   - *Observable:* save a world of wrecks mid-run, load, and run on: the hash equals the unbroken run's at every later step; a save from the previous ABI either loads or is refused with a clear message.
-- [ ] **25.6 Page and video** (weight 15, **Sonnet**; ticks **Haiku**). *Observable:* the leftover scenes and, if built, an orbit on rails with a warp control and a save and load button; a narrated video kept local, with audio checked; the roadmap's checks ticked.
+- [x] **25.6 Page and video** (weight 15, **Sonnet**; ticks **Haiku**). *Observable:* the leftover scenes and, if built, an orbit on rails with a warp control and a save and load button; a narrated video kept local, with audio checked; the roadmap's checks ticked. **Done 2026-12-12 (ER 025): the craft page's "Warp on rails" scene with Warp 10×, 100×, 1000× and Stop warp; a new Stability group (pinned wing and 20 m tower, structural damping off and on) for Plan 013's 13.7; three narrated shorts kept local (Warp, leftovers, Stability), audio checked. Save and load stay with Plan 024's world save. Three roadmap checks ticked; B3 stays open (one damaged part per craft, +124%).**
 
 ## Open questions
 

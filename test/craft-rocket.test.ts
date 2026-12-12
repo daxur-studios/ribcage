@@ -108,7 +108,9 @@ test("a tank holds only the nodes its part made, shared by node mass", () => {
 });
 
 test("every older committed craft file still loads unchanged, and saves at its own version", () => {
-  const files = readdirSync(FIXTURES).filter((f) => f.endsWith(".craft.json") && f !== "two-stage.craft.json");
+  // Only the version 1 and 2 files: the newer ones (two-stage at 3, grid-fin-rocket at 4) have their own tests.
+  const older = (f: string) => JSON.parse(readFileSync(new URL(f, FIXTURES), "utf8")).version <= 2;
+  const files = readdirSync(FIXTURES).filter((f) => f.endsWith(".craft.json") && older(f));
   assert.ok(files.length >= 6, files.join(", "));
   for (const f of files) {
     // The older files are laid out by hand, so the test is the content, not the bytes: the file

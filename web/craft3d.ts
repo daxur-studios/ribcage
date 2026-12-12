@@ -17,7 +17,7 @@ import { CommandBatch } from '../src/commands.ts';
 import { atSurface, SEA } from '../src/water-scenes.ts';
 import { packSea } from '../src/water-f32.ts';
 import { COLLIDE_KINDS, COLLIDE_RUN, concatBytes, contactLines, dropSpot, type CollideKind, type ContactLines } from '../src/collision-page.ts';
-import { BEAM_BROKEN, Core, DEBUG, EVENT_BREAK, EVENT_YIELD, type AeroView, type BodyView, type CoreEvent, type CraftPairView, type SegmentView, type SleepView, type VesselProps, type VesselView } from '../src/core.ts';
+import { BEAM_BROKEN, Core, DEBUG, EVENT_BREAK, EVENT_YIELD, type AeroView, type BodyView, type CoreEvent, type CraftPairView, type SegmentView, type SleepView, type PackedVessel, type VesselProps, type VesselView } from '../src/core.ts';
 import {
   CIRCUIT_STEPS,
   craftCentre,
@@ -69,6 +69,7 @@ import { createDebugView } from '../src/debug-view.ts';
 import { FxRig } from '../src/fx-rig.ts';
 import { RenderOrigin, WORLD_ORIGIN } from '../src/render-origin.ts';
 import { isScalePageKind, type Jump } from '../src/scale-page.ts';
+import { isStabilityKind } from '../src/stability-scene.ts';
 import { chaseCamera, FLIGHT_KINDS, FlightWatcher, isFlightKind, planeForward } from '../src/flight-page.ts';
 import { gaugeText, isRocketKind, ROCKET_KINDS } from '../src/rocket-page.ts';
 
@@ -502,6 +503,10 @@ function wants(r: Run): { specs: ReadSpec[]; keys: string[] } {
     add('props', ['vesselPropsAll']);
     if (arrowsBox.checked && !r.player) add('aero', ['aero']);
   }
+  if (r.scenario.warp) {
+    add('packed', ['packed']);
+    if (!plane) add('props', ['vesselPropsAll']);
+  }
   if (r.scenario.gear) add('joints', ['joints']);
   if (r.scenario.fuel) add('fuel', ['tankFuel']);
   if (r.scenario.ground) add('grid', ['deformGrid']);
@@ -542,6 +547,9 @@ function absorb(r: Run, keys: string[], vals: unknown[]): void {
       case 'vessels':
         r.vessels = v as VesselView;
         d.vessels = r.vessels;
+        break;
+      case 'packed':
+        d.packed = v as PackedVessel[];
         break;
       case 'props':
         d.props = v as VesselProps[];
@@ -678,8 +686,8 @@ function followCraft(r: Run, dt: number): void {
   const c = craftCentre(r.craft, positions, r.rootNodes);
   const t = controls.target;
   // A rocket climbs at up to ~200 m/s; a glide that closes half the gap in 0.3 s trails it by tens of metres, off the
-  // top of a view framed on a few metres of craft. Rockets are carried exactly, so they stay where the view framed them.
-  const next = isRocketKind(r.scenario.kind) ? c : followStep([t.x, t.y, t.z], c, dt, FOLLOW_HALF_LIFE);
+  // top of a view framed on a few metres of craft. Rockets and the Warp scene's hopper (1.4 km/s) are carried exactly, so they stay where the view framed them.
+  const next = isRocketKind(r.scenario.kind) || r.scenario.warp ? c : followStep([t.x, t.y, t.z], c, dt, FOLLOW_HALF_LIFE);
   camera.position.x += next[0] - t.x;
   camera.position.y += next[1] - t.y;
   camera.position.z += next[2] - t.z;
@@ -1386,7 +1394,7 @@ function pickScene(value: string): void {
   } else if (value === 'fx-plane' || value === 'fx-pull') {
     fxBox.checked = true;
     (value === 'fx-plane' ? planeBtn : pullBtn).click();
-  } else if (isScalePageKind(value) || isFlightKind(value) || isRocketKind(value) || MECH_KINDS.some((k) => k === value) || SELF_KINDS.some((k) => k === value)) {
+  } else if (value === 'warp' || isStabilityKind(value) || isScalePageKind(value) || isFlightKind(value) || isRocketKind(value) || MECH_KINDS.some((k) => k === value) || SELF_KINDS.some((k) => k === value)) {
     void startScenario(value as ScenarioKind);
   } else {
     const kind = COLLIDE_KINDS.find((k) => k === value);
@@ -1500,6 +1508,8 @@ function updateText(): void {
   plainEl.innerHTML =
     `<b>${plainState}</b>, step ${run.step}${p ? ` of ${run.total}` : ''}${plainVerdict}${simQuiet ? ` · <span class="quiet">${simQuiet}</span>` : ''}` + (message ? `
 ${esc(message)}` : '');
+  if (run.scenario.warp) waterLine += run.scenario.warp.line();
+  if (run.scenario.line) waterLine += run.scenario.line();
   if (run.scenario.counts) {
     waterLine += ` · ${run.scenario.counts}`;
     if (run.scenario.teleport) {
@@ -1620,7 +1630,7 @@ async function main(): Promise<void> {
   const sceneParam = sceneAsked === 'fx-plane' ? 'plane' : sceneAsked === 'fx-pull' ? 'pull' : dropAsked ? 'drop' : sceneAsked;
   if (sceneAsked === 'fx-plane' || sceneAsked === 'fx-pull') fxPick = sceneAsked;
   const kind: ScenarioKind =
-    sceneParam === 'hop' || sceneParam === 'drop' || sceneParam === 'part' || sceneParam === 'rocket' || sceneParam === 'rover' || sceneParam === 'mud' || sceneParam === 'raft' || sceneParam === 'plane' || sceneParam === 'circuit' || sceneParam === 'pull' ? sceneParam : sceneParam !== null && isScalePageKind(sceneParam) ? sceneParam : FLIGHT_KINDS.find((k) => k === sceneParam) ?? ROCKET_KINDS.find((k) => k === sceneParam) ?? MECH_KINDS.find((k) => k === sceneParam) ?? SELF_KINDS.find((k) => k === sceneParam) ?? COLLIDE_KINDS.find((k) => k === sceneParam) ?? 'fly';
+    sceneParam === 'hop' || sceneParam === 'drop' || sceneParam === 'part' || sceneParam === 'rocket' || sceneParam === 'rover' || sceneParam === 'mud' || sceneParam === 'raft' || sceneParam === 'plane' || sceneParam === 'circuit' || sceneParam === 'pull' || sceneParam === 'warp' ? sceneParam : sceneParam !== null && (isScalePageKind(sceneParam) || isStabilityKind(sceneParam)) ? sceneParam : FLIGHT_KINDS.find((k) => k === sceneParam) ?? ROCKET_KINDS.find((k) => k === sceneParam) ?? MECH_KINDS.find((k) => k === sceneParam) ?? SELF_KINDS.find((k) => k === sceneParam) ?? COLLIDE_KINDS.find((k) => k === sceneParam) ?? 'fly';
   const rocketRes = await fetch('./tall-rocket.craft.json');
   if (rocketRes.ok) rocketText = await rocketRes.text();
   rocketBtn.disabled = rocketText === '';

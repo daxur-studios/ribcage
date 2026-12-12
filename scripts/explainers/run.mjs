@@ -2,7 +2,7 @@
 // page is built into dist/, then record and render with stop-motion-ui.
 // Value: an explainer of headless work is re-runnable from the repo like any other scenario, while
 // the clip itself stays local in artifacts/.
-// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|selfcollision|roundplanets|debugview|events|worldsave|rockets> [--no-voice] [--skip-build]
+// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|selfcollision|roundplanets|debugview|events|worldsave|rockets|warp|leftovers|stability> [--no-voice] [--skip-build]
 // Env: STOP_MOTION_CLI (the stop-motion-ui bin) and STOP_MOTION_LIB (its lib/index.mjs) when the
 // package is not installed in this repo; local paths stay in the environment, never in the repo.
 import { spawnSync } from 'node:child_process';
@@ -149,6 +149,47 @@ SHORTS.rockets = {
     ['liftoff', 'And the two stage flight. The rocket lifts off on its lower engine, and the camera follows the upper stage.'],
     ['staged', 'At four hundred metres it stages by itself. The lower engine cuts, the decoupler fires, and the upper engine lights. The upper tank starts to drain.'],
     ['close', 'Out of view, the spent stage falls back and breaks on the ground. The upper stage burns until its tank is empty. Every run on this page ends on the same hash as its headless test, and on one, two or eight threads.'],
+  ],
+};
+
+SHORTS.warp = {
+  audio: 'warp',
+  page: 'craft.html',
+  out: ['artifacts', 'videos', 'warp'],
+  segments: [
+    ['intro', 'Time warp on rails. The craft page has a new scene, Warp on rails. The hopper arrives off a game\'s rails fifty kilometres up, rising at one point four kilometres a second and tumbling slowly. It is live: every beam is in the solve.'],
+    ['warp', 'Press Warp, a hundred times. The page packs the hopper into one rigid body, out of the solve, and carries it along its own arc, the way a game\'s rails would. The status line shows the rails time, the height, the speed, and the shape, held to a fraction of a nanometre.'],
+    ['unpack', 'Falling back through ninety kilometres, before the air gets thick, the rails stop the warp and unpack it. It comes back live with the arc\'s velocity and the spin it packed with. The energy per kilogram matches the pack, and no beam broke.'],
+    ['stop', 'Again, at ten times, and this time Stop warp by hand on the way up. The same result: live again, the same energy, nothing broken.'],
+    ['close', 'The core never flies an orbit itself. It packs, holds the shape exactly, and unpacks with the momentum and spin the game hands it. The rails belong to the game, and every move is a recorded command, so a saved flight replays to its hash.'],
+  ],
+};
+
+SHORTS.leftovers = {
+  audio: 'engine-leftovers',
+  page: 'craft.html',
+  out: ['artifacts', 'videos', 'engine-leftovers'],
+  segments: [
+    ['intro', 'Milestone nineteen\'s leftovers, on the craft page: the scale scenes, a rover far from the origin, the self-collision guard, and a new Stability group.'],
+    ['scale', 'The Scale group: sixteen hoppers and rovers with wreckage. The status line shows the core\'s step time. Measured through the test queue, with nothing else running, this load takes nine point two milliseconds native and eight point nine in the browser; while recording, the page reads higher. That is over the old budget, so the line is restated with its cause. Self-collision on intact craft costs nothing measurable. One damaged part per craft still more than doubles the cost, and that check stays open.'],
+    ['farjitter', 'A rover a thousand kilometres from the origin, drawn the old way, with thirty two bit positions measured from the world origin. It shakes by centimetres.'],
+    ['farfixed', 'The same rover with the render origin, which follows the camera in steps of five hundred and twelve metres. What is drawn stays within a tenth of a millimetre of the core, at every distance tested.'],
+    ['guard', 'A wing folding onto the fuselage, with self-collision on. The wrong-side guard keeps a node on the side of a surface it was last seen on. At the doubled-speed stand-in for thirty hertz, the deepest overlap is seven point seven centimetres, inside its bound of eight point four, and a unit test proves the guard pushes a node back. In every scene it stays dormant.'],
+    ['close', 'Those are milestone nineteen\'s leftovers. The new Stability group has a short of its own.'],
+  ],
+};
+
+SHORTS.stability = {
+  audio: 'stability',
+  page: 'craft.html',
+  out: ['artifacts', 'videos', 'stability'],
+  segments: [
+    ['intro', 'The craft page\'s new Stability group, for plan thirteen: a pinned wing and a twenty metre lattice tower, each knocked once, with structural damping off and on.'],
+    ['ringoff', 'A pinned wing with structural damping off, as before plan thirteen. Two seconds in, the tip is plucked by about a quarter of a metre. It rings on: eight seconds later it still moves five centimetres.'],
+    ['ringon', 'The same wing and the same pluck, with the default damping. The ringing is gone within a few seconds: under half a millimetre six seconds after.'],
+    ['toweroff', 'A twenty metre lattice tower, pinned at its foot and knocked at the top. Without damping it sways on by tens of centimetres, for as long as you watch.'],
+    ['toweron', 'With damping it settles within six seconds. The damping pass slows only bending and stretching. A craft moving or spinning as a whole keeps its motion.'],
+    ['close', 'Plan thirteen\'s guards and its energy monitor are green. The monitor flags any island whose energy rises with nothing pushing it, and it found none across forty recordings. Every scene here is live beams, so a hard enough knock still breaks them.'],
   ],
 };
 
