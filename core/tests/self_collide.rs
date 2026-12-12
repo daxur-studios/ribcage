@@ -102,6 +102,62 @@ fn forced_lists_disjoint_unlinked_pairs_only() {
     assert!(!pairs.iter().any(|p| p.0 == PAIR_CAPSULE_CAPSULE));
 }
 
+/// Repeat the same fast fold far apart. The smaller searches use the sweep
+/// and dense links (including multiple words per row), the largest the
+/// grid and sparse links. Check the entire contact data, including side guards.
+#[test]
+fn fast_folds_match_across_search_sizes() {
+    let run = |copies: u32, threads: u32| {
+        let mut w = World::new();
+        w.threads = threads;
+        for i in 0..copies {
+            let n = w.node_count();
+            let k = w.beam_count();
+            let x = 16.0 * i as Real;
+            for (dx, z) in [(0.0, 0.0), (1.0, 0.0), (1.0, 0.6), (0.0, 0.6)] {
+                w.add_node(Vec3::new(x + dx, 5.0, z), 1.0, 0.1);
+            }
+            for (a, b) in [(0, 1), (1, 2), (2, 3)] {
+                beam(&mut w, n + a, n + b);
+            }
+            assert!(w.set_collide(false, n, &[0b1111]));
+            assert!(w.set_collide(true, k, &[0b111]));
+            assert!(w.set_part(n, 2, 0) && w.set_part(n + 2, 2, 1));
+        }
+        forced(&mut w);
+        w.find_craft_pairs();
+        for i in (3..w.node_count() as usize).step_by(4) {
+            w.pos[i].z = 0.1;
+            w.vel[i].z = -90.0;
+        }
+        let stats = w.find_craft_pairs();
+        assert_eq!(stats.vessel_pairs, 0);
+        (stats, w.craft_pairs().to_vec())
+    };
+    let (one, contacts) = run(1, 1);
+    assert!(one.self_filtered > 0 && one.self_pairs > 0);
+    for (copies, threads) in [(25, 1), (300, 8)] {
+        let (stats, actual) = run(copies, threads);
+        assert_eq!(stats.kept, copies * one.kept);
+        assert_eq!(stats.kept > 1024, copies == 300);
+        assert!(stats.candidates >= 4 * copies);
+        assert_eq!(stats.candidates, copies * one.candidates);
+        assert_eq!(stats.self_filtered, copies * one.self_filtered);
+        let mut expected = Vec::new();
+        for i in 0..copies {
+            for mut p in contacts.iter().copied() {
+                p.a += i * if p.kind == PAIR_CAPSULE_CAPSULE { 3 } else { 4 };
+                p.b += i * if p.kind == PAIR_SPHERE_SPHERE { 4 } else { 3 };
+                p.pa.x += 16.0 * i as Real;
+                p.pb.x += 16.0 * i as Real;
+                expected.push(p);
+            }
+        }
+        expected.sort_unstable_by_key(|p| (p.kind, p.a, p.b));
+        assert_eq!(actual, expected);
+    }
+}
+
 /// An untagged node takes no part, and one part never meets itself.
 #[test]
 fn untagged_and_same_part_never_pair() {

@@ -733,8 +733,7 @@ impl World {
         }
         stats.kept = (kept.len() + skept.len()) as u32;
 
-        // Level 3: the sorted cell-key grid, once for different vessels and once (self-collision
-        // on) for one vessel's features of disjoint parts.
+        // Level 3: the sorted cell-key grid, with a sweep for small self searches.
         let size = if c.cell_size > 0.0 { c.cell_size } else { DEFAULT_CELL_SIZE };
         let grid = |list: &[u32], self_stage: bool| -> Vec<(u32, u32)> {
             let boxof = |f: &Feature| if self_stage { (f.slo, f.shi) } else { (f.lo, f.hi) };
@@ -765,21 +764,7 @@ impl World {
             keys.sort_unstable();
             let near_boxes = |i: u32, j: u32| {
                 let (f, g) = (&feats[i as usize], &feats[j as usize]);
-                let pair = if self_stage {
-                    f.vessel == g.vessel
-                        && f.part0 != NO_PART
-                        && f.part1 != NO_PART
-                        && g.part0 != NO_PART
-                        && g.part1 != NO_PART
-                        && f.part0 != g.part0
-                        && f.part0 != g.part1
-                        && f.part1 != g.part0
-                        && f.part1 != g.part1
-                        && (f.act || g.act || f.new || g.new)
-                        && !(f.sleep && g.sleep)
-                } else {
-                    f.vessel != g.vessel
-                };
+                let pair = if self_stage { self_candidate(f, g) } else { f.vessel != g.vessel };
                 let (flo, fhi) = boxof(f);
                 let (glo, ghi) = boxof(g);
                 pair && overlaps(flo, fhi, glo, ghi)
@@ -817,7 +802,9 @@ impl World {
             cand
         };
         let mut cand = grid(&kept, false);
-        if self_on {
+        if skept.len() <= SELF_SWEEP_LIMIT {
+            sweep_self(&feats, &mut skept, &mut cand);
+        } else {
             cand.extend(grid(&skept, true));
         }
         cand.sort_unstable();
@@ -834,7 +821,26 @@ impl World {
         } else {
             Vec::new()
         };
-        let linked = |a: u32, b: u32| a == b || links.binary_search(&(a.min(b), a.max(b))).is_ok();
+        // A folded beam pair can need four link searches. For compact worlds
+        // index the current links once (at most 128 KiB, ~4 KiB for 167 nodes).
+        // Keep the sparse representation for large worlds and tiny searches.
+        let nodes = self.node_count() as usize;
+        let stride = nodes.div_ceil(64);
+        let mut bits = Vec::new();
+        if !links.is_empty() && nodes <= 1024 && cand.len() >= nodes {
+            bits.resize(nodes * stride, 0u64);
+            for &(a, b) in &links {
+                bits[a as usize * stride + b as usize / 64] |= 1 << (b % 64);
+            }
+        }
+        let linked = |x: u32, y: u32| {
+            let (a, b) = (x.min(y), x.max(y));
+            a == b || if bits.is_empty() {
+                links.binary_search(&(a, b)).is_ok()
+            } else {
+                bits[a as usize * stride + b as usize / 64] >> (b % 64) & 1 != 0
+            }
+        };
         let ends = |f: &Feature| {
             if f.capsule {
                 [self.beam_a[f.index as usize], self.beam_b[f.index as usize]]
@@ -885,6 +891,11 @@ impl World {
                     continue;
                 }
                 let (gap, margin, pa, pb) = measure_pair_points(w, kind, a, b);
+                // Rest overlap only increases the gap. The table has already
+                // seen this pair, including any separation or new capture.
+                if gap >= margin {
+                    continue;
+                }
                 let rest = if self_on { w.collide.rest_margin(kind, a, b) } else { 0.0 };
                 if gap + rest < margin {
                     pairs.push(CraftPair { kind, a, b, gap, margin, pa, pb, rest, side: Vec3::ZERO });
@@ -1034,6 +1045,41 @@ struct Feature {
     act: bool,
     new: bool,
     sleep: bool,
+}
+
+/// Both features come from the self list, which already excludes untagged ends.
+fn self_candidate(f: &Feature, g: &Feature) -> bool {
+    f.vessel == g.vessel
+        && f.part0 != g.part0
+        && f.part0 != g.part1
+        && f.part1 != g.part0
+        && f.part1 != g.part1
+        && (f.act || g.act || f.new || g.new)
+        && !(f.sleep && g.sleep)
+}
+
+/// Fast folding can put the same two beams in dozens of grid cells. For a
+/// bounded list, sweep once within each vessel instead. Above this limit
+/// keep the parallel grid to avoid a quadratic scan of long, thin craft.
+const SELF_SWEEP_LIMIT: usize = 1024;
+
+fn sweep_self(feats: &[Feature], list: &mut [u32], cand: &mut Vec<(u32, u32)>) {
+    list.sort_unstable_by(|&a, &b| {
+        let (f, g) = (&feats[a as usize], &feats[b as usize]);
+        f.vessel.cmp(&g.vessel).then_with(|| f.slo.x.total_cmp(&g.slo.x)).then(a.cmp(&b))
+    });
+    for (n, &a) in list.iter().enumerate() {
+        let f = &feats[a as usize];
+        for &b in &list[n + 1..] {
+            let g = &feats[b as usize];
+            if g.vessel != f.vessel || g.slo.x > f.shi.x {
+                break;
+            }
+            if self_candidate(f, g) && overlaps(f.slo, f.shi, g.slo, g.shi) {
+                cand.push((a.min(b), a.max(b)));
+            }
+        }
+    }
 }
 
 /// A feature's `act`, `new` and `sleep` flags from its nodes (see [`Feature`]).
