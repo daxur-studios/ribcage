@@ -88,3 +88,12 @@ Append-only. Newest section last.
 - `test/googly.test.ts`: same hash with and without eyes; the same pupil trace at 30, 60 and 144 frames a second; standing 0.000 m/s, knocked 2.2 m/s.
 - Seen on the Characters page (checkbox "Googly eyes"), standing and knocked down. No video yet (28.10).
 - Run: the new test and the type check. Not run: the full suites.
+
+## 2026-12-12: 28.10 page, videos and package exports
+
+- `src/character-scenes.ts` holds the five scripted scenes (shove, drop, crash, rover, crowd) for Node and the page alike; all five end on the same hash in a headless browser (`test/characters-page.test.ts`). Crowd: about 15 ms per step on the page.
+- The package entry exports the character parts, `restArms`, damage and googly eyes (0.17.0, not yet released).
+- Page fix: the assist dial turned back to full was never sent, so a ragdoll stayed one.
+- **[correction]** of the 28.6 wall check: the rover does not rebound at 8 m/s. The bounce is about 2.5 m/s; the motors, still driving, then yaw it away. The page cuts the throttle on ejection.
+- Four narrated videos (assist, walking, injury, eyes) under `artifacts/videos/characters/`, local only.
+- Run: the two new test files, the package entry and version tests, the type check. Not run: the full suites.

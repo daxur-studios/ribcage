@@ -2,7 +2,7 @@
 // page is built into dist/, then record and render with stop-motion-ui.
 // Value: an explainer of headless work is re-runnable from the repo like any other scenario, while
 // the clip itself stays local in artifacts/.
-// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|selfcollision|roundplanets|debugview|events|worldsave> [--no-voice] [--skip-build]
+// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|selfcollision|roundplanets|debugview|events|worldsave|characters-assist|characters-walking|characters-injury|characters-eyes> [--no-voice] [--skip-build]
 // Env: STOP_MOTION_CLI (the stop-motion-ui bin) and STOP_MOTION_LIB (its lib/index.mjs) when the
 // package is not installed in this repo; local paths stay in the environment, never in the repo.
 import { spawnSync } from 'node:child_process';
@@ -137,20 +137,36 @@ SHORTS.worldsave = {
   ],
 };
 
-SHORTS.characters = {
-  audio: 'characters',
-  page: 'characters.html',
-  out: ['artifacts', 'videos', 'characters'],
-  segments: [
-    ['intro', 'Characters, plan twenty eight. A human, a robot and a cat walk on a flat floor. They are rigid parts on hinges with motors, not bending beams, so they can fall and get up, and they can come apart at a joint.'],
-    ['knock', 'Knock them down. Each one falls, then gets itself back up. The status line counts footsteps, falls and get ups.'],
-    ['slope', 'Now a fifteen degree slope. Same walkers, same controller, lifting the feet to follow the ground.'],
-    ['rocks', 'And a field of rocks. They stumble, and the counters show how often they get stuck.'],
-    ['cat', 'The cat is a quarter of the height. Follow it, and toss it. It lands on its feet, or rights itself.'],
-    ['arm', 'New in this step: hinge pins break. Each shoulder has a force limit. Pull hard on the human arm enough and the pin gives, the arm becomes its own object, and the human keeps standing.'],
-    ['close', 'Same result on one, two or eight threads, and in the browser. Not shown yet: damage that hurts the walker, seats, crowds and blasts. Those are the next phases.'],
+// Plan 028, phase 28.10: four Characters videos, one recipe (`characters.demo.mjs`) picks the beats
+// by the name in the `SHORT` environment variable.
+for (const [name, segments] of Object.entries({
+  'characters-assist': [
+    ['stand', 'A human, a robot and a cat, live in the physics core. Each one is rigid parts on hinges, held up by motors.'],
+    ['getup', 'Knock them down. Each one falls, then gets back up by itself.'],
+    ['ragdoll', 'Now turn the assist down to nothing. The motors give up, and they drop like rag dolls.'],
+    ['back', 'Turn the assist back up, and they climb to their feet again.'],
   ],
-};
+  'characters-walking': [
+    ['flat', 'Walking on flat ground, and turning. The feet are placed by the controller, and everything else follows from the physics.'],
+    ['slope', 'A fifteen degree slope, with the same controller.'],
+    ['rocks', 'A field of rocks. They can stumble, and the counters show it.'],
+    ['crowd', 'Fifty of them at once. They stand, walk for three seconds, stop, and park, so the core stops spending time on them.'],
+  ],
+  'characters-injury': [
+    ['drop', 'A drop. The human and the robot fall three metres, the cat eight. The human hurts both legs. The robot keeps its legs, and the cat is unhurt.'],
+    ['crash', 'A crash. A two hundred kilogram block hits each of them. Joints are hurt, and the robot loses an arm at the hinge.'],
+    ['rover', 'A robot riding a rover into a wall. The seat lets go, and they are thrown out.'],
+    ['hash', 'Each of these scripted scenes ends on the same hash in the page as it does under Node.'],
+  ],
+  'characters-eyes': [
+    ['close', 'Googly eyes. The page draws them from how the head moves. The core never reads them, so they cannot change the result.'],
+    ['knock', 'Knock them down, and the pupils swing with the fall.'],
+    ['toss', 'Toss the cat, and watch its eyes.'],
+    ['off', 'They can be switched off.'],
+  ],
+})) {
+  SHORTS[name] = { audio: name, recipe: 'characters', page: 'characters.html', out: ['artifacts', 'videos', 'characters', name.slice('characters-'.length)], segments };
+}
 
 const short = SHORTS[name];
 if (!short) {
@@ -190,13 +206,13 @@ if (!existsSync(page) && !skipBuild) {
 }
 if (!existsSync(page)) throw new Error(`${page} is missing: run \`node scripts/build-web.mjs\` first`);
 
-const recipe = join(root, 'scripts', 'explainers', `${short.audio}.demo.mjs`);
+const recipe = join(root, 'scripts', 'explainers', `${short.recipe ?? short.audio}.demo.mjs`);
 const cli = process.env.STOP_MOTION_CLI;
 const cmd = cli ? [process.execPath, resolve(cli)] : ['npx', '--no-install', 'stop-motion-ui'];
 if (!cli) console.log('STOP_MOTION_CLI is not set; trying `npx --no-install stop-motion-ui`');
 
 const args = [...cmd.slice(1), 'run', recipe, '--out', outDir, '--fps', '30', '--timeout-ms', '900000', '--json'];
-const r = spawnSync(cmd[0], args, { cwd: root, stdio: 'inherit', env: process.env });
+const r = spawnSync(cmd[0], args, { cwd: root, stdio: 'inherit', env: { ...process.env, SHORT: name } });
 if (r.error) throw r.error;
 if (r.status !== 0) throw new Error(`stop-motion-ui failed (status ${r.status})`);
 // The newest run is the one just recorded: check no segment shows an empty scene before anyone watches it.

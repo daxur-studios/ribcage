@@ -30,6 +30,15 @@ export { leg, type LegParams } from './parts/leg.ts';
 export { wheel, type WheelParams } from './parts/wheel.ts';
 export { rover, compileRover, driveRover, roverCraftFile, type RoverParams, type Rover } from './parts/rover.ts';
 export { chassis, type ChassisParams } from './parts/chassis.ts';
+// Characters (Plan 028): a balancing capsule, the human, the robot and the cat, their damage
+// tables, and googly eyes that are drawn by the host and never read by the core.
+export { addCapsule, type CapsuleSpec, type Capsule } from './parts/character.ts';
+export { addWalker, restArms, type Walker, type WalkerStyle, type WalkerAt } from './parts/walker.ts';
+export { addHuman, HUMAN_WALKER } from './parts/human.ts';
+export { addRobot, ROBOT_WALKER } from './parts/robot.ts';
+export { addCat, type Cat } from './parts/cat.ts';
+export { addDamage, HUMAN_DAMAGE, ROBOT_DAMAGE, type DamageProfile } from './parts/damage.ts';
+export { GooglyEyes, walkerEyes, catEyes, type Eye, type EyeMount } from './googly.ts';
 export { sendAction, lockJoint, JOINT_MODES, type CraftAction, type ActionTarget, type JointMode } from './parts/actions.ts';
 export { unitRoverCraftFile, unitFragment, type UnitRoverParams, type UnitSpec, type UnitFragment } from './parts/unit.ts';
 export { armCraftFile, armFragment, armLink, rotorHub, type ArmSpec, type ArmFragment, type ArmLinkParams, type RotorHubParams } from './parts/arm.ts';

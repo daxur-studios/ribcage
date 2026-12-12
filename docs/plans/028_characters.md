@@ -115,7 +115,7 @@ Every phase that adds core behaviour keeps one hash on 1, 2 and 8 threads and in
   - The cat thrown by the same blast lands on its feet, unhurt.
   - One hash on 1, 2 and 8 threads and in WebAssembly.
 
-- [ ] **28.10 Characters page and video** (weight 12, **Sonnet**; ticks and re-records **Haiku**). `web/characters.html`, added to the navigation. *Observable:*
+- [x] **28.10 Characters page and video** (weight 12, **Sonnet**; ticks and re-records **Haiku**). `web/characters.html`, added to the navigation. *Done 2026-12-12, without the blast, which joins the page and the videos with 28.9:* five scripted scenes (shove, drop, crash, rover, crowd) end on Node's hash on the page (`test/characters-page.test.ts`); four narrated videos kept local; the character parts, `restArms` and the googly eyes are in the package entry. *Observable:*
   - The page shows the three characters with an assist slider from ragdoll to stiff, move controls, the scenes (shove, drop, crash, rover, crowd and, once 28.9 is done, blast) and the eyes toggle, ending on Node's hash.
   - A headless test of the page.
   - Narrated videos (local Kokoro, one clip per segment, audio checked) kept local under `artifacts/videos/characters/`: one for the assist and get-up, one for walking, one for injury and ejection, one for the eyes, and the blast added when 28.9 is done.
@@ -126,7 +126,6 @@ Every phase that adds core behaviour keeps one hash on 1, 2 and 8 threads and in
 - The gait's step length and timing for the robot and the cat (28.2, 28.3).
 - Whether the seat should eject on a seat-node impact or on its beams breaking (28.6 decides).
 - Whether the crowd's cost fits a game's budget (the owner decides): 50 walking characters take 14.2 ms of a 16.7 ms frame on one thread (ER 028, 28.7). Milestone 14 already misses its step budget.
-- The package entry (`src/index.ts`) exports no character parts, `restArms` or googly eyes, so a consuming game cannot use them yet. Decide before 28.10 closes.
 
 ## Rules this plan keeps
 

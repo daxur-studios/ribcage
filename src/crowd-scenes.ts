@@ -4,10 +4,10 @@
  */
 
 import { CMD_ADD_JOINT, CMD_ADD_NODE, CMD_ADD_SEGMENT, COMMAND_BYTES, CommandBatch } from './commands.ts';
-import { addCat } from './parts/cat.ts';
+import { addCat, type Cat } from './parts/cat.ts';
 import { addHuman } from './parts/human.ts';
 import { addRobot } from './parts/robot.ts';
-import { restArms } from './parts/walker.ts';
+import { restArms, type Walker } from './parts/walker.ts';
 
 export const CROWD_KINDS = ['human', 'robot', 'cat'] as const;
 export type CrowdKind = (typeof CROWD_KINDS)[number];
@@ -19,6 +19,8 @@ export interface CrowdMember {
   first: number;
   end: number;
   torso: number[];
+  /** The character as its builder returned it, for drawing. */
+  body: Walker | Cat;
 }
 
 const ROW = 10;
@@ -51,15 +53,14 @@ export function crowdScene(batch: CommandBatch, count: number): CrowdMember[] {
     const kind = CROWD_KINDS[i % CROWD_KINDS.length]!;
     const at = { x: (i % ROW) * SPACING, y: 0, z: Math.floor(i / ROW) * SPACING };
     const from = batch.bytes.byteLength;
-    let torso: number[];
-    if (kind === 'cat') torso = addCat(batch, next, at).torso;
+    let body: Walker | Cat;
+    if (kind === 'cat') body = addCat(batch, next, at);
     else {
-      const walker = kind === 'human' ? addHuman(batch, next, at) : addRobot(batch, next, at);
-      restArms(batch, walker);
-      torso = walker.torso;
+      body = kind === 'human' ? addHuman(batch, next, at) : addRobot(batch, next, at);
+      restArms(batch, body);
     }
     const n = added(batch, from);
-    out.push({ kind, character: next.character, first: next.node, end: next.node + n.node, torso });
+    out.push({ kind, character: next.character, first: next.node, end: next.node + n.node, torso: body.torso, body });
     next.node += n.node;
     next.segment += n.segment;
     next.joint += n.joint;

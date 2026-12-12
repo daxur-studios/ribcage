@@ -234,12 +234,12 @@ function killTree(child: ChildProcess): void {
 }
 
 /**
- * Loads `web/craft.html?<query>&webgl=1`, waits until the page prints a hash or says it could not
+ * Loads `web/craft.html` (or `opts.page`) as `?<query>&webgl=1`, waits until the page prints a hash or says it could not
  * start, and returns the DOM. The page is asked over DevTools, so the dump never catches it
  * mid-start; one launch, no retries. `timeoutMs` is real time, and its message carries the page's
  * last status line so a failure says what the page was still doing.
  */
-export async function pageDom(query: string, opts: { timeoutMs?: number } = {}): Promise<string> {
+export async function pageDom(query: string, opts: { timeoutMs?: number; page?: string } = {}): Promise<string> {
   if (browserPath === undefined) throw new Error("no browser found for the page tests");
   const timeoutMs = opts.timeoutMs ?? 120_000;
   const server = createServer((req, res) => {
@@ -254,7 +254,7 @@ export async function pageDom(query: string, opts: { timeoutMs?: number } = {}):
   });
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
   const port = (server.address() as { port: number }).port;
-  const base = `http://127.0.0.1:${port}/web/craft.html`;
+  const base = `http://127.0.0.1:${port}/web/${opts.page ?? "craft"}.html`;
   const url = `${base}?${query}&webgl=1`;
   const userData = mkdtempSync(join(tmpdir(), "ribcage-cdp-"));
   let cdp: Cdp | null = null;
