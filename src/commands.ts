@@ -167,6 +167,8 @@ export const CMD_PATCH_COMPACTION = 84;
 export const CMD_PATCH_REMOVED = 85;
 /** Most depths one `patchCompaction` or `patchRemoved` record carries. */
 export const DEPTHS_PER_RECORD = 6;
+/** A blast (plan 022, phase 22.1). See `CommandBatch.blast`. */
+export const CMD_BLAST = 81;
 /**
  * Self-collision modes: off (the core's default), on with activation (16.3: damaged, folded and
  * driven parts collide with the rest of their craft; the assembler's default), or every tagged
@@ -652,6 +654,20 @@ export class CommandBatch {
   /** As `patchCompaction`, for the eroded depth; the limit is the material's loose depth. */
   patchRemoved(first: number, depths: readonly number[]): number {
     return this.#push(CMD_PATCH_REMOVED, first, depths.length, depths);
+  }
+
+  /**
+   * A blast of `yieldKg` kilograms of TNT at `(x, y, z)` (plan 022, phase 22.1, ABI 55). Every free node
+   * within `radius` metres (and within 40 m per cube root of a kilogram) takes the impulse of the
+   * stated law, Kingery-Bulmash scaled impulse times its footprint `π·max(r, 0.05 m)²`, away from
+   * the centre, as a force over the coming step; its speed change is clipped to the max speed.
+   * Pinned nodes take nothing, there is no shielding. The craft it reaches wake. The core sends
+   * `EVENT_EXPLOSION` at the start of that step and its row in `Core.blasts`. `vessel` is kept in
+   * the row (0xFFFFFFFF for none). Result: the number of nodes reached. Rejected for a centre
+   * that is not finite or a yield or radius not finite and above zero.
+   */
+  blast(x: number, y: number, z: number, yieldKg: number, radius: number, vessel: number = 0xffffffff): number {
+    return this.#push(CMD_BLAST, vessel, 0, [x, y, z, yieldKg, radius]);
   }
 
   /**

@@ -103,6 +103,9 @@ class FakeCore {
   splashesView(): DataView {
     return this.#spl;
   }
+  blastsView(): DataView {
+    return new DataView(this.mem, 0, 0);
+  }
   eventOverflow(): number {
     return this.overflow;
   }

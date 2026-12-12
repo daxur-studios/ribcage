@@ -29,8 +29,8 @@ Roadmap milestone 16. Weight 7. It comes after milestone 15, because yield follo
 
 ## Phases and acceptance
 
-- [ ] **22.0 Fit the law** (weight 10, **Opus**). Pick the source table (a public scaled-impulse curve), fit `i(Z)`, and state the fit error. *Observable:* the coefficients and the fit error in the engineering record; a plot kept local.
-- [ ] **22.1 The blast command** (weight 20, **Opus**). `CMD_BLAST`, `WAKE_BLAST`, `EVENT_EXPLOSION`, the hash. *Observable:*
+- [x] **22.0 Fit the law** (weight 10, **Opus**). Pick the source table (a public scaled-impulse curve), fit `i(Z)`, and state the fit error. *Observable:* the coefficients and the fit error in the engineering record; a plot kept local.
+- [x] **22.1 The blast command** (weight 20, **Opus**). `CMD_BLAST`, `WAKE_BLAST`, `EVENT_EXPLOSION`, the hash. *Observable:*
   - Free nodes on a grid at 30 distances receive impulses within 2% of the frozen law.
   - Momentum given equals the sum of the impulses.
   - A world with no blast hashes as before.

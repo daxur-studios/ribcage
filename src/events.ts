@@ -15,6 +15,7 @@ import {
   EVENT_COMPARTMENT_BREACHED,
   EVENT_CONTACT_BEGAN,
   EVENT_CONTACT_ENDED,
+  EVENT_EXPLOSION,
   EVENT_FREEZE,
   EVENT_GROUND_CHANGED,
   EVENT_IMPACT,
@@ -31,7 +32,7 @@ import {
 } from './core.ts';
 import type { World } from './world.ts';
 
-/** The highest event kind this layer knows (ABI 54; 18 is reserved). Records of a later kind are kept with no extras. */
+/** The highest event kind this layer knows (ABI 55). Records of a later kind are kept with no extras. */
 export const EVENT_KIND_MAX = 29;
 
 /** No node on this event (`GameEvent.node`). */
@@ -57,7 +58,7 @@ export const EVENT_NAMES: readonly string[] = [
   'contact-ended',
   'flameout',
   'staged',
-  '',
+  'explosion',
   'character-fell',
   'character-stood',
   'footstep',
@@ -86,8 +87,8 @@ export class GameEvent {
   value = 0;
   /**
    * How big it was, never negative: strain for yield and break, area for a breach, torque for a
-   * joint, impulse for an impact, speed for a splash, kilograms eroded for a ground change; 0 for
-   * the kinds with no size.
+   * joint, impulse for an impact, speed for a splash, kilograms eroded for a ground change, yield in
+   * kg of TNT for an explosion; 0 for the kinds with no size.
    */
   size = 0;
   /** The vessels it touches (`NO_VESSEL` for none; `IMPACT_GROUND` as `vesselB` of a ground impact). */
@@ -308,6 +309,7 @@ export class EventStream {
     const pos = needs & NEEDS_POS ? core.positionsView(h) : null;
     const impacts = core.impactsView(h);
     const splashes = core.splashesView(h);
+    const blasts = core.blastsView(h);
 
     const first = this.#total;
     const any = this.#byKind[ANY_EVENT];
@@ -384,6 +386,16 @@ export class EventStream {
           x = impacts.getFloat64(r + 40, true);
           y = impacts.getFloat64(r + 48, true);
           z = impacts.getFloat64(r + 56, true);
+          break;
+        }
+        case EVENT_EXPLOSION: {
+          // The blast row (ABI 55): centre, yield, radius, vessel, nodes, clipped, impulse.
+          const r = index * 96;
+          size = value;
+          va = idOf(blasts.getFloat64(r + 40, true));
+          x = blasts.getFloat64(r, true);
+          y = blasts.getFloat64(r + 8, true);
+          z = blasts.getFloat64(r + 16, true);
           break;
         }
         case EVENT_SPLASH: {

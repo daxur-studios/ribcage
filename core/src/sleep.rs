@@ -724,6 +724,8 @@ impl World {
     /// Phase 5.8, at the start of a step: the before-the-solve wakes. No-op unless sleeping was
     /// ever switched on.
     pub(crate) fn sleep_before_solve(&mut self, step: u64) {
+        // Segments a blast reached since the last step (plan 022, phase 22.1): taken every step.
+        let blasted = core::mem::take(&mut self.blast.wake);
         if !self.sleep.ever {
             return;
         }
@@ -822,6 +824,20 @@ impl World {
                 }
             }
             self.sleep.pushed[i] = now;
+        }
+        // A blast loads the whole craft within the step, like a crash: every segment of a craft it
+        // reached wakes (plan 022, phase 22.1): the segments it reached with `WAKE_BLAST`, the
+        // rest with `WAKE_NEIGHBOUR`. Its force is an environment force, so the force-jump rule
+        // above never sees it.
+        for &s in &blasted {
+            if (s as usize) < segs && wake[s as usize] == 0 {
+                wake[s as usize] = crate::blast::WAKE_BLAST;
+            }
+        }
+        for s in blasted {
+            if (s as usize) < segs {
+                self.sleep_spread_craft(s as usize, crate::blast::WAKE_BLAST, &mut wake);
+            }
         }
         self.sleep_wake_pass(&wake, step);
     }

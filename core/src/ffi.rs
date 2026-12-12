@@ -187,7 +187,11 @@ use crate::world::{BeamSpec, World};
 /// `rc_erosion_ptr`), the patch readers (`rc_patch_heights_ptr`, `rc_patch_removed_ptr`,
 /// `rc_patch_compaction_ptr`, `rc_patch_corner`), `EVENT_GROUND_CHANGED`'s index and value, and
 /// the depths in the save.
-pub const ABI_VERSION: u32 = 54;
+
+/// 55 adds blasts (plan 022, phases 22.0 and 22.1): `CMD_BLAST` (81), wake reason 14
+/// (`WAKE_BLAST`), `EVENT_EXPLOSION` (18) now sent, and `rc_blast_count` / `rc_blast_ptr`. A save
+/// carries pending blasts. A world with no blast hashes and steps as before.
+pub const ABI_VERSION: u32 = 55;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -436,6 +440,25 @@ pub unsafe extern "C" fn rc_event_count(h: *const Host) -> u32 {
 #[no_mangle]
 pub unsafe extern "C" fn rc_events_ptr(h: *const Host) -> *const Event {
     (*h).world.events.as_ptr()
+}
+
+/// The blasts the last step started with (ABI 51): `rc_blast_count` rows of
+/// [`crate::blast::BLAST_ROW`] `f64`s (centre x, y, z; yield kg TNT; cut-off radius m; vessel,
+/// `u32::MAX` for none; nodes reached; nodes clipped; impulse given x, y, z N·s; sum of impulse
+/// sizes N·s). An [`crate::event::EVENT_EXPLOSION`] names its row. Valid until the next step.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_blast_count(h: *const Host) -> u32 {
+    ((*h).world.blast.last.len() / crate::blast::BLAST_ROW) as u32
+}
+
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_blast_ptr(h: *const Host) -> *const Real {
+    (*h).world.blast.last.as_ptr()
 }
 
 /// The last step's impact table (ABI 40): `rc_impact_count` records of 64 bytes

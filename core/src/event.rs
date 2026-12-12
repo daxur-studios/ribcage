@@ -80,7 +80,10 @@ pub const EVENT_FLAMEOUT: u32 = 16;
 /// group, `value` the push impulse in newton-seconds. At the start of the step after the command,
 /// before that step's other events.
 pub const EVENT_STAGED: u32 = 17;
-/// Reserved (plan 022): an explosion.
+/// A blast went off (ABI 51, plan 022, phase 22.1; see [`crate::blast`]): `index` is its row in
+/// the step's blast list (`rc_blast_ptr`: centre, yield, radius, vessel, nodes reached and the
+/// impulse given), `value` the yield in kilograms of TNT. At the start of the step after the
+/// command, before that step's other events.
 pub const EVENT_EXPLOSION: u32 = 18;
 
 /// A character fell (plan 028, phase 28.0; see [`crate::character`]): its assist sat at a cap for

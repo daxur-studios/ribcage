@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 54;
+export const ABI_VERSION = 55;
 
 /** 32-bit floats per debug-view primitive (`RECORD_F32` in core/src/debug.rs): kind, category, a (3), b (3), radius, value, index, sub. */
 export const DEBUG_RECORD_F32 = 12;
@@ -148,6 +148,8 @@ interface Exports {
   rc_vessel_props(h: number, vessel: number): number;
   rc_pack_count(h: number): number;
   rc_pack_ptr(h: number): number;
+  rc_blast_count(h: number): number;
+  rc_blast_ptr(h: number): number;
   rc_water_sample(h: number, x: number, z: number, depth: number): number;
   rc_ground_sample(h: number, x: number, y: number, z: number): number;
   rc_compartment_flooded(h: number, index: number): number;
@@ -364,8 +366,14 @@ export const EVENT_FLAMEOUT = 16;
  */
 export const EVENT_STAGED = 17;
 /**
+ * A blast went off (ABI 55, plan 022, phase 22.1): `index` its row in the step's blast list
+ * (`Core.blasts`: centre, yield, radius, vessel, nodes reached, impulse given), `value` the yield
+ * in kilograms of TNT. First among the events of the step after the blast command.
+ */
+export const EVENT_EXPLOSION = 18;
+/**
  * A character fell (ABI 42, plan 028): `index` the character, `value` its tilt in radians when the
- * assist gave up. Kind 18 is reserved for Plan 022.
+ * assist gave up.
  */
 export const EVENT_CHARACTER_FELL = 19;
 /**
@@ -514,6 +522,33 @@ export const WAKE_OFF = 7;
 export const WAKE_FORCE = 8;
 /** Its vessel entered flight (plan 006, phase 6.7). */
 export const WAKE_FLIGHT = 9;
+/** A blast reached one of its nodes (ABI 55, plan 022, phase 22.1); the rest of its craft wakes as neighbours. */
+export const WAKE_BLAST = 14;
+
+/** Numbers per row of the core's blast list (`blast::BLAST_ROW`). */
+export const BLAST_REALS = 12;
+
+/** One blast the last step started with (ABI 55); an `EVENT_EXPLOSION`'s `index` is its row. */
+export interface CoreBlast {
+  /** The centre, metres. */
+  x: number;
+  y: number;
+  z: number;
+  /** The yield, kilograms of TNT. */
+  yieldKg: number;
+  /** The cut-off radius it was sent with, metres. */
+  radius: number;
+  /** The vessel it came from, or 0xFFFFFFFF for none. */
+  vessel: number;
+  /** Nodes that took an impulse. */
+  nodes: number;
+  /** Nodes whose speed change was clipped to the max speed. */
+  clipped: number;
+  /** The impulse given, summed over the nodes, newton-seconds. */
+  impulse: [number, number, number];
+  /** The sum of the impulses' sizes, newton-seconds. */
+  impulseSize: number;
+}
 
 /** One switch pass of the last step (`sleep::SwitchCheck`): totals before and after. */
 export interface SwitchCheck {
@@ -775,6 +810,21 @@ export class Core {
     return out;
   }
 
+  /** The blasts the last step started with (ABI 55); an `EVENT_EXPLOSION`'s `index` is its row. */
+  blasts(h: HostPtr): CoreBlast[] {
+    const n = this.#x.rc_blast_count(h);
+    const v = new Float64Array(this.#x.memory.buffer, this.#x.rc_blast_ptr(h), n * BLAST_REALS);
+    const out: CoreBlast[] = [];
+    for (let i = 0; i < n; i++) {
+      const o = i * BLAST_REALS;
+      out.push({
+        x: v[o], y: v[o + 1], z: v[o + 2], yieldKg: v[o + 3], radius: v[o + 4], vessel: v[o + 5],
+        nodes: v[o + 6], clipped: v[o + 7], impulse: [v[o + 8], v[o + 9], v[o + 10]], impulseSize: v[o + 11],
+      });
+    }
+    return out;
+  }
+
   /** The last step's impact table (ABI 40); an `EVENT_IMPACT`'s `index` is its row. */
   impacts(h: HostPtr): CoreImpact[] {
     const n = this.#x.rc_impact_count(h);
@@ -835,6 +885,11 @@ export class Core {
     return this.#bytes(1, this.#x.rc_impacts_ptr(h), this.#x.rc_impact_count(h) * IMPACT_BYTES);
   }
 
+  /** The blasts the last step started with, {@link BLAST_REALS} f64s a row (live view, ABI 55). */
+  blastsView(h: HostPtr): DataView {
+    return this.#bytes(3, this.#x.rc_blast_ptr(h), this.#x.rc_blast_count(h) * BLAST_REALS * 8);
+  }
+
   /** The last step's splash table, 48 bytes a row (live view). */
   splashesView(h: HostPtr): DataView {
     return this.#bytes(2, this.#x.rc_splashes_ptr(h), this.#x.rc_splash_count(h) * SPLASH_BYTES);
@@ -871,7 +926,7 @@ export class Core {
     return this.#u32(2, ptr, this.#x.rc_segment_count(h));
   }
 
-  #byteViews: (DataView | null)[] = [null, null, null];
+  #byteViews: (DataView | null)[] = [null, null, null, null];
   #u32Views: (Uint32Array | null)[] = [null, null, null];
   #f64View: Float64Array | null = null;
 

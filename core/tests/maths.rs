@@ -2,7 +2,7 @@
 //! the core itself never calls it. Also the determinism lint: no file in `core/src` other than
 //! `maths.rs` may call a library maths function.
 
-use beam_core::maths::{atan2, cos, sin, sin_cos, PI, TAU};
+use beam_core::maths::{atan2, cbrt, cos, ln, sin, sin_cos, PI, TAU};
 use beam_core::real::Real;
 use std::fs;
 use std::path::Path;
@@ -237,4 +237,66 @@ fn atan2_matches_the_library() {
     assert!((atan2(1.0, 0.0) - PI / 2.0).abs() < 2.3e-16);
     assert!((atan2(-1.0, 0.0) + PI / 2.0).abs() < 2.3e-16);
     assert!(atan2(Real::NAN, 1.0).is_nan());
+}
+
+/// Relative error in ulps of `got` against the reference `want` (both finite, `want` not zero).
+fn ulps(got: Real, want: Real) -> Real {
+    let ulp = Real::from_bits(want.abs().to_bits() + 1) - want.abs();
+    (got - want).abs() / ulp
+}
+
+/// Own `ln` (plan 022, phase 22.1) against the library on a fixed grid of mantissas and
+/// exponents, near one (where the result is small), and on subnormals; and its edge cases.
+#[test]
+fn ln_matches_the_library() {
+    let mut worst: Real = 0.0;
+    // Mantissas over [1, 2) at an irrational stride, times 2^e for e in -1000..1000 step 37.
+    for e in (-1000i32..1000).step_by(37) {
+        let scale = (2.0 as Real).powi(e);
+        for m in grid(2_000, 1.0, 0.000_499_876_543_21) {
+            let x = m * scale;
+            let want = x.ln();
+            if want != 0.0 {
+                worst = worst.max(ulps(ln(x), want));
+            }
+        }
+    }
+    assert!(worst <= 2.0, "ln worst {worst} ulps over the grid");
+    // Near one the result is tiny; measure absolute error against it instead.
+    let mut near: Real = 0.0;
+    for x in grid(20_000, 0.999, 0.000_000_100_012_345) {
+        near = near.max((ln(x) - x.ln()).abs());
+    }
+    assert!(near < 5e-19, "ln near one {near:e}"); // two ulps of the largest result here, 1e-3
+    // Subnormals.
+    for k in 1..200u64 {
+        let x = Real::from_bits(k * 1_234_567_891);
+        assert!(ulps(ln(x), x.ln()) <= 2.0, "subnormal {x:e}");
+    }
+    assert_eq!(ln(1.0), 0.0);
+    assert_eq!(ln(0.0), Real::NEG_INFINITY);
+    assert_eq!(ln(Real::INFINITY), Real::INFINITY);
+    assert!(ln(-1.0).is_nan() && ln(Real::NAN).is_nan());
+}
+
+/// Own `cbrt` (plan 022, phase 22.1) against the library over the yields and distances a blast
+/// uses and far beyond, both signs; and its edge cases.
+#[test]
+fn cbrt_matches_the_library() {
+    let mut worst: Real = 0.0;
+    for e in (-1000i32..1000).step_by(29) {
+        let scale = (2.0 as Real).powi(e);
+        for m in grid(1_000, 1.0, 0.000_999_876_543_21) {
+            let x = m * scale;
+            worst = worst.max(ulps(cbrt(x), x.cbrt()));
+            worst = worst.max(ulps(cbrt(-x), (-x).cbrt()));
+        }
+    }
+    assert!(worst <= 2.0, "cbrt worst {worst} ulps over the grid");
+    assert_eq!(cbrt(8.0), 2.0);
+    assert_eq!(cbrt(-27.0), -3.0);
+    assert_eq!(cbrt(1000.0), 10.0);
+    assert_eq!(cbrt(0.0), 0.0);
+    assert_eq!(cbrt(Real::INFINITY), Real::INFINITY);
+    assert!(cbrt(Real::NAN).is_nan());
 }

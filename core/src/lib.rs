@@ -5,6 +5,7 @@
 pub mod activate;
 pub mod aero;
 pub mod bench;
+pub mod blast;
 pub mod clock;
 pub mod body;
 pub mod break_group;

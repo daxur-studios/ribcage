@@ -177,6 +177,74 @@ pub fn exp(x: Real) -> Real {
     p * scale
 }
 
+/// √2, the top of the mantissa range [`ln`] reduces to.
+const SQRT2: Real = 1.414_213_562_373_095_048_80;
+
+/// The natural logarithm (plan 022, phase 22.1, the blast law). Split `x = 2^k · m` from the
+/// exponent bits with `m` in `[√2/2, √2)`, so `f = m − 1` is exact; then
+/// `ln m = 2 atanh(s)` with `s = f / (2 + f)`, `|s| ≤ 0.1716`, summed as the odd series
+/// `2s (1 + s²/3 + s⁴/5 + … + s²²/23)` in Horner form (truncation below `1e-19`, relative), and
+/// `ln x = k ln 2 + ln m` with `ln 2` in two pieces. A subnormal input is first scaled by `2^54`.
+/// Only add, subtract, multiply, divide and bit moves, so the bits are the same natively and in
+/// WebAssembly. Error within two ulps of the platform library (`core/tests/maths.rs`). Zero
+/// gives minus infinity, infinity gives infinity, below zero or NaN gives NaN.
+pub fn ln(x: Real) -> Real {
+    if x.is_nan() || x < 0.0 {
+        return Real::NAN;
+    }
+    if x == 0.0 {
+        return Real::NEG_INFINITY;
+    }
+    if x.is_infinite() {
+        return Real::INFINITY;
+    }
+    let mut k: i64 = 0;
+    let mut bits = x.to_bits();
+    if bits >> 52 == 0 {
+        // Subnormal: 2^54 is exact, and the result is a normal number.
+        bits = (x * Real::from_bits((1023u64 + 54) << 52)).to_bits();
+        k = -54;
+    }
+    k += ((bits >> 52) & 0x7ff) as i64 - 1023;
+    let mut m = Real::from_bits((bits & ((1u64 << 52) - 1)) | (1023u64 << 52));
+    if m > SQRT2 {
+        m *= 0.5;
+        k += 1;
+    }
+    let f = m - 1.0;
+    let s = f / (2.0 + f);
+    let s2 = s * s;
+    // 1/3 + s²/5 + ... + s²⁰/23, then times s², plus 1.
+    let mut p = 1.0 / 23.0;
+    let mut n = 21;
+    while n >= 3 {
+        p = 1.0 / n as Real + s2 * p;
+        n -= 2;
+    }
+    let lnm = 2.0 * s + 2.0 * s * (s2 * p);
+    let kf = k as Real;
+    kf * LN2_HI + (lnm + kf * LN2_LO)
+}
+
+/// The cube root (plan 022, phase 22.1, the blast's scaled distance): `exp(ln|x| / 3)` from
+/// [`exp`] and [`ln`], then one Newton step `y − (y³ − |x|) / (3y²)`, with the sign of `x`. Only
+/// the core's own maths and the four operations, so the bits are the same everywhere. Error
+/// within two ulps of the platform library over normal inputs (`core/tests/maths.rs`).
+/// Zero, infinity and NaN come back as they are.
+pub fn cbrt(x: Real) -> Real {
+    if x == 0.0 || !x.is_finite() {
+        return x;
+    }
+    let a = x.abs();
+    let mut y = exp(ln(a) / 3.0);
+    y -= (y * y * y - a) / (3.0 * y * y);
+    if x < 0.0 {
+        -y
+    } else {
+        y
+    }
+}
+
 /// The angle of the point `(x, y)` from the positive x axis, in `(-π, π]` (phase 5.5, joint
 /// angles). Zero for the origin. Built from the half angle: with `r = √(x² + y²)`,
 /// `tan(θ/2) = y / (r + x) = (r − x) / y`; the first form is used for `x ≥ 0` (where

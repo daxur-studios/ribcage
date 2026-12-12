@@ -328,6 +328,9 @@ pub struct World {
     /// Surface loads (plan 030, phase 30.1; see [`crate::surface_load`]): the coming step's list
     /// and the rectangle the last step changed. `ever` is in the state hash once set.
     pub loads: crate::surface_load::SurfaceLoads,
+    /// Blasts (plan 022, phase 22.1; see [`crate::blast`]): their pending events and wakes and
+    /// the last step's blast list. Saved; in no hash.
+    pub blast: crate::blast::Blast,
     /// The debug view asked for forces (plan 026, see [`crate::debug`]): each step copies every
     /// node's force and environment force here just before clearing them. In no hash and read by
     /// nothing in the step.
@@ -483,6 +486,7 @@ impl Default for World {
             fuel: crate::fuel::Fuel::default(),
             chutes: crate::chute::Chutes::default(),
             loads: crate::surface_load::SurfaceLoads::default(),
+            blast: crate::blast::Blast::default(),
             aero_force: Vec::new(),
             aero_flow: Vec::new(),
             water_wet: Vec::new(),

@@ -486,6 +486,13 @@ pub const CMD_PATCH_COMPACTION: u32 = 84;
 pub const CMD_PATCH_REMOVED: u32 = 85;
 /// Most depths one `CMD_PATCH_COMPACTION` or `CMD_PATCH_REMOVED` record carries.
 pub const DEPTHS_PER_RECORD: u32 = 6;
+/// A blast (ABI 55, plan 022, phase 22.1; see [`crate::blast`]): `f[0..3]` = centre (m), `f[3]`
+/// = yield (kg of TNT), `f[4]` = cut-off radius (m), `a` = the vessel it came from, kept in its
+/// blast row (`u32::MAX` for none). Every free node within the radius (and the law's reach) takes
+/// its impulse as a force over the coming step; `EVENT_EXPLOSION` at that step. Rejected for a
+/// centre that is not finite or a yield or radius not finite and above zero. Result: the number
+/// of nodes reached.
+pub const CMD_BLAST: u32 = 81;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -1441,6 +1448,13 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 return REJECTED;
             }
             1
+        }
+        CMD_BLAST => {
+            let centre = Vec3::new(c.f[0], c.f[1], c.f[2]);
+            match w.blast(centre, c.f[3], c.f[4], c.a) {
+                Some(n) => n,
+                None => REJECTED,
+            }
         }
         CMD_SET_CHARACTER_DAMAGE => {
             if c.f[1].is_nan() || !finite(&c.f[0..1]) || !w.set_character_damage(c.a, c.f[0], c.f[1]) {
