@@ -1,6 +1,6 @@
 {
   "name": "@daxur-studios/ribcage",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "description": "Real-time node-beam physics engine: Rust core in WebAssembly with a TypeScript host.",
   "license": "MIT",
   "repository": {
@@ -28,7 +28,9 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "pkg"
+    "pkg",
+    "skills",
+    "docs/research/consumer-api.md"
   ],
   "engines": {
     "node": ">=22.18"
