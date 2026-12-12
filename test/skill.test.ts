@@ -16,7 +16,7 @@ const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url),
 test('the package ships the skill and the API page it points at', () => {
   assert.ok(pkg.files.includes('skills'), 'package.json "files" lists skills');
   assert.ok(pkg.files.includes('docs/research/consumer-api.md'), 'package.json "files" lists the API page');
-  assert.match(skill, /^---\nname: ribcage\ndescription: .+\n---\n/, 'skill frontmatter');
+  assert.match(skill, /^---\r?\nname: ribcage\r?\ndescription: .+\r?\n---\r?\n/, 'skill frontmatter');
 });
 
 test('every name the skill puts in backticks exists in the package', () => {
