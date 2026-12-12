@@ -90,6 +90,12 @@
           <option value="hardland" data-desc="The plane comes in too fast and hard: a gear leg snaps at touchdown, replayed from the recording to its hash (89 s).">Hard landing</option>
           <option value="wingfold" data-desc="The reference plane in a soft crash with a wing root cut to two beams: the wing folds against the fuselage, replayed from the recording to its hash (5 s).">Wing fold</option>
         </optgroup>
+        <optgroup label="Rockets">
+          <option value="burnempty" data-desc="The two-stage rocket clamped on the pad, 600 kg of fuel in its lower tank: the engine burns it at 50 kg/s and stops when the tank is empty (12 s). The gauges show each tank's fuel and mass.">Burn to empty</option>
+          <option value="rocketburn" data-desc="The tall rocket with five fuelled tanks at full throttle: 2 s on its clamp, then free. It speeds up as it gets lighter, flames out at 12 s, then falls back and crashes.">Tall rocket burn</option>
+          <option value="twostage" data-desc="The fuelled two-stage rocket on the pad. Stage (or g) fires the decoupler: the rocket splits into two vessels.">Two-stage rocket</option>
+          <option value="stageflight" data-desc="The two-stage rocket lifts off and stages by itself at 400 m: the lower engine cuts, the decoupler fires and the upper engine lights. The camera stays with the upper stage; the spent stage falls back and breaks on the ground.">Two-stage flight</option>
+        </optgroup>
         <optgroup label="Scripted flights">
           <option value="hop" data-desc="The scripted hop: lift off, drift 7 m, cut the engine, hard landing (22 s).">Scripted hop</option>
           <option value="circuit" data-desc="The plane flies the scripted circuit: four 90 degree turns (100 s).">Circuit</option>
@@ -128,6 +134,13 @@
           <option value="far-100" data-desc="The same rover 100 km out. Turn on Old f32 jitter under View to compare.">Rover at 100 km</option>
           <option value="far-1000" data-desc="The same rover 1,000 km out. Turn on Old f32 jitter under View to compare.">Rover at 1,000 km</option>
           <option value="tp-tower" data-desc="The catch tower and booster: move both together with one button.">Teleport the tower</option>
+          <option value="warp" data-desc="The hopper arrives off rails at 50 km, rising at 1.4 km/s. Warp packs it and carries it along its arc; it unpacks live at 90 km on the way down, or when you press Stop warp.">Warp on rails</option>
+        </optgroup>
+        <optgroup label="Stability">
+          <option value="ring-off" data-desc="The pinned wing of Plan 013, plucked at the tip after 2 s, with structural damping off: the wing rings on for tens of seconds.">Pinned wing, damping off</option>
+          <option value="ring-on" data-desc="The same pinned wing and pluck with structural damping at its default: the ringing dies within a few seconds.">Pinned wing, damping on</option>
+          <option value="tower-off" data-desc="A 20 m lattice tower pinned at its foot, knocked sideways at the top after 2 s, with structural damping off: it sways on.">Tower, damping off</option>
+          <option value="tower-on" data-desc="The same tower and knock with structural damping at its default: the sway dies within a few seconds.">Tower, damping on</option>
         </optgroup>
         <optgroup label="Water">
           <option value="raft" data-desc="The raft afloat in the reference sea, riding the waves. Breach holes one of its tanks.">Raft</option>

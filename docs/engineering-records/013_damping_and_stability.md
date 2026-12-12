@@ -273,3 +273,7 @@ Each remaining `pnpm test` failure, read and decided: (a) the new value is the r
   - 333, the ABI 27 refusal, fixed above;
   - 445, the C4 guard, whose `BASELINE_COMMIT` moves to this phase's commit in a follow-up commit (it was `9879ab6`).
 - **[verified]** E6: the same hash twice and the thread and WebAssembly equality checks pass (cargo and pnpm). Every committed `.rcrd` replays to its recorded hash; the five moved fixtures were re-recorded by their scripts.
+
+## 2026-12-10 — 13.7 done in Plan 025's 25.3
+
+- **[verify]** Energy monitor, E1 ringing-truss guards and the E7 timer added; damping pass 0.65% to 0.9% of a step natively on B1 and B3, every committed recording replays unchanged with the monitor on. Details and the free-fall limit in ER 025, 25.3. The before-and-after video moves to Plan 025's 25.6.

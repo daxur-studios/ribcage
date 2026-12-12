@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 51;
+export const ABI_VERSION = 49;
 
 /** 32-bit floats per debug-view primitive (`RECORD_F32` in core/src/debug.rs): kind, category, a (3), b (3), radius, value, index, sub. */
 export const DEBUG_RECORD_F32 = 12;
@@ -146,6 +146,8 @@ interface Exports {
   rc_vessel_nodes(h: number): number;
   rc_vessel_segments(h: number): number;
   rc_vessel_props(h: number, vessel: number): number;
+  rc_pack_count(h: number): number;
+  rc_pack_ptr(h: number): number;
   rc_water_sample(h: number, x: number, z: number, depth: number): number;
   rc_ground_sample(h: number, x: number, y: number, z: number): number;
   rc_compartment_flooded(h: number, index: number): number;
@@ -350,8 +352,13 @@ export const EVENT_CONTACT_ENDED = 15;
  */
 export const EVENT_FLAMEOUT = 16;
 /**
+ * A decoupler fired (ABI 45, plan 021, phase 21.3): `index` its break group, `value` the push
+ * impulse in newton-seconds. First among the events of the step after the fire command.
+ */
+export const EVENT_STAGED = 17;
+/**
  * A character fell (ABI 42, plan 028): `index` the character, `value` its tilt in radians when the
- * assist gave up. Kinds 17 and 18 are reserved for Plan 022.
+ * assist gave up. Kind 18 is reserved for Plan 022.
  */
 export const EVENT_CHARACTER_FELL = 19;
 /**
@@ -371,18 +378,18 @@ export const EVENT_FOOTSTEP = 21;
  */
 export const EVENT_CHARACTER_STUCK = 22;
 /**
- * A hurtable hinge went from healthy to hurt (ABI 50, plan 028, phase 28.5): its servo is weaker
+ * A hurtable hinge went from healthy to hurt (ABI 49, plan 028, phase 28.5): its servo is weaker
  * and its limits wider. `index` the joint, `value` the pin force that did it, or the landing speed
  * when a hard landing hurt a leg.
  */
 export const EVENT_JOINT_HURT = 23;
-/** A hinge that could be hurt tore apart (ABI 50): sent beside `EVENT_JOINT_BROKEN`. `index` the joint, `value` the threshold. */
+/** A hinge that could be hurt tore apart (ABI 49): sent beside `EVENT_JOINT_BROKEN`. `index` the joint, `value` the threshold. */
 export const EVENT_LIMB_LOST = 24;
-/** A character landed hard (ABI 50): once per fall. `index` the character, `value` its downward speed, m/s. */
+/** A character landed hard (ABI 49): once per fall. `index` the character, `value` its downward speed, m/s. */
 export const EVENT_HARD_LANDING = 25;
-/** A character took its seat in a rover (ABI 51). `index` is the character, `value` the seat node. */
+/** A character took its seat in a rover (ABI 49). `index` is the character, `value` the seat node. */
 export const EVENT_SEATED = 26;
-/** A character left its seat, by impact or command (ABI 51). `index` is the character, `value` its speed just after. */
+/** A character left its seat, by impact or command (ABI 49). `index` is the character, `value` its speed just after. */
 export const EVENT_EJECTED = 27;
 /** `CoreImpact.vesselB` of an impact with the ground (`hooks::GROUND`). */
 export const IMPACT_GROUND = 0xffff_fffe;
@@ -479,6 +486,24 @@ export interface VesselProps {
   momentum: [number, number, number];
   spin: [number, number, number];
 }
+
+/**
+ * A packed vessel's rigid state as it packed (plan 025, phase 25.4): its lowest node (pass it to
+ * `unpackVessel`), vessel id, mass (kg), centre of mass (m), velocity (m/s), spin (rad/s) and
+ * inertia about the centre in the world frame at pack, `[xx, yy, zz, xy, xz, yz]` (kg m²).
+ */
+export interface PackedVessel {
+  node: number;
+  vessel: number;
+  mass: number;
+  centre: [number, number, number];
+  velocity: [number, number, number];
+  spin: [number, number, number];
+  inertia: [number, number, number, number, number, number];
+}
+
+/** Numbers per record in the core's packed list. */
+export const PACK_REALS = 18;
 
 /** Numbers per pair in the core's craft pair read: kind, a, b, gap, then the two points. */
 export const CRAFT_PAIR_REALS = 10;
@@ -1002,6 +1027,28 @@ export class Core {
   }
 
   /** One vessel's mass, momentum and angular momentum about the origin now. */
+  /** Every packed vessel, by lowest node (plan 025, phase 25.4). Copied out; empty when none. */
+  packed(h: HostPtr): PackedVessel[] {
+    const x = this.#x;
+    const k = x.rc_pack_count(h);
+    if (k === 0) return [];
+    const v = new Float64Array(x.memory.buffer, x.rc_pack_ptr(h), k * PACK_REALS);
+    const out: PackedVessel[] = [];
+    for (let r = 0; r < k; r++) {
+      const o = r * PACK_REALS;
+      out.push({
+        node: v[o]!,
+        vessel: v[o + 1]!,
+        mass: v[o + 2]!,
+        centre: [v[o + 3]!, v[o + 4]!, v[o + 5]!],
+        velocity: [v[o + 6]!, v[o + 7]!, v[o + 8]!],
+        spin: [v[o + 9]!, v[o + 10]!, v[o + 11]!],
+        inertia: [v[o + 12]!, v[o + 13]!, v[o + 14]!, v[o + 15]!, v[o + 16]!, v[o + 17]!],
+      });
+    }
+    return out;
+  }
+
   vesselProps(h: HostPtr, vessel: number): VesselProps {
     const ptr = this.#x.rc_vessel_props(h, vessel);
     const v = new Float64Array(this.#x.memory.buffer, ptr, 7);

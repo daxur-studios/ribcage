@@ -107,6 +107,16 @@ export const CMD_ADD_TANK = 57;
 export const CMD_ADD_FEED = 58;
 /** Sets a tank's fuel at once (plan 021, phase 21.1). See `CommandBatch.setFuel`. */
 export const CMD_SET_FUEL = 59;
+/** Fires a decoupler (plan 021, phase 21.3). See `CommandBatch.fireDecoupler`. */
+export const CMD_FIRE_DECOUPLER = 60;
+/** Sets the movement clamp's limit (plan 025, phase 25.3a). See `CommandBatch.setMaxSpeed`. */
+export const CMD_SET_MAX_SPEED = 61;
+/** Packs a vessel for rails (plan 025, phase 25.4). See `CommandBatch.packVessel`. */
+export const CMD_PACK_VESSEL = 62;
+/** Unpacks a packed vessel. See `CommandBatch.unpackVessel`. */
+export const CMD_UNPACK_VESSEL = 63;
+/** Sets up or steers a thruster's gimbal (plan 023, phase 23.1). See `CommandBatch.setupGimbal` and `CommandBatch.setGimbal`. */
+export const CMD_SET_GIMBAL = 64;
 /** Adds a character on a rigid body (plan 028, phase 28.0). See `CommandBatch.addCharacter`. */
 export const CMD_ADD_CHARACTER = 54;
 /** Sets a character's heading and speed. See `CommandBatch.setCharacterMove`. */
@@ -114,19 +124,19 @@ export const CMD_SET_CHARACTER_MOVE = 55;
 /** Sets a character's assist dial. See `CommandBatch.setCharacterAssist`. */
 export const CMD_SET_CHARACTER_ASSIST = 56;
 /** Sets a character's gait, or adds a leg to it (plan 028, phase 28.2). See `CommandBatch.setCharacterGait` and `addCharacterLeg`. */
-export const CMD_SET_CHARACTER_GAIT = 61;
+export const CMD_SET_CHARACTER_GAIT = 65;
 /** Sets how a character balances (plan 028, phase 28.3). See `CommandBatch.setCharacterBalance`. */
-export const CMD_SET_CHARACTER_BALANCE = 62;
+export const CMD_SET_CHARACTER_BALANCE = 66;
 /** Sets the force that tears a hinge apart (plan 028, phase 28.4). See `CommandBatch.setJointPinBreak`. */
-export const CMD_SET_JOINT_PIN_BREAK = 63;
+export const CMD_SET_JOINT_PIN_BREAK = 67;
 /** Makes a hinge hurtable (plan 028, phase 28.5). See `CommandBatch.setJointHurt`. */
-export const CMD_SET_JOINT_HURT = 64;
+export const CMD_SET_JOINT_HURT = 68;
 /** Sets when a character's landings count and hurt its legs (plan 028, phase 28.5). See `CommandBatch.setCharacterDamage`. */
-export const CMD_SET_CHARACTER_DAMAGE = 65;
+export const CMD_SET_CHARACTER_DAMAGE = 69;
 /** Seats a character in a rover (plan 028, phase 28.6). See `CommandBatch.seatCharacter`. */
-export const CMD_SEAT_CHARACTER = 66;
+export const CMD_SEAT_CHARACTER = 70;
 /** Throws a seated character out (plan 028, phase 28.6). See `CommandBatch.ejectCharacter`. */
-export const CMD_EJECT_CHARACTER = 67;
+export const CMD_EJECT_CHARACTER = 71;
 /**
  * Self-collision modes: off (the core's default), on with activation (16.3: damaged, folded and
  * driven parts collide with the rest of their craft; the assembler's default), or every tagged
@@ -298,6 +308,25 @@ export class CommandBatch {
     return this.#push(CMD_ADD_THRUSTER, tail, head, [maxThrust]);
   }
 
+  /**
+   * Gives `thruster` a gimbal (phase 23.1): each of its two angles held within ±`limit` radians
+   * (0 to 0.5) and turned at most `rate` radians a second. `refNode` (not the tail or head) fixes
+   * the engine's frame: `z` tail to head, `x` toward `refNode` square to `z`, `y = z × x`. Angles
+   * and targets start at 0.
+   */
+  setupGimbal(thruster: number, limit: number, rate: number, refNode: number): number {
+    return this.#push(CMD_SET_GIMBAL, thruster, 1, [limit, rate, refNode]);
+  }
+
+  /**
+   * Steers a gimballed thruster (phase 23.1): target angles `p` about the engine frame's x and `q`
+   * about its y, radians, held within the limit. The push runs along
+   * `sin(q)cos(p) x − sin(p) y + cos(p)cos(q) z`; the angles move toward the targets at the rate.
+   */
+  setGimbal(thruster: number, p: number, q: number): number {
+    return this.#push(CMD_SET_GIMBAL, thruster, 0, [p, q]);
+  }
+
   /** Sets a thruster's throttle, 0 to 1. It pushes every step from now until it is set again. */
   setThrottle(thruster: number, throttle: number): number {
     return this.#push(CMD_SET_THROTTLE, thruster, 0, [throttle]);
@@ -340,6 +369,47 @@ export class CommandBatch {
   /** Sets a tank's fuel at once, 0 to capacity: a valve, a dump or a refuel. */
   setFuel(tank: number, fuel: number): number {
     return this.#push(CMD_SET_FUEL, tank, 0, [fuel]);
+  }
+
+  /**
+   * Fires a decoupler (plan 021, phase 21.3): breaks every live beam of break group `group`, then
+   * pushes the two sides apart with `impulse` newton-seconds each, along `(dx, dy, dz)` (any length
+   * above zero) from the side pushed back to the side pushed ahead, as forces over the coming step.
+   * The pair adds no momentum. The core sends `EVENT_STAGED` at the start of that step. Rejected
+   * for an unknown group, one already fired, a negative impulse or a zero direction.
+   */
+  fireDecoupler(group: number, impulse: number, dx: number, dy: number, dz: number): number {
+    return this.#push(CMD_FIRE_DECOUPLER, group, 0, [impulse, dx, dy, dz]);
+  }
+
+  /**
+   * Sets the movement clamp's limit (plan 025, phase 25.3a): the largest speed, in m/s, a node may
+   * move at relative to the mean velocity of its island (default 1000). A craft coasting at orbital
+   * speed is not clamped; only parts flying apart within it are. An island holding a pinned node
+   * measures from rest. Rejected unless above zero and finite.
+   */
+  setMaxSpeed(speed: number): number {
+    return this.#push(CMD_SET_MAX_SPEED, 0, 0, [speed]);
+  }
+
+  /**
+   * Packs the vessel holding `node` for rails (plan 025, phase 25.4): it leaves the solve and the
+   * contact search, frozen as it is, and its rigid state is listed by `Core.packed`. The host moves
+   * that state along its own path. Rejected for a dead or packed node, a vessel with a pinned node,
+   * a thruster on it with its throttle above zero, or a body shared with another vessel.
+   */
+  packVessel(node: number): number {
+    return this.#push(CMD_PACK_VESSEL, node, 0, []);
+  }
+
+  /**
+   * Unpacks the vessel holding packed `node` (phase 25.4) with the rigid velocity `vel` and spin
+   * `spin` (world frame, about its centre). Stage `setMove(shift, rot)` first in the same batch to
+   * put it back elsewhere: the shift from the pack centre and the rotation (vector, at most π) since
+   * the pack, turned about the pack centre. With no staged move it unpacks where it packed.
+   */
+  unpackVessel(node: number, vel: readonly [number, number, number], spin: readonly [number, number, number] = [0, 0, 0]): number {
+    return this.#push(CMD_UNPACK_VESSEL, node, 0, [vel[0], vel[1], vel[2], spin[0], spin[1], spin[2]]);
   }
 
   /**
@@ -411,7 +481,7 @@ export class CommandBatch {
   }
 
   /**
-   * Makes a hinge hurtable (ABI 50, plan 028, phase 28.5). A step whose mean pin force passes
+   * Makes a hinge hurtable (ABI 49, plan 028, phase 28.5). A step whose mean pin force passes
    * `force` newtons (`Infinity` never) hurts it once: its limits widen by `widen` radians each way
    * and its servo cap is multiplied by `weak` (0 to 1), with an `EVENT_JOINT_HURT`. Tearing is
    * still `setJointPinBreak`; a torn hurtable joint also sends `EVENT_LIMB_LOST`.
@@ -422,7 +492,7 @@ export class CommandBatch {
   }
 
   /**
-   * Turns on a character's fall damage (ABI 50): a landing at `landingSpeed` m/s downward or more
+   * Turns on a character's fall damage (ABI 49): a landing at `landingSpeed` m/s downward or more
    * sends one `EVENT_HARD_LANDING` (0 for none), and one at `hurtSpeed` or more also hurts every
    * hurtable leg joint. Result: 1, or rejected.
    */
@@ -431,7 +501,7 @@ export class CommandBatch {
   }
 
   /**
-   * Seats a character in a rover (plan 028, phase 28.6, ABI 51). `seat`, `ref0` and `ref1` are three
+   * Seats a character in a rover (plan 028, phase 28.6, ABI 49). `seat`, `ref0` and `ref1` are three
    * nodes of the rover not on a line (the rover's `seat` field). At the next step the character
    * becomes one rigid body held to them by six beams, its mass joins the rover's and
    * `EVENT_SEATED` is sent. It is thrown out by `ejectCharacter`, or when the seat node's velocity

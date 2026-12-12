@@ -57,6 +57,8 @@ pub struct StepStats {
 pub struct Profile {
     /// Sleep wakes, the estimate's start, thrust, aero, buoyancy, water drag, joints.
     pub forces: u64,
+    /// The feeds' draw and the tank nodes' new masses (plan 021, phase 21.6); not in `forces`.
+    pub fuel: u64,
     /// Vessel ids and the contact search (the same span as `search_nanos`).
     pub search: u64,
     /// Touched sleepers woken and touching craft joined (phase 8.6).
@@ -70,6 +72,9 @@ pub struct Profile {
     pub task_max: u64,
     /// The merge loop: copy back, events, impulses, stamp requests queued.
     pub merge: u64,
+    /// The structural damping pass (Plan 013's E7): its pieces found in `build` and the pass in
+    /// the tasks, summed over islands (so part of `build` and `task_sum`, not added to them).
+    pub damp: u64,
     /// Stamps, breaches, flooding, vessels, the estimate and sleeping, forces cleared.
     pub after: u64,
 }
@@ -101,6 +106,7 @@ pub fn step_with_substeps(world: &mut World, substeps: u32) -> u32 {
 }
 
 fn step_inner(world: &mut World, choice: Choice) -> StepStats {
+    crate::clock::DAMP_NANOS.store(0, std::sync::atomic::Ordering::Relaxed);
     let mut begun = begin_step(world, choice.substeps());
     let outs = {
         let shared = Shared {
@@ -114,6 +120,7 @@ fn step_inner(world: &mut World, choice: Choice) -> StepStats {
         begun.profile.tasks = sw.lap();
         begun.profile.task_sum = nanos.iter().sum();
         begun.profile.task_max = nanos.iter().copied().max().unwrap_or(0);
+        begun.profile.damp = crate::clock::DAMP_NANOS.load(std::sync::atomic::Ordering::Relaxed);
         outs
     };
     finish_step(world, begun, outs)
@@ -140,6 +147,8 @@ pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
     world.events.clear();
     // Events a teleport's forced vessel check raised at command time (phase 15.7).
     world.events.append(&mut world.teleport.events);
+    // Decouplers fired by command since the last step (phase 21.3).
+    world.events.append(&mut world.fuel.staged);
     // Seats asked for and thrown out (plan 028, phase 28.6).
     world.seat_pass(world.step_count + 1);
     world.clamped_nodes = 0;
@@ -155,7 +164,9 @@ pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
     // Fuel (plan 021, phase 21.1): the feeds draw this step's fuel and the tank nodes take their
     // new masses before anything reads the step, so the thrust below acts on them. No-op without
     // feeds.
+    let before_fuel = sw.lap();
     let flamed = crate::fuel::drain(world, crate::STEP_SECONDS, done);
+    profile.fuel = sw.lap();
     world.park_before_solve(done);
     world.sleep_before_solve(done);
     crate::estimate::begin_step(world);
@@ -174,7 +185,7 @@ pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
     if world.joint_count() > 0 {
         world.joints_begin_step();
     }
-    profile.forces = sw.lap();
+    profile.forces = before_fuel + sw.lap();
     // The contact search (phase 8.4): vessel ids made current, then the pairs listed from the
     // step's start. Only in a world with collide data; solved as craft contacts (8.5).
     let (craft_pairs, search_nanos) = if world.collide.ever {
@@ -210,7 +221,7 @@ pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
         isl.skipped = isl
             .node_world
             .iter()
-            .any(|&i| world.node_flags[i as usize] & NODE_FROZEN != 0);
+            .any(|&i| world.node_flags[i as usize] & (NODE_FROZEN | crate::pack::NODE_PACKED) != 0);
     }
     // Parked islands are skipped too; islands at rest on the ground park (phase 20.3).
     world.park_islands(&mut islands, done);
@@ -230,6 +241,10 @@ pub fn finish_step(world: &mut World, begun: Begun, outs: Vec<crate::task::Islan
     // Impact rows (plan 024, phase 24.1), per island in island order: closing speeds read before
     // the copy-back, sums after it. Read off only.
     let mut impacts = Vec::new();
+    if world.energy_monitor.on {
+        let solved: Vec<bool> = outs.iter().map(|o| o.solved).collect();
+        crate::energy_monitor::before_merge(world, &islands, &solved);
+    }
     for (isl, out) in islands.iter().zip(outs) {
         if !out.solved {
             continue;
@@ -302,6 +317,8 @@ pub fn finish_step(world: &mut World, begun: Begun, outs: Vec<crate::task::Islan
     world.park_after_step();
     // The debug view's force arrows (plan 026): a copy before the clear, only when asked. In no
     // hash and read by nothing in the step.
+    // The debug energy monitor reads the step's end (not state; off in release by default).
+    crate::energy_monitor::after_step(world, &islands, done);
     if world.debug_keep_forces {
         world.debug_force.clone_from(&world.force);
         world.debug_env_force.clone_from(&world.env_force);
@@ -520,6 +537,16 @@ pub fn state_hash(world: &World) -> u64 {
             mix(&mut h, v as u64);
         }
     }
+    // Packing for rails (phase 25.4), only once a vessel was packed: each record. The packed flag
+    // is a node flag, hashed with the others.
+    if world.pack.ever {
+        mix(&mut h, world.pack.list.len() as u64);
+        for row in &world.pack.list {
+            for &x in row {
+                mix_real(&mut h, x);
+            }
+        }
+    }
     // Which segments a moving joint triggered in the last step, only once a joint exists.
     if world.joint_count() > 0 {
         mix(&mut h, world.seg_triggered.len() as u64);
@@ -598,6 +625,18 @@ fn physics_hash_state(world: &World) -> u64 {
             mix(&mut h, world.thr_head[t] as u64);
             mix_real(&mut h, world.thr_max[t]);
             mix_real(&mut h, world.thr_throttle[t]);
+        }
+        // Gimbals (phase 23.1), only once one was set up: a world without them hashes as before.
+        if world.gimbals_used {
+            for t in 0..world.thr_tail.len() {
+                mix(&mut h, world.thr_gim_ref[t] as u64);
+                mix_real(&mut h, world.thr_gim_limit[t]);
+                mix_real(&mut h, world.thr_gim_rate[t]);
+                for k in 0..2 {
+                    mix_real(&mut h, world.thr_gim_target[t][k]);
+                    mix_real(&mut h, world.thr_gim_angle[t][k]);
+                }
+            }
         }
     }
     // Tanks and feeds (plan 021, phase 21.1), only once one exists: a world without them hashes
@@ -709,7 +748,7 @@ fn physics_hash_state(world: &World) -> u64 {
                 mix(&mut h, world.joint_dead[j] as u64);
             }
         }
-        // Hurt hinges (ABI 50, phase 28.5), only once one has been set.
+        // Hurt hinges (ABI 49, phase 28.5), only once one has been set.
         if world.joint_hurts_used {
             for j in 0..world.joint_count() as usize {
                 mix(&mut h, world.joint_hurtable[j] as u64 | (world.joint_hurt[j] as u64) << 1);

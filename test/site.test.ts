@@ -28,7 +28,7 @@ import { browserPath, stopBrowser } from "./browser-page.ts";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const DIST = join(ROOT, "dist");
 const SHOTS = join(ROOT, "artifacts", "ui");
-const BASELINE_COMMIT = "5e0246f";
+const BASELINE_COMMIT = "5066dee"; // moved from 45a5f5d: 5066dee let the threads test accept the browser's clean exit code 0, hashes unchanged (earlier: 45a5f5d split collision-browser over files)
 
 /** The pages, as served. */
 const PAGES: { name: string; path: string }[] = [
@@ -36,6 +36,7 @@ const PAGES: { name: string; path: string }[] = [
   { name: "terrain", path: "/web/terrain.html" },
   { name: "craft", path: "/web/craft.html" },
   { name: "planet", path: "/web/planet.html" },
+  { name: "parts", path: "/web/parts.html" },
   { name: "debug", path: "/web/debug.html" },
   { name: "events", path: "/web/events.html" },
   { name: "characters", path: "/web/characters.html" },
@@ -55,6 +56,8 @@ const WIDTHS = [1024, 390] as const;
 const HASH_TESTS = [
   "browser.test.ts",
   "collision-browser.test.ts",
+  "collision-browser-2.test.ts",
+  "collision-browser-lib.ts",
   "effects-browser.test.ts",
   "ground-water-browser.test.ts",
   "plane-browser.test.ts",

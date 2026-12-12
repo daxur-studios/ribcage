@@ -611,7 +611,9 @@ fn pack(world: &World, nodes: &[u32], beams: &[u32], root: u32) -> Island {
         island.last_lambda.push(world.last_lambda[u]);
     }
     if world.struct_damp_on {
+        let mut sw = crate::clock::Stopwatch::start();
         pack_pieces(world, &mut island);
+        crate::clock::add_damp(sw.lap());
     }
     island
 }

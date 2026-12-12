@@ -20,8 +20,10 @@ pub const NODE_FROZEN: u32 = 4;
 /// Default for [`World::max_speed`], in metres per second.
 ///
 /// **[assumption]** 1000 m/s: far above anything a bridge or a vehicle reaches at milestone 1
-/// scale, and far below the point where a substep of motion breaks the solver. Orbital speeds
-/// (KSP scale) are for a floating origin or rigid bodies later, not for this clamp.
+/// scale, and far below the point where a substep of motion breaks the solver. Since plan 025,
+/// phase 25.3a, the limit is on speed relative to the island's mean velocity
+/// ([`crate::solver::clamp_frame`]), so a craft in orbit (2 to 8 km/s) coasts unclamped; the host
+/// can change it with `CMD_SET_MAX_SPEED`.
 pub const DEFAULT_MAX_SPEED: Real = 1000.0;
 
 pub const BEAM_ALIVE: u32 = 1;
@@ -88,7 +90,8 @@ pub struct World {
     pub events: Vec<Event>,
     /// Integer step counter; time is derived from it, never accumulated.
     pub step_count: u64,
-    /// Speed limit for every node, in metres per second ([`DEFAULT_MAX_SPEED`]). After each
+    /// Speed limit for every node, in metres per second ([`DEFAULT_MAX_SPEED`]), measured from its
+    /// island's mean velocity (or from rest if the island holds a pinned node). After each
     /// substep a faster node is scaled down to this speed and its position is reset to match.
     pub max_speed: Real,
     /// Threads the island tasks of a step run on (plan 008, phase 8.1). Default 1. Changes no
@@ -135,6 +138,19 @@ pub struct World {
     pub thr_head_gen: Vec<u32>,
     pub thr_max: Vec<Real>,
     pub thr_throttle: Vec<Real>,
+    // Per thruster gimbal (plan 023, phase 23.1; see [`crate::thrust`]). `thr_gim_ref` is the node
+    // that fixes the engine's frame (`NO_NODE` until `CMD_SET_GIMBAL` sets one up), with its
+    // generation; the limit (radians, each axis), the slew rate (radians per second), the target
+    // and the current angles, [about the frame's x, about its y]. Mixed into the hash and read by
+    // the thrust only once `gimbals_used`.
+    pub thr_gim_ref: Vec<u32>,
+    pub thr_gim_ref_gen: Vec<u32>,
+    pub thr_gim_limit: Vec<Real>,
+    pub thr_gim_rate: Vec<Real>,
+    pub thr_gim_target: Vec<[Real; 2]>,
+    pub thr_gim_angle: Vec<[Real; 2]>,
+    /// Whether any thruster was ever given a gimbal: a world without one hashes as before ABI 48.
+    pub gimbals_used: bool,
     // Segments and seams (plan 005, phase 5.1; see [`crate::segment`]). `node_segment` is per node
     // slot and always kept (`NO_SEGMENT` until a command assigns it); the rest only grow, so an
     // index is stable. Read by nothing in the solver, and in the state hash only once a segment
@@ -259,6 +275,8 @@ pub struct World {
     pub sleep: crate::sleep::Sleep,
     /// The parked tier (plan 020, phase 20.3): sleeping mode 2. Hashed once mode 2 was sent.
     pub park: crate::park::Park,
+    /// Packing for rails (plan 025, phase 25.4). Hashed once a vessel was packed.
+    pub pack: crate::pack::Pack,
     /// Splitting into vessels (phase 5.10): which vessel each node and segment is in. In the state
     /// hash once the first split happened.
     pub vessel: crate::vessel::Vessel,
@@ -304,6 +322,9 @@ pub struct World {
     /// node's force and environment force here just before clearing them. In no hash and read by
     /// nothing in the step.
     pub debug_keep_forces: bool,
+    /// The debug energy monitor (Plan 013, 13.7): on in debug builds, off in release. Not state:
+    /// in no hash, no save, read by nothing in the step.
+    pub energy_monitor: crate::energy_monitor::EnergyMonitor,
     pub debug_force: Vec<Vec3>,
     pub debug_env_force: Vec<Vec3>,
 }
@@ -354,6 +375,13 @@ impl Default for World {
             thr_head_gen: Vec::new(),
             thr_max: Vec::new(),
             thr_throttle: Vec::new(),
+            thr_gim_ref: Vec::new(),
+            thr_gim_ref_gen: Vec::new(),
+            thr_gim_limit: Vec::new(),
+            thr_gim_rate: Vec::new(),
+            thr_gim_target: Vec::new(),
+            thr_gim_angle: Vec::new(),
+            gimbals_used: false,
             node_segment: Vec::new(),
             seg_flags: Vec::new(),
             seg_parent: Vec::new(),
@@ -435,6 +463,7 @@ impl Default for World {
             planet_ground: None,
             planet_ground_ever: false,
             park: Default::default(),
+            pack: Default::default(),
             water: crate::water::Water::default(),
             hull: crate::hull::Hull::default(),
             aero_el: crate::aero::Elements::default(),
@@ -446,6 +475,7 @@ impl Default for World {
             aero_flow: Vec::new(),
             water_wet: Vec::new(),
             debug_keep_forces: false,
+            energy_monitor: crate::energy_monitor::EnergyMonitor::default(),
             debug_force: Vec::new(),
             debug_env_force: Vec::new(),
         }
@@ -655,6 +685,12 @@ impl World {
         self.thr_head_gen.push(self.node_gen[head as usize]);
         self.thr_max.push(max_thrust);
         self.thr_throttle.push(0.0);
+        self.thr_gim_ref.push(crate::island::NO_NODE);
+        self.thr_gim_ref_gen.push(0);
+        self.thr_gim_limit.push(0.0);
+        self.thr_gim_rate.push(0.0);
+        self.thr_gim_target.push([0.0; 2]);
+        self.thr_gim_angle.push([0.0; 2]);
         self.thruster_count() - 1
     }
 

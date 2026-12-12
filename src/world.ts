@@ -6,7 +6,7 @@
  * in the page.
  */
 
-import type { AeroView, ApplyResult, BeamView, BodyView, CoreEvent, CraftPairView, EstimateView, SelfStats, HostPtr, JointView, SegmentProps, SegmentView, SleepView, VesselProps, VesselView, WaterSample } from './core.ts';
+import type { AeroView, ApplyResult, BeamView, BodyView, CoreEvent, CraftPairView, EstimateView, SelfStats, HostPtr, JointView, PackedVessel, SegmentProps, SegmentView, SleepView, VesselProps, VesselView, WaterSample } from './core.ts';
 import { Core } from './core.ts';
 import type { CommandBatch } from './commands.ts';
 
@@ -112,6 +112,11 @@ export class World {
   /** The water surface at `(x, z)` and the orbital velocity `depth` metres below it (height NaN with no water). */
   waterSample(x: number, z: number, depth = 0): WaterSample {
     return this.#core.waterSample(this.#h, x, z, depth);
+  }
+
+  /** Every packed vessel's rigid state as it packed, by lowest node (plan 025, phase 25.4). */
+  packed(): PackedVessel[] {
+    return this.#core.packed(this.#h);
   }
 
   /** One vessel's mass, momentum and angular momentum about the origin now. */

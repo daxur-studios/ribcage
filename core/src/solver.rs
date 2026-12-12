@@ -7,7 +7,8 @@
 //! once after the last substep ([`crate::failure`]).
 //! Broken beams are not in the island, so neither the solve nor the substep rule sees them.
 //! Stability guards (phase 1.6) sit around the solver, not in it: after each substep's damping
-//! pass a node faster than `max_speed` is clamped ([`solve_island`]), and a non-finite position
+//! pass a node faster than `max_speed`, measured from its island's mean velocity, is clamped
+//! ([`solve_island`]), and a non-finite position
 //! or velocity freezes the island ([`SolveOutput::frozen`]).
 
 use crate::body::{degenerate_or_inverse, derive_body, predict_body, NO_BODY};
@@ -1122,8 +1123,9 @@ fn soil_of(stiffness: &[Real; MAX_MATERIALS], damping: &[Real; MAX_MATERIALS], m
 /// inside the substeps (the force cap in [`solve_distance`], which sets the `YIELDED` flag).
 /// After the last substep, break is checked once and the events returned ([`check_failure`]).
 ///
-/// **Movement clamp.** A movable node whose speed is above `max_speed` has its velocity scaled
-/// to `max_speed` (one square root, one divide) and its position reset to the substep's start
+/// **Movement clamp.** Speeds are measured from the island's [`clamp_frame`] (phase 25.3a). A
+/// movable node whose speed from it is above `max_speed` has that relative velocity scaled to
+/// `max_speed` (one square root, one divide) and its position reset to the substep's start
 /// position plus the clamped velocity times `h`, so position and velocity stay consistent. A
 /// speed that is NaN is not above anything and is left to the bad-number check. A body's linear
 /// speed is scaled the same way, its pose left as it is (phase 5.2).
@@ -1258,6 +1260,39 @@ fn damp_pieces(isl: &mut Island, pieces: usize) {
     }
 }
 
+/// The velocity the movement clamp measures from (plan 025, phase 25.3a): the mass-weighted mean
+/// of the island's movable node and body velocities as they stand, in ascending order, or zero if
+/// any node is pinned (held still or moved by the host) or the island has no mass. An island at
+/// rest or anchored to the ground gets exactly zero, so its clamp is the old absolute one, bit for
+/// bit; a craft coasting at orbital speed is clamped only for motion within itself.
+pub fn clamp_frame(isl: &Island) -> Vec3 {
+    let mut sum = Vec3::ZERO;
+    let mut mass: Real = 0.0;
+    for i in 0..isl.pos.len() {
+        if isl.inv_mass[i] == 0.0 {
+            if isl.rides(i) {
+                continue;
+            }
+            return Vec3::ZERO;
+        }
+        let m = 1.0 / isl.inv_mass[i];
+        sum = sum + isl.vel[i] * m;
+        mass += m;
+    }
+    for b in 0..isl.body_vel.len() {
+        let m = isl.body_mass[b];
+        sum = sum + isl.body_vel[b] * m;
+        mass += m;
+    }
+    if mass > 0.0 && mass.is_finite() {
+        let v = sum * (1.0 / mass);
+        if v.is_finite() {
+            return v;
+        }
+    }
+    Vec3::ZERO
+}
+
 pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     let h = STEP_SECONDS / n as Real;
     let nodes = isl.pos.len();
@@ -1274,6 +1309,10 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     let start_rest = isl.rest.clone();
     let start_lambda = isl.last_lambda.clone();
     let mut was_clamped = vec![false; nodes];
+    // The clamp's frame (plan 025, phase 25.3a): the island's mass-weighted mean velocity at the
+    // step's start, or still if any node is pinned. A craft in orbit moves at kilometres per
+    // second as one piece; only motion relative to the rest of its island can be a runaway.
+    let frame = clamp_frame(isl);
     // Ground points (phase 20.3): the node contacts, then under a planet the midpoint of each
     // body's inner beam in ground contact, one more point of its body ([`Island::inner_a`]). A
     // body meets a curve where its live beams did (a tank ring's cross beams under the rim's
@@ -2167,9 +2206,10 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             if isl.inv_mass[i] == 0.0 {
                 continue;
             }
-            let speed = isl.vel[i].length();
+            let rel = isl.vel[i] - frame;
+            let speed = rel.length();
             if speed > max_speed {
-                isl.vel[i] = isl.vel[i] * (max_speed / speed);
+                isl.vel[i] = frame + rel * (max_speed / speed);
                 isl.pos[i] = prev[i] + isl.vel[i] * h;
                 if !was_clamped[i] {
                     was_clamped[i] = true;
@@ -2188,9 +2228,10 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             }
         }
         for b in 0..bodies {
-            let speed = isl.body_vel[b].length();
+            let rel = isl.body_vel[b] - frame;
+            let speed = rel.length();
             if speed > max_speed {
-                isl.body_vel[b] = isl.body_vel[b] * (max_speed / speed);
+                isl.body_vel[b] = frame + rel * (max_speed / speed);
             }
             if !(isl.body_centre[b].is_finite()
                 && isl.body_rot[b].is_finite()
@@ -2247,7 +2288,9 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
         isl.pos[i] = p;
         isl.vel[i] = isl.body_vel[b] + isl.body_omega[b].cross(p - isl.body_centre[b]);
     }
+    let mut sw = crate::clock::Stopwatch::start();
     damp_structure(isl);
+    crate::clock::add_damp(sw.lap());
     for j in 0..joints {
         let end = joint_angle_at(isl, j);
         let d = if isl.joint_spec[j].kind == JOINT_SLIDER {
@@ -2765,5 +2808,48 @@ mod tests {
             step_with_substeps(&mut c, 5);
         }
         assert_ne!(state_hash(&a), state_hash(&c));
+    }
+
+    /// Plan 025, 25.2 (Plan 016's 16.4): the wrong-side guard, on the push itself. A sphere that
+    /// starts a substep 2 cm past a capsule's centre line, having come from above (the recorded
+    /// side `+y`), is pushed back above with the guard and out below without it. A pair still on
+    /// its own side is pushed the same either way. No scene was found where the guard changes an
+    /// outcome (ER 016): each substep pushes along its starting direction, which undoes a crossing
+    /// within the substep, so the guard is proven here, where a crossing is given.
+    #[test]
+    fn wrong_side_guard_pushes_back_to_the_recorded_side() {
+        let run = |sphere_y: Real, guard: bool| -> (Vec3, Vec3) {
+            let p0 = [Vec3::new(-1.0, 0.0, 0.0), Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, sphere_y, 0.0)];
+            let (mut pos, mut start, mut pred) = (p0, p0, p0);
+            let inv = [0.0, 0.0, 1.0];
+            let m = Mass::nodes(&inv);
+            let (dl, dir, _) = push_craft_contact(
+                &mut Pose::nodes(&mut pos),
+                &mut Pose::nodes(&mut start),
+                &mut Pose::nodes(&mut pred),
+                &m,
+                Endpoint::Point(0, 1, 0.5),
+                Endpoint::Node(2),
+                0.1,
+                Vec3::new(0.0, 1.0, 0.0),
+                1.0e9,
+                1.0 / 240.0,
+                guard,
+            );
+            assert!(dl > 0.0);
+            (pos[2], dir)
+        };
+        let (on, dir_on) = run(-0.02, true);
+        let (off, dir_off) = run(-0.02, false);
+        assert!((on.y - 0.1).abs() < 1e-12, "guarded sphere at {:?}", on);
+        assert!(dir_on.y == 1.0);
+        assert!((off.y + 0.1).abs() < 1e-12, "unguarded sphere at {:?}", off);
+        assert!(dir_off.y == -1.0);
+        // Same side: the guard changes nothing, bit for bit.
+        let (a, da) = run(0.03, true);
+        let (b, db) = run(0.03, false);
+        assert_eq!((a.x.to_bits(), a.y.to_bits(), a.z.to_bits()), (b.x.to_bits(), b.y.to_bits(), b.z.to_bits()));
+        assert_eq!(da.y.to_bits(), db.y.to_bits());
+        assert!((a.y - 0.1).abs() < 1e-12);
     }
 }

@@ -975,6 +975,14 @@ test("engine, pod and leg: shape, attachments and never-live flags", () => {
   assert.deepEqual([...e.rings[0]!.axis], [0, 1, 0]);
   assert.ok(e.segments.every((s) => s.neverLive));
   assert.ok(e.nodes[16]!.x === 0 && e.nodes[16]!.y === 0 && e.nodes[17]!.x === 0 && e.nodes[17]!.y === 1, "tail on the axis at the nozzle, head on the axis at the top");
+  // Plan 021, 21.5: with a nozzle port the nozzle ring is a second attachment ring, facing down;
+  // nothing else about the part changes.
+  const ep = engine({ ...ENGINES[0]!, nozzlePort: true });
+  assert.deepEqual(ep.rings.map((r) => r.id), ["top", "bottom"]);
+  assert.deepEqual(ep.rings[1]!.nodes, [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual([...ep.rings[1]!.axis], [0, -1, 0]);
+  assert.equal(ep.rings[1]!.radius, ENGINES[0]!.nozzleRadius);
+  assert.deepEqual({ ...ep, rings: [] }, { ...e, rings: [] });
   const q = pod(PODS[0]!);
   assert.equal(q.nodes.length, 17, "two rings of 8 and the apex");
   assert.deepEqual(q.rings.map((r) => r.id), ["bottom"]);

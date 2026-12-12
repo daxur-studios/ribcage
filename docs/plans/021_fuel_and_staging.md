@@ -3,7 +3,7 @@ type: Plan
 title: Fuel and staging
 description: Milestone 15 - tanks that drain, engines that burn by a stated flow, mass that falls with no energy gain, a decoupler part and a staging list, and a two-stage rocket that stages in flight, on the craft page with a narrated video.
 timestamp: 2026-12-05T21:00:00.000Z
-status: active
+status: done
 record: /docs/engineering-records/021_fuel_and_staging.md
 tags: [milestone-15, fuel, staging, decoupler, rockets]
 ---
@@ -51,25 +51,29 @@ Roadmap milestone 15. Weight 7. It comes after milestones 20 and 14. This plan w
     - No energy gain on a burning, clamped rocket.
     - A sleeping tank drained by a valve-like command keeps momentum to 1e-12 and does not rebuild its group (counted).
   - *Done 2026-12-09:* `core/tests/fuel.rs` (9 tests) and `test/fuel.test.ts`. Commands 57 to 59 and ABI 43, because characters holds 54 to 56 and ABI 42 on its branch (see the record).
-- [ ] **21.2 Rising acceleration** (weight 10, **Opus**). *Observable:* the tall rocket burning on the pad and then free: acceleration matches thrust over current mass minus gravity within 0.5% at five times during the burn.
-- [ ] **21.3 Decoupler part and staging** (weight 20, **Sonnet** for the part generator, **Opus** for the fire command and the separation push).
+- [x] **21.2 Rising acceleration** (weight 10, **Opus**). *Observable:* the tall rocket burning on the pad and then free: acceleration matches thrust over current mass minus gravity within 0.5% at five times during the burn.
+  - *Done 2026-12-09:* `test/rising-acceleration.test.ts` with `fuelTallRocket` and `runRocketBurn` in `src/tall-rocket.ts`. Off by at most 0.001% at t+1, 3, 5, 7 and 9 s after release, air off. Decoupler numbers move to ABI 45 and package 0.10.0, since characters took 44 and 0.9.0.
+- [x] **21.3 Decoupler part and staging** (weight 20, **Sonnet** for the part generator, **Opus** for the fire command and the separation push).
   - **Change:**
     - A decoupler part: two rings and a seam of beams in one break group.
     - `CMD_FIRE_DECOUPLER`: break the group, then apply the push.
     - `EVENT_STAGED`.
     - A staging list in the craft file: an ordered list of action sets.
   - *Observable:* a two-stage rocket on the pad split by a Stage button gives two vessels whose masses sum to the whole within 3 ulp, with momentum kept to 1e-12 apart from the stated push.
-- [ ] **21.4 The craft file** (weight 10, **Sonnet**). Add fuel levels, feeds, decouplers and the staging list (a version bump). *Observable:* the two-stage file loads and saves back byte for byte and compiles to the same commands as the rocket built in code. Older files load unchanged.
-- [ ] **21.5 Two-stage flight** (weight 15, **Opus** for the flight script and tuning, **Sonnet** for the scenes).
+- [x] **21.4 The craft file** (weight 10, **Sonnet**). Add fuel levels, feeds, decouplers and the staging list (a version bump). *Observable:* the two-stage file loads and saves back byte for byte and compiles to the same commands as the rocket built in code. Older files load unchanged.
+- [x] **21.5 Two-stage flight** (weight 15, **Opus** for the flight script and tuning, **Sonnet** for the scenes).
   - The rocket lifts off and stages at a stated altitude.
   - The spent stage falls and crashes, and the upper stage burns on.
   - *Observable:* the scene replays to one hash, the spent stage hits the ground and breaks, and the upper stage keeps climbing until its own burnout.
-- [ ] **21.6 Determinism and cost** (weight 5, **Sonnet**; **Opus** if a hash differs). *Observable:* every new scene gives one hash on 1, 2 and 8 threads and in WebAssembly, and fuel flow adds under 1% to the tall rocket's step.
-- [ ] **21.7 Page and video** (weight 15, **Sonnet**; ticks and re-records **Haiku**). *Observable:*
+  - *Done 2026-12-09:* `src/two-stage-flight.ts` and `test/two-stage-flight.test.ts` (7.7 s). It stages at 401.3 m (stated 400 m), the spent stage hits at 95 m/s and breaks (72 beams, 5 vessels), and the upper stage climbs every second to burnout at 5281 m. The upper engine sits on the decoupler by a new engine option, `nozzlePort`.
+- [x] **21.6 Determinism and cost** (weight 5, **Sonnet**; **Opus** if a hash differs). *Observable:* every new scene gives one hash on 1, 2 and 8 threads and in WebAssembly, and fuel flow adds under 1% to the tall rocket's step.
+  - *Done 2026-12-09:* `test/fuel-threads.test.ts` tapes the four new scenes in WebAssembly and the planet tape replay runs them natively on 1, 2 and 8 threads: one hash each. Fuel takes 0.77% of the tall rocket's step (median of 9, by a new fuel timer in the step's profile; `core/examples/fuel_cost.rs`).
+- [x] **21.7 Page and video** (weight 15, **Sonnet**; ticks and re-records **Haiku**). *Observable:*
   - The craft page has a Rockets group: "Burn to empty", "Tall rocket burn", "Two-stage rocket" (with a Stage button) and "Two-stage flight".
   - A fuel gauge per tank.
   - A narrated video kept local, with audio checked.
   - The roadmap's five checks ticked.
+  - *Done 2026-12-10:* the Rockets group and per-tank gauges on the craft page (`src/rocket-page.ts`, `test/rocket-page.test.ts`), a narrated 82 s video kept local (12 of 12 segments framed and drawn, audio −23 dB mean), the full TypeScript and Rust suites at the milestone end.
 
 ## Open questions
 

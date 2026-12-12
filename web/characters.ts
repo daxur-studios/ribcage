@@ -568,7 +568,7 @@ function report(): string {
 }
 
 function verdict(): string {
-  if (!scripted) return 'Playground: yours to drive, so no hash to compare.';
+  if (!scripted) return 'Playground: yours to drive.';
   if (!endHash) return `Scene at step ${steps} of ${scripted.steps}.`;
   return `Step ${scripted.steps}, hash ${endHash}. ${touched ? 'You changed the scene, so this differs from Node.' : 'Node ends on the same hash.'}`;
 }

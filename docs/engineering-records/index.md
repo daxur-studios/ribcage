@@ -27,4 +27,5 @@ description: Append-only decisions, findings, and verification evidence.
 | [Self-collision inside a craft](/docs/engineering-records/016_self_collision.md) | [/docs/plans/016_self_collision.md] | Findings and decisions for letting damaged parts of one craft collide with the rest of it. |
 | [Landing gear and a full flight](/docs/engineering-records/017_gear_and_full_flight.md) | [/docs/plans/017_gear_and_full_flight.md] | Findings and decisions for the gear flight, and the 2026-12-05 roadmap reset. |
 | [Characters](/docs/engineering-records/028_characters.md) | [/docs/plans/028_characters.md] | Findings and decisions for the balance assist, gait, damage, pin break, seats, crowd and googly eyes. |
+| [Physics warp](/docs/engineering-records/029_physics_warp.md) | [/docs/plans/029_physics_warp.md] | Evidence and decisions for step-cost ceilings, warp on the craft page, the host warp policy and burns on rails. |
 <!-- ae-managed:end -->

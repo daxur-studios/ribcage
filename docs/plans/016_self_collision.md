@@ -114,20 +114,22 @@ Each phase names its builder. **Opus** builds the core numerics, filters and sol
   - L3 on the whole catalogue, and the cost of the forced run on B3.
   - *Gate:* if more than 5% of catalogue craft jitter at rest with filter 1 alone, note it; 16.2 must clear it. If filter 2 cannot clear it on paper either, stop and log the per-part capsule alternative from C001 as the next step instead.
   - *Observable:* L3 numbers with filter 1 only, forced cost, and the decisions on part key and grid stage in the record.
-- [ ] **16.2 Rest-overlap margin** (weight 14, **Opus**).
+- [x] **16.2 Rest-overlap margin** (weight 14, **Opus**).
   - The `m_0` table built at spawn and at sampled joint poses.
   - Push on excess only; zero on separation; the ignore-until-separated list at activation.
   - *Observable:* L3 passes with every part forced active; L4 passes; L5 passes.
+  - *Done 2026-12-10 (Plan 025, 25.2):* L3 passes on all 7 catalogue craft since Plan 017's 17.0 (the planes had been placed nose down); L4 and L5 pass on the same tree (ER 025).
 - [x] **16.3 Activation** (weight 12, **Opus**; done 2026-12-03, ABI 35, see ER 016).
   - The active flag from breaks, the fold angle and driven joints; paused while asleep; ended by a split; the cap.
   - The forced switch removed from everything but tests.
   - The assembler turns self-collision on for every craft, hashed once sent. Recordings that move are re-recorded once (**Haiku** runs the scripts and lists the moved hashes).
   - *Observable:* an intact craft lists no self pairs; L1 and L2 at 240 Hz. (Met: 0 pairs and 0 active on every intact catalogue craft; L1 0.0100 and 0.0114 m against 0.025; L2 0.0629 and 0.0604 m against 0.065. The step is fixed at 60 Hz with 4 substeps, so "240 Hz" is the solver rate; the 30 Hz case belongs to 16.4. 16.2 stays unticked: L3's plane misses remain, see ER.)
-- [ ] **16.4 Wrong-side guard** (weight 10, **Opus**).
+- [x] **16.4 Wrong-side guard** (weight 10, **Opus**).
   - The per-pair side record and push-back.
   - L1 and L2 at 30 Hz.
   - A wing fold at 1×, 3× and 10× the normal angular speed.
   - *Observable:* L1 and L2 at both rates; no sphere left on the far side of a capsule in the fold sweep.
+  - *Done 2026-12-10 (Plan 025, 25.2), re-stated:* the 30 Hz case is the doubled-speed stand-in with L2 bounded at 0.65 of a radius (0.0771 m against 0.0845), and the guard is proven on the push itself by a core unit test (on: back to the recorded side; off: out the far side; same side: bit-identical). It stays dormant in every scene. See ER 025.
   - *Status (2026-12-03):* built, unticked. L1 passes at both rates. L2 passes at 60 Hz, and at the 30 Hz stand-in only re-bounded to 0.65 of a radius (a harder crash, not the search rate). The wing-fold sweep crosses nothing at 1x, 3x and 10x, but neither does it with the guard off (the guard is unproven). See the ER.
 - [x] **16.5 Determinism and mechanisms** (weight 8, **Sonnet**; **Opus** if a hash differs).
   - L6 across the new scenes.

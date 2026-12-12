@@ -9,6 +9,8 @@
  * thing that reaches the world is a `setThrottle` command in a recorded list.
  */
 
+import { warpScenario } from './warp-scene.ts';
+import { isStabilityKind, stabilityScenario, type StabilityKind } from './stability-scene.ts';
 import { CommandBatch } from './commands.ts';
 import { prepareFlight, type Flight } from './flight.ts';
 import { centreOf, clearance, hopCommands, lostLegs, PAD, prepareDrop, prepareHop, tiltDegrees, type Spot } from './landing.ts';
@@ -43,6 +45,7 @@ import { isScalePageKind, scalePageScenario, type PageScaleKind, type Teleport }
 import { SELF_KINDS, selfLegScenario, selfWingScenario, type SelfKind } from './self-scenes.ts';
 import { collisionScenario, type CollideExtras, type CollideKind } from './collision-page.ts';
 import { flightScenario, isFlightKind, type FlightKind, type GearProbe, type Recorded, type Strip } from './flight-page.ts';
+import { isRocketKind, rocketScenario, type FuelGauges, type RocketKind } from './rocket-page.ts';
 
 type V = [number, number, number];
 
@@ -186,7 +189,7 @@ export function craftCentre(craft: LoadedCraft['craft'], positions: ArrayLike<nu
 export type MechKind = 'unit' | 'arm' | 'legs' | 'gear' | 'catch';
 export const MECH_KINDS: readonly MechKind[] = ['unit', 'arm', 'legs', 'gear', 'catch'];
 
-export type ScenarioKind = FlightKind | SelfKind | 'fly' | 'hop' | 'drop' | 'part' | 'rocket' | 'rover' | 'plane' | 'circuit' | 'pull' | 'mud' | 'raft' | MechKind | CollideKind | PageScaleKind;
+export type ScenarioKind = FlightKind | RocketKind | SelfKind | 'fly' | 'hop' | 'drop' | 'part' | 'rocket' | 'rover' | 'plane' | 'circuit' | 'pull' | 'mud' | 'raft' | MechKind | CollideKind | PageScaleKind | 'warp' | StabilityKind;
 
 /**
  * What the page starts: a flight, and the commands a script adds on each step (none for hand flying).
@@ -234,6 +237,16 @@ export interface Scenario {
   strip?: Strip;
   /** Key shortcuts of a scene's buttons: the key's name to the id of the mech control it presses now. */
   keys?: Record<string, () => string>;
+  /** The Rockets scenes (plan 021, 21.7): a fuel gauge per tank, read off the world's tanks. */
+  fuel?: FuelGauges;
+  /** A node whose vessel the follow camera keeps after a split (default: the lowest-numbered live node's). */
+  follow?: number;
+  /** The Warp scene (plan 025, 25.6): the hopper on the page's rails; the status line shows its line. */
+  warp?: { line(): string };
+  /** Text the status line appends each frame (the Stability scenes, plan 025, 25.6). */
+  line?: () => string;
+  /** False for scenes that are not landings (the Rockets group settles on its pad): no slow motion near the ground. */
+  slowMo?: false;
 }
 
 export interface ScenarioOptions {
@@ -449,7 +462,10 @@ export function galleryCraft(type: string): string {
 export function scenarioFor(kind: ScenarioKind, craftText: string, opts: ScenarioOptions = {}): Scenario {
   const sleeping = opts.sleeping ?? true;
   if (isScalePageKind(kind)) return scalePageScenario(kind, opts.hopperText ?? craftText);
+  if (kind === 'warp') return warpScenario(opts.hopperText ?? craftText);
+  if (isStabilityKind(kind)) return stabilityScenario(kind);
   if (isFlightKind(kind)) return flightScenario(kind, opts.planeText ?? craftText);
+  if (isRocketKind(kind)) return rocketScenario(kind, opts.rocketText ?? craftText);
   switch (kind) {
     case 'fly':
       return { kind, flight: prepareFlight(craftText, undefined, { sleeping }), script: null, steps: null };

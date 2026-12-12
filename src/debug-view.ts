@@ -9,7 +9,7 @@
  * there is no copy and no per-frame allocation in the core wrapper either.)
  *
  * Imports Three.js, so it is not in the package entry (`src/index.ts`, which has no dependency); it
- * is the package's `ribcage/three` entry. `three` is an optional peer dependency.
+ * is the package's `@daxur-studios/ribcage/three` entry. `three` is an optional peer dependency.
  */
 
 import { BufferAttribute, BufferGeometry, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, LineBasicMaterial, LineSegments, MeshBasicMaterial, SphereGeometry } from 'three';

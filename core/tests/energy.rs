@@ -120,3 +120,98 @@ fn resting_truss_gains_no_energy_in_ten_minutes() {
     let b = run(5, 20.0, 36_000, 7_200);
     assert_eq!(a.hash, b.hash, "two runs gave different hashes");
 }
+
+/// Plan 013's guard list (phase 13.7): the E1 rule on a ringing structure. Undamped beams, no
+/// structural damping: the truss is plucked (its tip nodes given 1 m/s out of plane) and then rings.
+/// Its energy (free: elastic plus kinetic about the centre-of-mass velocity; pinned: `total_energy`,
+/// since gravity trades with the shape) is taken per 10 s window; a window's maximum may not exceed the previous window's by more than
+/// `2^10 · ε · (sum of the absolute terms)`. `free`: the pins are released too and the truss rings
+/// in free fall (E1's free structure); otherwise it rings on its pins after settling.
+fn ring(bays: u32, free: bool, steps: u64) {
+    const WIN: u64 = 600;
+    let mut w = scene(bays, 0.0);
+    let settle = if free {
+        w.inv_mass[0] = 1.0;
+        w.inv_mass[1] = 1.0;
+        0
+    } else {
+        450
+    };
+    let n = w.node_count() as usize;
+    let internal = |w: &World| -> (Real, Real) {
+        let (mut m, mut p) = (0.0, beam_core::real::Vec3::ZERO);
+        for i in 0..n {
+            if w.inv_mass[i] > 0.0 {
+                m += 1.0 / w.inv_mass[i];
+                p = p + w.vel[i] * (1.0 / w.inv_mass[i]);
+            }
+        }
+        let vc = p * (1.0 / m);
+        let (mut e, mut s) = (0.0, 0.0);
+        for i in 0..n {
+            if w.inv_mass[i] > 0.0 {
+                let k = 0.5 / w.inv_mass[i] * (w.vel[i] - vc).length_squared();
+                e += k;
+                s += k + 0.5 / w.inv_mass[i] * w.vel[i].length_squared();
+            }
+        }
+        for b in 0..w.beam_count() as usize {
+            let c = (w.pos[w.beam_b[b] as usize] - w.pos[w.beam_a[b] as usize]).length() - w.rest[b];
+            let el = 0.5 * c * c / w.compliance[b];
+            e += el;
+            s += el;
+        }
+        (e, s)
+    };
+    for _ in 0..settle {
+        step(&mut w);
+    }
+    w.vel[n - 1].z += 1.0;
+    w.vel[n - 2].z += 1.0;
+    let (mut prev, mut prev_scale): (Real, Real) = (Real::NAN, 0.0);
+    let (mut max, mut scale) = (Real::MIN, 0.0 as Real);
+    let mut worst: Real = Real::MIN;
+    for s in 1..=steps {
+        step(&mut w);
+        assert!(w.events.is_empty(), "step {s}: events {:?}", w.events);
+        assert_eq!(w.clamped_nodes, 0, "step {s}: a node was clamped");
+        // Pinned, gravity works on the shape, so the energy that must not rise is the total one.
+        let (e, sc) = if free { internal(&w) } else { (total_energy(&w), energy_scale(&w)) };
+        assert!(e.is_finite(), "step {s}: energy {e}");
+        max = max.max(e);
+        scale = scale.max(sc);
+        if s % WIN == 0 {
+            if !prev.is_nan() {
+                let tol = 1024.0 * Real::EPSILON * prev_scale.max(scale);
+                worst = worst.max(max - prev - tol);
+                assert!(max <= prev + tol, "window ending step {s}: max {max:.15e} J above the previous {prev:.15e} J (tolerance {tol:.3e})");
+            }
+            println!("window to step {s:6}: max {max:.15e} J");
+            (prev, prev_scale) = (max, scale);
+            (max, scale) = (Real::MIN, 0.0);
+        }
+    }
+    println!("worst window rise past tolerance: {worst:.3e} J (must be <= 0)");
+}
+
+/// The ringing pinned truss, 60 s, in every run.
+#[test]
+fn ringing_pinned_truss_gains_no_energy_60_s() {
+    ring(3, false, 3_600);
+}
+
+/// The ringing free truss in free fall, 60 s, in every run.
+#[test]
+fn ringing_free_truss_gains_no_energy_60_s() {
+    ring(3, true, 3_600);
+}
+
+/// The pinned truss for ten minutes (36,000 steps), and the free one for 100 s: in free fall it
+/// reaches the core's speed clamp (about 1000 m/s) at 102 s, so E1's ten minutes of free fall cannot
+/// be run as stated. `cargo test --release -- --ignored`.
+#[test]
+#[ignore = "slow in debug; run with `cargo test --release -- --ignored`"]
+fn ringing_trusses_gain_no_energy_long() {
+    ring(5, false, 36_000);
+    ring(5, true, 6_000);
+}

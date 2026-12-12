@@ -16,7 +16,7 @@
  */
 
 import { CommandBatch } from './commands.ts';
-import { EVENT_BREAK, EVENT_SLEEP, EVENT_WAKE, EVENT_YIELD, type Core } from './core.ts';
+import { EVENT_BREAK, EVENT_FLAMEOUT, EVENT_SLEEP, EVENT_WAKE, EVENT_YIELD, NO_VESSEL, type Core } from './core.ts';
 import { prepareFlight, type Flight, type FlightOptions } from './flight.ts';
 import { partNodes } from './landing.ts';
 import { World } from './world.ts';
@@ -268,4 +268,124 @@ export function runTallRocket(core: Core, craftText: string, sleeping: boolean, 
   run.hash = world.stateHash;
   world.free();
   return run;
+}
+
+/**
+ * Plan 021, phase 21.2: the tall rocket fuelled. Each of the five tank parts becomes one tank over
+ * the nodes it owns (a node shared with the engine, the pod or an earlier tank stays with that
+ * part), holding `FUEL_FRACTION` of those nodes' mass as fuel, shared by node mass; the engine's
+ * thruster is fed from all five in the craft's order. The craft file carries no fuel until 21.4,
+ * so the host adds it here, after the setup and before the first step.
+ */
+export const FUEL_FRACTION = 0.6;
+
+/** The fuelled rocket's tanks: their indices in feed order, their nodes, and the fuel in all. */
+export interface RocketFuel {
+  tanks: number[];
+  nodes: number[][];
+  fuel: number;
+}
+
+/** Adds the tanks and the feed to `batch`; `burn` is the seconds a full tank set lasts at full throttle. */
+export function fuelTallRocket(batch: CommandBatch, rocket: TallRocket, burn: number): RocketFuel {
+  const craft = rocket.flight.loaded.craft;
+  const taken = new Set<number>([...partNodes(craft, 'engine'), ...partNodes(craft, 'pod')]);
+  const parts = craft.tree.filter((t) => t.id.startsWith('tank'));
+  const out: RocketFuel = { tanks: [], nodes: [], fuel: 0 };
+  const plans: { nodes: number[]; mass: number }[] = [];
+  for (const p of parts) {
+    const own = partNodes(craft, p.id).filter((i) => !taken.has(i));
+    for (const i of own) taken.add(i);
+    const mass = own.reduce((a, i) => a + craft.nodes[i]!.mass, 0);
+    plans.push({ nodes: own, mass });
+    out.fuel += FUEL_FRACTION * mass;
+  }
+  for (const p of plans) {
+    const fuel = FUEL_FRACTION * p.mass;
+    const t = out.tanks.length;
+    batch.addTank(fuel, fuel);
+    batch.addTankNodes(t, p.nodes.map((i) => [i, craft.nodes[i]!.mass / p.mass] as const));
+    out.tanks.push(t);
+    out.nodes.push(p.nodes);
+  }
+  batch.addFeed(0, out.fuel / burn, out.tanks);
+  return out;
+}
+
+/** Steps the fuelled rocket burns on its clamp before the clamp lets go (2 s). */
+export const PAD_STEPS = 120;
+/** Seconds the fuel lasts at full throttle: 2 s on the pad and 10 s free. */
+export const BURN_SECONDS = 12;
+
+/** One step of the free burn: the vessel's mass and centre-of-mass velocity after it, and the acceleration thrust and gravity predict for it. */
+export interface BurnSample {
+  step: number;
+  mass: number;
+  vel: [number, number, number];
+  /** Thrust over the step's mass, plus gravity, from the positions the step started with. */
+  predicted: [number, number, number];
+}
+
+export interface BurnRun {
+  fuel: RocketFuel;
+  /** One sample per step from the release on, until the flameout. */
+  samples: BurnSample[];
+  /** The flameout's step, or -1. */
+  flameout: number;
+  vessels: number;
+  breaks: number;
+  /** The pinned rocket's vessel mass, for the check that it is lighter by the pad burn. */
+  padMass: [number, number];
+}
+
+/**
+ * Burns the fuelled rocket: full throttle from step 0, the clamp lets go at `PAD_STEPS` (each
+ * clamp node gets its craft mass back), then free until the flameout. Air off: the check is thrust
+ * over the current mass minus gravity, with nothing else pushing.
+ */
+export function runRocketBurn(core: Core, craftText: string, limit = 60 * (BURN_SECONDS + 2)): BurnRun {
+  const rocket = prepareTallRocket(craftText, { aero: false });
+  const craft = rocket.flight.loaded.craft;
+  const world = new World(core);
+  try {
+    world.apply(rocket.flight.setup);
+    const setup = new CommandBatch();
+    const fuel = fuelTallRocket(setup, rocket, BURN_SECONDS);
+    setup.setThrottle(0, 1);
+    world.apply(setup);
+    const thr = craft.thrusters[0]!;
+    const run: BurnRun = { fuel, samples: [], flameout: -1, vessels: 0, breaks: 0, padMass: [0, 0] };
+    for (let s = 0; s < limit && run.flameout < 0; s++) {
+      if (s === PAD_STEPS) {
+        const b = new CommandBatch();
+        for (const n of rocket.clamp) b.setInvMass(n, 1 / craft.nodes[n]!.mass);
+        world.apply(b);
+      }
+      const pos = world.positions();
+      const d = [0, 1, 2].map((k) => pos[3 * thr.head + k]! - pos[3 * thr.tail + k]!);
+      const len = Math.hypot(d[0]!, d[1]!, d[2]!);
+      world.step();
+      for (const e of world.events()) {
+        if (e.kind === EVENT_FLAMEOUT) run.flameout = s;
+        if (e.kind === EVENT_BREAK) run.breaks++;
+      }
+      const vessel = world.vessels().nodeVessel[thr.head]!;
+      const p = world.vesselProps(vessel);
+      if (s === 0) run.padMass[0] = p.mass;
+      if (s === PAD_STEPS - 1) run.padMass[1] = p.mass;
+      if (s < PAD_STEPS || run.flameout >= 0) continue;
+      const f = thr.maxThrust / (len * p.mass);
+      run.samples.push({
+        step: s,
+        mass: p.mass,
+        vel: [p.momentum[0] / p.mass, p.momentum[1] / p.mass, p.momentum[2] / p.mass],
+        predicted: [d[0]! * f, d[1]! * f - 9.81, d[2]! * f],
+      });
+    }
+    const v = world.vessels();
+    run.vessels = new Set([...v.nodeVessel].filter((x) => x !== NO_VESSEL)).size;
+    return run;
+  } finally {
+    world.free();
+  }
 }

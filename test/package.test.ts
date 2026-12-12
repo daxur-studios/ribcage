@@ -30,8 +30,8 @@ test("the packed tarball installs elsewhere and replays the circuit to the recor
     for (const f of ["plane.craft.json", "plane-circuit.rcrd"]) writeFileSync(join(app, "data", f), readFileSync(join(root, "test", "fixtures", f)));
     writeFileSync(join(app, "run.mjs"), `
 import { readFileSync } from "node:fs";
-import { Core, World, decodeRecording, replayRecording, loadCraft } from "ribcage";
-const wasm = new URL(import.meta.resolve("ribcage/beam_core.wasm"));
+import { Core, World, decodeRecording, replayRecording, loadCraft } from "@daxur-studios/ribcage";
+const wasm = new URL(import.meta.resolve("@daxur-studios/ribcage/beam_core.wasm"));
 const core = await Core.load(new Uint8Array(readFileSync(wasm)));
 loadCraft(readFileSync("data/plane.craft.json", "utf8"));
 const rec = decodeRecording(new Uint8Array(readFileSync("data/plane-circuit.rcrd")));
@@ -48,8 +48,8 @@ console.log(JSON.stringify({ ok: r.ok, steps: r.steps, hash: r.hash.toString(16)
 import { readFileSync } from "node:fs";
 import { Core, World, CommandBatch, EventStream, ANY_EVENT, EVENT_NAMES, EVENT_IMPACT, EVENT_BREAK, IMPACT_GROUND,
   EVENT_YIELD, EVENT_FREEZE, EVENT_WAKE, EVENT_SLEEP, EVENT_SPLIT, EVENT_VESSEL_SEGMENT, EVENT_COMPARTMENT_BREACHED,
-  EVENT_CONTACT_BEGAN, EVENT_JOINT_BROKEN, EVENT_PARK, EVENT_UNPARK, EVENT_SPLASH, EVENT_CONTACT_ENDED } from "ribcage";
-const core = await Core.load(new Uint8Array(readFileSync(new URL(import.meta.resolve("ribcage/beam_core.wasm")))));
+  EVENT_CONTACT_BEGAN, EVENT_JOINT_BROKEN, EVENT_PARK, EVENT_UNPARK, EVENT_SPLASH, EVENT_CONTACT_ENDED } from "@daxur-studios/ribcage";
+const core = await Core.load(new Uint8Array(readFileSync(new URL(import.meta.resolve("@daxur-studios/ribcage/beam_core.wasm")))));
 const world = new World(core);
 const b = new CommandBatch();
 b.setTerrain(2, 2, -100, -100, 200, 0.5);
@@ -78,12 +78,12 @@ world.free();
     });
 
     // The worker files and wasm resolve as package subpaths, so a host can copy them out.
-    for (const sub of ["ribcage/sim-worker.js", "ribcage/pool-worker.js", "ribcage/beam_core.wasm"]) {
+    for (const sub of ["@daxur-studios/ribcage/sim-worker.js", "@daxur-studios/ribcage/pool-worker.js", "@daxur-studios/ribcage/beam_core.wasm"]) {
       execFileSync(process.execPath, ["--input-type=module", "-e", `import.meta.resolve(${JSON.stringify(sub)})`], { cwd: app });
     }
 
     // The shipped declarations type-check for a consumer, with no allowImportingTsExtensions.
-    writeFileSync(join(app, "use.ts"), `import { Core, World, wing, loadCraft, SimClient, EventStream, EVENT_IMPACT, type Craft, type GameEvent, type EventFilter } from "ribcage";\nexport const keep = [Core, World, wing, loadCraft, SimClient] as const;\nexport type C = Craft;\nexport function listen(s: EventStream, f: EventFilter): () => void { return s.on(EVENT_IMPACT, (e: GameEvent) => void e.size, f); }\n`);
+    writeFileSync(join(app, "use.ts"), `import { Core, World, wing, loadCraft, SimClient, EventStream, EVENT_IMPACT, type Craft, type GameEvent, type EventFilter } from "@daxur-studios/ribcage";\nexport const keep = [Core, World, wing, loadCraft, SimClient] as const;\nexport type C = Craft;\nexport function listen(s: EventStream, f: EventFilter): () => void { return s.on(EVENT_IMPACT, (e: GameEvent) => void e.size, f); }\n`);
     execFileSync(process.execPath, [join(root, "node_modules", "typescript", "bin", "tsc"), "--noEmit", "--strict", "--module", "nodenext", "--moduleResolution", "nodenext", "--target", "es2022", "--skipLibCheck", "false", "use.ts"], { cwd: app, stdio: "inherit" });
   } finally {
     rmSync(scratch, { recursive: true, force: true });

@@ -134,10 +134,11 @@ export function vesselCount(vessels: VesselView): number {
  * vessel (every node counts). The root is the vessel of the lowest-numbered live node, which is the
  * one that kept the identity at every split (plan 005, phase 5.10).
  */
-export function rootVesselNodes(vessels: VesselView): number[] | null {
+export function rootVesselNodes(vessels: VesselView, anchor = -1): number[] | null {
   if (vesselCount(vessels) < 2) return null;
-  let root = NO_VESSEL;
-  for (const v of vessels.nodeVessel) {
+  // A scene can name the node whose vessel the camera keeps (the two-stage flight's pod).
+  let root = anchor >= 0 ? (vessels.nodeVessel[anchor] ?? NO_VESSEL) : NO_VESSEL;
+  if (root === NO_VESSEL) for (const v of vessels.nodeVessel) {
     if (v !== NO_VESSEL) {
       root = v;
       break;

@@ -91,10 +91,10 @@ struct Run {
     nodes: usize,
     beams: usize,
     /// Mean milliseconds per step of each profile part, in `PARTS` order.
-    parts: [f64; 9],
+    parts: [f64; 10],
 }
 
-const PARTS: [&str; 9] = ["forces", "search", "touch", "build", "tasks", "task sum", "task max", "merge", "after"];
+const PARTS: [&str; 10] = ["forces", "search", "touch", "build", "tasks", "task sum", "task max", "merge", "after", "damp"];
 
 fn replay(lists: &[Vec<Command>], threads: u32, collide: bool, from: usize, limit: usize) -> Run {
     let mut world = World::new();
@@ -109,7 +109,7 @@ fn replay(lists: &[Vec<Command>], threads: u32, collide: bool, from: usize, limi
     let (mut ms, mut cms, mut max_ms, mut search) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
     let (mut islands, mut pairs, mut sub) = (0u64, 0u64, 0u64);
     let (mut n, mut nc) = (0usize, 0usize);
-    let mut parts = [0.0f64; 9];
+    let mut parts = [0.0f64; 10];
     for (s, list) in lists[1..].iter().take(limit).enumerate() {
         apply_commands(&mut world, list, &mut results);
         let t = Instant::now();
@@ -124,7 +124,7 @@ fn replay(lists: &[Vec<Command>], threads: u32, collide: bool, from: usize, limi
             sub += st.max_substeps as u64;
             n += 1;
             let p = st.profile;
-            for (acc, v) in parts.iter_mut().zip([p.forces, p.search, p.touch, p.build, p.tasks, p.task_sum, p.task_max, p.merge, p.after]) {
+            for (acc, v) in parts.iter_mut().zip([p.forces, p.search, p.touch, p.build, p.tasks, p.task_sum, p.task_max, p.merge, p.after, p.damp]) {
                 *acc += v as f64 / 1e6;
             }
             if st.craft_pairs > 0 {
@@ -223,6 +223,9 @@ fn main() {
             let line: Vec<String> = PARTS.iter().zip(best.parts).map(|(k, v)| format!("{k} {v:.3}")).collect();
             println!("{:<22} profile ms: {}", "", line.join(", "));
         }
+        let mut means: Vec<f64> = all.iter().map(|r| r.mean_ms).collect();
+        means.sort_by(f64::total_cmp);
+        println!("{:<22} median ms {:.3} of {} runs (the budget is judged on the median, Plan 015)", "", means[means.len() / 2], means.len());
         if best.contact_steps > 0 {
             println!("{:<22} contact window: {} of the steps timed list a craft pair", "", best.contact_steps);
         }

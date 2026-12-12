@@ -16,7 +16,7 @@ Reading events never changes the simulation. A world hashes the same whether its
 ## Quick start
 
 ```ts
-import { World, EventStream, EVENT_IMPACT, EVENT_BREAK, ANY_EVENT, EVENT_NAMES } from 'ribcage';
+import { World, EventStream, EVENT_IMPACT, EVENT_BREAK, ANY_EVENT, EVENT_NAMES } from '@daxur-studios/ribcage';
 
 const world = new World(core);
 const events = EventStream.of(world);
@@ -221,7 +221,7 @@ A step with no events costs one read of a count. A step with events reads 24 byt
 Loudness rises with the event's size and saturates; bigger events also sound lower. Each step plays at most the six loudest tones and counts the rest as dropped. Particles live in a fixed pool of typed arrays (2048 by default). `webAudioSink(ctx)` plays the tones in a browser from oscillators and one noise buffer, so the example needs no audio files.
 
 ```ts
-import { EventStream } from 'ribcage';
+import { EventStream } from '@daxur-studios/ribcage';
 import { GameFx, webAudioSink } from './game-fx.ts'; // your copy
 
 const events = EventStream.of(world);

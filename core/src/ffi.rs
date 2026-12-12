@@ -155,23 +155,25 @@ use crate::world::{BeamSpec, World};
 /// event 16 flameout, and the readers `rc_tank_count` and `rc_tank_fuel_ptr`. Tanks and feeds are
 /// hashed and saved once one exists. Every older recording replays unchanged.
 /// 44 is the merge of 42 (characters) and 43 (fuel); no command, record or hash changes of its own.
-/// 45 adds the character get-up (plan 028, phase 28.1): state 2 (rising), a step timer in the character
-/// record (hashed, saved and sent with it) and event 20, `EVENT_CHARACTER_STOOD`. No new command.
-/// 46 adds the walking gait (plan 028, phase 28.2): `CMD_SET_CHARACTER_GAIT` (kind 60), legs and a gait clock
-/// in the character record (hashed, saved and sent with it), `EVENT_FOOTSTEP` (21) and `EVENT_CHARACTER_STUCK` (22).
-/// 47 adds ankles (plan 028): a leg may name a third hinge (`CMD_SET_CHARACTER_GAIT` leg records, `f[3]` the
-/// joint plus one), kept in the character record; a walking character's hover follows its stance feet.
-/// 48 adds the cat's balance (plan 028, phase 28.3): `CMD_SET_CHARACTER_BALANCE` (kind 62: level with the
-/// ground, mid-air righting), two fields in the character record. `CMD_SET_CHARACTER_GAIT` moves from kind 60 to 61.
-/// 49 adds breaking pins (plan 028, phase 28.4): `CMD_SET_JOINT_PIN_BREAK` (kind 63), reported with
-/// `EVENT_JOINT_BROKEN`, a hash section once a threshold is set. Dead joints (broken wheel units
-/// included) now split their vessel and no longer keep segments awake.
-/// 50 adds damage (plan 028, phase 28.5): `CMD_SET_JOINT_HURT` (kind 64) and `CMD_SET_CHARACTER_DAMAGE`
-/// (kind 65), `EVENT_JOINT_HURT` (23), `EVENT_LIMB_LOST` (24) and `EVENT_HARD_LANDING` (25); per-joint hurt
-/// state and three fields in the character record, hashed only once set.
-/// 51 adds seats (plan 028, phase 28.6): `CMD_SEAT_CHARACTER` (kind 66) and `CMD_EJECT_CHARACTER` (kind 67), `EVENT_SEATED` (26)
-/// and `EVENT_EJECTED` (27); seat fields in the character record, hashed only while seated.
-pub const ABI_VERSION: u32 = 51;
+/// 45 adds decouplers (plan 021, phase 21.3): `CMD_FIRE_DECOUPLER` (kind 60) and event 17 staged. A
+/// fire waiting for its step is saved with the tanks. Every older recording replays unchanged.
+/// 46 makes the movement clamp measure from each island's mean velocity, so a craft can coast at
+/// orbital speed (plan 025, phase 25.3a), and adds `CMD_SET_MAX_SPEED` (kind 61). An island with a
+/// pinned node clamps as before; the committed recordings replay to the same hashes.
+/// 47 adds packing for rails (plan 025, phase 25.4): `CMD_PACK_VESSEL` (62) and
+/// `CMD_UNPACK_VESSEL` (63), node flag 16 packed, and `rc_pack_count` / `rc_pack_ptr`. A world
+/// that never packs hashes as before.
+/// 48 adds the gimbal (plan 023, phase 23.1): `CMD_SET_GIMBAL` (64). A world with no gimbal hashes
+/// and steps as before; a save carries the gimbal state.
+/// 49 adds characters that move (plan 028, phases 28.1 to 28.6, built on a branch and numbered here
+/// as one step). Get-up: state 2 (rising), a step timer in the character record and event 20,
+/// `EVENT_CHARACTER_STOOD`. Walking: `CMD_SET_CHARACTER_GAIT` (kind 65), legs with optional ankles,
+/// `EVENT_FOOTSTEP` (21) and `EVENT_CHARACTER_STUCK` (22). Balance: `CMD_SET_CHARACTER_BALANCE` (66).
+/// Breaking pins: `CMD_SET_JOINT_PIN_BREAK` (67); dead joints now split their vessel and no longer
+/// keep segments awake. Damage: `CMD_SET_JOINT_HURT` (68), `CMD_SET_CHARACTER_DAMAGE` (69), events
+/// 23 to 25. Seats: `CMD_SEAT_CHARACTER` (70), `CMD_EJECT_CHARACTER` (71), events 26 and 27.
+/// All new state is hashed only once used.
+pub const ABI_VERSION: u32 = 49;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -1009,6 +1011,26 @@ pub unsafe extern "C" fn rc_aero_force_ptr(h: *const Host) -> *const Vec3 {
 #[no_mangle]
 pub unsafe extern "C" fn rc_aero_flow_ptr(h: *const Host) -> *const Vec3 {
     (*h).world.aero_flow.as_ptr()
+}
+
+/// Packed vessels (plan 025, phase 25.4): the number of records at `rc_pack_ptr`.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_pack_count(h: *const Host) -> u32 {
+    (*h).world.pack.list.len() as u32
+}
+
+/// Packed vessels, [`crate::pack::PACK_REALS`] `Real` each, by lowest node ascending: node,
+/// vessel, mass, centre (3), velocity (3), spin (3), inertia about the centre in the world frame
+/// at pack (xx, yy, zz, xy, xz, yz). Valid until the next command or step.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_pack_ptr(h: *const Host) -> *const Real {
+    (*h).world.pack.list.as_ptr() as *const Real
 }
 
 /// Segments the sleep state covers (phase 5.8): the segment count once sleeping was switched on

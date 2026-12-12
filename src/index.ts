@@ -56,7 +56,21 @@ export {
   type CraftFile,
   type CraftPartSpec,
   type LoadedCraft,
+  type CraftTank,
+  type CraftFeed,
+  type CraftStageAction,
 } from './parts/craft-file.ts';
+// Part contract, custom parts and the CAD conformance check (plan 018): what each part promises, a part given as data, and the check a consuming game runs against its CAD export.
+export { generatePart, partParams, paramProblem, centreOfMass, partDatums, partContacts, type PartContract, type ParamDecl, type ParamKind, type Datum, type DatumKind, type PartContacts } from './parts/contract.ts';
+export { customPart, CUSTOM_SHAPE_TOLERANCE, type CustomParams, type CustomPoint, type CustomMember, type CustomRing, type CustomPatch, type CustomAero, type CustomAeroKind, type CustomControl, type CustomThruster } from './parts/custom.ts';
+export { gridFinParams, gridFinRocket, GRID_FIN_PORTS } from './parts/grid-fin.ts';
+export { rcsParams, rcsHopper, RCS_NOZZLES, RCS_PORTS, RCS_THRUST } from './parts/rcs.ts';
+export { toCad, fromCad, contractToCad, checkConformance, exampleExports, DEFAULT_TOLERANCE, type CadDatum, type CadPart, type CadSheet, type Tolerance, type ConformanceIssue, type ConformanceResult, type IssueKind } from './parts/conformance.ts';
+// Rockets (plan 021): decouplers, tanks and feeds from a craft file, and the staging list.
+export { decoupler, type DecouplerParams } from './parts/decoupler.ts';
+export { decouplerGroup, type CraftDecoupler } from './parts/assemble.ts';
+export { Staging, compileFuel, fuelled, stagingList, pushDirection, ownNodes, partThruster, type StagingList, type StageAction, type FuelBase } from './staging.ts';
+export { FLIGHT_FEEDS, FLIGHT_STAGING, FLIGHT_TANKS, STAGE_ALTITUDE, prepareTwoStageFlight, runTwoStageFlight, twoStageFlightAssembly, type FlightRun, type FlightSample, type TwoStageFlight } from './two-stage-flight.ts';
 
 // Plain-number drawing helpers (no Three.js): where a beam's cylinder goes, terrain triangles.
 export { placeBeam, newPlacement, rotateBy, lerpPositions, pickNode, terrainTriangles, type BeamPlacement } from './render3d.ts';

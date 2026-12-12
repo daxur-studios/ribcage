@@ -1,6 +1,6 @@
 # Consumer API
 
-What a game (or any host) may import from the package entry, `src/index.ts`. Anything not listed here is internal and may change without notice. Plan: [Plan 012](/docs/plans/012_installable_package.md). The package has no runtime dependency: the entry imports no Three.js (the debug view adapter, `ribcage/three`, is the one module that does; `three` is an optional peer dependency).
+What a game (or any host) may import from the package entry, `src/index.ts`. Anything not listed here is internal and may change without notice. Plan: [Plan 012](/docs/plans/012_installable_package.md). The package has no runtime dependency: the entry imports no Three.js (the debug view adapter, `@daxur-studios/ribcage/three`, is the one module that does; `three` is an optional peer dependency).
 
 ## Entry points and what they hold
 
@@ -13,6 +13,7 @@ What a game (or any host) may import from the package entry, `src/index.ts`. Any
 | Record and replay | `Recorder`, `Player`, `ListRecorder`, `ListPlayer`, `encodeRecording`, `decodeRecording`, `replayRecording` | Same bytes replay to the same hash |
 | World save | `World.save()`, `World.load(bytes)`; `SimClient.saveWorld()`, `SimClient.loadWorld(bytes)` | Save a game mid-flight, wrecks and all, and load it back; see [World save](#world-save) |
 | Parts | `wing`, `tank`, `truss`, `pod`, `engine`, `leg`, `wheel`, `rover` with their `*Params` types, `MATERIALS`, `MaterialId` | Parametric generators; each returns a part (nodes, beams, panels, segments, mount rings) or refuses with numbers. A `wing` takes `thickness` (the wall width) or `thicknessRatio` (share of chord, tapers with it) with `mountThickness` (the wall it stands on; a root adapter of `adapterLength` and `adapterArea` bridges the two), `ribArea`, `sweep`, `dihedral`, `incidence`, and up to three control strips `control`/`control2`/`control3` (each a number: 0 none, 1 aileron, 2 elevator, 3 rudder, 4 flap, with `controlBays`, `controlBays2`, `controlBays3` and `controlTau`, `controlTau2`, `controlTau3`); a flap is a strip, not a moving part. Existing wings and the plane circuit hash are unchanged |
+| Part contract and CAD | `generatePart`, `PartContract`, `customPart` with `CustomParams`, `gridFinParams`, `gridFinRocket`, `contractToCad`, `checkConformance`, `toCad`, `fromCad`, `exampleExports`, `DEFAULT_TOLERANCE` | What each part promises, a part given as data, and the check against a CAD export; see [Parts from CAD](#parts-from-cad-the-contract-custom-parts-and-the-conformance-check) |
 | Assembly and craft file | `assemble`, `compileCraft` (craft to commands), `AssemblyError`, `parseCraft`, `saveCraft`, `loadCraft`, `buildAssembly`, `CraftFileError`, types | Weld parts into a craft; save and load the JSON craft file |
 | Characters | `addHuman`, `addRobot`, `addCat`, `addCapsule`, `addWalker`, `restArms`, `addDamage`, `HUMAN_DAMAGE`, `ROBOT_DAMAGE`, `GooglyEyes`, `walkerEyes`, `catEyes` and their types | Build characters as commands (the returned record names their nodes and joints); steer them with `CommandBatch.setCharacterMove`; step the eyes once per `world.step()` |
 | Drawing helpers | `placeBeam`, `newPlacement`, `rotateBy`, `lerpPositions`, `pickNode`, `terrainTriangles` | Plain-number geometry for any renderer |
@@ -42,11 +43,11 @@ Added by Plan 016. Once a craft is damaged, its own parts push each other instea
 
 ## Debug view (what the physics sees)
 
-Added by Plan 026. `core.writeDebug(host, mask, origin)` returns flat 12-number records (`DEBUG_RECORD_F32`: kind, category bit index, point `a` (3), point or axis `b` (3), radius, value, index, sub; layout in `core/src/debug.rs`); points are relative to the render origin. No mask changes the state hash. `createDebugView` draws the records with Three.js. It imports `three`, so it is not in the package entry: import it from `ribcage/three` (`three` is an optional peer dependency).
+Added by Plan 026. `core.writeDebug(host, mask, origin)` returns flat 12-number records (`DEBUG_RECORD_F32`: kind, category bit index, point `a` (3), point or axis `b` (3), radius, value, index, sub; layout in `core/src/debug.rs`); points are relative to the render origin. No mask changes the state hash. `createDebugView` draws the records with Three.js. It imports `three`, so it is not in the package entry: import it from `@daxur-studios/ribcage/three` (`three` is an optional peer dependency).
 
 ```ts
-import { DEBUG } from 'ribcage';
-import { createDebugView } from 'ribcage/three';
+import { DEBUG } from '@daxur-studios/ribcage';
+import { createDebugView } from '@daxur-studios/ribcage/three';
 
 const view = createDebugView(scene, world, { effects: () => fx.debugLines(positions) });
 view.setMask(DEBUG.colliders | DEBUG.contacts | DEBUG.effects); // 0 = off, nothing is read
@@ -82,7 +83,7 @@ view.update(origin);
 
 Added in package 0.4.0 (Plan 015). The core computes in 64 bits around the world origin and never shifts itself; the render origin lives only in the reads that cast to 32 bits, and never changes the state or the hash.
 
-- `renderOriginFor(target)` is zero while the camera target is within `RENDER_ORIGIN_SNAP` (1,024 m) of the world origin on every axis, else the target rounded to a multiple of it. `new RenderOrigin()` with `update(targetInRenderSpace)` keeps it on the camera and returns the shift to take off the camera, or `null`.
+- `renderOriginFor(target)` is zero while the camera target is within `RENDER_ORIGIN_SNAP` (512 m) of the world origin on every axis, else the target rounded to a multiple of it. `new RenderOrigin()` with `update(targetInRenderSpace)` keeps it on the camera and returns the shift to take off the camera, or `null`.
 - Drawn node positions are within 0.1 mm of the core within 2,048 m of the render origin and within 1 mm out to 25 km. Effect records and skinned panels read 0.11 mm at 1 km (where the origin is still zero), so they miss the 0.1 mm line by 0.01 mm.
 - Host-side 32-bit data of your own must be taken relative to the same origin in 64 bits first (`relativeTo`).
 
@@ -123,7 +124,7 @@ Added in package 0.4.0 (Plan 015, ABI 32 and 33). Commands are recorded and repl
 
 | Scene | Step | Line |
 | --- | --- | --- |
-| Mixed pad of 16 hoppers and rovers with wreckage (S2 at 16, B3) | 6.6 ms / 10.6 ms (browser not re-measured) | 6.0 / 8.3: **missed** |
+| Mixed pad of 16 hoppers and rovers with wreckage (S2 at 16, B3) | 9.2 ms / 8.9 ms (2026-12-10; the native number follows the machine's 4-thread scaling: the same code read 6.3 to 6.6 ms on 2026-12-03) | 6.0 / 8.3: **missed** |
 | 32 of them | 14.0 ms native | 16.6: met |
 | 64 of them | 35.9 / 41.1 ms | stated, not promised |
 | 16 unit rovers on wheel units | 1.8 / 3.5 ms | 6.0 / 8.3: met |
@@ -135,6 +136,100 @@ Added in package 0.4.0 (Plan 015, ABI 32 and 33). Commands are recorded and repl
 ## Game events
 
 Added in package 0.5.0 (Plan 024, ABI 40). After each `world.step()`, `events.pull()` reads that step's events and calls the listeners added with `events.on(kind, fn, { vessel, minSize })`. Reading events never changes the world or its hash. The [events guide](/docs/guides/events.md) covers every kind, the reused event object, the ring and the cost. `src/examples/game-fx.ts` is a sound and effects example to copy; it is not part of the package.
+
+## Parts from CAD: the contract, custom parts and the conformance check
+
+Added in Plan 018 (phases 18.2, 18.5 and 18.6). A consuming game draws its parts in a CAD program and must be sure the drawing and the physics describe the same part. ribcage states what each part promises as data (its **contract**). The game checks its CAD export against that contract, and the result is a list of named differences, not a guess. Seen on the Parts page (`web/parts.html`), views "Part contract", "Custom part" and "Consumer recipe".
+
+### The contract
+
+`generatePart(spec)` takes a craft-file part spec and returns `{ part, contract }`. The contract (`PartContract`) holds:
+
+- **`params`**: every craft-file field of the type, as a `ParamDecl` with its unit, meaning and limits. `paramProblem(decl, value)` says why a value is refused, or returns `null`.
+- **`values`**: the values the part was built from.
+- **`datums`**: the frames the CAD side must match, each with an `id`, a `kind`, an `origin` (metres), a unit `axis` and a `size`:
+
+  | Kind | Origin | Axis | Size |
+  | --- | --- | --- | --- |
+  | `ring` | ring centre | out of the part | radius, m |
+  | `patch` (a mount face) | face centre | outward normal, away from the centre of mass | diagonal, m |
+  | `axle` | first axle node | along the axle | length, m |
+  | `wheel` | axle midpoint | along the axle | rolling radius, m |
+  | `thrust` | tail | tail to head | maximum thrust, N |
+
+- **`mass`** (kg) and **`centreOfMass`** (m).
+- **`contacts`**: which nodes touch the ground and how.
+- **`budget`**: substeps, mass ratio and gaps, the same numbers the generator refuses on.
+
+The contract is worked out from the part a generator already returns, so reading it never changes a part, a compiled byte or a hash. Every one of the 18 generators returns one, and `test/part-contract.test.ts` pins each type.
+
+### A part given as data (`custom`)
+
+A one-off that no generator draws, such as a grid fin, goes in a craft file (version 4) as `type: "custom"`. Its params (`CustomParams`) hold:
+
+- named `points` with their mass;
+- `members` between points, each with a section area and a material;
+- `rings` and `patches` (mount faces) by point id, with segment flags;
+- `aero` elements (`station`, `strip` or `plate`) by point id.
+
+`customPart(params)` builds the same `Part` a generator returns, so it compiles through the same path with no ABI or layout change.
+
+The loader refuses what a generator would refuse, and names the reason:
+
+- an unknown or unused point, or an unknown field;
+- a mass ratio above 10 inside the part, or more than 24 substeps;
+- a gap of 0.1 m or more;
+- a patch that is not flat, or a ring whose points are not evenly spaced round it.
+
+`gridFinParams()` and `gridFinRocket(hopper)` are the worked example: 28 points, 104 members and 196 kg, welded four times to a hopper's tank. It flies on the Parts page and in `test/custom-part.test.ts`. The fixture is `test/fixtures/grid-fin-rocket.craft.json`.
+
+### The conformance recipe
+
+The check reads only the contract, never a part's nodes or its generator, so a game can run it on its own CAD build of any part:
+
+1. **Write the CAD sheet.** `contractToCad(contract)` returns every parameter with its unit and meaning, plus every datum in CAD units. This is what the CAD program draws to. `src/parts/conformance.ts` is the example converter. A game's own converter (to its CAD program's parameter file) lives in the game's repository and must read only this contract.
+2. **Export from CAD.** The CAD program exports its datums as a `CadPart`: the frames of its rings, mount faces, axles, wheels and thrust lines, with the same ids. Add its mass and centre of mass if it computes them.
+3. **Check.** `checkConformance(contract, cad, tolerance?)` brings the export back to ribcage's frame and compares it datum by datum. It returns `{ ok, checked, issues }`, where each issue names a datum, a kind (`missing`, `extra`, `kind`, `origin`, `axis`, `size`, `mass` or `centre of mass`) and how far off it is. Every difference is listed, not only the first. Run it in the game's tests for every part it ships.
+
+The two frames:
+
+- **ribcage**: metres, Y up, right handed.
+- **CAD**: millimetres, Z up, right handed.
+- **Converting**: a CAD point `(x, y, z)` is the ribcage point `(x, z, −y) / 1000`. `toCad` and `fromCad` do it.
+- **Sizes**: a datum's size is in millimetres on the CAD side, except a thrust, which stays in newtons.
+
+`DEFAULT_TOLERANCE` is 0.1 mm in position, 0.1° in angle and 0.1 % in size and mass. Pass a looser `Tolerance` for a CAD bake that rounds.
+
+`exampleExports(contract)` gives two exports to try the check on:
+
+- **matching**: conforms.
+- **mismatched**: one ring moved 3 mm, one face or thrust axis turned 2°, one datum dropped and a stray one added.
+
+On a tank, the mismatched export reports exactly those four differences.
+
+### Adding a part family
+
+| Step | ribcage does | The consuming game does |
+| --- | --- | --- |
+| 1. Shape | A generator in `src/parts/` (or a `custom` part in a craft file), within the part budget | Decides the part is needed and what it must do |
+| 2. Fields | Declares every craft-file field in `contract.ts` with its unit, meaning and limits (an undeclared field throws) | Picks values inside those limits |
+| 3. Datums | Names its rings, mount faces, axles, wheels and thrust lines so they come out as datums | Draws the CAD model from `contractToCad`'s sheet, with the same datum ids |
+| 4. Tests | Pins the type's compiled bytes and contract in `test/part-contract.test.ts`; existing hashes unchanged | Runs `checkConformance` against its CAD export in its own tests, for the defaults and the limits |
+| 5. Seen | A view or example on the Parts page | Its own build of the part in game |
+
+### Aero maths (shared, not a model)
+
+ribcage does not ship an aerodynamic model a game must copy. It ships the formulas the core uses, so a CAD or game tool can predict what the core will do. All of them are in `core/src/aero.rs`.
+
+- **Wing strips (lifting line).** A wing is cut into strips. Each strip uses the whole wing's aspect ratio `A = 2 span² / S` (the root is a reflection plane; `src/parts/wing.ts`).
+  - Lift slope: `a = 2πA / (2 + √(4 + A²β²))`.
+  - Attached flow: `C_L = aα`; induced drag `C_L² / (π e A)` with `e = 0.8`.
+  - Stall: the strip blends to a flat plate (`C_L = 2 sin α cos α`, `C_D = 2 sin² α`) between 14° and 24°.
+  - Sweep: only the chordwise part of the flow makes lift; the spanwise part adds friction.
+- **Mach curves.** Prandtl–Glauert `β = √(1 − M²)` with `M` held at 0.7. Elements above Mach 0.85 are counted, so a game can see when a flight leaves the model's range.
+- **Body stations.** Axial drag uses the axial dynamic pressure. The normal force is slender-body lift plus crossflow drag (`A_b sin 2α cos(α/2) + η C_dc A_p sin² α`). A grid fin is a body station with `C_A = 0.6`.
+- **Plates** (airbrakes): `C_N = 1.2 sin α (1 + 0.67 cos α)`, scaled by the deploy fraction.
+- **Per-planet air.** `CMD_SET_AIR` sets the sea-level density `ρ0`, the scale height `H`, the wind and the speed of sound. Density is `ρ0 · exp(−h / H)`, computed with the core's own `exp`, so it gives the same answer on every platform. The defaults are Earth's (1.225 kg/m³, 8,500 m, 340 m/s). A game sets one air per planet; on a round planet, height is measured as the [round-planets brief](/docs/research/round-planets-design-brief.md) states.
 
 ## Versions and the ABI
 
@@ -152,13 +247,11 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 | 0.7.0 | 42 | Characters: `CMD_ADD_CHARACTER`, `CMD_SET_CHARACTER_MOVE`, `CMD_SET_CHARACTER_ASSIST`, the balance assist and event 19, a character fell (Plan 028). Hashed only once a character exists, so older recordings replay unchanged. |
 | 0.8.0 | 43 | Fuel `addTank`, `addTankNodes`, `addFeed` and `setFuel` on the command batch; a fed thruster burns its tanks in order, its tank nodes get lighter, and it flames out (event 16, `EVENT_FLAMEOUT`) when they run dry; `Core.tankFuel` reads the levels (Plan 021). Worlds without tanks hash as before; recordings only had their ABI field moved. |
 | 0.9.0 | 44 | Characters and fuel together: ABI 42 (characters) and 43 (fuel) merged; no command, record or hash changes of their own. Recordings only had their ABI field moved. |
-| 0.10.0 | 45 | Characters get up: a knocked-down character waits, rises and stands again, event 20 (`EVENT_CHARACTER_STOOD`). Character state carries a step timer (hash and save only once a character exists). Recordings only had their ABI field moved. |
-| 0.11.0 | 46 | Characters walk: `CMD_SET_CHARACTER_GAIT` (`setCharacterGait`, `addCharacterLeg`) gives a character a gait of hip and knee servos on a phase clock; events 21 (`EVENT_FOOTSTEP`, one per touch-down, clock-based) and 22 (`EVENT_CHARACTER_STUCK`); generators `addHuman` and `addRobot`. The gait state (clock, stuck watch) is hashed and saved only once a character exists. Recordings only had their ABI field moved. |
-| 0.12.0 | 47 | Walkers have ankles: `addCharacterLeg` takes an optional ankle joint, `addHuman` and `addRobot` build a foot as its own body, and a walking character holds its height over the foot in stance (faster uphill). Walker node and joint counts changed. Recordings only had their ABI field moved. |
-| 0.13.0 | 48 | The cat (`addCat`) and `setCharacterBalance`: a character can level with the ground under it and turn feet-down in the air. `CMD_SET_CHARACTER_GAIT` moved from 60 to 61, so a recording from ABI 46 or 47 that sets a gait no longer replays; other recordings only had their ABI field moved. Then 0.14.0, same ABI: `addHuman` and `addRobot` have a head welded to the torso and two arms hanging free on shoulder and elbow hinges (total mass unchanged; node, segment and joint counts changed; `Walker` has `head`, `shoulders`, `elbows`, `hands`, `armHinges`). A character that rights itself in the air after a fall now sends the stood-up event. |
-| 0.15.0 | 49 | `setJointPinBreak(joint, force)`: a hinge comes apart when its mean pin force in a step passes the threshold, sends the joint-broken event (value: the threshold) and its two sides become separate vessels. A unit joint whose lock broke now splits its vessel too. Recordings only had their ABI field moved. |
-| 0.16.0 | 50 | `setJointHurt(joint, force, widen, weak)` and `setCharacterDamage(character, landingSpeed, hurtSpeed)`: a hinge whose mean pin force in a step passes `force` is hurt once (limits widen, servo cap scaled by `weak`, joint-hurt event 23); a torn hurtable hinge also sends limb-lost (24); a character landing at `landingSpeed` sends one hard-landing (25, value: the speed) per fall and one at `hurtSpeed` hurts its hurtable legs. `src/parts/damage.ts` holds the human and robot tables; the cat has none. Recordings only had their ABI field moved. |
-| 0.17.0 | 51 | `seatCharacter(character, seat, ref0, ref1, limit)` and `ejectCharacter(character)`: at the next step a character becomes one rigid body tied to three nodes of a rover by six beams (seated event 26; its mass joins the rover's), and leaves it by command or when the seat node's velocity changes by more than `limit` m/s in one step (ejected event 27, a ragdoll flying on at the seat's earlier velocity). `Rover.seat` names the nodes. Recordings only had their ABI field moved. With `setSleeping('park')`, an island whose characters all stand at rest parks while it creeps under 4 mm a second (1 mm before) and never while one is down; `restArms(batch, walker)` in `src/parts/walker.ts` holds a walker's arms so that it can park. The character parts are in the package entry: `addCapsule`, `addHuman`, `addRobot`, `addCat`, `addWalker`, `restArms`, `addDamage` with `HUMAN_DAMAGE` and `ROBOT_DAMAGE`, and `GooglyEyes` with `walkerEyes` and `catEyes` (drawn by the host, no hash). |
+| 0.10.0 | 45 | Decouplers: `fireDecoupler` on the command batch breaks a break group and pushes its two sides apart by a stated impulse, with no momentum added; event 17, `EVENT_STAGED` (Plan 021). Worlds that never fire hash as before; recordings only had their ABI field moved. |
+| 0.11.0 | 46 | Orbital speeds: the movement clamp measures from each island's mean velocity, so a craft coasts at kilometres per second; `setMaxSpeed` on the command batch sets the limit (default 1000 m/s). An island with a pinned node clamps as before; committed recordings replay to the same hashes (Plan 025, 25.3a). |
+| 0.12.0 | 47 | Packing for rails: `packVessel` freezes a vessel out of the solve and the contact search and lists its mass, centre, velocity, spin and inertia (`Core.packed`); the game moves that state on its own path, then `setMove` plus `unpackVessel` puts it back with its shape and the rigid velocity and spin it gives. A world that never packs hashes as before (Plan 025, 25.4). |
+| 0.13.0 | 48 | Gimbal: `setupGimbal` gives a thruster two nozzle angles with a limit and a slew rate in the engine's own frame, and `setGimbal` steers them; the push turns, no node is added. A world with no gimbal hashes as before (Plan 023, 23.1). |
+| 0.14.0 | 49 | Characters get up: a knocked-down character waits, rises and stands again, event 20 (`EVENT_CHARACTER_STOOD`). Character state carries a step timer (hash and save only once a character exists). Characters walk: `CMD_SET_CHARACTER_GAIT` (`setCharacterGait`, `addCharacterLeg`) gives a character a gait of hip and knee servos on a phase clock; events 21 (`EVENT_FOOTSTEP`, one per touch-down, clock-based) and 22 (`EVENT_CHARACTER_STUCK`); generators `addHuman` and `addRobot`. The gait state (clock, stuck watch) is hashed and saved only once a character exists. Walkers have ankles: `addCharacterLeg` takes an optional ankle joint, `addHuman` and `addRobot` build a foot as its own body, and a walking character holds its height over the foot in stance (faster uphill). Walker node and joint counts changed. The cat (`addCat`) and `setCharacterBalance`: a character can level with the ground under it and turn feet-down in the air. Also: `addHuman` and `addRobot` have a head welded to the torso and two arms hanging free on shoulder and elbow hinges (total mass unchanged; node, segment and joint counts changed; `Walker` has `head`, `shoulders`, `elbows`, `hands`, `armHinges`). A character that rights itself in the air after a fall now sends the stood-up event. `setJointPinBreak(joint, force)`: a hinge comes apart when its mean pin force in a step passes the threshold, sends the joint-broken event (value: the threshold) and its two sides become separate vessels. A unit joint whose lock broke now splits its vessel too. `setJointHurt(joint, force, widen, weak)` and `setCharacterDamage(character, landingSpeed, hurtSpeed)`: a hinge whose mean pin force in a step passes `force` is hurt once (limits widen, servo cap scaled by `weak`, joint-hurt event 23); a torn hurtable hinge also sends limb-lost (24); a character landing at `landingSpeed` sends one hard-landing (25, value: the speed) per fall and one at `hurtSpeed` hurts its hurtable legs. `src/parts/damage.ts` holds the human and robot tables; the cat has none. `seatCharacter(character, seat, ref0, ref1, limit)` and `ejectCharacter(character)`: at the next step a character becomes one rigid body tied to three nodes of a rover by six beams (seated event 26; its mass joins the rover's), and leaves it by command or when the seat node's velocity changes by more than `limit` m/s in one step (ejected event 27, a ragdoll flying on at the seat's earlier velocity). `Rover.seat` names the nodes. With `setSleeping('park')`, an island whose characters all stand at rest parks while it creeps under 4 mm a second (1 mm before) and never while one is down; `restArms(batch, walker)` in `src/parts/walker.ts` holds a walker's arms so that it can park. The character parts are in the package entry: `addCapsule`, `addHuman`, `addRobot`, `addCat`, `addWalker`, `restArms`, `addDamage` with `HUMAN_DAMAGE` and `ROBOT_DAMAGE`, and `GooglyEyes` with `walkerEyes` and `catEyes` (drawn by the host, no hash). Worlds with no character hash as before; recordings only had their ABI field moved. |
 
 ## Hosting the workers and the wasm
 
@@ -169,7 +262,7 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 - In an Angular (esbuild) app, serve the installed package's `pkg` folder with an assets entry in both the build and test targets, then pass URLs under it (checked in phase 12.2):
 
 ```json
-{ "glob": "**/*", "input": "node_modules/ribcage/pkg", "output": "/ribcage" }
+{ "glob": "**/*", "input": "node_modules/@daxur-studios/ribcage/pkg", "output": "/ribcage" }
 ```
 
 ```ts

@@ -356,7 +356,39 @@ pub const CMD_ADD_FEED: u32 = 58;
 /// keep their velocities; a body they ride is refreshed in place and an asleep one stays asleep.
 /// Rejected, and nothing changed, for an unknown tank or a level outside 0 to capacity. Result: 1.
 pub const CMD_SET_FUEL: u32 = 59;
-/// Sets a character's gait (ABI 46, plan 028, phase 28.2; see [`crate::character`]). `a` =
+/// Fires a decoupler (ABI 45, plan 021, phase 21.3; see [`crate::stage`]): `a` = its break group,
+/// `f[0]` = the push impulse in newton-seconds (zero or more), `f[1..4]` = the push direction (any
+/// length above zero), from the side pushed back to the side pushed ahead. Breaks every live
+/// member of the group, then adds an equal and opposite pair of forces for the coming step whose
+/// impulses are `±J` along the direction, shared evenly over the ends behind and ahead; sends
+/// `EVENT_STAGED`. Rejected, and nothing changed, as `World::fire_decoupler` says. Result: 1.
+pub const CMD_FIRE_DECOUPLER: u32 = 60;
+/// Sets the movement clamp's limit (ABI 46, plan 025, phase 25.3a): `f[0]` = the largest speed in
+/// metres per second a node or body may move at relative to its island's mean velocity
+/// ([`crate::solver::clamp_frame`]), above zero and finite. Rejected, and nothing changed,
+/// otherwise. Result: 1.
+pub const CMD_SET_MAX_SPEED: u32 = 61;
+/// Packs the vessel holding node `a` for rails (plan 025, phase 25.4; [`crate::pack`]): it leaves
+/// the solve and the contact search, frozen as it is, and its rigid state (mass, centre, velocity,
+/// spin, inertia) is listed for the host (`rc_pack_ptr`). Rejected, and nothing changed, for a node
+/// out of range, dead or packed, a vessel with a pinned node, a thruster on it with its throttle
+/// above zero, a body shared with another vessel, or no mass. Result: 1. ABI 47.
+pub const CMD_PACK_VESSEL: u32 = 62;
+/// Unpacks the vessel holding packed node `a` (phase 25.4): moved first by the staged
+/// `CMD_SET_MOVE` about its pack centre if one is staged, then given the rigid velocity
+/// `f[0..3]` and spin `f[3..6]` (world frame) about its centre. Rejected, and nothing changed, for a
+/// node out of range or not packed, a value not finite, or a staged move the teleport refuses.
+/// Result: 1. ABI 47.
+pub const CMD_UNPACK_VESSEL: u32 = 63;
+/// Gimbal of thruster `a` (plan 023, phase 23.1; [`crate::thrust`]). `b` 1 sets it up: `f[0]` the
+/// limit in radians on each angle (0 to 0.5), `f[1]` the slew rate in radians per second (above
+/// 0), `f[2]` the node that fixes the engine's frame (a live node, not the tail or head); both
+/// angles and targets go back to 0. `b` 0 sets the target angles `f[0]` (about the frame's x) and
+/// `f[1]` (about its y), radians, held within the limit; rejected for a thruster with no gimbal.
+/// Rejected, and nothing changed, for a thruster out of range, another `b` or a value not finite.
+/// Result: 1. ABI 48.
+pub const CMD_SET_GIMBAL: u32 = 64;
+/// Sets a character's gait (ABI 49, plan 028, phase 28.2; see [`crate::character`]). `a` =
 /// character. With `b` = 0: the settings, `f[0]` = hip swing in radians, `f[1]` = knee swing in
 /// radians (neither negative), `f[2]` = stride in metres a whole cycle carries the body (above
 /// zero), `f[3]` = hip and knee servo cap in N·m (not negative), `f[4]` = servo rate in rad/s (above
@@ -366,40 +398,40 @@ pub const CMD_SET_FUEL: u32 = 59;
 /// positive knee angles bend the shin back, so the hinges are built that way. Rejected, and nothing
 /// changed, for an unknown character or joint, a joint that is not a hinge, a bad number, a leg out
 /// of order or a fifth leg. Result: 1.
-pub const CMD_SET_CHARACTER_GAIT: u32 = 61;
+pub const CMD_SET_CHARACTER_GAIT: u32 = 65;
 /// Sets how a character balances (plan 028, phase 28.3): `a` = character, `f[0]` = 1 to level the
 /// body with the ground under it or 0 for the local up, `f[1]` = the torque cap in newton-metres of
 /// the mid-air righting turn (0: none). Rejected for an unknown character, `f[0]` not 0 or 1, or a
 /// negative or non-finite cap. Result: 1.
-pub const CMD_SET_CHARACTER_BALANCE: u32 = 62;
+pub const CMD_SET_CHARACTER_BALANCE: u32 = 66;
 /// Sets a hinge's pin-force threshold (ABI 49, plan 028, phase 28.4): `a` = joint, `f[0]` = the
 /// force in newtons, above zero (infinity never breaks). A step whose mean pin force passes it
 /// leaves the joint dead, with an `EVENT_JOINT_BROKEN` whose value is the threshold, and the next
 /// split check puts its two sides in separate vessels. Rejected for an unknown joint, a slider or
 /// wheel unit, a dead joint, or a force not above zero. Result: 1.
-pub const CMD_SET_JOINT_PIN_BREAK: u32 = 63;
-/// Makes a hinge hurtable (ABI 50, plan 028, phase 28.5): `a` = joint, `f[0]` = the mean pin force
+pub const CMD_SET_JOINT_PIN_BREAK: u32 = 67;
+/// Makes a hinge hurtable (ABI 49, plan 028, phase 28.5): `a` = joint, `f[0]` = the mean pin force
 /// in newtons that hurts it (above zero; infinity: only a hard landing does), `f[1]` = how far its
 /// limits widen once hurt, radians, not negative, `f[2]` = the share of its servo cap it keeps,
 /// `[0, 1]`. A hurt hinge sends one `EVENT_JOINT_HURT`; one that is hurtable and then torn also sends
 /// `EVENT_LIMB_LOST`. Rejected for an unknown joint, a slider or wheel unit, a dead joint, or a
 /// number out of range. Result: 1.
-pub const CMD_SET_JOINT_HURT: u32 = 64;
-/// Sets what a hard landing does (ABI 50): `a` = character, `f[0]` = the downward speed in m/s that
+pub const CMD_SET_JOINT_HURT: u32 = 68;
+/// Sets what a hard landing does (ABI 49): `a` = character, `f[0]` = the downward speed in m/s that
 /// makes a landing hard (0 watches none), `f[1]` = the speed that also hurts the leg joints (above
 /// zero; infinity never). Rejected for an unknown character or a bad number. Result: 1.
-pub const CMD_SET_CHARACTER_DAMAGE: u32 = 65;
-/// Seats a character in a rover (plan 028, phase 28.6; ABI 51): `a` = character, `b` = the seat node,
+pub const CMD_SET_CHARACTER_DAMAGE: u32 = 69;
+/// Seats a character in a rover (plan 028, phase 28.6; ABI 49): `a` = character, `b` = the seat node,
 /// `f[0]` and `f[1]` = two more nodes of the rover (whole numbers; the seat and these three are not
 /// on a line), `f[2]` = the change of the seat node's velocity in one step, m/s, that throws the
 /// character out (`Infinity`: only by command). At the next step the character becomes one rigid
 /// body held to the rover by six beams, with `EVENT_SEATED`. Rejected for an unknown, dead, seated
 /// or asked character, nodes that are not three different live nodes outside it, or a limit not
 /// above zero. Result: 1.
-pub const CMD_SEAT_CHARACTER: u32 = 66;
-/// Throws a seated character out at the next step (ABI 51): `a` = character. `EVENT_EJECTED`.
+pub const CMD_SEAT_CHARACTER: u32 = 70;
+/// Throws a seated character out at the next step (ABI 49): `a` = character. `EVENT_EJECTED`.
 /// Rejected if it is not seated. Result: 1.
-pub const CMD_EJECT_CHARACTER: u32 = 67;
+pub const CMD_EJECT_CHARACTER: u32 = 71;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -568,6 +600,40 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 REJECTED
             }
         }
+        CMD_PACK_VESSEL => {
+            if w.pack_vessel(c.a) {
+                1
+            } else {
+                REJECTED
+            }
+        }
+        CMD_UNPACK_VESSEL => {
+            let (v, s) = (Vec3::new(c.f[0], c.f[1], c.f[2]), Vec3::new(c.f[3], c.f[4], c.f[5]));
+            if w.unpack_vessel(c.a, v, s) {
+                1
+            } else {
+                REJECTED
+            }
+        }
+        CMD_SET_MAX_SPEED => {
+            let v = c.f[0];
+            if v.is_finite() && v > 0.0 {
+                w.max_speed = v;
+                1
+            } else {
+                REJECTED
+            }
+        }
+        CMD_FIRE_DECOUPLER => {
+            if !finite(&c.f[0..4]) {
+                return REJECTED;
+            }
+            if w.fire_decoupler(c.a, c.f[0], Vec3::new(c.f[1], c.f[2], c.f[3])) {
+                1
+            } else {
+                REJECTED
+            }
+        }
         CMD_SET_FUEL => {
             if w.set_fuel(c.a, c.f[0]) {
                 1
@@ -594,7 +660,45 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             if c.a >= w.thruster_count() || !(0.0..=1.0).contains(&c.f[0]) {
                 return REJECTED;
             }
+            // A packed vessel's thrusters stay off (phase 25.4): it would burn fuel with no push.
+            let t = c.a as usize;
+            if c.f[0] != 0.0 && w.any_packed() && (w.node_packed(w.thr_tail[t]) || w.node_packed(w.thr_head[t])) {
+                return REJECTED;
+            }
             w.thr_throttle[c.a as usize] = c.f[0];
+            1
+        }
+        CMD_SET_GIMBAL => {
+            let t = c.a as usize;
+            if c.a >= w.thruster_count() || !finite(&c.f[0..3]) {
+                return REJECTED;
+            }
+            match c.b {
+                0 => {
+                    if w.thr_gim_ref[t] == crate::island::NO_NODE {
+                        return REJECTED;
+                    }
+                    w.thr_gim_target[t] = [c.f[0], c.f[1]];
+                }
+                1 => {
+                    let (lim, rate, r) = (c.f[0], c.f[1], c.f[2]);
+                    if !(0.0..=0.5).contains(&lim) || !(rate > 0.0) || !(r >= 0.0 && r.fract() == 0.0 && r < u32::MAX as Real) {
+                        return REJECTED;
+                    }
+                    let r = r as u32;
+                    if !node_ok(w, r) || r == w.thr_tail[t] || r == w.thr_head[t] {
+                        return REJECTED;
+                    }
+                    w.thr_gim_ref[t] = r;
+                    w.thr_gim_ref_gen[t] = w.node_gen[r as usize];
+                    w.thr_gim_limit[t] = lim;
+                    w.thr_gim_rate[t] = rate;
+                    w.thr_gim_target[t] = [0.0; 2];
+                    w.thr_gim_angle[t] = [0.0; 2];
+                    w.gimbals_used = true;
+                }
+                _ => return REJECTED,
+            }
             1
         }
         CMD_ADD_SEGMENT => match w.add_segment(c.a, c.b, c.f[0], c.f[1]) {

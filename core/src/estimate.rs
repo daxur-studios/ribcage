@@ -122,7 +122,7 @@ fn compute(world: &World, est: &mut Estimate) {
     let mut dmoment = vec![Vec3::ZERO; segs];
     for i in 0..world.pos.len() {
         let s = world.node_segment[i];
-        if s == NO_SEGMENT || world.node_flags[i] & NODE_ALIVE == 0 || world.node_flags[i] & (NODE_FROZEN | crate::park::NODE_PARKED) != 0 {
+        if s == NO_SEGMENT || world.node_flags[i] & NODE_ALIVE == 0 || world.node_flags[i] & (NODE_FROZEN | crate::park::NODE_PARKED | crate::pack::NODE_PACKED) != 0 {
             continue;
         }
         let w = world.inv_mass[i];

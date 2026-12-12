@@ -106,15 +106,16 @@ impl World {
         self.node_flags[i as usize] & NODE_PARKED != 0
     }
 
-    /// Per segment: a node of it is parked. All false before parking was ever on.
+    /// Per segment: a node of it is parked or packed (phase 25.4). All false before parking or
+    /// packing was ever on.
     pub(crate) fn parked_segments(&self) -> Vec<bool> {
         let mut out = vec![false; self.seg_parent.len()];
-        if !self.park.ever {
+        if !self.park.ever && !self.pack.ever {
             return out;
         }
         for i in 0..self.pos.len() {
             let s = self.node_segment[i];
-            if s != NO_SEGMENT && self.node_flags[i] & NODE_PARKED != 0 {
+            if s != NO_SEGMENT && self.node_flags[i] & (NODE_PARKED | crate::pack::NODE_PACKED) != 0 {
                 out[s as usize] = true;
             }
         }
@@ -129,7 +130,9 @@ impl World {
         }
         match c.kind {
             // Read at the start of the step, or nothing that moves a node.
-            CMD_ADD_FORCE | CMD_SET_THROTTLE | CMD_SET_MOVE | CMD_SET_SLEEPING => {}
+            // Packing moves nothing; an unpacked craft that lands on a parked one wakes it by the
+            // touch rule (phase 25.4).
+            CMD_ADD_FORCE | CMD_SET_THROTTLE | CMD_SET_GIMBAL | CMD_SET_MOVE | CMD_SET_SLEEPING | CMD_PACK_VESSEL | CMD_UNPACK_VESSEL => {}
             CMD_SET_JOINT_TARGET | CMD_SET_JOINT_LOCK | CMD_SET_JOINT_PIN_BREAK | CMD_SET_JOINT_HURT => {
                 if let Some(ns) = self.joint_nodes.get(c.a as usize) {
                     self.park.pending.push((ns[0], WAKE_JOINT));
@@ -168,7 +171,7 @@ impl World {
 
     /// Clears one movable node's park, with what a wake resets: its still count, and its
     /// segment's estimate settling if the segment sleeps rigid (the estimate skipped it).
-    fn unpark_node(&mut self, i: usize) {
+    pub(crate) fn unpark_node(&mut self, i: usize) {
         self.node_flags[i] &= !NODE_PARKED;
         self.park.still[i] = 0;
         let s = self.node_segment[i];
@@ -320,9 +323,14 @@ impl World {
         self.park_size();
         let afloat: Vec<u32> = if self.park.on { self.sleep_afloat_nodes() } else { Vec::new() };
         let stamps = self.terrain.as_ref().is_some_and(|t| t.grid.is_some());
+        let packing = self.any_packed();
         let chars = self.park_characters();
         self.park.rest.fill(false);
         for isl in islands.iter_mut() {
+            // A packed vessel's island (phase 25.4) is skipped already and never parks.
+            if packing && isl.node_world.iter().any(|&i| self.node_packed(i)) {
+                continue;
+            }
             let movable = |w: &World, i: u32| w.park_movable(i as usize);
             let mut parked = 0usize;
             let mut live = 0usize;

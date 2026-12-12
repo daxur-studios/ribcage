@@ -38,6 +38,7 @@ use crate::event::Event;
 use crate::hooks::{Hooks, Impact, Splash};
 use crate::hull::Hull;
 use crate::maths::{Quat, Sym3};
+use crate::pack::Pack;
 use crate::park::Park;
 use crate::planet::Planet;
 use crate::planet_ground::{PlanetGround, PlanetPatch};
@@ -251,6 +252,7 @@ codec!(Sleep {
     ref_estimate, settle_left, throttle, near, pushed, flying, flight_ever, afloat, checks,
 });
 codec!(Park { on, ever, still, last, pending, wake_all } skip { rest = Vec::new() });
+codec!(Pack { ever, list });
 codec!(Vessel { ever, of, seg, torn, next, pending, checks });
 codec!(Air { ever, rho0, scale_height, wind, sound_speed });
 codec!(Elements { kind, node_start, node_count, frame, frame_gen, coef, deflection, node, node_gen, weight });
@@ -281,7 +283,7 @@ codec!(Terrain {
     nx, nz, x0, z0, cell, friction, heights, cell_material, surf_stiffness, surf_damping,
     surf_friction, surf_bearing, surf_max_depth, surface_ever, grid,
 });
-codec!(Fuel { capacity, fuel, nodes, node_gen, share, base, feed_thruster, feed_flow, feed_tanks, body_refreshes });
+codec!(Fuel { capacity, fuel, nodes, node_gen, share, base, feed_thruster, feed_flow, feed_tanks, body_refreshes, staged });
 codec!(World {
     pos, vel, inv_mass, radius, force, env_force, node_flags, node_gen,
     beam_a, beam_b, rest, rest0, compliance, damping, yield_strain, break_strain, beam_flags,
@@ -289,6 +291,7 @@ codec!(World {
     events, step_count, max_speed, threads,
     clamped_nodes, self_impulse, aero_mach_clamped, water_drag_capped, buoyancy_lead, terrain,
     thr_tail, thr_head, thr_tail_gen, thr_head_gen, thr_max, thr_throttle,
+    thr_gim_ref, thr_gim_ref_gen, thr_gim_limit, thr_gim_rate, thr_gim_target, thr_gim_angle, gimbals_used,
     node_segment, seg_flags, seg_parent, seg_seam, seg_mass, seam_a, seam_b, seam_area, seam_bending,
     node_body, node_offset, struct_damp, struct_damp_on, seg_body, body_flags, body_centre, body_rot,
     body_vel, body_omega, body_mass, body_inertia, body_inv_inertia, body_prev_centre, body_prev_rot,
@@ -299,7 +302,7 @@ codec!(World {
     joint_stiffness, joint_damping, joint_spring_rest, joint_sliders_used, joint_slide_min,
     joint_slide_max, joint_spin_target, joint_spin_cap, joint_unit_break, joint_dead,
     joint_units_used, joint_pin_break, joint_pins_used, joint_hurt_force, joint_hurt_widen, joint_hurt_weak, joint_hurtable, joint_hurt, joint_hurts_used, wheel_nodes, wheel_gen, wheel_spec, chars, characters_used, seats_used, assist_work, seg_triggered,
-    est, sleep, park, vessel, air, planet, planet_ever, planet_ground, planet_ground_ever, water,
+    est, sleep, park, pack, vessel, air, planet, planet_ever, planet_ground, planet_ground_ever, water,
     hull, aero_el, collide, aero_force, aero_flow, water_wet, teleport, hooks, fuel,
     debug_keep_forces, debug_force, debug_env_force,
 } skip {
@@ -309,6 +312,8 @@ codec!(World {
     task_order = Default::default(),
     // Threads kept between steps: the loading process starts its own.
     pool = Default::default(),
+    // The debug energy monitor: not state; a loaded world starts its own.
+    energy_monitor = Default::default(),
 });
 
 impl World {

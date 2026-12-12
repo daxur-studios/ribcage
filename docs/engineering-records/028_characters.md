@@ -103,3 +103,8 @@ Append-only. Newest section last.
 - [correction] to 28.8, on the owner's call: with gravity in the push the pupils hung at the bottom and the faces always seemed to look down. The push is now the eye's acceleration alone, reversed, with a soft spring to the middle (`PULL` 120 per second squared **[guess]**, drag unchanged). A still head's eyes are centred however it is tilted; in a fall they float up. `GooglyEyes.step` no longer takes gravity.
 - `test/googly.test.ts`, 3 pass: standing 0.001 m/s and centred within 2 mm, knocked 2.19 m/s and out past 17 mm of the 19 mm room. Hashes unaffected. Eyes video re-recorded.
 - Stiffer on the owner's call: `PULL` 120 to 240, `DRAG` 3 to 4 **[guess]**. Eye tests 3 pass (standing 0.001 m/s, knocked 2.17 m/s), type check clean; eyes video re-recorded.
+
+## 2026-12-12: master merged in
+
+- Master (Plans 018, 021, 023, 025) had taken ABI 45 to 48 and command kinds 60 to 64. The character work is now one step, ABI 49, package 0.14.0, and its commands move to 65 to 71; the ABI numbers 45 to 51 in the entries above are the branch's own. `crowd.cmds` and `seat-wall.cmds` regenerated; the shared recordings are master's. Roadmap: 74%.
+- The shared recordings were then stamped from ABI 47 to 49 (the version word only). Run on the merge: full `cargo test --release` passes; the TypeScript failures of the first full run were rerun and pass (page rules 126 of 126, Characters page 5 of 5).
