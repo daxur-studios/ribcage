@@ -24,12 +24,15 @@
  *   `{point, weight}`, `frame` points (two or four for a station, four for a strip or a plate).
  *   A segment with no element gets the bounding-cylinder fallback, as every part does.
  * - `quads` (optional): surface quads of four points, measured by the gap rule.
+ * - `thrusters` (optional; plan 023, phase 23.2): each a tail point, a head point and a maximum
+ *   thrust in newtons, pushing along tail to head as an engine's does. Thruster `k` of the part is
+ *   its `k`-th in the craft's list among its own; the throttle starts at zero.
  *
  * Refusals: a point named twice or not at all, a member of no length or named twice, a point no
  * member reaches, a ring or patch out of shape, a segment with no point, points lighter than their
  * members, and anything the part budget refuses (substeps, node mass ratio, aero rate, buoyancy,
  * the gap rule). No seams (a custom part's segments are cut where the file says), no skin panels,
- * no hull, no thrusters: those stay with the generators until a part needs them from data.
+ * no hull: those stay with the generators until a part needs them from data.
  */
 
 import { AERO_PLATE, AERO_STATION, AERO_STRIP } from './aero.ts';
@@ -77,6 +80,12 @@ export interface CustomAero {
   control?: CustomControl;
 }
 
+export interface CustomThruster {
+  tail: string;
+  head: string;
+  maxThrust: number;
+}
+
 export interface CustomParams {
   material: MaterialId;
   points: CustomPoint[];
@@ -85,6 +94,7 @@ export interface CustomParams {
   patches?: CustomPatch[];
   aero?: CustomAero[];
   quads?: [string, string, string, string][];
+  thrusters?: CustomThruster[];
 }
 
 /** How far a ring or patch point may stray from its plane, or a ring point from its circle and spacing, in metres. */
@@ -95,13 +105,14 @@ const CONTROLS: readonly CustomControl[] = ['aileron', 'elevator', 'rudder', 'fl
 
 /** The key order of each object in a custom part's params, as a file writes them. */
 export const CUSTOM_KEYS = {
-  params: ['material', 'points', 'members', 'rings', 'patches', 'aero', 'quads'],
+  params: ['material', 'points', 'members', 'rings', 'patches', 'aero', 'quads', 'thrusters'],
   point: ['id', 'at', 'mass', 'radius', 'segment', 'surface'],
   member: ['a', 'b', 'area', 'material', 'zeta', 'surface'],
   ring: ['id', 'points'],
   patch: ['id', 'points'],
   aero: ['kind', 'segment', 'coef', 'nodes', 'frame', 'control'],
   weight: ['point', 'weight'],
+  thruster: ['tail', 'head', 'maxThrust'],
 } as const;
 
 /** The reader's way to refuse: a code the craft file knows and a sentence. */
@@ -217,6 +228,13 @@ export function readCustomParams(raw: unknown, where: string, refuse: Refuse): C
     });
   }
   if (p.quads !== undefined) out.quads = list(p.quads, `${where}.quads`).map((q, i) => four(q, `${where}.quads[${i}]`));
+  if (p.thrusters !== undefined) {
+    out.thrusters = list(p.thrusters, `${where}.thrusters`).map((x, i): CustomThruster => {
+      const at = `${where}.thrusters[${i}]`;
+      const o = obj(x, CUSTOM_KEYS.thruster, CUSTOM_KEYS.thruster, at);
+      return { tail: name(o.tail, `${at}.tail`), head: name(o.head, `${at}.head`), maxThrust: num(o.maxThrust, `${at}.maxThrust`) };
+    });
+  }
   return out;
 }
 
@@ -371,6 +389,14 @@ export function customPart(p: CustomParams): Part {
     const ids = q.map((id) => point(id, `surface quad ${k}`)) as [number, number, number, number];
     distinct(ids, `surface quad ${k}`);
     part.quads.push(ids);
+  }
+  for (const [k, t] of (p.thrusters ?? []).entries()) {
+    const what = `thruster ${k} (${t.tail} to ${t.head})`;
+    const tail = point(t.tail, what);
+    const head = point(t.head, what);
+    if (!(len(sub(at(head), at(tail))) > tol)) throw new Error(`${what} has its tail and head ${len(sub(at(head), at(tail)))} m apart; they must be more than ${tol} m apart`);
+    if (!(t.maxThrust > 0 && Number.isFinite(t.maxThrust))) throw new Error(`${what} has maximum thrust ${t.maxThrust} N; it must be finite and above zero`);
+    part.thrusters.push({ tail, head, maxThrust: t.maxThrust });
   }
 
   // One capsule over the whole part: the two points farthest apart, and the widest point from that line.

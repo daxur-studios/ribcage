@@ -37,7 +37,7 @@ Roadmap milestone 17. Weight 6. Drafted before the milestone started.
   - A nozzle angle on the Thruster (review, 2026-12-05): two angles with limits and a slew rate, turning the thrust direction about the engine's own frame. No hinge nodes are added, so the engine mass stays rigid with its mount and nothing new can break or ring.
   - A host controller that holds a rocket upright.
   - *Observable:* "Gimbal hold": the tall rocket holds vertical within a stated angle in a 15 m/s side wind, and the swing stays inside the limit.
-- [ ] **23.2 RCS** (weight 12, **Sonnet** for the part and scene, **Opus** for the momentum check).
+- [x] **23.2 RCS** (weight 12, **Sonnet** for the part and scene, **Opus** for the momentum check).
   - A four-way RCS block of short-pulse thrusters.
   - *Observable:* "RCS turn":
     - the momentum and spin changes equal the sum of the pulse impulses to 1e-9;

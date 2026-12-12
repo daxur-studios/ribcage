@@ -14,6 +14,7 @@ import { CraftFileError, loadCraft, parseCraft, saveCraft, type CraftFile } from
 import { customPart, type CustomParams } from '../src/parts/custom.ts';
 import { GRID_FIN_MOUNT, GRID_FIN_PORTS, gridFinParams, gridFinRocket } from '../src/parts/grid-fin.ts';
 import { PART_EXAMPLES } from '../src/parts/part-examples.ts';
+import { RCS_NOZZLES, RCS_PORTS, RCS_THRUST, rcsHopper, rcsParams } from '../src/parts/rcs.ts';
 import { partBudget, partMass } from '../src/parts/part.ts';
 import { World } from '../src/world.ts';
 
@@ -119,6 +120,43 @@ test('custom part refusals stand on their own, without a craft', () => {
   assert.throws(() => customPart({ ...good, members: [...good.members, { a: 'm1', b: 'm0', area: 1e-4 }] }), /second member between the same two points/);
   assert.throws(() => customPart({ ...good, points: good.points.map((q, i) => (i === 3 ? { ...q, segment: 2 } : q)) }), /segment 1 has no point/);
   assert.throws(() => customPart({ ...good, points: good.points.map((q) => ({ ...q, mass: 0.01 })) }), /less than their members' own/);
+});
+
+test('the RCS block builds from data within the part budget: four thrusters, each from a nozzle to the hub', () => {
+  const params = rcsParams();
+  const part = customPart(params);
+  assert.equal(part.thrusters.length, RCS_NOZZLES.length);
+  // A custom part's nodes are its points, in order.
+  const id = (i: number): string => params.points[i]!.id;
+  for (const [k, t] of part.thrusters.entries()) {
+    assert.equal(id(t.head), 'hub', `thruster ${k} pushes toward the hub`);
+    assert.equal(id(t.tail), RCS_NOZZLES[k], `thruster ${k} starts at nozzle ${RCS_NOZZLES[k]}`);
+    assert.equal(t.maxThrust, RCS_THRUST);
+  }
+  const budget = partBudget(part);
+  assert.ok(budget.withinBudget, budget.problems.join('; '));
+});
+
+test('the hopper with four RCS blocks round-trips and loads their thrusters after its own', () => {
+  const file = rcsHopper(parseCraft(HOPPER));
+  const text = saveCraft(file);
+  assert.equal(saveCraft(parseCraft(text)), text);
+  const plain = loadCraft(HOPPER).craft.thrusters.length;
+  const craft = loadCraft(text).craft;
+  assert.equal(craft.thrusters.length, plain + RCS_PORTS.length * RCS_NOZZLES.length);
+});
+
+test('a custom thruster is refused with a reason', () => {
+  const good = rcsParams();
+  const bad = (t: Partial<CustomParams['thrusters'] extends (infer T)[] | undefined ? T : never>) => ({ ...good, thrusters: [{ ...good.thrusters![0]!, ...t }] });
+  assert.throws(() => customPart(bad({ tail: 'nope' })), /thruster 0 \(nope to hub\).*names point "nope"/);
+  assert.throws(() => customPart(bad({ head: 'zp' })), /thruster 0 \(zp to zp\) has its tail and head 0 m apart/);
+  assert.throws(() => customPart(bad({ maxThrust: 0 })), /maximum thrust 0 N; it must be finite and above zero/);
+  assert.throws(() => customPart(bad({ maxThrust: Infinity })), /maximum thrust Infinity N/);
+  const raw = { ...good, thrusters: [{ ...good.thrusters![0]!, angle: 3 }] };
+  const file = rcsHopper(parseCraft(HOPPER));
+  (file.parts.find((x) => x.id === 'rcs0')!.params as unknown) = raw;
+  assert.throws(() => parseCraft(saveCraft(file)), (e: unknown) => e instanceof CraftFileError && e.code === 'unknown-field' && /thrusters\[0\] has a field "angle"/.test(e.message));
 });
 
 async function fly(steps: number): Promise<{ hash: bigint; bad: number; top: number; finDrift: number; maxSubsteps: number }> {
