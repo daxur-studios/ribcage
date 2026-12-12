@@ -46,10 +46,10 @@ export interface Eye {
 const DT = 1 / 60;
 /** The pupil is stepped in finer pieces than the sim, so that it does not jump across the eye. */
 const SUBSTEPS = 4;
-/** The spring back to the middle, per second squared: loose, about 1.8 swings a second. */
-const PULL = 120;
+/** The spring back to the middle, per second squared: about 2.5 swings a second. */
+const PULL = 240;
 /** Share of the pupil's speed lost, per second. */
-const DRAG = 3;
+const DRAG = 4;
 /** Speed kept in a bounce off the rim; a hit slower than `REST_SPEED` m/s does not bounce. */
 const BOUNCE = 0.6;
 const REST_SPEED = 0.1;
