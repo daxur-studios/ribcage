@@ -3,7 +3,7 @@ type: Plan
 title: "Control parts: gimbal, RCS, parachutes, airbrakes, moving surfaces, grid fins"
 description: Milestone 17 - the parts a player steers and lands with, built mostly from joints, thrusters and aero elements that exist, plus two new pieces of numerics (rope lines and aero strips that follow a hinge), on the craft page with a narrated video.
 timestamp: 2026-12-05T21:00:00.000Z
-status: planned
+status: active
 record: /docs/engineering-records/023_control_parts.md
 tags: [milestone-17, gimbal, rcs, parachute, airbrake, control-surfaces, grid-fins]
 ---
@@ -32,7 +32,7 @@ Roadmap milestone 17. Weight 6. Drafted before the milestone started.
 
 ## Phases and acceptance
 
-- [ ] **23.0 Inventory and decisions** (weight 5, **Opus**). Confirm the facts above, and choose the ABI numbers. Write the controller rule: host controllers read the state after a step and send commands for the next, all recorded. *Observable:* one engineering-record line.
+- [x] **23.0 Inventory and decisions** (weight 5, **Opus**). Confirm the facts above, and choose the ABI numbers. Write the controller rule: host controllers read the state after a step and send commands for the next, all recorded. *Observable:* one engineering-record line.
 - [ ] **23.1 Gimbal** (weight 12, **Sonnet** for the part, **Opus** reviews the controller).
   - A nozzle angle on the Thruster (review, 2026-12-05): two angles with limits and a slew rate, turning the thrust direction about the engine's own frame. No hinge nodes are added, so the engine mass stays rigid with its mount and nothing new can break or ring.
   - A host controller that holds a rocket upright.
@@ -55,6 +55,12 @@ Roadmap milestone 17. Weight 6. Drafted before the milestone started.
 - [ ] **23.4 Parachute** (weight 12, **Sonnet** for the part, **Opus** for the opening).
   - A canopy node ring carrying an aero plate, tied to the pod by rope lines.
   - The opening ramps the plate's deploy fraction over a stated time, in the core, from one deploy command.
+  - Design detail (2026-12-12):
+    - Canopy: 8 light ring nodes and an apex joined by ordinary beams, stowed packed on the pod's top with the lines slack and deploy 0.
+    - Drag acts on the canopy nodes from the canopy's own air speed, so it trails, swings and pulls the pod only through the lines.
+    - Two stages, each one command and its own ramp: reefed (about 10% area), then full. When to fire each stage is host policy.
+    - The opening shock is what tears it: a short ramp at high speed overloads the lines, which snap with ordinary break events, and the canopy flies off as its own vessel.
+    - Extra check: steady descent speed equals sqrt(2mg / (rho Cd A)) within 3%.
   - *Observable:*
     - "Chute landing": the hopper's pod lands below 8 m/s.
     - "Chute torn": an opening too fast snaps the lines.
