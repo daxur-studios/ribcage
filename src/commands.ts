@@ -145,6 +145,10 @@ export const CMD_PLANET_MESH = 75;
 export const CMD_MESH_VERTICES = 76;
 export const CMD_MESH_INDICES = 77;
 export const CMD_REMOVE_PLANET_MESH = 78;
+/** Makes a plate a packed parachute (plan 023, phase 23.4). See `CommandBatch.addChute`. */
+export const CMD_ADD_CHUTE = 79;
+/** Opens a parachute toward a deploy fraction over a time. See `CommandBatch.deployChute`. */
+export const CMD_DEPLOY_CHUTE = 80;
 /**
  * Self-collision modes: off (the core's default), on with activation (16.3: damaged, folded and
  * driven parts collide with the rest of their craft; the assembler's default), or every tagged
@@ -555,6 +559,30 @@ export class CommandBatch {
   /** Throws a seated character out at the next step. Result: 1, or rejected if it is not seated. */
   ejectCharacter(character: number): number {
     return this.#push(CMD_EJECT_CHARACTER, character, 0, []);
+  }
+
+  /**
+   * Makes plate `plate` a parachute (plan 023, phase 23.4, ABI 52). The canopy is the `canopy` beams
+   * from `firstBeam`, built at their open lengths, then the `lines` rope beams that follow them. The
+   * canopy beams are packed to `packed` (in (0, 1]) of their open length and the plate's deploy
+   * fraction is set to 0. `tieGroup` is a break group holding the packed canopy to the craft
+   * (`-1` for none); the first `deployChute` breaks it. Result: the chute's index, or rejected
+   * (not a plate, already a chute, bad counts or share, beams dead, broken or in another chute,
+   * canopy beams that are ropes, lines that are not, an unknown group).
+   */
+  addChute(plate: number, firstBeam: number, canopy: number, lines: number, packed: number, tieGroup = -1): number {
+    return this.#push(CMD_ADD_CHUTE, plate, firstBeam, [canopy, lines, packed, tieGroup]);
+  }
+
+  /**
+   * Opens parachute `chute` toward deploy fraction `target` over `seconds` (zero opens it in one
+   * step). The plate's area follows the fraction and the canopy beams grow from packed to open as
+   * its square root. Each call is a stage, so a reefed opening is two calls; a target must be above
+   * the last one and at most 1. The first call breaks the tie group. The core sends
+   * `EVENT_CHUTE_DEPLOYED` (value: the target) on the next step. Result: 1, or rejected.
+   */
+  deployChute(chute: number, target: number, seconds: number): number {
+    return this.#push(CMD_DEPLOY_CHUTE, chute, 0, [target, seconds]);
   }
 
   /**

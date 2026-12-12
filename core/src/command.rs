@@ -446,6 +446,20 @@ pub const CMD_PLANET_MESH: u32 = 75;
 pub const CMD_MESH_VERTICES: u32 = 76;
 pub const CMD_MESH_INDICES: u32 = 77;
 pub const CMD_REMOVE_PLANET_MESH: u32 = 78;
+/// Makes a parachute (ABI 52, plan 023, phase 23.4; see [`crate::chute`]) of parts already built:
+/// `a` = its aero plate, `b` = its first canopy beam, `f[0]` = how many canopy beams run on from it
+/// (none a rope), `f[1]` = how many lines follow them (each a rope), `f[2]` = the packed size as a
+/// share of the open size, `(0, 1]`, `f[3]` = the break group that holds it packed, or −1 for
+/// none. The canopy takes its packed size and the plate's fraction goes to 0. Rejected, and
+/// nothing changed, for an element that is not a plate or is already a chute's, a beam out of
+/// range, dead, broken, already a chute's or of the wrong kind, a count that is not a whole number
+/// above zero, or a bad share or group. Result: the chute's index.
+pub const CMD_ADD_CHUTE: u32 = 79;
+/// Opens chute `a` (ABI 52): `f[0]` = the fraction to open to, above the last one and at most 1,
+/// `f[1]` = the seconds to get there from where it is (0: at the coming step). The first deploy
+/// breaks the chute's tie group. Sends `EVENT_CHUTE_DEPLOYED` with the coming step. Rejected for an
+/// unknown chute, a fraction not above the last or above 1, or a time below zero. Result: 1.
+pub const CMD_DEPLOY_CHUTE: u32 = 80;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -718,6 +732,28 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             }
             w.thr_throttle[c.a as usize] = c.f[0];
             1
+        }
+        CMD_ADD_CHUTE => {
+            let whole = |x: Real| x.is_finite() && x >= 1.0 && x.fract() == 0.0 && x <= u32::MAX as Real;
+            let [canopy, lines, packed, tie, ..] = c.f;
+            if !whole(canopy) || !whole(lines) || !packed.is_finite() {
+                return REJECTED;
+            }
+            let tie = if tie == -1.0 {
+                crate::world::NO_GROUP
+            } else if tie.is_finite() && tie >= 0.0 && tie.fract() == 0.0 && tie < u32::MAX as Real {
+                tie as u32
+            } else {
+                return REJECTED;
+            };
+            w.add_chute(c.a, c.b, canopy as u32, lines as u32, packed, tie).unwrap_or(REJECTED)
+        }
+        CMD_DEPLOY_CHUTE => {
+            if w.deploy_chute(c.a, c.f[0], c.f[1]) {
+                1
+            } else {
+                REJECTED
+            }
         }
         CMD_SET_BEAM_ROPE => {
             if c.a >= w.beam_count() || !w.beam_alive(c.a) || c.b > 1 {

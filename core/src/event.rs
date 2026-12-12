@@ -126,6 +126,10 @@ pub const EVENT_SEATED: u32 = 26;
 /// character, `value` its speed just after, metres per second.
 pub const EVENT_EJECTED: u32 = 27;
 
+/// A chute was told to open (ABI 52, plan 023, phase 23.4; see [`crate::chute`]). `index` is the
+/// chute, `value` the fraction it opens to. Sent with the step after the command.
+pub const EVENT_CHUTE_DEPLOYED: u32 = 28;
+
 /// One event. `index` is a world index (a beam for yield and break, a node for freeze), never a
 /// packed one.
 /// `step` is the world's step count after the step that produced the event. `value` is the

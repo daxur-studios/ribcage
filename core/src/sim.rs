@@ -167,6 +167,9 @@ pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
     let before_fuel = sw.lap();
     let flamed = crate::fuel::drain(world, crate::STEP_SECONDS, done);
     profile.fuel = sw.lap();
+    // Chutes (plan 023, phase 23.4): the plates open by one step and the canopies take their size
+    // before the air reads them. No-op with no chute.
+    crate::chute::ramp(world);
     world.park_before_solve(done);
     world.sleep_before_solve(done);
     crate::estimate::begin_step(world);
@@ -637,6 +640,26 @@ fn physics_hash_state(world: &World) -> u64 {
                     mix_real(&mut h, world.thr_gim_angle[t][k]);
                 }
             }
+        }
+    }
+    // Chutes (plan 023, phase 23.4), only once one exists: a world without them hashes as before.
+    // The canopy lengths and the plate's fraction are hashed with the beams and elements.
+    if world.chutes.any() {
+        let c = &world.chutes;
+        mix(&mut h, c.plate.len() as u64);
+        for i in 0..c.plate.len() {
+            mix(&mut h, c.plate[i] as u64);
+            mix(&mut h, c.first[i] as u64);
+            mix(&mut h, c.canopy[i] as u64);
+            mix(&mut h, c.lines[i] as u64);
+            mix_real(&mut h, c.packed[i]);
+            mix(&mut h, c.tie[i] as u64);
+            for &r in &c.open[i] {
+                mix_real(&mut h, r);
+            }
+            mix_real(&mut h, c.target[i]);
+            mix_real(&mut h, c.per_step[i]);
+            mix(&mut h, c.deploys[i] as u64);
         }
     }
     // Tanks and feeds (plan 021, phase 21.1), only once one exists: a world without them hashes

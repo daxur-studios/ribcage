@@ -176,7 +176,10 @@ use crate::world::{BeamSpec, World};
 /// 23 to 25. Seats: `CMD_SEAT_CHARACTER` (71), `CMD_EJECT_CHARACTER` (72), events 26 and 27.
 /// All new state is hashed only once used.
 /// 51 adds atomic whole-world rebasing and indexed planet meshes (73 to 78).
-pub const ABI_VERSION: u32 = 51;
+/// 52 adds parachutes (plan 023, phase 23.4): `CMD_ADD_CHUTE` (79), `CMD_DEPLOY_CHUTE` (80) and
+/// event 28, `EVENT_CHUTE_DEPLOYED`. A world with no chute hashes and steps as before; a save
+/// carries the chutes.
+pub const ABI_VERSION: u32 = 52;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

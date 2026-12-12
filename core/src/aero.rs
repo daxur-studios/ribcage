@@ -465,6 +465,9 @@ pub fn apply_aero(world: &mut World) {
         if wet > 0.0 {
             f = f * (1.0 - wet);
         }
+        // A chute's plate with every line slack is held to what its light canopy can take (plan
+        // 023, phase 23.4). No-op with no chute.
+        f = crate::chute::cap(world, e, f, u).0;
         world.aero_force[e] = f;
         world.aero_flow[e] = u;
         world.spread_element_force(e, f, st.wsum);

@@ -52,7 +52,7 @@ Roadmap milestone 17. Weight 6. Drafted before the milestone started.
     - A sudden jerk past break snaps it with a break event.
     - No energy gain over 10 minutes bouncing on it.
     - A world with no rope hashes as before.
-- [ ] **23.4 Parachute** (weight 12, **Sonnet** for the part, **Opus** for the opening).
+- [x] **23.4 Parachute** (weight 12, **Sonnet** for the part, **Opus** for the opening).
   - A canopy node ring carrying an aero plate, tied to the pod by rope lines.
   - The opening ramps the plate's deploy fraction over a stated time, in the core, from one deploy command.
   - Design detail (2026-12-12):

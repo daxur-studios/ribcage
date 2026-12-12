@@ -322,6 +322,9 @@ pub struct World {
     /// Tanks and feeds (plan 021, phase 21.1; see [`crate::fuel`]). In the step and the state
     /// hash once a tank or feed exists.
     pub fuel: crate::fuel::Fuel,
+    /// Parachutes (plan 023, phase 23.4; see [`crate::chute`]). In the step and the state hash
+    /// once a chute exists.
+    pub chutes: crate::chute::Chutes,
     /// The debug view asked for forces (plan 026, see [`crate::debug`]): each step copies every
     /// node's force and environment force here just before clearing them. In no hash and read by
     /// nothing in the step.
@@ -475,6 +478,7 @@ impl Default for World {
             teleport: crate::teleport::Teleport::default(),
             hooks: crate::hooks::Hooks::default(),
             fuel: crate::fuel::Fuel::default(),
+            chutes: crate::chute::Chutes::default(),
             aero_force: Vec::new(),
             aero_flow: Vec::new(),
             water_wet: Vec::new(),

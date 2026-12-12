@@ -9,6 +9,7 @@ pub mod clock;
 pub mod body;
 pub mod break_group;
 pub mod character;
+pub mod chute;
 pub mod collide;
 pub mod command;
 pub mod contact;
