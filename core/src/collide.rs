@@ -475,7 +475,15 @@ impl World {
             }
             (all.lo, all.hi, all.speed, all.rad, all.count, all.total)
         };
-        let (mut vlo, mut vhi) = (vlo, vhi);
+        let (mut vlo, mut vhi, mut vcount) = (vlo, vhi, vcount);
+        // A packed vessel (phase 25.4) is out of the search: nothing touches it, and it makes no
+        // features. Empty, and nothing changes, when nothing is packed.
+        let packed = self.packed_vessels();
+        for (v, &p) in packed.iter().enumerate() {
+            if p && v < ids {
+                vcount[v] = 0;
+            }
+        }
         stats.features = total;
         for v in 0..ids {
             if vcount[v] > 0 {
@@ -529,7 +537,7 @@ impl World {
             }
             vs
         };
-        let made: Vec<bool> = (0..ids).map(|v| active[v] || vself[v]).collect();
+        let made: Vec<bool> = (0..ids).map(|v| (active[v] || vself[v]) && !packed.get(v).copied().unwrap_or(false)).collect();
         // Each node's speed relative to its vessel's reference node (the vessel's first live node),
         // for the intra-vessel boxes; empty with self-collision off.
         let rspeed: Vec<Real> = if self_on {

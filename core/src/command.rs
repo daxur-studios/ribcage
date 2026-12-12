@@ -368,6 +368,18 @@ pub const CMD_FIRE_DECOUPLER: u32 = 60;
 /// ([`crate::solver::clamp_frame`]), above zero and finite. Rejected, and nothing changed,
 /// otherwise. Result: 1.
 pub const CMD_SET_MAX_SPEED: u32 = 61;
+/// Packs the vessel holding node `a` for rails (plan 025, phase 25.4; [`crate::pack`]): it leaves
+/// the solve and the contact search, frozen as it is, and its rigid state (mass, centre, velocity,
+/// spin, inertia) is listed for the host (`rc_pack_ptr`). Rejected, and nothing changed, for a node
+/// out of range, dead or packed, a vessel with a pinned node, a thruster on it with its throttle
+/// above zero, a body shared with another vessel, or no mass. Result: 1. ABI 47.
+pub const CMD_PACK_VESSEL: u32 = 62;
+/// Unpacks the vessel holding packed node `a` (phase 25.4): moved first by the staged
+/// `CMD_SET_MOVE` about its pack centre if one is staged, then given the rigid velocity
+/// `f[0..3]` and spin `f[3..6]` (world frame) about its centre. Rejected, and nothing changed, for a
+/// node out of range or not packed, a value not finite, or a staged move the teleport refuses.
+/// Result: 1. ABI 47.
+pub const CMD_UNPACK_VESSEL: u32 = 63;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -536,6 +548,21 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 REJECTED
             }
         }
+        CMD_PACK_VESSEL => {
+            if w.pack_vessel(c.a) {
+                1
+            } else {
+                REJECTED
+            }
+        }
+        CMD_UNPACK_VESSEL => {
+            let (v, s) = (Vec3::new(c.f[0], c.f[1], c.f[2]), Vec3::new(c.f[3], c.f[4], c.f[5]));
+            if w.unpack_vessel(c.a, v, s) {
+                1
+            } else {
+                REJECTED
+            }
+        }
         CMD_SET_MAX_SPEED => {
             let v = c.f[0];
             if v.is_finite() && v > 0.0 {
@@ -579,6 +606,11 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
         }
         CMD_SET_THROTTLE => {
             if c.a >= w.thruster_count() || !(0.0..=1.0).contains(&c.f[0]) {
+                return REJECTED;
+            }
+            // A packed vessel's thrusters stay off (phase 25.4): it would burn fuel with no push.
+            let t = c.a as usize;
+            if c.f[0] != 0.0 && w.any_packed() && (w.node_packed(w.thr_tail[t]) || w.node_packed(w.thr_head[t])) {
                 return REJECTED;
             }
             w.thr_throttle[c.a as usize] = c.f[0];

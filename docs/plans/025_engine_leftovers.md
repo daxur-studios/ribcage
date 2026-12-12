@@ -32,17 +32,15 @@ Before starting, re-read Plans 013, 015 and 016: any of these may have been done
 
 ## Part B: rails, time warp and save (pre-plan)
 
-- [ ] **25.4 Rails and time warp** (weight 25, **Opus** designs; build split after).
-  - **The idea.** A vessel far from anything and not under thrust packs into one rigid body and leaves the solver. The core moves the packed body on a Kepler path about Plan 020's planet centre (review, 2026-12-05: a host path would put one recorded command per body per warp step in every recording, and its maths would sit outside the determinism rules). It unpacks when it nears ground, another vessel or the air, or when the player acts.
-  - **The propagator:** universal-variable Kepler with Stumpff functions, from the core's own maths, so one path covers ellipse, parabola and hyperbola. A periapsis check unpacks before the path enters the ground or the air. `CMD_STEP_WARP` advances packed bodies by a whole number of 1/60 s steps.
-  - **Design first (pre-plan).** Write a short brief deciding:
-    - when a vessel may pack (sleeping? no thrust, no contact, above the air?);
-    - how the shape is frozen and restored with no pop (the body machinery from sleep);
-    - the command the host uses to set a packed body's position, velocity and spin each warp step, and how it is recorded;
-    - time-warp steps: physics warp at 2× and 4× runs that many ordinary 1/60 s steps per frame, never a longer step; packed warp from 10× to 1000× calls the propagator;
-    - what the hash covers while packed.
-  - *Observable for the design:* the brief and the build phases written into this plan.
-  - *Observable for the build (once written):* the roadmap check. A craft packs into one rigid body, moves on its path or warps at 10× to 1000×, and unpacks with no energy gain, no joint break and its shape within a stated tolerance. An orbit is kept for 100 orbits with drift under a stated bound. One hash on replay.
+- [x] **25.4 Pack and unpack for rails** (weight 25, **Opus**; narrowed 2026-12-11, ER 025).
+  - **Narrowed.** A consuming game already has rails: it runs the Kepler paths and time warp itself. The core therefore does not propagate orbits; it packs a vessel out of the solve, holds it still, and unpacks it where the host's path says. Physics warp at 2× and 4× is the host stepping 2 or 4 ordinary 1/60 s steps per frame; packed warp is the host's rails. No warp command is needed.
+  - **The brief** (`core/src/pack.rs` module docs hold the full text):
+    - *When:* the host decides. The core refuses only what it cannot hold: a dead or packed node, a vessel with a pinned node, a thruster on it with throttle above zero, a body shared with another vessel, no mass.
+    - *Pack* (`CMD_PACK_VESSEL` 62): the rigid state by the sleep switch's formulas (mass, centre, velocity, spin, inertia about the centre), every node flagged packed, velocities zeroed, positions and rotations kept bit for bit. A parked vessel is unparked first. The host reads the record (`rc_pack_ptr`, `World.packed()`).
+    - *While packed:* its islands are skipped (no solve, gravity, ground or water), the contact search leaves it out (other craft pass through), sleep, park and the estimate leave it alone, and a throttle above zero on it is refused.
+    - *Unpack* (`CMD_UNPACK_VESSEL` 63, velocity and spin): an optional staged `CMD_SET_MOVE` moves it about its pack centre (the teleport's exact rigid move), then every node and body takes `V + ω × (x − c')`. The kinetic energy is the host's; internal ringing is dropped, never added.
+    - *Recording:* one command to pack, two to unpack, none per warp step. *Hash:* the packed flag with the node flags, and the records once any pack ran; worlds that never pack hash as before.
+  - *Observable:* `core/tests/pack.rs` and `test/pack.test.ts`. A packed truss does not move one bit in 600 steps. Unpacked in place, its momentum and spin match the packed ones to 1e-9 and its energy does not rise. Unpacked 1000 km away and turned 2 rad, its shape holds to 1e-6 m (measured 5.9e-11 m). A body craft packs and unpacks with its momentum kept. Nothing breaks in the 600 steps after. A live node passes through a packed one. The refusals change nothing. Replay and save mid-pack keep every hash. *Done 2026-12-11 (ER 025).*
 - [ ] **25.5 World save** (moved to [Plan 024](024_game_hooks.md), phase 24.7, on 2026-12-07, so a consuming game gets saves with the API; the text below is kept as its brief) (weight 20, **Opus** for the format, **Sonnet** for the host).
   - A snapshot of the full core state, versioned and loading to the same hash. It serialises every persistent field: warm starts, sleep timers and the parked list, latches, pool state, fuel, the deform grid and patch, the planet, and every counter that feeds a later step (review, 2026-12-05). A test lists the `World` fields and fails when a new one is not saved.
   - It differs from a recording, which replays commands from the start.

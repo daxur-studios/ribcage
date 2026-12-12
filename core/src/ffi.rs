@@ -160,7 +160,10 @@ use crate::world::{BeamSpec, World};
 /// 46 makes the movement clamp measure from each island's mean velocity, so a craft can coast at
 /// orbital speed (plan 025, phase 25.3a), and adds `CMD_SET_MAX_SPEED` (kind 61). An island with a
 /// pinned node clamps as before; the committed recordings replay to the same hashes.
-pub const ABI_VERSION: u32 = 46;
+/// 47 adds packing for rails (plan 025, phase 25.4): `CMD_PACK_VESSEL` (62) and
+/// `CMD_UNPACK_VESSEL` (63), node flag 16 packed, and `rc_pack_count` / `rc_pack_ptr`. A world
+/// that never packs hashes as before.
+pub const ABI_VERSION: u32 = 47;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -998,6 +1001,26 @@ pub unsafe extern "C" fn rc_aero_force_ptr(h: *const Host) -> *const Vec3 {
 #[no_mangle]
 pub unsafe extern "C" fn rc_aero_flow_ptr(h: *const Host) -> *const Vec3 {
     (*h).world.aero_flow.as_ptr()
+}
+
+/// Packed vessels (plan 025, phase 25.4): the number of records at `rc_pack_ptr`.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_pack_count(h: *const Host) -> u32 {
+    (*h).world.pack.list.len() as u32
+}
+
+/// Packed vessels, [`crate::pack::PACK_REALS`] `Real` each, by lowest node ascending: node,
+/// vessel, mass, centre (3), velocity (3), spin (3), inertia about the centre in the world frame
+/// at pack (xx, yy, zz, xy, xz, yz). Valid until the next command or step.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_pack_ptr(h: *const Host) -> *const Real {
+    (*h).world.pack.list.as_ptr() as *const Real
 }
 
 /// Segments the sleep state covers (phase 5.8): the segment count once sleeping was switched on

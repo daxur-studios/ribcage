@@ -24,6 +24,7 @@ pub mod ffi;
 pub mod island;
 pub mod joint;
 pub mod maths;
+pub mod pack;
 pub mod park;
 pub mod planet;
 pub mod planet_ground;

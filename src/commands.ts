@@ -111,6 +111,10 @@ export const CMD_SET_FUEL = 59;
 export const CMD_FIRE_DECOUPLER = 60;
 /** Sets the movement clamp's limit (plan 025, phase 25.3a). See `CommandBatch.setMaxSpeed`. */
 export const CMD_SET_MAX_SPEED = 61;
+/** Packs a vessel for rails (plan 025, phase 25.4). See `CommandBatch.packVessel`. */
+export const CMD_PACK_VESSEL = 62;
+/** Unpacks a packed vessel. See `CommandBatch.unpackVessel`. */
+export const CMD_UNPACK_VESSEL = 63;
 /** Adds a character on a rigid body (plan 028, phase 28.0). See `CommandBatch.addCharacter`. */
 export const CMD_ADD_CHARACTER = 54;
 /** Sets a character's heading and speed. See `CommandBatch.setCharacterMove`. */
@@ -351,6 +355,26 @@ export class CommandBatch {
    */
   setMaxSpeed(speed: number): number {
     return this.#push(CMD_SET_MAX_SPEED, 0, 0, [speed]);
+  }
+
+  /**
+   * Packs the vessel holding `node` for rails (plan 025, phase 25.4): it leaves the solve and the
+   * contact search, frozen as it is, and its rigid state is listed by `Core.packed`. The host moves
+   * that state along its own path. Rejected for a dead or packed node, a vessel with a pinned node,
+   * a thruster on it with its throttle above zero, or a body shared with another vessel.
+   */
+  packVessel(node: number): number {
+    return this.#push(CMD_PACK_VESSEL, node, 0, []);
+  }
+
+  /**
+   * Unpacks the vessel holding packed `node` (phase 25.4) with the rigid velocity `vel` and spin
+   * `spin` (world frame, about its centre). Stage `setMove(shift, rot)` first in the same batch to
+   * put it back elsewhere: the shift from the pack centre and the rotation (vector, at most π) since
+   * the pack, turned about the pack centre. With no staged move it unpacks where it packed.
+   */
+  unpackVessel(node: number, vel: readonly [number, number, number], spin: readonly [number, number, number] = [0, 0, 0]): number {
+    return this.#push(CMD_UNPACK_VESSEL, node, 0, [vel[0], vel[1], vel[2], spin[0], spin[1], spin[2]]);
   }
 
   /**

@@ -38,6 +38,7 @@ use crate::event::Event;
 use crate::hooks::{Hooks, Impact, Splash};
 use crate::hull::Hull;
 use crate::maths::{Quat, Sym3};
+use crate::pack::Pack;
 use crate::park::Park;
 use crate::planet::Planet;
 use crate::planet_ground::{PlanetGround, PlanetPatch};
@@ -249,6 +250,7 @@ codec!(Sleep {
     ref_estimate, settle_left, throttle, near, pushed, flying, flight_ever, afloat, checks,
 });
 codec!(Park { on, ever, still, last, pending, wake_all });
+codec!(Pack { ever, list });
 codec!(Vessel { ever, of, seg, torn, next, pending, checks });
 codec!(Air { ever, rho0, scale_height, wind, sound_speed });
 codec!(Elements { kind, node_start, node_count, frame, frame_gen, coef, deflection, node, node_gen, weight });
@@ -297,7 +299,7 @@ codec!(World {
     joint_stiffness, joint_damping, joint_spring_rest, joint_sliders_used, joint_slide_min,
     joint_slide_max, joint_spin_target, joint_spin_cap, joint_unit_break, joint_dead,
     joint_units_used, wheel_nodes, wheel_gen, wheel_spec, chars, characters_used, assist_work, seg_triggered,
-    est, sleep, park, vessel, air, planet, planet_ever, planet_ground, planet_ground_ever, water,
+    est, sleep, park, pack, vessel, air, planet, planet_ever, planet_ground, planet_ground_ever, water,
     hull, aero_el, collide, aero_force, aero_flow, water_wet, teleport, hooks, fuel,
     debug_keep_forces, debug_force, debug_env_force,
 } skip {

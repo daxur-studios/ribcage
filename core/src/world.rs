@@ -247,6 +247,8 @@ pub struct World {
     pub sleep: crate::sleep::Sleep,
     /// The parked tier (plan 020, phase 20.3): sleeping mode 2. Hashed once mode 2 was sent.
     pub park: crate::park::Park,
+    /// Packing for rails (plan 025, phase 25.4). Hashed once a vessel was packed.
+    pub pack: crate::pack::Pack,
     /// Splitting into vessels (phase 5.10): which vessel each node and segment is in. In the state
     /// hash once the first split happened.
     pub vessel: crate::vessel::Vessel,
@@ -417,6 +419,7 @@ impl Default for World {
             planet_ground: None,
             planet_ground_ever: false,
             park: Default::default(),
+            pack: Default::default(),
             water: crate::water::Water::default(),
             hull: crate::hull::Hull::default(),
             aero_el: crate::aero::Elements::default(),

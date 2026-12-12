@@ -261,7 +261,7 @@ Carried from 12 and 13, scored there and not again here: B3 and the drawn error,
 - [ ] B3 is met by the median of 5 through the test queue (6.0 ms native, 8.3 ms browser), or a new line is stated with its cause; self-collision adds under 1% on intact craft and under 10% with one damaged part per craft. Seen on the craft page, Scale group. Narrated video kept local.
 - [ ] What is drawn stays within 0.1 mm of the core within 2 km of the render origin at 1 km, and the wrong-side guard is proven (L2 under half a radius at 30 Hz; re-stated in Plan 025's 25.2: the core steps at one fixed 60 Hz, so the 30 Hz case is a doubled-speed stand-in bounded at 0.65 of a radius, and the guard is proven on the push itself). Seen on the craft page, Far and Self-collision groups. Narrated video kept local.
 - [ ] Plan 013, 13.7: the damping benchmark, the debug energy monitor and the regression guards green. Seen on the stability check page, with the pinned wing and the tower before and after. Narrated video kept local.
-- [ ] Time warp on rails: a craft packs into one rigid body, moves on a path or warps at 10x to 1000x, and unpacks with no energy gain, no joint break and its shape within a stated tolerance. Seen on the craft page, "Warp" buttons. Narrated video kept local.
+- [ ] Time warp on rails: a craft packs into one rigid body, the host moves it on its own path or warps at 10x to 1000x (a consuming game runs the rails; Plan 025, 25.4 narrowed the core to pack and unpack), and it unpacks with no energy gain, no joint break and its shape within 1e-6 m. Seen on the craft page, "Warp" buttons. Narrated video kept local.
 
 ### 20. Round planets ([Plan 020](docs/plans/020_round_planets.md); [design brief](docs/research/round-planets-design-brief.md))
 
@@ -317,7 +317,7 @@ Listed so a red run is not a surprise. None is a new regression.
 - Detail levels for distant craft (the sleeping fleet already costs little, measured in 15.12).
 - A sequencer controller part, and a walker that balances with no assist at all (tier T2 of the [characters brief](docs/research/characters-design-brief.md)); the assisted walker brain moved into milestone 24. A ball joint (cone and twist limits) for character hips and shoulders.
 - Planet rotation in the local frame (version 1 has round planets that do not spin; a consuming game handles orbits on rails).
-- Orbits about more than one body, and patched conics (version 1 propagates a packed craft about one planet in the core, Plan 025).
+- Orbits about more than one body, and patched conics (a consuming game propagates packed craft on its own rails; the core packs and unpacks them, Plan 025).
 - Collision inside one part (a tank crumpling into itself) and always-on self-collision.
 - Solving inside one island on several threads.
 - Wing interference and downwash, Mach regimes, ground effect, per-triangle pressure for heating and hypersonic flow.

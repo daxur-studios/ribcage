@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 46;
+export const ABI_VERSION = 47;
 
 /** 32-bit floats per debug-view primitive (`RECORD_F32` in core/src/debug.rs): kind, category, a (3), b (3), radius, value, index, sub. */
 export const DEBUG_RECORD_F32 = 12;
@@ -146,6 +146,8 @@ interface Exports {
   rc_vessel_nodes(h: number): number;
   rc_vessel_segments(h: number): number;
   rc_vessel_props(h: number, vessel: number): number;
+  rc_pack_count(h: number): number;
+  rc_pack_ptr(h: number): number;
   rc_water_sample(h: number, x: number, z: number, depth: number): number;
   rc_ground_sample(h: number, x: number, y: number, z: number): number;
   rc_compartment_flooded(h: number, index: number): number;
@@ -454,6 +456,24 @@ export interface VesselProps {
   momentum: [number, number, number];
   spin: [number, number, number];
 }
+
+/**
+ * A packed vessel's rigid state as it packed (plan 025, phase 25.4): its lowest node (pass it to
+ * `unpackVessel`), vessel id, mass (kg), centre of mass (m), velocity (m/s), spin (rad/s) and
+ * inertia about the centre in the world frame at pack, `[xx, yy, zz, xy, xz, yz]` (kg m²).
+ */
+export interface PackedVessel {
+  node: number;
+  vessel: number;
+  mass: number;
+  centre: [number, number, number];
+  velocity: [number, number, number];
+  spin: [number, number, number];
+  inertia: [number, number, number, number, number, number];
+}
+
+/** Numbers per record in the core's packed list. */
+export const PACK_REALS = 18;
 
 /** Numbers per pair in the core's craft pair read: kind, a, b, gap, then the two points. */
 export const CRAFT_PAIR_REALS = 10;
@@ -977,6 +997,28 @@ export class Core {
   }
 
   /** One vessel's mass, momentum and angular momentum about the origin now. */
+  /** Every packed vessel, by lowest node (plan 025, phase 25.4). Copied out; empty when none. */
+  packed(h: HostPtr): PackedVessel[] {
+    const x = this.#x;
+    const k = x.rc_pack_count(h);
+    if (k === 0) return [];
+    const v = new Float64Array(x.memory.buffer, x.rc_pack_ptr(h), k * PACK_REALS);
+    const out: PackedVessel[] = [];
+    for (let r = 0; r < k; r++) {
+      const o = r * PACK_REALS;
+      out.push({
+        node: v[o]!,
+        vessel: v[o + 1]!,
+        mass: v[o + 2]!,
+        centre: [v[o + 3]!, v[o + 4]!, v[o + 5]!],
+        velocity: [v[o + 6]!, v[o + 7]!, v[o + 8]!],
+        spin: [v[o + 9]!, v[o + 10]!, v[o + 11]!],
+        inertia: [v[o + 12]!, v[o + 13]!, v[o + 14]!, v[o + 15]!, v[o + 16]!, v[o + 17]!],
+      });
+    }
+    return out;
+  }
+
   vesselProps(h: HostPtr, vessel: number): VesselProps {
     const ptr = this.#x.rc_vessel_props(h, vessel);
     const v = new Float64Array(this.#x.memory.buffer, ptr, 7);

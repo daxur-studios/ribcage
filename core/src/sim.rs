@@ -219,7 +219,7 @@ pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
         isl.skipped = isl
             .node_world
             .iter()
-            .any(|&i| world.node_flags[i as usize] & NODE_FROZEN != 0);
+            .any(|&i| world.node_flags[i as usize] & (NODE_FROZEN | crate::pack::NODE_PACKED) != 0);
     }
     // Parked islands are skipped too; islands at rest on the ground park (phase 20.3).
     world.park_islands(&mut islands, done);
@@ -533,6 +533,16 @@ pub fn state_hash(world: &World) -> u64 {
         mix(&mut h, tp.moved.len() as u64);
         for &v in &tp.moved {
             mix(&mut h, v as u64);
+        }
+    }
+    // Packing for rails (phase 25.4), only once a vessel was packed: each record. The packed flag
+    // is a node flag, hashed with the others.
+    if world.pack.ever {
+        mix(&mut h, world.pack.list.len() as u64);
+        for row in &world.pack.list {
+            for &x in row {
+                mix_real(&mut h, x);
+            }
         }
     }
     // Which segments a moving joint triggered in the last step, only once a joint exists.
