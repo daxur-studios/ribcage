@@ -6,9 +6,9 @@
  * in the page.
  */
 
-import type { AeroView, ApplyResult, BeamView, BodyView, CoreEvent, CraftPairView, EstimateView, SelfStats, HostPtr, JointView, PackedVessel, SegmentProps, SegmentView, SleepView, VesselProps, VesselView, WaterSample } from './core.ts';
+import type { AeroView, ApplyResult, BeamView, BodyView, CoreEvent, CraftPairView, ErosionRow, EstimateView, GroundPatch, SelfStats, HostPtr, JointView, PackedVessel, SegmentProps, SegmentView, SleepView, VesselProps, VesselView, WaterSample } from './core.ts';
 import { Core } from './core.ts';
-import type { CommandBatch } from './commands.ts';
+import { CommandBatch, DEPTHS_PER_RECORD, REJECTED } from './commands.ts';
 
 /** Everything a renderer needs for one frame. Copies: safe to keep. */
 export interface Snapshot {
@@ -197,6 +197,56 @@ export class World {
    */
   groundChanged(): { i0: number; j0: number; i1: number; j1: number } | null {
     return this.#core.groundChanged(this.#h);
+  }
+
+  /**
+   * The last step's erosion table (plan 030, phase 30.2): per 1 m tile of the patch and material,
+   * the mass and volume removed, where it came from and which way the scour pushed it. Empty when
+   * nothing eroded. The same step's `ground-changed` event carries the row count and total mass.
+   */
+  erosion(): ErosionRow[] {
+    return this.#core.erosion(this.#h);
+  }
+
+  /**
+   * The ground patch (the flat deform grid or the planet patch) with its heights and its eroded
+   * and compacted depths, or null with none (plan 030, phase 30.3). Keep `removed` and
+   * `compaction` to put a landing site back later with `restorePatch`.
+   */
+  groundPatch(): GroundPatch | null {
+    return this.#core.groundPatch(this.#h);
+  }
+
+  /**
+   * Puts a saved landing site back on the patch placed now (plan 030, phase 30.3): every nonzero
+   * depth of `site.compaction` and `site.removed` (as `groundPatch()` gave them, for a patch at the
+   * same place), so the heights come back bit for bit. Runs of zeros are skipped; a fresh patch is
+   * zero already. Returns how many records were rejected (0 when all went in): a depth past its
+   * material's limit, or no patch.
+   */
+  restorePatch(site: { compaction: ArrayLike<number>; removed: ArrayLike<number> }): number {
+    const batch = new CommandBatch();
+    const add = (values: ArrayLike<number>, put: (first: number, run: number[]) => number) => {
+      let v = 0;
+      while (v < values.length) {
+        if (values[v] === 0) {
+          v++;
+          continue;
+        }
+        const run: number[] = [];
+        const first = v;
+        while (v < values.length && run.length < DEPTHS_PER_RECORD && values[v] !== 0) run.push(values[v++]!);
+        put(first, run);
+      }
+    };
+    // Eroded depths first: a compaction limit does not depend on them, and the order changes no bit.
+    add(site.removed, (first, run) => batch.patchRemoved(first, run));
+    add(site.compaction, (first, run) => batch.patchCompaction(first, run));
+    if (batch.count === 0) return 0;
+    const result = this.apply(batch);
+    let rejected = 0;
+    for (const r of result.results) if (r === REJECTED) rejected++;
+    return rejected;
   }
 
   /** Ends the world. Using it afterwards is an error. */

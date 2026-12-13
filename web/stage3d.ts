@@ -33,6 +33,7 @@ import {
   Scene,
   SphereGeometry,
   PlaneGeometry,
+  RingGeometry,
   Vector3,
   Vector4,
   WebGPURenderer,
@@ -82,6 +83,9 @@ export class Stage {
   waterMesh: Mesh | null = null;
   /** A runway strip lying on the ground (plan 017, 17.5): grey, with a dashed centre line. */
   runwayMesh: Mesh | null = null;
+  /** A surface load's mark (plan 030, 30.7): an orange ring of the plume's radius on the ground and a dot at the nozzle. */
+  plumeRing: Mesh | null = null;
+  plumeDot: Mesh | null = null;
   #deformRef = 0;
   readonly #waveA = Array.from({ length: MAX_WAVES }, () => uniform(new Vector4()));
   readonly #waveB = Array.from({ length: MAX_WAVES }, () => uniform(new Vector4()));
@@ -368,6 +372,27 @@ export class Stage {
     }
   }
 
+  /** Marks a surface load at world `x`, `z` with its nozzle `h` up and its plume `r` wide on the ground, metres; `null` hides the mark. */
+  drawPlume(p: { x: number; z: number; h: number; r: number } | null): void {
+    if (!p) {
+      if (this.plumeRing) this.plumeRing.visible = this.plumeDot!.visible = false;
+      return;
+    }
+    if (!this.plumeRing) {
+      this.plumeRing = new Mesh(new RingGeometry(0.93, 1, 64), new MeshStandardMaterial({ color: 0xff8a3d, emissive: 0xff6a1a, emissiveIntensity: 0.7 }));
+      this.plumeRing.rotation.x = -Math.PI / 2;
+      this.plumeDot = new Mesh(new SphereGeometry(0.3, 16, 12), new MeshStandardMaterial({ color: 0xffb070, emissive: 0xff7a2a, emissiveIntensity: 0.9 }));
+      this.scene.add(this.plumeRing, this.plumeDot);
+    }
+    const [ox, oy, oz] = this.#origin;
+    const ring = this.plumeRing;
+    const dot = this.plumeDot!;
+    ring.visible = dot.visible = true;
+    ring.scale.set(p.r, p.r, 1);
+    ring.position.set(p.x - ox, 0.06 - oy, p.z - oz);
+    dot.position.set(p.x - ox, p.h - oy, p.z - oz);
+  }
+
   /** How far the camera sees, metres: the flight scenes need kilometres, the rest keep the default. */
   setFar(far: number): void {
     this.camera.far = far;
@@ -609,6 +634,7 @@ export class Stage {
     this.deformMesh = null;
     this.waterMesh = null;
     this.runwayMesh = null;
+    this.drawPlume(null);
     this.setFar(400);
     if (this.terrainMesh) this.terrainMesh.visible = true;
   }

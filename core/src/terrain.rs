@@ -112,6 +112,12 @@ pub struct DeformGrid {
     pub z0: Real,
     /// `GRID_N * GRID_N` heights, row after row along `x` (index `i + j * GRID_N`).
     pub heights: Vec<Real>,
+    /// Per vertex, metres eroded below the base so far (plan 030, phase 30.2), and metres pressed
+    /// below that (compaction), both 0 until the world first sends a surface load, erosion or
+    /// restore command; from then on every height is `(base − removed) − compaction`
+    /// ([`crate::surface_load`]).
+    pub removed: Vec<Real>,
+    pub compaction: Vec<Real>,
     /// Scratch for the stamp: the lowest target asked of each vertex this step, `NO_STAMP` between
     /// steps (so it is always the same when the state is hashed or compared).
     pub(crate) pending: Vec<Real>,
@@ -317,7 +323,8 @@ impl DeformGrid {
                 heights.push(base.height_at(x0 + i as Real * GRID_CELL, z0 + j as Real * GRID_CELL));
             }
         }
-        DeformGrid { x0, z0, heights, pending: vec![NO_STAMP; GRID_N * GRID_N] }
+        let n = GRID_N * GRID_N;
+        DeformGrid { x0, z0, heights, removed: vec![0.0; n], compaction: vec![0.0; n], pending: vec![NO_STAMP; n] }
     }
 
     /// Far edge of the grid along each axis (the last vertex).
@@ -473,7 +480,10 @@ impl Terrain {
             for i in 0..n {
                 let (oi, oj) = (i + di, j + dj);
                 if (0..n).contains(&oi) && (0..n).contains(&oj) {
-                    grid.heights[(i + j * n) as usize] = old.heights[(oi + oj * n) as usize];
+                    let (v, o) = ((i + j * n) as usize, (oi + oj * n) as usize);
+                    grid.heights[v] = old.heights[o];
+                    grid.removed[v] = old.removed[o];
+                    grid.compaction[v] = old.compaction[o];
                 }
             }
         }
@@ -521,6 +531,31 @@ impl Terrain {
         }
     }
 
+    /// The material grid vertex `v` compacts and erodes as; `None` when hard or with no grid.
+    pub(crate) fn grid_material(&self, v: usize) -> Option<u8> {
+        let g = self.grid.as_ref()?;
+        surface_load::Ground::material(&FlatView { t: self, x0: g.x0, z0: g.z0 }, v)
+    }
+
+    /// Writes grid vertex `v`'s eroded (`removed`) or compacted depth and its height from the two
+    /// (`CMD_PATCH_REMOVED`, `CMD_PATCH_COMPACTION`).
+    pub(crate) fn set_grid_depth(&mut self, v: usize, removed: bool, depth: Real) {
+        let Some(mut g) = self.grid.take() else { return };
+        if removed {
+            g.removed[v] = depth;
+        } else {
+            g.compaction[v] = depth;
+        }
+        let base = surface_load::Ground::base(&FlatView { t: self, x0: g.x0, z0: g.z0 }, v);
+        g.heights[v] = (base - g.removed[v]) - g.compaction[v];
+        self.grid = Some(g);
+    }
+
+    /// The grid's erosion and compaction depths, per vertex, for the host (both empty with no grid).
+    pub fn grid_depths(&self) -> Option<(&[Real], &[Real])> {
+        self.grid.as_ref().map(|g| (&g.removed[..], &g.compaction[..]))
+    }
+
     /// The stamp one soft contact asks for, or none (plan 007, phase 7.2). `jn` is the contact's
     /// normal impulse over the step (N·s), `(x, y, z)` the contact's place after the solve and
     /// `radius` its sphere. Pressure is `p = jn / (Δt · A)` on the footprint
@@ -556,11 +591,21 @@ impl Terrain {
         self.apply_ground(stamps, &mut SurfaceLoads::default());
     }
 
+    /// Writes the grid's heights from its depths (see [`surface_load::canonical`]).
+    pub(crate) fn canonical(&mut self, adopt: bool) {
+        let Some(mut grid) = self.grid.take() else { return };
+        let view = FlatView { t: self, x0: grid.x0, z0: grid.z0 };
+        let DeformGrid { heights, removed, compaction, pending, .. } = &mut grid;
+        surface_load::canonical(&view, surface_load::Cols { heights, removed, compaction, pending }, adopt);
+        self.grid = Some(grid);
+    }
+
     /// The step's ground pass (plan 030, phase 30.1): the stamps, then the surface loads' compaction
     /// targets (see [`crate::surface_load`]) into the same per-vertex `min`, then one sink limited
-    /// move. `loads.changed` grows to hold every vertex that moved; the list is left for the caller.
-    pub fn apply_ground(&mut self, stamps: &[Stamp], loads: &mut SurfaceLoads) {
-        let Some(mut grid) = self.grid.take() else { return };
+    /// move, then erosion (phase 30.2) into `loads.rows`. `loads.changed` grows to hold every vertex
+    /// that moved; the list is left for the caller. Returns the mass eroded, kg.
+    pub fn apply_ground(&mut self, stamps: &[Stamp], loads: &mut SurfaceLoads) -> Real {
+        let Some(mut grid) = self.grid.take() else { return 0.0 };
         let mut touched: Vec<u32> = Vec::new();
         for st in stamps {
             let (lo_i, hi_i) = vertex_range(st.x - grid.x0, st.radius);
@@ -590,20 +635,11 @@ impl Terrain {
         if !loads.list.is_empty() {
             self.load_targets(&mut grid, &mut touched, loads);
         }
-        for &v in &touched {
-            let v = v as usize;
-            let want = grid.pending[v];
-            if want < NO_STAMP {
-                grid.pending[v] = NO_STAMP;
-                let cur = grid.heights[v];
-                if want < cur {
-                    let floor = cur - MAX_SINK_PER_STEP;
-                    grid.heights[v] = if want > floor { want } else { floor };
-                    surface_load::grow(&mut loads.changed, v, GRID_N);
-                }
-            }
-        }
+        let view = FlatView { t: self, x0: grid.x0, z0: grid.z0 };
+        let DeformGrid { heights, removed, compaction, pending, .. } = &mut grid;
+        let mass = surface_load::settle(&view, surface_load::Cols { heights, removed, compaction, pending }, &touched, loads, GRID_N, NO_STAMP);
         self.grid = Some(grid);
+        mass
     }
 
     /// A surface load's footprint frame on the grid lattice: the centre in grid steps from the
@@ -629,16 +665,35 @@ impl Terrain {
         }
     }
 
-    /// The material a grid vertex compacts as, or `None` when a cell around it is hard (it holds).
-    fn vertex_material(&self, vx: Real, vz: Real) -> Option<u8> {
+    /// The index of the cell under `(x, z)`, as [`Terrain::locate`] gives it, without the height.
+    fn cell_index(&self, x: Real, z: Real) -> usize {
+        let ax = axis(x, self.x0, self.cell, self.nx);
+        let az = axis(z, self.z0, self.cell, self.nz);
+        ax.cell + az.cell * (self.nx as usize - 1)
+    }
+
+    /// Whether a cell around grid vertex `(vx, vz)` is hard (it holds).
+    fn vertex_held(&self, vx: Real, vz: Real) -> bool {
         let table = self.table();
         let h = 0.5 * GRID_CELL;
-        for (dx, dz) in [(-h, -h), (h, -h), (-h, h), (h, h)] {
-            if table.hard(self.cell_material[self.locate(vx + dx, vz + dz).3]) {
-                return None;
-            }
+        [(-h, -h), (h, -h), (-h, h), (h, h)].iter().any(|&(dx, dz)| table.hard(self.cell_material[self.cell_index(vx + dx, vz + dz)]))
+    }
+
+    /// The material a grid vertex compacts as, or `None` when a cell around it is hard (it holds).
+    fn vertex_material(&self, vx: Real, vz: Real) -> Option<u8> {
+        if self.vertex_held(vx, vz) {
+            return None;
         }
-        Some(self.cell_material[self.locate(vx, vz).3])
+        Some(self.cell_material[self.cell_index(vx, vz)])
+    }
+
+    /// [`Terrain::vertex_material`] and [`Terrain::base_height_at`] from one lookup (phase 30.6).
+    fn vertex_ground(&self, vx: Real, vz: Real) -> Option<(u8, Real)> {
+        if self.vertex_held(vx, vz) {
+            return None;
+        }
+        let (h, _, _, cell) = self.locate(vx, vz);
+        Some((self.cell_material[cell], h))
     }
 
     fn table(&self) -> surface_load::Table<'_> {
@@ -646,7 +701,8 @@ impl Terrain {
     }
 
     /// Every load's shares summed per vertex, then each loaded vertex's compaction target into the
-    /// step's `min`.
+    /// step's `min`. Each loaded vertex's material and base go into `loads.mat` and `loads.base`
+    /// for erosion to read.
     fn load_targets(&self, grid: &mut DeformGrid, touched: &mut Vec<u32>, loads: &mut SurfaceLoads) {
         surface_load::ready(loads, GRID_N);
         for l in 0..loads.list.len() {
@@ -658,8 +714,12 @@ impl Terrain {
         for t in 0..loads.touched.len() {
             let v = loads.touched[t] as usize;
             let (vx, vz) = (grid.x0 + (v % GRID_N) as Real * GRID_CELL, grid.z0 + (v / GRID_N) as Real * GRID_CELL);
-            let Some(m) = self.vertex_material(vx, vz) else { continue };
-            let Some(want) = surface_load::target(&table, m, loads.sum_p[v], loads.sum_pr[v], self.base_height_at(vx, vz), grid.heights[v]) else { continue };
+            let Some((m, base)) = self.vertex_ground(vx, vz) else { continue };
+            loads.mat[v] = m;
+            loads.base[v] = base;
+            let x = base - grid.removed[v];
+            let (p, pr) = loads.p_pr(v);
+            let Some(want) = surface_load::target(&table, m, p, pr, x, grid.heights[v]) else { continue };
             if grid.pending[v] == NO_STAMP {
                 touched.push(v as u32);
             }
@@ -667,14 +727,13 @@ impl Terrain {
                 grid.pending[v] = want;
             }
         }
-        surface_load::clear(loads);
     }
 
     fn stamp_vertex(&self, grid: &mut DeformGrid, touched: &mut Vec<u32>, i: usize, j: usize, st: &Stamp) {
         let v = i + j * GRID_N;
         let vx = grid.x0 + i as Real * GRID_CELL;
         let vz = grid.z0 + j as Real * GRID_CELL;
-        let floor = self.base_height_at(vx, vz) - st.max_depth;
+        let floor = self.base_height_at(vx, vz) - grid.removed[v] - st.max_depth;
         let t = if st.target > floor { st.target } else { floor };
         if grid.pending[v] == NO_STAMP {
             touched.push(v as u32);
@@ -682,6 +741,40 @@ impl Terrain {
         if t < grid.pending[v] {
             grid.pending[v] = t;
         }
+    }
+}
+
+/// The deform grid as the ground pass sees it ([`surface_load::Ground`]).
+struct FlatView<'a> {
+    t: &'a Terrain,
+    x0: Real,
+    z0: Real,
+}
+
+impl FlatView<'_> {
+    fn at(&self, v: usize) -> (Real, Real) {
+        (self.x0 + (v % GRID_N) as Real * GRID_CELL, self.z0 + (v / GRID_N) as Real * GRID_CELL)
+    }
+}
+
+impl surface_load::Ground for FlatView<'_> {
+    fn base(&self, v: usize) -> Real {
+        let (x, z) = self.at(v);
+        self.t.base_height_at(x, z)
+    }
+
+    fn material(&self, v: usize) -> Option<u8> {
+        let (x, z) = self.at(v);
+        self.t.vertex_material(x, z)
+    }
+
+    fn area(&self, _v: usize) -> Real {
+        GRID_CELL * GRID_CELL
+    }
+
+    fn point(&self, v: usize, h: Real) -> Vec3 {
+        let (x, z) = self.at(v);
+        Vec3::new(x, h, z)
     }
 }
 

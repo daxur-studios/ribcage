@@ -1,7 +1,7 @@
 ---
 type: Plan
 title: Surface loads and erosion
-description: Active - a generic distributed load on the ground for one step (position, footprint radius, force), summed without order effects, that compacts soft ground and erodes loose material separately, and reports removed material per 1 m tile so a consuming game can spawn debris. API agreed 2026-12-13; 30.1 done (package 0.18.0, ABI 53), 30.2 next.
+description: Active - a generic distributed load on the ground for one step (position, footprint radius, force), summed without order effects, that compacts soft ground and erodes loose material separately, and reports removed material per 1 m tile so a consuming game can spawn debris. API agreed 2026-12-13; 30.1 done (package 0.18.0, ABI 53); 30.2 and 30.3 done (package 0.19.0, ABI 54); 30.4 done (package 0.19.1), 30.5 next.
 timestamp: 2026-12-13T00:00:00.000Z
 status: active
 record: /docs/engineering-records/030_surface_loads_and_erosion.md
@@ -10,7 +10,7 @@ tags: [ground, terrain, erosion, game-hooks, api]
 
 # Plan 030: Surface loads and erosion
 
-**Status: active. The consuming game agreed the API on 2026-12-13 (notes folded in below); 30.1 done 2026-12-13 (package 0.18.0, ABI 53); phase 30.2 next.** Evidence and decisions in [ER 030](/docs/engineering-records/030_surface_loads_and_erosion.md).
+**Status: active. The consuming game agreed the API on 2026-12-13 (notes folded in below); 30.1 done 2026-12-13 (package 0.18.0, ABI 53); 30.2 and 30.3 done 2026-12-13 (package 0.19.0, ABI 54); 30.4 done 2026-12-13 (package 0.19.1); 30.5 done 2026-12-13 (package 0.19.2); 30.6 done 2026-12-13 (package 0.19.4; 0.19.3 halved the cost first); 30.7 done 2026-12-13 (the craft page's Surface loads scene and its narrated video, no package change).** Evidence and decisions in [ER 030](/docs/engineering-records/030_surface_loads_and_erosion.md).
 
 **TL;DR.**
 - A consuming game computes rocket exhaust itself. It wants ribcage to own the ground's side: take a load on the ground each step, deform and erode it by material, and say how much material came loose and where.
@@ -128,7 +128,7 @@ Compaction never enters this table. The sum of `mass` over the rows equals the s
 - New state: per-vertex `removed` in `DeformGrid` and `PlanetPatch`, five erosion columns per material table (flat and planet), and a `load_ever` flag. Moving the patch moves `removed` with the heights; a face re-anchor carries it like the dents; a ground shift (rebase) leaves it alone.
 - State hash: the new fields enter only once `load_ever` is set, so every committed recording replays to its hash.
 - The per-step load list is scratch, empty between steps, so a save taken between steps holds no loads.
-- Saves: the codec gains the new fields (save format changes). ABI and package minor version go up once, in 30.1; committed recordings get the new ABI header word as AGENTS.md says.
+- Saves: the codec gains the new fields (save format changes). ABI and package minor version went up in 30.1 (ABI 53, 0.18.0) and again in 30.2 and 30.3 together (ABI 54, 0.19.0), when the erosion and restore commands and the patch depths joined the wire and the save; committed recordings get the new ABI header word as AGENTS.md says.
 
 ### Starting material numbers [assumption, tuned in 30.5]
 
@@ -153,27 +153,32 @@ The pad is rock (row 0) or a hard row with loose depth 0: it takes loads and nev
   **Test:** two half loads at one place give the same ground as one full load within the rounding of one millipascal a load (a separate test from order), on flat sand, across a pad edge, on a 20° slope and after a `CMD_MOVE_DEFORM_GRID`; a load list in three orders gives bit-identical heights and hash (exact, no tolerance); a footprint half over the patch edge presses the edge no deeper than the same footprint wholly inside; a footprint across a pad edge leaves the pad and presses the soil as soil alone; a parked craft over a pressed footprint wakes; rock and a pad never change; a load below bearing changes nothing; loads off the patch return 0 and change nothing; a world with no load command hashes as before and every committed recording replays; same hash on 1, 2, 8 threads and in WebAssembly.
   Done when: loads press the ground the same way in any order.
 
-- [ ] **30.2 Erosion and the report.** Build with: Opus.
+- [x] **30.2 Erosion and the report.** Done 2026-12-13: `core/tests/surface_load.rs` (erosion tests) and `test/surface-load.test.ts`; one hash natively and in WebAssembly (ER 030). Build with: Opus.
   `CMD_SET_EROSION`, the `removed` array, the scour law and caps, the erosion table, `WAKE_GROUND`, the TS `setErosion`, `erosion()` and presets.
   **Test:** a load that only compacts (soft row, loose depth 0) writes no erosion row; a zero throw is a valid row; Σ row mass equals removed volume × density; erosion stops at loose depth; a straight-down load erodes only through `κ`; opposite tangential loads still erode (scour adds magnitudes) and their throw cancels to zero; permuted loads give bit-identical tables; a parked craft beside a scoured hole wakes when the ground under its foot drops; table and event bytes equal on 1, 2, 8 threads and in WebAssembly.
   Done when: removed material is reported once, apart from compaction.
 
-- [ ] **30.3 Leave, return and save.** Build with: Sonnet.
+- [x] **30.3 Leave, return and save.** Done 2026-12-13: restore bit for bit on the flat grid and the planet patch, across a face seam and through a save (ER 030). Build with: Sonnet.
   `CMD_PATCH_COMPACTION`, `CMD_PATCH_REMOVED`, `rc_patch_removed_ptr`, `rc_patch_compaction_ptr`, `World.groundPatch()`, `World.restorePatch()`, the save codec, `removed` through move, re-anchor and rebase.
   **Test:** scour a site, read the patch, move the patch away and back with a fresh patch, restore: heights and `removed` bit-identical to before; save mid-erosion, load, run 300 steps: same hash as without the save; a re-anchor across a face seam keeps `removed`; the save and package tests and every recording ABI header test pass.
   Done when: a cleared site survives leaving, returning and a save.
 
-- [ ] **30.4 Consumer notes and package.** Build with: Sonnet.
+- [x] **30.4 Consumer notes and package.** Done 2026-12-13: the "Surface loads and erosion" section of `docs/research/consumer-api.md`, its sample type-checked by the packed-package test; `EROSION_PRESETS`, `setErosionRow` and `ErosionMaterial` exported from the entry; package 0.19.1 (ER 030). Build with: Sonnet.
   A section in the consumer guide: units, frames, one-step semantics, what the game owns, how to debit a site and spawn a bounded share of the table as debris, restore after a patch move. Package release notes.
   **Test:** the docs' code samples typecheck; `pnpm typecheck`.
   Done when: a game can use the API from the guide alone.
 
-- [ ] **30.5 Tune and cost.** Build with: Opus for the bands, Sonnet for the sweep.
+- [x] **30.5 Tune and cost.** Done 2026-12-13: every preset inside its bands (`core/tests/erosion_bands.rs`, ER 030); 432 loads of 2 m cost 10.4 ms natively and 10.9 ms in WebAssembly, about 20 times the 0.5 ms budget, with where the time goes in ER 030. Build with: Opus for the bands, Sonnet for the sweep.
   Per preset: a fixed scripted load (a disk descending from 10 m to 1 m over 20 s, and a fixed launch load for 5 s) over each material; state removed mass, crater depth and radius bands. Cost: 1, 12 and 432 loads of 2 m radius per step (432 = the game's worst fixture, 36 engines × 12 footprint samples), native and WebAssembly. **[assumption]** budget 0.5 ms per step natively for 432 such loads.
   **Test:** each material inside its stated bands; same scripts give the same hash; cost stated and against the budget.
   Done when: each ground erodes differently by stated numbers, at a stated cost.
 
-- [ ] **30.6 Page scene and narrated video.** Build with: Sonnet.
+- [x] **30.6 Ground pass cost.** Build with: Opus. Done 2026-12-13 (package 0.19.4; first pass 0.19.3). Budget agreed with the consuming game: 0.5 ms a physics step for the whole ground pass; 48 loads (4 engines × 12 samples) must meet it, 72 (6 engines) should, 432 (36 engines) must run, with any sample reduction keeping total force, its spread and replay, and never tied to graphics settings. Measured on the game's real footprints (12 samples of R/√12 under a plume of radius R): in WebAssembly, 4 vacuum engines (R 4.2 m, the largest) 0.24 ms, 6 engines 0.36 ms, 36 engines 1.74 ms; at sea level (R 2.07 m) 0.09, 0.13 and 0.83 ms. Every hash kept; no sample cap needed (ER 030).
+  30.5 measured 432 loads of 2 m at 10.4 ms natively against the 0.5 ms budget (ER 030 has where the time goes). Keep each grid vertex's material and base height (rebuilt only when the grid moves or the terrain is set) instead of looking them up twice a vertex a step; sum in `i64` and count `k` in the footprint pass; then re-measure with `core/examples/surface_cost.rs` and `scripts/surface-cost.mjs`. Settle the budget with the owner: per 432 two-metre loads, or per engine.
+  **Test:** `surface_load`, `erosion_bands` and `test/surface-load.test.ts` keep every hash; the recording replays that cross the ground pass; cost stated against the budget, native and WebAssembly.
+  Done when: the cost is inside the agreed budget, or the gap and the remaining route are stated and agreed.
+
+- [x] **30.7 Page scene and narrated video.** Build with: Sonnet. Done 2026-12-13: the craft page's "Surface loads" scene (`?scene=exhaust`, `src/surface-scene.ts`), its headless test, and a 75 s narrated video kept local (ER 030).
   A "Surface loads" scene: a scripted load disk lands on regolith, across a pad edge and on sand beside a parked craft; the page turns erosion rows into a bounded number of ordinary small nodes as debris; the changed rectangle redraws the ground. Narrated video (local Kokoro), kept local.
   Done when: seen on the page with a narrated video.
 

@@ -18,6 +18,7 @@ What a game (or any host) may import from the package entry, `src/index.ts`. Thi
 | Characters | `addHuman`, `addRobot`, `addCat`, `addCapsule`, `addWalker`, `restArms`, `addDamage`, `HUMAN_DAMAGE`, `ROBOT_DAMAGE`, `GooglyEyes`, `walkerEyes`, `catEyes` and their types | Build characters as commands (the returned record names their nodes and joints); steer them with `CommandBatch.setCharacterMove`; step the eyes once per `world.step()` |
 | Drawing helpers | `placeBeam`, `newPlacement`, `rotateBy`, `lerpPositions`, `pickNode`, `terrainTriangles` | Plain-number geometry for any renderer |
 | Workers | `SimClient`, `SimOptions`, `SimStats`, `PoolFailure` | Run the simulation on a worker with an optional pool |
+| Ground loads and erosion | `CommandBatch.surfaceLoad`, `setErosion`, `patchCompaction`, `patchRemoved`; `World.erosion()`, `groundChanged()`, `groundPatch()`, `restorePatch()`; `EROSION_PRESETS`, `setErosionRow`, `ErosionMaterial`, `ErosionRow`, `GroundPatch`, `EVENT_GROUND_CHANGED` | Press and scour the ground under exhaust, read what left as debris, and put a landing site back; see [Surface loads and erosion](#surface-loads-and-erosion) |
 
 ## Joints, actions and the mechanism parts
 
@@ -255,6 +256,155 @@ Limits per world are 32 windows, each with 3–8,192 vertices and 1–16,384 tri
 windows or excessive bin overlap. A 25 × 25 vertex window takes 890 command records (56,960 bytes).
 Upload only when the window changes. The mesh and its lookup are reused on every step.
 
+## Surface loads and erosion
+
+Exhaust, rotor wash or anything else that pushes on the ground goes in as surface loads (Plan 030).
+A surface load presses soft ground down (compaction) and scours loose material away (erosion). The
+core reports the eroded material per 1 m tile, so the game can spawn debris, and it can put a landing
+site back later bit for bit.
+
+**Units and frames.** Positions are in the simulation's world frame, which is the game's active
+physics frame after any rebase. Units are metres, newtons, kilograms, seconds and pascals. The
+force is the force the gas puts on the ground, as a world-frame vector. The core splits it against
+its own dented ground normal:
+- the normal part compacts the ground, by the wheels' bearing law;
+- the tangential part, plus `pressureShare` times the pressure, scours it.
+
+**One step.** A load lasts one step, like `addForce`, so send it again every step it acts. Within a
+step, loads are summed in whole millipascals before any threshold. Any order or split of the same
+loads therefore gives the same bits. The radius is rounded to whole millimetres. A radius outside
+1 mm to 1 km is rejected, and so is a number that is not finite.
+
+**Where it acts.** Loads act on the patch: the flat deform grid (`setDeformGrid`) or the planet's
+fine patch (`setPlanetPatch`). The patch is 128 by 128 vertices, `i + 128 j`, 0.25 m apart on the
+flat grid. Off the patch a load does nothing.
+
+Some ground never changes:
+- **Rock:** row 0, with no erosion row.
+- **Pads:** a pad is a row of stiffness or max depth zero. Neither a pad cell nor a vertex
+  touching one moves, and a pad keeps its share of a load to itself.
+
+A row erodes only once `setErosion` or `setErosionRow` gives it a loose depth above zero. Each
+vertex loses at most that depth in all, and at most 1 cm a step.
+
+**Heights and saves.** Once a world sends any of commands 82 to 85, every patch height is
+`base − removed − compaction`. `World.save()` keeps the loads' effects, the depths and the last
+step's erosion table.
+
+**What each side owns.** The game owns:
+- how the exhaust is split into loads, and shielding;
+- which debris to spawn and how fast;
+- gameplay damage and visuals;
+- keeping sites it may return to.
+
+Ribcage owns ground deformation, what was removed, the restore commands, and contact with the ground
+and with the debris nodes.
+
+**Reading a step.** After `world.step()`, three things report what changed:
+- `world.erosion()` is that step's table: one `ErosionRow` per tile and material, in tile order (`tileJ`, then `tileI`, then material) whatever the order of the loads. Each row has the mass (kg), the volume (m³), a `point` on the new surface where debris starts, and a unit `throw` direction. `throw` is all zero when the tangential stress cancels; throw that row radially. The table is empty when nothing eroded. A 128 by 128 patch has at most 1,024 tiles.
+- `world.groundChanged()` gives the rectangle of patch vertices that moved (wheels and feet too), or null. Redraw only that part.
+- Event 29 (`EVENT_GROUND_CHANGED`, `ground-changed`) fires once for such a step, on a world that has sent a load. Its `index` is the row count, and its `value` and `size` are the kilograms. A step that only compacted has `index` 0.
+
+**Debit once, spawn a bounded share.** Each step's table describes that step only and is never
+repeated. Adding its mass to a site's ledger therefore debits the site exactly once. The ground has
+already gone down, so do not lower it again.
+
+Spawn debris as ordinary nodes, from a bounded number of rows a step. Send the remaining mass to
+visual dust or drop it. Debris is the game's: it never lands back on the patch as ground.
+
+**Leaving and coming back.** Before moving the patch away from a site, keep `world.groundPatch()`.
+To come back:
+1. Place the patch at the same corner: `setDeformGrid(site.corner0, site.corner1)` on the flat
+   grid, or `setPlanetPatch(site.face, site.corner0, site.corner1, site.spacing)` on a planet. Use
+   the same surface cells.
+2. In the same step, call `world.restorePatch(site)`. It returns the number of rejected records.
+   A record is rejected for a depth past its material's limit, or when no patch is placed.
+   With 0 rejected, the heights, depths and hash come back bit for bit.
+
+Re-anchoring the planet patch with `carry` keeps the eroded depth across a face seam.
+
+**Cost.** The ground pass costs per vertex a load covers, against a budget of 0.5 ms a physics step.
+Measured in WebAssembly (0.19.4) with each engine's plume of radius R sent as 12 equal-area samples of
+radius R/√12: at R 4.2 m (a vacuum plume at hover), 4 engines (48 loads) cost about 0.24 ms a step, 6
+engines about 0.36 ms and 36 engines (432 loads) about 1.7 ms; at R 2.07 m, 0.09, 0.13 and 0.83 ms.
+Results do not depend on the order of the loads, and no sample count is capped.
+
+**Presets.** `EROSION_PRESETS` are tuned (0.19.2) so a lander-sized descent and launch remove stated
+amounts: regolith about 1 t and 3 cm over a 20 s descent from 10 m, sand somewhat more, snow the deepest,
+soil, gravel and mud kilograms to tens of kilograms, the pad nothing. The bands and sources are in
+[Plan 030's engineering record](/docs/engineering-records/030_surface_loads_and_erosion.md).
+
+The sample below sets up two rows, sends the loads and reads the table each step, spawns bounded
+debris, and keeps and restores a site. The packed-package test type-checks it against the
+shipped declarations.
+
+```ts
+import { CommandBatch, EROSION_PRESETS, setErosionRow, STEP_SECONDS, type World, type ErosionRow, type GroundPatch } from '@daxur-studios/ribcage';
+
+// The game's own pieces: its exhaust sampling, its site ledger and its ground mesh.
+type Vec = { x: number; y: number; z: number };
+declare const world: World;
+declare function exhaustSamples(): { centre: Vec; force: Vec; radius: number }[];
+declare function debitSite(kg: number): void;
+declare function redrawGround(rect: { i0: number; j0: number; i1: number; j1: number }): void;
+
+// Once: row 1 is regolith that ruts and erodes; row 2 is a pad that never moves (max depth 0).
+const setup = new CommandBatch();
+setup.setSurface(1, 5.0e6, 2.0e4, 0.6, 50e3, 0.3);
+setErosionRow(setup, 1, EROSION_PRESETS.regolith);
+setup.setSurface(2, 5.0e7, 1.0e5, 0.8, 1e7, 0);
+setErosionRow(setup, 2, EROSION_PRESETS.pad);
+if (world.apply(setup).rejected !== 0) throw new Error('ground rows rejected');
+
+const MAX_DEBRIS = 8; // nodes a step, at most
+const MIN_KG = 0.5; // smaller rows stay dust
+const LAUNCH = 6; // m/s, the game's choice
+
+function tick(): void {
+  const loads = new CommandBatch();
+  for (const s of exhaustSamples()) loads.surfaceLoad(s.centre, s.force, s.radius);
+  world.apply(loads);
+  world.step();
+
+  const rows = world.erosion();
+  debitSite(rows.reduce((kg, r) => kg + r.mass, 0)); // the table never repeats: once per step
+  // The heaviest rows; ties keep the table's fixed order, so the pick is deterministic.
+  const picks = rows.filter((r) => r.mass >= MIN_KG).sort((a, b) => b.mass - a.mass).slice(0, MAX_DEBRIS);
+  spawnDebris(picks);
+
+  const moved = world.groundChanged();
+  if (moved) redrawGround(moved);
+}
+
+function spawnDebris(picks: ErosionRow[]): void {
+  if (picks.length === 0) return;
+  const add = new CommandBatch();
+  const slots = picks.map((r) => add.addNode(r.point.x, r.point.y + 0.1, r.point.z, 1 / r.mass, 0.08));
+  const made = world.apply(add);
+  // Along the throw, lifted 45° off the ground; a zero throw (valid) goes straight up here, and the
+  // game may pick a radial direction instead.
+  const kick = new CommandBatch();
+  picks.forEach((r, k) => {
+    const t = r.throw;
+    const len = Math.hypot(t.x, t.y + 1, t.z);
+    const f = (r.mass * LAUNCH) / STEP_SECONDS; // one step of this force gives the launch speed
+    kick.addForce(made.results[slots[k]!]!, (t.x / len) * f, ((t.y + 1) / len) * f, (t.z / len) * f);
+  });
+  world.apply(kick);
+}
+
+// Leaving a site, then coming back to the same corner on the flat grid.
+function keepSite(): GroundPatch | null {
+  return world.groundPatch();
+}
+function restoreSite(site: GroundPatch): void {
+  const place = new CommandBatch();
+  place.setDeformGrid(site.corner0, site.corner1);
+  world.apply(place);
+  if (world.restorePatch(site) !== 0) throw new Error('site did not fit this ground');
+}
+```
+
 ## Versions and the ABI
 
 The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.load` refuses a wasm whose ABI differs, so a game must ship the wasm from the same package as the code.
@@ -280,6 +430,7 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 | 0.16.0 | 51 | Atomic whole-world rebasing with optional live-node guards and indexed local planet meshes (commands 73–78). Existing recordings keep their hashes. World saves require the matching ABI. |
 | 0.17.0 | 52 | Parachutes: `addChute(plate, firstBeam, canopy, lines, packed, tieGroup)` makes an aero plate with a canopy of ordinary beams and rope lines a chute, held packed by an optional break group; `deployChute(chute, target, seconds)` ramps its deploy fraction (plate area, and canopy rests as the square root) to the target, one stage per command, the first breaking the tie; event 28 (`EVENT_CHUTE_DEPLOYED`, value: the target). While no line is taut the canopy's air force is capped so a free canopy stays stable; an opening too fast snaps the lines with ordinary break events. The host helper `addChute` in `src/parts/chute.ts` (exported with `chuteBase`) builds an 8-gore canopy on a craft. A world with no chute hashes as before; saves carry the chutes. Recordings only had their ABI field moved (Plan 023, 23.4). |
 | 0.18.0 | 53 | Surface loads: `surfaceLoad(centre, force, radiusMetres)` (command 82) puts a force on the ground over a disk for one step; the part along the ground normal compacts soft ground in the deform grid or planet patch by the wheels' bearing law, summed in whole millipascals so any order of loads gives the same bits. Rock and pads (cells of stiffness or max depth zero, and vertices touching one) hold. `World.groundChanged()` gives the rectangle of patch vertices the last step moved (wheels and feet too); event 29 (`EVENT_GROUND_CHANGED`, `ground-changed`) is sent for such a step on a world that has sent a load. Parked craft over moved ground wake (reason 13). A world with no load hashes as before; saves carry the loads. Recordings only had their ABI field moved (Plan 030, 30.1). |
+| 0.19.0 | 54 | Erosion and site restore: `setErosion(row, looseDepth, density, scourThreshold, erosionRate, pressureShare)` (command 83; `EROSION_PRESETS` and `setErosionRow` in `surface.ts`) lets surface loads scour loose material, at most 1 cm a vertex a step, apart from compaction. `World.erosion()` gives the last step's table: per 1 m tile (4 by 4 patch vertices) and material, mass, volume, a volume-weighted point on the new surface and a unit throw direction (zero when the tangential stress cancels), in a fixed order whatever the order of the loads; the `ground-changed` event carries the row count as `index` and the kilograms as `value` and `size`. `World.groundPatch()` gives the patch's corner, spacing, face and its heights, eroded and compacted depths; `World.restorePatch(site)` (commands 84 and 85, `patchCompaction` and `patchRemoved`, six vertices a record) puts a saved site back bit for bit. Once a world sends any of commands 82 to 85, every patch height is `base − removed − compaction`. Saves carry the depths and the erosion table; recordings only had their ABI field moved (Plan 030, 30.2 and 30.3). Patch 0.19.1: `EROSION_PRESETS`, `setErosionRow` and `ErosionMaterial` are exported from the package entry, and this page has a [Surface loads and erosion](#surface-loads-and-erosion) section whose sample the packed-package test type-checks. No ABI, record or hash change. Patch 0.19.2: `EROSION_PRESETS` tuned (thresholds and rates only), so the same loads erode different amounts than in 0.19.0 and 0.19.1; rows set from explicit numbers are unchanged. No ABI, record or hash change. Patch 0.19.3: the ground pass looks each loaded vertex up once a step and walks each footprint once, so surface loads cost about half (432 loads of 2 m: 4.8 ms in WebAssembly, from 10.9). Same results bit for bit; no ABI, record or hash change. Patch 0.19.4: the per-vertex sums add in 64 bits while no sum can leave that range (every realistic step) and widen to 128 bits only past it, and erosion sorts on one packed key; 4 vacuum-plume engines (48 loads) cost about 0.24 ms a step in WebAssembly, from 0.49. Same results bit for bit; no ABI, record or hash change. |
 
 ## Hosting the workers and the wasm
 

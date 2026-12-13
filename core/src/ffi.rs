@@ -182,7 +182,12 @@ use crate::world::{BeamSpec, World};
 /// 53 adds surface loads (plan 030, phase 30.1): `CMD_SURFACE_LOAD` (82), event 29,
 /// `EVENT_GROUND_CHANGED`, wake reason 13 and `rc_ground_changed`. A world that never sends a load
 /// hashes and steps as before; a save carries the loads' state and the last changed rectangle.
-pub const ABI_VERSION: u32 = 53;
+/// 54 adds erosion and site restore (plan 030, phases 30.2 and 30.3): `CMD_SET_EROSION` (83),
+/// `CMD_PATCH_COMPACTION` (84), `CMD_PATCH_REMOVED` (85), the erosion table (`rc_erosion_count`,
+/// `rc_erosion_ptr`), the patch readers (`rc_patch_heights_ptr`, `rc_patch_removed_ptr`,
+/// `rc_patch_compaction_ptr`, `rc_patch_corner`), `EVENT_GROUND_CHANGED`'s index and value, and
+/// the depths in the save.
+pub const ABI_VERSION: u32 = 54;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -1306,6 +1311,102 @@ pub unsafe extern "C" fn rc_deform_grid_corner(h: *const Host, axis: u32) -> Rea
 #[no_mangle]
 pub unsafe extern "C" fn rc_ground_changed(h: *const Host, which: u32) -> u32 {
     (*h).world.loads.changed.get(which as usize).copied().unwrap_or(u32::MAX)
+}
+
+/// The ground patch's per-vertex arrays (heights, removed, compaction): the flat deform grid's,
+/// else the planet patch's, else none.
+unsafe fn patch_arrays(h: *const Host) -> Option<[*const Real; 3]> {
+    let w = &(*h).world;
+    if let Some(t) = w.terrain.as_ref() {
+        let g = t.grid.as_ref()?;
+        return Some([g.heights.as_ptr(), g.removed.as_ptr(), g.compaction.as_ptr()]);
+    }
+    let p = w.planet_ground.as_ref()?.patch.as_ref()?;
+    Some([p.heights.as_ptr(), p.removed.as_ptr(), p.compaction.as_ptr()])
+}
+
+/// The ground patch's heights (the flat deform grid's, else the planet patch's: radial, metres
+/// above the planet's radius), `128 * 128` of them, `i + 128 j`, or null with no patch (ABI 54,
+/// plan 030). A reader only.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_patch_heights_ptr(h: *const Host) -> *const Real {
+    patch_arrays(h).map_or(core::ptr::null(), |a| a[0])
+}
+
+/// The ground patch's eroded depth per vertex, metres, laid out as `rc_patch_heights_ptr` (ABI 54,
+/// plan 030, phase 30.3). Zero until the world first sends a surface load, erosion or restore
+/// command.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_patch_removed_ptr(h: *const Host) -> *const Real {
+    patch_arrays(h).map_or(core::ptr::null(), |a| a[1])
+}
+
+/// The ground patch's compaction depth per vertex, metres below `base − removed`, as
+/// `rc_patch_removed_ptr` (ABI 54, plan 030, phase 30.3).
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_patch_compaction_ptr(h: *const Host) -> *const Real {
+    patch_arrays(h).map_or(core::ptr::null(), |a| a[2])
+}
+
+/// Where the ground patch lies (ABI 54, plan 030): `which` 0 and 1 its corner (`x0`, `z0` for the
+/// flat grid; `u0`, `v0` on the planet patch's face), 2 its spacing (metres; face units on the
+/// planet), 3 its face (−1 for the flat grid). NaN with no patch or another `which`.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_patch_corner(h: *const Host, which: u32) -> Real {
+    let w = &(*h).world;
+    if let Some(t) = w.terrain.as_ref() {
+        return match (t.grid.as_ref(), which) {
+            (Some(g), 0) => g.x0,
+            (Some(g), 1) => g.z0,
+            (Some(_), 2) => crate::terrain::GRID_CELL,
+            (Some(_), 3) => -1.0,
+            _ => Real::NAN,
+        };
+    }
+    match (w.planet_ground.as_ref().and_then(|g| g.patch.as_ref()), which) {
+        (Some(p), 0) => p.u0,
+        (Some(p), 1) => p.v0,
+        (Some(p), 2) => p.du,
+        (Some(p), 3) => p.face as Real,
+        _ => Real::NAN,
+    }
+}
+
+/// How many rows the last step's erosion table has (ABI 54, plan 030, phase 30.2).
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_erosion_count(h: *const Host) -> u32 {
+    (*h).world.loads.rows.len() as u32
+}
+
+/// The last step's erosion table, `rc_erosion_count` rows of 80 bytes
+/// (`crate::surface_load::ErosionRow`: tile i, tile j, material, vertices as u32; mass, volume,
+/// point (3), throw (3) as f64), or null for none. Valid until the next step.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_erosion_ptr(h: *const Host) -> *const u8 {
+    let rows = &(*h).world.loads.rows;
+    if rows.is_empty() {
+        core::ptr::null()
+    } else {
+        rows.as_ptr() as *const u8
+    }
 }
 
 /// The water at `(x, z)` now (plan 007, phase 7.4), seven `Real`: height, the surface normal

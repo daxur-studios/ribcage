@@ -657,11 +657,32 @@ fn physics_hash_state(world: &World) -> u64 {
             mix(&mut h, c.deploys[i] as u64);
         }
     }
-    // Surface loads (plan 030, phase 30.1), only once one was sent: a world without them hashes
-    // as before. The list is empty between steps and the ground they press is hashed with the
+    // Surface loads (plan 030, phase 30.1), only once one was sent (or erosion or a restore): a
+    // world without them hashes as before. The list is empty between steps and the ground they press is hashed with the
     // grid or the patch.
     if world.loads.ever {
         mix(&mut h, 0x3001);
+        // Erosion (phase 30.2): the columns, then the patch's depths (its heights follow from them
+        // and are hashed with it).
+        let e = &world.loads.erosion;
+        for m in 0..crate::terrain::MAX_MATERIALS {
+            mix_real(&mut h, e.loose[m]);
+            mix_real(&mut h, e.density[m]);
+            mix_real(&mut h, e.scour[m]);
+            mix_real(&mut h, e.rate[m]);
+            mix_real(&mut h, e.kappa[m]);
+        }
+        let depths = match (&world.terrain, &world.planet_ground) {
+            (Some(t), _) => t.grid_depths(),
+            (None, Some(g)) => g.patch_depths(),
+            (None, None) => None,
+        };
+        if let Some((removed, compaction)) = depths {
+            for v in 0..removed.len() {
+                mix_real(&mut h, removed[v]);
+                mix_real(&mut h, compaction[v]);
+            }
+        }
     }
     // Tanks and feeds (plan 021, phase 21.1), only once one exists: a world without them hashes
     // as before. The node generations are left out, as the thrusters' are.

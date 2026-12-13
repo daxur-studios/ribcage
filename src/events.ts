@@ -16,6 +16,7 @@ import {
   EVENT_CONTACT_BEGAN,
   EVENT_CONTACT_ENDED,
   EVENT_FREEZE,
+  EVENT_GROUND_CHANGED,
   EVENT_IMPACT,
   EVENT_JOINT_BROKEN,
   EVENT_PARK,
@@ -30,7 +31,7 @@ import {
 } from './core.ts';
 import type { World } from './world.ts';
 
-/** The highest event kind this layer knows (ABI 53; 18 is reserved). Records of a later kind are kept with no extras. */
+/** The highest event kind this layer knows (ABI 54; 18 is reserved). Records of a later kind are kept with no extras. */
 export const EVENT_KIND_MAX = 29;
 
 /** No node on this event (`GameEvent.node`). */
@@ -85,7 +86,8 @@ export class GameEvent {
   value = 0;
   /**
    * How big it was, never negative: strain for yield and break, area for a breach, torque for a
-   * joint, impulse for an impact, speed for a splash; 0 for the kinds with no size.
+   * joint, impulse for an impact, speed for a splash, kilograms eroded for a ground change; 0 for
+   * the kinds with no size.
    */
   size = 0;
   /** The vessels it touches (`NO_VESSEL` for none; `IMPACT_GROUND` as `vesselB` of a ground impact). */
@@ -364,6 +366,7 @@ export class EventStream {
           break;
         case EVENT_COMPARTMENT_BREACHED:
         case EVENT_JOINT_BROKEN:
+        case EVENT_GROUND_CHANGED:
           size = Math.abs(value);
           break;
         case EVENT_CONTACT_BEGAN:

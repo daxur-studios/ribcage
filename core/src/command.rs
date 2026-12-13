@@ -468,6 +468,24 @@ pub const CMD_DEPLOY_CHUTE: u32 = 80;
 /// ground. Result: how many patch vertices the disk reaches on the ground as it is now (0 off the
 /// patch, which is not an error).
 pub const CMD_SURFACE_LOAD: u32 = 82;
+/// Erosion columns of material row `a`, 1 to 7 (ABI 54, plan 030, phase 30.2; see
+/// [`crate::surface_load`]): `f[0]` = loose depth (m; 0 never erodes), `f[1]` = density (kg/m³),
+/// `f[2]` = scour threshold `s_c` (Pa), `f[3]` = rate `k_e` (m/s per Pa over it), `f[4]` = `κ`, the
+/// share of normal pressure that scours, 0 to 1. One table for the world's ground, flat or planet.
+/// From this command on, the patch keeps its compaction and erosion depths. Rejected for row 0 or
+/// past the table, a number not finite or below zero, `κ` above 1, or no ground. Result: 1.
+pub const CMD_SET_EROSION: u32 = 83;
+/// Writes the compaction depth (m) of patch vertices `a .. a + b` (index `i + j · 128`, `b` 1 to
+/// 6) from `f[0..b]` (ABI 54, plan 030, phase 30.3), on the flat deform grid or the planet patch:
+/// each height becomes `(base − removed) − compaction` at once. With `CMD_PATCH_REMOVED`, a host
+/// puts back a landing site it read with `rc_patch_compaction_ptr` and `rc_patch_removed_ptr`, bit
+/// for bit. Rejected with no patch, a run past it, a `b` out of range, or a depth not finite, below
+/// zero or past the vertex material's max depth (0 for a vertex touching a hard cell). Result: 1.
+pub const CMD_PATCH_COMPACTION: u32 = 84;
+/// As `CMD_PATCH_COMPACTION`, for the eroded depth; the limit is the material's loose depth.
+pub const CMD_PATCH_REMOVED: u32 = 85;
+/// Most depths one `CMD_PATCH_COMPACTION` or `CMD_PATCH_REMOVED` record carries.
+pub const DEPTHS_PER_RECORD: u32 = 6;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -547,8 +565,56 @@ fn shift_ground(w: &mut World, c: &Command) -> u32 {
     }
     if let Some(t) = w.terrain.as_mut() {
         t.shift(dx, dy, dz);
+        if w.loads.ever {
+            t.canonical(false);
+        }
     }
     w.shift_planet(dx, dy, dz);
+    1
+}
+
+/// `CMD_PATCH_COMPACTION` (`removed` false) and `CMD_PATCH_REMOVED`: checks every depth, then
+/// writes them all.
+fn patch_depths(w: &mut World, c: &Command, removed: bool) -> u32 {
+    let (first, count) = (c.a as usize, c.b as usize);
+    let n = crate::terrain::GRID_N * crate::terrain::GRID_N;
+    if !(1..=DEPTHS_PER_RECORD as usize).contains(&count) || first >= n || count > n - first || !finite(&c.f[0..count]) {
+        return REJECTED;
+    }
+    let material = |w: &World, v: usize| -> Option<Option<u8>> {
+        if let Some(t) = w.terrain.as_ref() {
+            t.grid.as_ref()?;
+            Some(t.grid_material(v))
+        } else {
+            let g = w.planet_ground.as_ref()?;
+            g.patch.as_ref()?;
+            Some(g.patch_material(v))
+        }
+    };
+    for k in 0..count {
+        let Some(m) = material(w, first + k) else { return REJECTED };
+        let limit = match m {
+            None => 0.0,
+            Some(m) if removed => w.loads.erosion.loose[m as usize],
+            Some(m) => match (w.terrain.as_ref(), w.planet_ground.as_ref()) {
+                (Some(t), _) => t.surf_max_depth[m as usize],
+                (None, Some(g)) => g.surf_max_depth[m as usize],
+                (None, None) => 0.0,
+            },
+        };
+        let d = c.f[k];
+        if !(d >= 0.0) || d > limit {
+            return REJECTED;
+        }
+    }
+    crate::surface_load::begin(w);
+    for k in 0..count {
+        if let Some(t) = w.terrain.as_mut() {
+            t.set_grid_depth(first + k, removed, c.f[k]);
+        } else if let Some(g) = w.planet_ground.as_mut() {
+            g.set_patch_depth(first + k, removed, c.f[k]);
+        }
+    }
     1
 }
 
@@ -768,10 +834,29 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             } else {
                 return REJECTED;
             };
-            w.loads.ever = true;
+            crate::surface_load::begin(w);
             w.loads.list.push(crate::surface_load::SurfaceLoad { centre, force: Vec3::new(c.f[3], c.f[4], c.f[5]), radius_mm: c.a });
             reach
         }
+        CMD_SET_EROSION => {
+            let [loose, density, scour, rate, kappa, _] = c.f;
+            let row = c.a as usize;
+            if row == 0 || row >= MAX_MATERIALS || c.b != 0 || !finite(&c.f[0..5]) || c.f[0..5].iter().any(|&x| x < 0.0) || kappa > 1.0 {
+                return REJECTED;
+            }
+            if w.terrain.is_none() && w.planet_ground.is_none() {
+                return REJECTED;
+            }
+            crate::surface_load::begin(w);
+            let e = &mut w.loads.erosion;
+            e.loose[row] = loose;
+            e.density[row] = density;
+            e.scour[row] = scour;
+            e.rate[row] = rate;
+            e.kappa[row] = kappa;
+            1
+        }
+        CMD_PATCH_COMPACTION | CMD_PATCH_REMOVED => patch_depths(w, c, c.kind == CMD_PATCH_REMOVED),
         CMD_DEPLOY_CHUTE => {
             if w.deploy_chute(c.a, c.f[0], c.f[1]) {
                 1
@@ -1062,7 +1147,7 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                     return REJECTED;
                 }
                 if c.b == 1 {
-                    g.reanchor_patch(c.a, u0, v0, du);
+                    g.reanchor_patch(c.a, u0, v0, du, w.loads.ever);
                 } else {
                     g.set_patch(c.a, u0, v0, du);
                 }
@@ -1086,6 +1171,9 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                     return REJECTED;
                 }
                 g.move_patch(dx as i64, dz as i64);
+                if w.loads.ever {
+                    g.canonical(false);
+                }
                 return 1;
             };
             let Some(g) = t.grid.as_ref() else {
@@ -1102,6 +1190,9 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 return REJECTED;
             }
             t.move_grid(di, dj);
+            if w.loads.ever {
+                t.canonical(false);
+            }
             1
         }
         CMD_SET_WATER => {

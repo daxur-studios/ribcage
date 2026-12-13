@@ -1,4 +1,5 @@
-//! Plan 030, phase 30.1: surface loads (`CMD_SURFACE_LOAD`, ABI 53).
+//! Plan 030, phases 30.1 to 30.3 (and 30.6's wide sums): surface loads (`CMD_SURFACE_LOAD`, ABI 53), erosion
+//! (`CMD_SET_EROSION`, ABI 54) and site restore (`CMD_PATCH_COMPACTION`, `CMD_PATCH_REMOVED`).
 //!
 //! Scenes: flat sand under a 32 m deform grid (corner at -16 m, so the origin is vertex 64 of both
 //! axes, 0.25 m apart); the same with a hard pad (max depth zero) on the terrain cell `0 ≤ x ≤ 16`;
@@ -25,10 +26,11 @@ use beam_core::command::*;
 use beam_core::event::{EVENT_GROUND_CHANGED, EVENT_UNPARK};
 use beam_core::maths::PI;
 use beam_core::park::{NODE_PARKED, WAKE_GROUND};
-use beam_core::planet_ground::{face_w, PATCH_N};
+use beam_core::planet_ground::{face_of, face_uv, face_w, PATCH_N};
 use beam_core::real::{Real, Vec3};
 use beam_core::sim::{state_hash, step};
-use beam_core::surface_load::NO_CHANGE;
+use beam_core::surface_load::{ErosionRow, MAX_ERODE_PER_STEP, NO_CHANGE};
+use beam_core::STEP_SECONDS;
 use beam_core::terrain::GRID_N;
 use beam_core::world::World;
 
@@ -488,4 +490,497 @@ fn a_parked_ball_beside_the_patch_wakes_when_its_edge_is_pressed() {
     }
     assert_eq!(woke, vec![(near, WAKE_GROUND as Real)]);
     assert!(parked(&w, far));
+}
+
+// ---- Phases 30.2 and 30.3: erosion and site restore ----
+//
+// Sand (row 1) erodes with a loose depth of 2 cm, 1600 kg/m³, a 5 Pa threshold, 1e-6 m/s/Pa and a
+// pressure share of 0.2. A sideways force `s · 49 · 0.0625` on a 1 m disk of the flat grid puts
+// exactly `s` pascals of tangential stress on each of its 49 vertices, so each loses
+// `1e-6 · (s − 5) / 60` metres a step, at most 1 cm. Heights are `base − removed − compaction`
+// bit for bit (base 0 on the flat grid).
+
+/// Loose depth, density, threshold, rate, pressure share.
+const SAND_EROSION: [Real; 5] = [0.02, 1600.0, 5.0, 1.0e-6, 0.2];
+/// One lattice vertex's ground area on the flat grid, m².
+const A_V: Real = 0.0625;
+
+fn erosion(row: u32, e: [Real; 5]) -> Command {
+    rec(CMD_SET_EROSION, row, 0, [e[0], e[1], e[2], e[3], e[4], 0.0])
+}
+
+fn eroding(mut w: World, kappa: Real) -> World {
+    let mut e = SAND_EROSION;
+    e[4] = kappa;
+    ok(&mut w, &[erosion(1, e)]);
+    w
+}
+
+/// The sideways force that puts `s` pascals on each vertex of a 1 m disk of the flat grid.
+fn sideways(s: Real) -> Vec3 {
+    Vec3::new(s * 49.0 * A_V, 0.0, 0.0)
+}
+
+/// The depth one step takes off sand under `t` mPa of tangential and `p` mPa of normal stress.
+fn sand_depth(t: Real, p: Real, kappa: Real) -> Real {
+    let s = (t + kappa * p) / 1000.0;
+    let d = SAND_EROSION[3] * (s - SAND_EROSION[2]) * STEP_SECONDS;
+    d.min(MAX_ERODE_PER_STEP)
+}
+
+fn depths(w: &World) -> (Vec<Real>, Vec<Real>) {
+    if let Some(g) = w.terrain.as_ref().and_then(|t| t.grid.as_ref()) {
+        return (g.removed.clone(), g.compaction.clone());
+    }
+    let p = w.planet_ground.as_ref().unwrap().patch.as_ref().unwrap();
+    (p.removed.clone(), p.compaction.clone())
+}
+
+fn ground_event(w: &World) -> (u32, Real) {
+    let e: Vec<_> = w.events.iter().filter(|e| e.kind == EVENT_GROUND_CHANGED).collect();
+    assert_eq!(e.len(), 1, "one ground event a step");
+    (e[0].index, e[0].value)
+}
+
+const CENTRE: usize = 64 + 64 * GRID_N;
+
+/// The `(tile_j, tile_i)` of every vertex with a removed depth, sorted and unique.
+fn eroded_tiles(removed: &[Real]) -> Vec<(u32, u32)> {
+    let mut t: Vec<_> = (0..removed.len()).filter(|&v| removed[v] > 0.0).map(|v| (((v / GRID_N) / 4) as u32, ((v % GRID_N) / 4) as u32)).collect();
+    t.sort_unstable();
+    t.dedup();
+    t
+}
+
+#[test]
+fn compaction_alone_gives_no_rows() {
+    let mut w = eroding(sand_world(), 0.0);
+    ok(&mut w, &[load(Vec3::ZERO, down(press(P, 1.0)), 1.0)]);
+    step(&mut w);
+    assert!(w.loads.rows.is_empty());
+    assert_eq!(ground_event(&w), (0, 0.0));
+    let (r, c) = depths(&w);
+    assert!(r.iter().all(|&x| x == 0.0));
+    let h = heights(&w);
+    assert!(h[CENTRE] < -0.04);
+    for v in 0..h.len() {
+        assert_eq!(h[v], (0.0 - r[v]) - c[v], "vertex {v}");
+    }
+}
+
+#[test]
+fn a_sideways_load_scours_the_stated_depth() {
+    let s = 2.0e5;
+    let mut w = eroding(sand_world(), 0.2);
+    ok(&mut w, &[load(Vec3::ZERO, sideways(s), 1.0)]);
+    step(&mut w);
+    let d = sand_depth(s * 1000.0, 0.0, 0.2);
+    let (r, c) = depths(&w);
+    let h = heights(&w);
+    assert_eq!(r[CENTRE], d);
+    assert_eq!(h[CENTRE], -d);
+    assert!(c.iter().all(|&x| x == 0.0), "a sideways load compacts nothing");
+    assert_eq!(r.iter().filter(|&&x| x > 0.0).count(), 49);
+    // Vertices 60 to 68 each way, in six tiles (the disk misses the four corner tiles), in tile order.
+    let rows = &w.loads.rows;
+    let keys: Vec<_> = rows.iter().map(|r| (r.tile_j, r.tile_i)).collect();
+    assert_eq!(keys, eroded_tiles(&r));
+    assert_eq!(keys, vec![(15, 15), (15, 16), (16, 15), (16, 16), (16, 17), (17, 16)]);
+    assert_eq!(rows.iter().map(|r| r.vertices).sum::<u32>(), 49);
+    let mut mass = 0.0;
+    for row in rows {
+        assert_eq!(row.material, 1);
+        assert_eq!(row.throw, [1.0, 0.0, 0.0]);
+        assert!((row.volume - row.vertices as Real * d * A_V).abs() < 1e-15);
+        assert_eq!(row.mass, row.volume * 1600.0);
+        let x0 = CORNER + (4 * row.tile_i) as Real * 0.25;
+        let z0 = CORNER + (4 * row.tile_j) as Real * 0.25;
+        let [x, y, z] = row.point;
+        // A volume-weighted mean of the tile's vertices: inside it, within rounding.
+        let inside = |a: Real, lo: Real| a >= lo - 1e-12 && a <= lo + 0.75 + 1e-12;
+        assert!(inside(x, x0) && inside(z, z0), "{row:?}");
+        assert!((y + d).abs() < 1e-15, "{row:?}");
+        mass += row.mass;
+    }
+    assert_eq!(ground_event(&w), (6, mass));
+    let total: Real = r.iter().map(|&x| x * A_V * 1600.0).sum();
+    assert!((mass - total).abs() <= 1e-12 * total, "{mass} against {total}");
+}
+
+#[test]
+fn a_straight_down_load_erodes_only_through_the_pressure_share() {
+    let mut w = eroding(sand_world(), 0.2);
+    ok(&mut w, &[load(Vec3::ZERO, down(press(P, 1.0)), 1.0)]);
+    step(&mut w);
+    let rows = w.loads.rows.clone();
+    assert_eq!(rows.len(), 6);
+    assert!(rows.iter().all(|r| r.throw == [0.0; 3] && r.mass > 0.0), "a load with no sideways part throws nowhere");
+    let (r, c) = depths(&w);
+    let h = heights(&w);
+    assert!(r[CENTRE] > 0.0 && c[CENTRE] > 0.0);
+    for v in 0..h.len() {
+        assert_eq!(h[v], (0.0 - r[v]) - c[v], "vertex {v}");
+    }
+}
+
+#[test]
+fn opposite_sideways_loads_erode_with_no_throw() {
+    let s = 2.0e5;
+    let mut w = eroding(sand_world(), 0.2);
+    ok(&mut w, &[load(Vec3::ZERO, sideways(s), 1.0), load(Vec3::ZERO, sideways(s) * -1.0, 1.0)]);
+    step(&mut w);
+    assert_eq!(w.loads.rows.len(), 6);
+    assert!(w.loads.rows.iter().all(|r| r.throw == [0.0; 3]));
+    assert_eq!(depths(&w).0[CENTRE], sand_depth(2.0 * s * 1000.0, 0.0, 0.2), "the stresses add, the directions cancel");
+}
+
+#[test]
+fn erosion_stops_at_the_loose_depth() {
+    let push = [load(Vec3::ZERO, sideways(1.0e6), 1.0)];
+    let w1 = run(eroding(sand_world(), 0.2), &push, 1);
+    assert_eq!(depths(&w1).0[CENTRE], MAX_ERODE_PER_STEP, "a step takes at most 1 cm");
+    let w = run(eroding(sand_world(), 0.2), &push, 2);
+    let r = depths(&w).0;
+    assert_eq!(r[CENTRE], SAND_EROSION[0]);
+    assert_eq!(r.iter().cloned().fold(0.0, Real::max), SAND_EROSION[0]);
+    let before = heights(&w);
+    let w = run(w, &push, 3);
+    assert!(w.loads.rows.is_empty());
+    assert_eq!(ground_events(&w), 0, "nothing moved, so no event");
+    assert!(heights(&w) == before);
+}
+
+/// Loads with normal and sideways parts on overlapping disks, two of them over the patch edge.
+fn eroding_loads() -> Vec<Command> {
+    let mut l = some_loads();
+    for k in 0..6 {
+        let a = k as Real * 1.1;
+        let c = Vec3::new(3.0 * a.cos(), 0.0, 3.0 * a.sin());
+        l.push(load(c, Vec3::new(2.0e5 * a.sin(), -press(P, 1.2), 1.5e5 * a.cos()), 1.2));
+    }
+    l.push(load(Vec3::new(15.8, 0.0, 2.0), Vec3::new(-3.0e5, -2.0e5, 0.0), 0.7));
+    l.push(load(Vec3::new(-2.0, 0.0, -15.9), Vec3::new(0.0, -1.0e5, 4.0e5), 0.9));
+    l
+}
+
+#[test]
+fn any_order_of_the_loads_gives_the_same_table() {
+    let mut loads = eroding_loads();
+    let reversed: Vec<_> = loads.iter().rev().cloned().collect();
+    let mut a = eroding(pad_world(), 0.2);
+    let mut b = eroding(pad_world(), 0.2);
+    let mut c = eroding(pad_world(), 0.2);
+    let mut interleaved = Vec::new();
+    while !loads.is_empty() {
+        interleaved.push(loads.remove(loads.len() / 2));
+    }
+    for _ in 0..4 {
+        ok(&mut a, &eroding_loads());
+        ok(&mut b, &reversed);
+        ok(&mut c, &interleaved);
+        step(&mut a);
+        step(&mut b);
+        step(&mut c);
+        assert!(!a.loads.rows.is_empty());
+        assert_eq!(a.loads.rows, b.loads.rows);
+        assert_eq!(a.loads.rows, c.loads.rows);
+    }
+    assert!(heights(&a) == heights(&b) && heights(&a) == heights(&c));
+    assert!(depths(&a) == depths(&b) && depths(&a) == depths(&c));
+    assert_eq!(state_hash(&a), state_hash(&b));
+    assert_eq!(state_hash(&a), state_hash(&c));
+}
+
+/// Phase 30.6: the sums run in `i64` until a step's loads could leave it, then widen to `i128`.
+/// Two loads far past that range, overlapping, at the start, the end or the middle of the list
+/// (so the step widens at its first load or after the others have summed narrow) give the same
+/// ground, table and hash.
+#[test]
+fn loads_past_the_64_bit_sums_give_the_same_bits_in_any_order() {
+    let huge = [
+        load(Vec3::new(-1.0, 0.0, 0.5), Vec3::new(1.0e21, -1.0e22, -3.0e21), 0.8),
+        load(Vec3::new(-0.6, 0.0, 0.7), Vec3::new(-2.0e21, -5.0e21, 1.0e21), 1.1),
+    ];
+    let base = eroding_loads();
+    let first: Vec<_> = huge.iter().chain(base.iter()).cloned().collect();
+    let last: Vec<_> = base.iter().chain(huge.iter().rev()).cloned().collect();
+    let mut middle = base.clone();
+    middle.insert(4, huge[1]);
+    middle.insert(9, huge[0]);
+    let mut worlds = [eroding(sand_world(), 0.2), eroding(sand_world(), 0.2), eroding(sand_world(), 0.2)];
+    for _ in 0..4 {
+        for (w, l) in worlds.iter_mut().zip([&first, &last, &middle]) {
+            ok(w, l);
+            step(w);
+        }
+        assert!(!worlds[0].loads.rows.is_empty());
+        assert_eq!(worlds[0].loads.rows, worlds[1].loads.rows);
+        assert_eq!(worlds[0].loads.rows, worlds[2].loads.rows);
+    }
+    let [a, b, c] = &worlds;
+    assert!(heights(a).iter().any(|&h| h < -0.1), "the huge loads should have pressed");
+    assert!(heights(a) == heights(b) && heights(a) == heights(c), "the order changed the ground");
+    assert!(depths(a) == depths(b) && depths(a) == depths(c));
+    assert_eq!(state_hash(a), state_hash(b));
+    assert_eq!(state_hash(a), state_hash(c));
+}
+
+#[test]
+fn the_tables_account_for_every_kilogram() {
+    let mut w = eroding(pad_world(), 0.2);
+    let mut mass = 0.0;
+    for _ in 0..12 {
+        ok(&mut w, &eroding_loads());
+        step(&mut w);
+        let rows: Real = w.loads.rows.iter().map(|r| r.mass).sum();
+        assert_eq!(ground_event(&w).1, rows);
+        mass += rows;
+    }
+    let total: Real = depths(&w).0.iter().map(|&x| x * A_V * 1600.0).sum();
+    assert!(total > 0.0);
+    assert!((mass - total).abs() <= 1e-9 * total, "{mass} kg in the tables, {total} kg gone");
+    // The pad column (x from 0 to 16) lost nothing.
+    let (r, _) = depths(&w);
+    for j in 0..GRID_N {
+        for i in 64..GRID_N {
+            assert_eq!(r[i + j * GRID_N], 0.0, "pad vertex ({i}, {j})");
+        }
+    }
+}
+
+#[test]
+fn bad_erosion_and_depth_commands_are_rejected() {
+    let mut w = sand_world();
+    let good = SAND_EROSION;
+    let bad = |k: usize, x: Real| {
+        let mut e = good;
+        e[k] = x;
+        erosion(1, e)
+    };
+    let r = apply(&mut w, &[erosion(0, good), erosion(8, good), bad(0, -1.0), bad(1, Real::NAN), bad(3, -1e-6), bad(4, 1.5), bad(2, Real::INFINITY)]);
+    assert!(r.iter().all(|&x| x == REJECTED), "{r:?}");
+    assert!(!w.loads.ever, "a rejected command starts nothing");
+    assert_eq!(apply(&mut World::new(), &[erosion(1, good)]), vec![REJECTED], "no ground");
+    ok(&mut w, &[erosion(7, good), erosion(1, good)]);
+    assert!(w.loads.ever);
+
+    let depth = |kind: u32, first: u32, d: &[Real]| {
+        let mut f = [0.0; 6];
+        f[..d.len()].copy_from_slice(d);
+        rec(kind, first, d.len() as u32, f)
+    };
+    let last = (GRID_N * GRID_N) as u32;
+    let r = apply(
+        &mut w,
+        &[
+            depth(CMD_PATCH_COMPACTION, 0, &[]),
+            rec(CMD_PATCH_COMPACTION, 0, 7, [0.1; 6]),
+            depth(CMD_PATCH_COMPACTION, last - 1, &[0.1, 0.1]),
+            depth(CMD_PATCH_COMPACTION, 5, &[-0.1]),
+            depth(CMD_PATCH_COMPACTION, 5, &[Real::NAN]),
+            depth(CMD_PATCH_COMPACTION, 5, &[0.51]),
+            depth(CMD_PATCH_REMOVED, 5, &[0.021]),
+            depth(CMD_PATCH_COMPACTION, last - 2, &[0.5, 0.1]),
+            depth(CMD_PATCH_REMOVED, 7, &[0.02, 0.0, 0.01]),
+        ],
+    );
+    assert_eq!(r, vec![REJECTED, REJECTED, REJECTED, REJECTED, REJECTED, REJECTED, REJECTED, 1, 1]);
+    let (rm, c) = depths(&w);
+    let h = heights(&w);
+    assert_eq!((c[last as usize - 2], c[last as usize - 1]), (0.5, 0.1));
+    assert_eq!((rm[7], rm[8], rm[9]), (0.02, 0.0, 0.01));
+    assert_eq!(h[7], -0.02);
+    assert_eq!(h[last as usize - 2], -0.5);
+
+    // A hard vertex takes only zero. Vertex 64 of a row of the pad world touches the pad.
+    let mut p = eroding(pad_world(), 0.2);
+    let v = (64 + 10 * GRID_N) as u32;
+    let r = apply(&mut p, &[depth(CMD_PATCH_COMPACTION, v, &[0.01]), depth(CMD_PATCH_REMOVED, v, &[0.01]), depth(CMD_PATCH_COMPACTION, v, &[0.0])]);
+    assert_eq!(r, vec![REJECTED, REJECTED, 1]);
+    assert_eq!(apply(&mut rock_world(), &[depth(CMD_PATCH_REMOVED, 0, &[0.0])]), vec![1], "zero is always a depth");
+}
+
+/// The patch's compaction and removed depths as restore records, six nonzero values a record.
+fn restore(removed: &[Real], compaction: &[Real]) -> Vec<Command> {
+    let mut out = Vec::new();
+    for (kind, d) in [(CMD_PATCH_REMOVED, removed), (CMD_PATCH_COMPACTION, compaction)] {
+        let mut v = 0;
+        while v < d.len() {
+            if d[v] == 0.0 {
+                v += 1;
+                continue;
+            }
+            let first = v;
+            let mut f = [0.0; 6];
+            let mut k = 0;
+            while v < d.len() && k < 6 && d[v] != 0.0 {
+                f[k] = d[v];
+                k += 1;
+                v += 1;
+            }
+            out.push(rec(kind, first as u32, k as u32, f));
+        }
+    }
+    out
+}
+
+#[test]
+fn a_landing_site_comes_back_bit_for_bit() {
+    let w = run(eroding(sand_world(), 0.2), &eroding_loads(), 15);
+    let (h, (r, c), hash) = (heights(&w), depths(&w), state_hash(&w));
+    assert!(r.iter().any(|&x| x > 0.0) && c.iter().any(|&x| x > 0.0));
+    let mut w = w;
+    ok(&mut w, &[rec(CMD_SET_DEFORM_GRID, 0, 0, [40.0, 40.0, 0.0, 0.0, 0.0, 0.0])]);
+    ok(&mut w, &[rec(CMD_SET_DEFORM_GRID, 0, 0, [CORNER, CORNER, 0.0, 0.0, 0.0, 0.0])]);
+    assert!(heights(&w).iter().all(|&x| x == 0.0), "a fresh grid is flat");
+    ok(&mut w, &restore(&r, &c));
+    assert!(heights(&w) == h);
+    assert!(depths(&w) == (r, c));
+    assert_eq!(state_hash(&w), hash);
+}
+
+#[test]
+fn a_planet_site_comes_back_bit_for_bit() {
+    let (c0, n) = on_planet(0.0, 0.0);
+    let t = unit(n.cross(Vec3::new(0.0, 0.0, 1.0)));
+    let loads = [load(c0, n * press(P, 1.0) + t * 4.0e5, 1.0), load(on_planet(10.0 * DU, 5.0 * DU).0, t * -6.0e5, 0.8)];
+    let w = run(eroding(planet_world(), 0.2), &loads, 10);
+    let (h, (r, c), hash) = (heights(&w), depths(&w), state_hash(&w));
+    assert!(r.iter().any(|&x| x > 0.0) && c.iter().any(|&x| x > 0.0));
+    let mut w = w;
+    ok(&mut w, &[rec(CMD_SET_DEFORM_GRID, 2, 0, [200.0 * DU, -64.0 * DU, DU, 0.0, 0.0, 0.0])]);
+    ok(&mut w, &[rec(CMD_SET_DEFORM_GRID, 2, 0, [-64.0 * DU, -64.0 * DU, DU, 0.0, 0.0, 0.0])]);
+    assert!(heights(&w) != h);
+    ok(&mut w, &restore(&r, &c));
+    assert!(heights(&w) == h);
+    assert!(depths(&w) == (r, c));
+    assert_eq!(state_hash(&w), hash);
+}
+
+#[test]
+fn a_reanchor_across_a_face_seam_keeps_what_eroded() {
+    // The patch astride face +y's edge u = 1, scoured just before the seam.
+    let mut w = eroding(planet_world(), 0.2);
+    ok(&mut w, &[rec(CMD_SET_DEFORM_GRID, 2, 0, [1.0 - 64.0 * DU, -64.0 * DU, DU, 0.0, 0.0, 0.0])]);
+    let (c0, n) = on_planet(1.0 - 2.0 * DU, 0.0);
+    let t = unit(n.cross(Vec3::new(0.0, 0.0, 1.0)));
+    let w = run(w, &[load(c0, t * 4.0e5 + n * press(P, 1.0), 1.0)], 6);
+    let (r0, c0) = depths(&w);
+    let deepest = r0.iter().cloned().fold(0.0, Real::max);
+    assert!(deepest > 0.0 && c0.iter().any(|&x| x > 0.0));
+    // Re-anchor on the next face, the window round where the seam crosses v = 0.
+    let next = face_of(face_w(2, 1.0 + 1e-9, 0.0));
+    assert_ne!(next, 2);
+    let (su, sv) = face_uv(next, face_w(2, 1.0, 0.0)).unwrap();
+    let corner = |x: Real| ((x / DU).floor() - 64.0) * DU;
+    let (u0, v0) = (corner(su), corner(sv));
+    let mut w = w;
+    ok(&mut w, &[rec(CMD_SET_DEFORM_GRID, next as u32, 1, [u0, v0, DU, 0.0, 0.0, 0.0])]);
+    let (r, c) = depths(&w);
+    assert_eq!(r.iter().cloned().fold(0.0, Real::max), deepest, "the deepest scour is carried, never made shallower");
+    assert!(c.iter().all(|&x| x >= 0.0) && c.iter().any(|&x| x > 0.0));
+    // The re-anchored site restores onto a fresh patch at the same place, bit for bit.
+    let h = heights(&w);
+    ok(&mut w, &[rec(CMD_SET_DEFORM_GRID, next as u32, 0, [u0, v0, DU, 0.0, 0.0, 0.0])]);
+    assert!(heights(&w) != h);
+    ok(&mut w, &restore(&r, &c));
+    assert!(heights(&w) == h);
+}
+
+#[test]
+fn a_save_mid_erosion_runs_on_to_the_same_bits() {
+    let mut w = run(eroding(pad_world(), 0.2), &eroding_loads(), 10);
+    ok(&mut w, &eroding_loads());
+    let mut back = World::load(&w.save()).expect("the save loads");
+    assert_eq!(back.loads.erosion, w.loads.erosion);
+    assert_eq!(back.loads.rows, w.loads.rows);
+    assert!(depths(&back) == depths(&w));
+    assert_eq!(state_hash(&back), state_hash(&w));
+    for k in 0..300 {
+        step(&mut w);
+        step(&mut back);
+        assert_eq!(w.loads.rows, back.loads.rows, "step {k}");
+        if k % 3 == 0 {
+            ok(&mut w, &eroding_loads());
+            ok(&mut back, &eroding_loads());
+        }
+    }
+    assert!(heights(&w) == heights(&back));
+    assert_eq!(state_hash(&w), state_hash(&back));
+}
+
+#[test]
+fn erosion_with_one_two_and_eight_threads_agrees() {
+    let hash = |threads: u32| {
+        let mut w = eroding(pad_world(), 0.2);
+        w.threads = threads;
+        for k in 0..6 {
+            let n = w.add_node(Vec3::new(-3.0 + k as Real, 0.3, 0.5 * k as Real - 1.0), 1.0 / 200.0, 0.2);
+            w.vel[n.index as usize] = Vec3::new(1.5, 0.0, 0.3 * k as Real);
+        }
+        let mut rows: Vec<ErosionRow> = Vec::new();
+        for _ in 0..60 {
+            ok(&mut w, &eroding_loads());
+            step(&mut w);
+            rows.extend(&w.loads.rows);
+        }
+        (state_hash(&w), heights(&w), rows)
+    };
+    let (h1, g1, r1) = hash(1);
+    assert!(!r1.is_empty());
+    for t in [2, 8] {
+        let (h, g, r) = hash(t);
+        assert_eq!(h, h1, "{t} threads");
+        assert!(g == g1, "{t} threads");
+        assert!(r == r1, "{t} threads");
+    }
+}
+
+#[test]
+fn a_parked_ball_beside_a_scoured_hole_wakes() {
+    let mut w = eroding(planet_world(), 0.2);
+    let ball = |w: &mut World, u: Real| {
+        let (g, inward) = on_planet(u, 0.0);
+        w.add_node(g - inward * 0.2, 0.1, 0.2).index
+    };
+    let near = ball(&mut w, 65.5 * DU);
+    let far = ball(&mut w, 100.0 * DU);
+    ok(&mut w, &[rec(CMD_SET_SLEEPING, 2, 0, [0.0; 6])]);
+    let parked = |w: &World, n: u32| w.node_flags[n as usize] & NODE_PARKED != 0;
+    let mut k = 0;
+    while !(parked(&w, near) && parked(&w, far)) {
+        step(&mut w);
+        k += 1;
+        assert!(k < 3000, "the balls never parked");
+    }
+    let (c, n) = on_planet(62.0 * DU, 0.0);
+    let t = unit(n.cross(Vec3::new(0.0, 0.0, 1.0)));
+    ok(&mut w, &[load(c, t * 4.0e5, 1.0)]);
+    let mut woke = Vec::new();
+    for _ in 0..2 {
+        step(&mut w);
+        woke.extend(w.events.iter().filter(|e| e.kind == EVENT_UNPARK).map(|e| (e.index, e.value)));
+    }
+    assert!(depths(&w).0.iter().any(|&x| x > 0.0), "the load should have scoured");
+    assert_eq!(woke, vec![(near, WAKE_GROUND as Real)]);
+    assert!(parked(&w, far));
+}
+
+/// The scene `test/surface-load.test.ts` builds through the package: its hash after 120 steps must
+/// match WebAssembly's.
+pub const WASM_SCENE_HASH: u64 = 0xbbe5_19ed_0631_e90a;
+
+#[test]
+fn the_wasm_scene_hashes_as_native() {
+    let mut w = eroding(sand_world(), 0.2);
+    let loads = [load(Vec3::new(0.3, 0.0, -0.2), Vec3::new(2.0e5, -press(P, 1.0), -1.0e5), 1.0), load(Vec3::new(-1.1, 0.0, 0.6), Vec3::new(-3.0e5, 0.0, 0.0), 0.75)];
+    let mut mass = 0.0;
+    for _ in 0..120 {
+        ok(&mut w, &loads);
+        step(&mut w);
+        mass += w.loads.rows.iter().map(|r| r.mass).sum::<Real>();
+    }
+    let hash = state_hash(&w);
+    println!("wasm scene: hash {hash:#018x}, {mass} kg eroded");
+    assert_eq!(hash, WASM_SCENE_HASH);
 }

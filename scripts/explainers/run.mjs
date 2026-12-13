@@ -2,7 +2,7 @@
 // page is built into dist/, then record and render with stop-motion-ui.
 // Value: an explainer of headless work is re-runnable from the repo like any other scenario, while
 // the clip itself stays local in artifacts/.
-// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|selfcollision|roundplanets|debugview|events|worldsave|rockets|warp|leftovers|stability|characters-assist|characters-walking|characters-injury|characters-eyes> [--no-voice] [--skip-build]
+// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|selfcollision|roundplanets|debugview|events|worldsave|rockets|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes> [--no-voice] [--skip-build]
 // Env: STOP_MOTION_CLI (the stop-motion-ui bin) and STOP_MOTION_LIB (its lib/index.mjs) when the
 // package is not installed in this repo; local paths stay in the environment, never in the repo.
 import { spawnSync } from 'node:child_process';
@@ -176,6 +176,20 @@ SHORTS.leftovers = {
     ['farfixed', 'The same rover with the render origin, which follows the camera in steps of five hundred and twelve metres. What is drawn stays within a tenth of a millimetre of the core, at every distance tested.'],
     ['guard', 'A wing folding onto the fuselage, with self-collision on. The wrong-side guard keeps a node on the side of a surface it was last seen on. At the doubled-speed stand-in for thirty hertz, the deepest overlap is seven point seven centimetres, inside its bound of eight point four, and a unit test proves the guard pushes a node back. In every scene it stays dormant.'],
     ['close', 'Those are milestone nineteen\'s leftovers. The new Stability group has a short of its own.'],
+  ],
+};
+
+SHORTS.surface = {
+  audio: 'surface',
+  page: 'craft.html',
+  out: ['artifacts', 'videos', 'surface-loads'],
+  segments: [
+    ['intro', 'Plan thirty: surface loads and erosion. A scripted exhaust load, the footprint a game engine would send each step, comes down on regolith, crosses a landing pad, and settles on sand beside a parked rover.'],
+    ['regolith', 'Twelve kilonewtons at one and a half metres. The regolith compacts and erodes under the plume. What it erodes leaves as small debris nodes, thrown outward, and the dug ground is drawn again as it changes.'],
+    ['pad', 'Now across the grey pad. The pad has no depth to give, so nothing erodes there, and the crater stops at its edge.'],
+    ['sand', 'On sand beside the rover, at one metre. Loose sand goes faster than regolith. The rover is live beams, and it stays parked.'],
+    ['launch', 'Launch: sixteen kilonewtons for one second, then the load climbs away and switches off.'],
+    ['close', 'The scene ends on the same hash on every run. Debris is capped at two hundred and forty nodes, and no beam broke.'],
   ],
 };
 

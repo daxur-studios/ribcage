@@ -3,7 +3,8 @@
  * `pkg/`, installs the tarball into a scratch folder with no link back to this repo, replays the
  * plane circuit through the installed entry to the recorded hash (5999 steps, 0x1470922cd8285d73),
  * runs a game-events scene through the entry alone with the event kinds pinned (plan 024, 24.5),
- * and type-checks a consumer file against the shipped declarations. It needs `pnpm build:package`
+ * and type-checks a consumer file and the consumer page's surface-loads sample (plan 030, 30.4) against
+ * the shipped declarations. It needs `pnpm build:package`
  * to have run (the `test` script does that), and skips with a message when `pkg/` is absent.
  */
 import assert from "node:assert/strict";
@@ -84,7 +85,16 @@ world.free();
 
     // The shipped declarations type-check for a consumer, with no allowImportingTsExtensions.
     writeFileSync(join(app, "use.ts"), `import { Core, World, wing, loadCraft, SimClient, EventStream, EVENT_IMPACT, type Craft, type GameEvent, type EventFilter } from "@daxur-studios/ribcage";\nexport const keep = [Core, World, wing, loadCraft, SimClient] as const;\nexport type C = Craft;\nexport function listen(s: EventStream, f: EventFilter): () => void { return s.on(EVENT_IMPACT, (e: GameEvent) => void e.size, f); }\n`);
-    execFileSync(process.execPath, [join(root, "node_modules", "typescript", "bin", "tsc"), "--noEmit", "--strict", "--module", "nodenext", "--moduleResolution", "nodenext", "--target", "es2022", "--skipLibCheck", "false", "use.ts"], { cwd: app, stdio: "inherit" });
+    // The consumer page's surface-loads sample (plan 030, 30.4) type-checks against the same declarations.
+    const page = readFileSync(join(root, "docs", "research", "consumer-api.md"), "utf8").replace(/\r\n/g, "\n");
+    const section = page.slice(page.indexOf("\n## Surface loads and erosion\n"), page.indexOf("\n## Versions and the ABI\n"));
+    const sample = /```ts\n([\s\S]*?)```/.exec(section);
+    assert.ok(sample, "the surface-loads section has a ts sample");
+    writeFileSync(join(app, "surface-sample.ts"), sample[1]!);
+    execFileSync(process.execPath, [join(root, "node_modules", "typescript", "bin", "tsc"), "--noEmit", "--strict", "--module", "nodenext", "--moduleResolution", "nodenext", "--target", "es2022", "--skipLibCheck", "false", "use.ts", "surface-sample.ts"], { cwd: app, stdio: "inherit" });
+    // The erosion presets and their writer are runtime exports of the entry, not only types.
+    const presets = execFileSync(process.execPath, ["--input-type=module", "-e", `import { EROSION_PRESETS, setErosionRow, CommandBatch } from "@daxur-studios/ribcage"; const b = new CommandBatch(); console.log(JSON.stringify([Object.keys(EROSION_PRESETS).length, setErosionRow(b, 1, EROSION_PRESETS.regolith)]));`], { cwd: app, encoding: "utf8" });
+    assert.deepEqual(JSON.parse(presets), [7, 0]);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

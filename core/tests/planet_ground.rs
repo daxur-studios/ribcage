@@ -399,7 +399,7 @@ fn a_reanchor_onto_the_next_face_carries_the_rut() {
     let corner = |x: Real| ((x / du).floor() - 64.0) * du;
     let (u0, v0) = (corner(su), corner(sv));
     assert!(g.patch_ok(next as u32, u0, v0, du));
-    g.reanchor_patch(next as u32, u0, v0, du);
+    g.reanchor_patch(next as u32, u0, v0, du, false);
     let mut loss: Real = 0.0;
     let mut covered = 0;
     for (d, b) in rut.iter().zip(&before) {
