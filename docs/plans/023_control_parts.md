@@ -68,7 +68,7 @@ Roadmap milestone 17. Weight 6. Drafted before the milestone started.
   - A hinged panel part with an aero plate.
   - Deploy and stow are servo targets, and the plate's drag follows the panel because the plate is tied to the panel's nodes.
   - *Observable:* "Airbrake": the plane's deceleration from the stated speed matches the plate's drag at the measured angle within 5%, and it stows again.
-- [ ] **23.6 Surfaces that move** (weight 12, **Opus** for the coupling, **Sonnet** for the parts).
+- [x] **23.6 Surfaces that move** (weight 12, **Opus** for the coupling, **Sonnet** for the parts).
   - The panel carries its own aero strip on its own frame nodes, with deflection 0 (review, 2026-12-05): the strip turns because the panel's nodes turn, so no joint angle is read into the aero code.
   - Flaps, ailerons and body flaps become hinged panels driven by servos. The wing strip behind a panel is shortened by the panel's chord, so no area is counted twice.
   - A test builds a wing with the panel at 0° and checks its lift equals the one-strip wing within 1% (no double count).

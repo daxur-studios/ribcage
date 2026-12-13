@@ -69,11 +69,33 @@ const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
+/** The panel's shape, for any hinged panel (the airbrake, a flap). */
+export interface PanelShape {
+  /** Panel length from the hinge to the free edge, metres. */
+  chord: number;
+  /** Mass of each of the four panel nodes, kg. */
+  nodeMass: number;
+  /** Hinge limit either way, radians. */
+  limit: number;
+}
+
+/** A built panel, before its aero element. */
+export interface HingedPanel {
+  jointRecord: number;
+  /** Hinge-edge nodes then free-edge nodes, in hinge order. */
+  nodes: [number, number, number, number];
+  firstBeam: number;
+  beams: number;
+  /** Panel area, m². */
+  area: number;
+}
+
 /**
- * Appends a stowed airbrake on `mount` to `batch`, the records landing on a world with counts
- * `base`. The servo starts holding the stowed angle (0).
+ * Appends a flat panel of four nodes on `mount`'s hinge, lying `chord` metres along `aft`, with an
+ * ordinary hinge joint (limits ±`limit`). The panel's hinge nodes come out ordered so that a
+ * positive joint angle moves the free edge towards `up`. No aero element and no drive.
  */
-export function addAirbrake(batch: CommandBatch, base: AirbrakeBase, mount: AirbrakeMount, spec: AirbrakeSpec): AirbrakeParts {
+export function addHingedPanel(batch: CommandBatch, base: AirbrakeBase, mount: AirbrakeMount, spec: PanelShape): HingedPanel {
   // Order the hinge so that a positive turn about h0 -> h1 lifts the free edge along `up`: the
   // free edge moves along axis x aft, which must point along up.
   const [p0, p1] = mount.at;
@@ -96,17 +118,26 @@ export function addAirbrake(batch: CommandBatch, base: AirbrakeBase, mount: Airb
   beam(h1, f1, spec.chord);
   beam(h0, f1, diag);
   beam(h1, f0, diag);
-  const beams = 6;
   // Craft hinge nodes pinned to the panel's hinge nodes; the panel's free node is its reference.
   const jointRecord = batch.addJoint(c0, c1, mount.ref, h0, h1, f0, -spec.limit, spec.limit);
+  return { jointRecord, nodes, firstBeam: base.beams, beams: 6, area: width * spec.chord };
+}
+
+/**
+ * Appends a stowed airbrake on `mount` to `batch`, the records landing on a world with counts
+ * `base`. The servo starts holding the stowed angle (0).
+ */
+export function addAirbrake(batch: CommandBatch, base: AirbrakeBase, mount: AirbrakeMount, spec: AirbrakeSpec): AirbrakeParts {
+  const panel = addHingedPanel(batch, base, mount, spec);
+  const { nodes, area } = panel;
+  const [h0, h1, f0] = nodes;
   // The plate on the panel's four nodes. Frame: span h0 -> h1, chord h0 -> f0. No friction.
   const plate = base.elements;
-  const area = width * spec.chord;
   batch.addAeroElement(AERO_PLATE, [area, 0]);
   for (const n of nodes) batch.addAeroNode(plate, n, 1);
   batch.setAeroFrame(plate, [h0, h1, h0, f0]);
   batch.setAeroDeflection(plate, 1);
-  return { jointRecord, plate, nodes, firstBeam: base.beams, beams, area };
+  return { jointRecord: panel.jointRecord, plate, nodes, firstBeam: panel.firstBeam, beams: panel.beams, area };
 }
 
 /** Appends the drive for joint `joint`: open to `spec.open` (`deploy`) or back to 0. */
