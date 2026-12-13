@@ -154,6 +154,8 @@ pub struct SurfaceLoads {
     pub(crate) base: Vec<Real>,
     /// Scratch: one footprint's vertices, so a load walks its footprint once.
     pub(crate) foot: Vec<u32>,
+    /// Scratch: the eroding vertices' sort keys (row key above, vertex below), empty between steps.
+    pub(crate) cut: Vec<u64>,
 }
 
 /// [`SurfaceLoads::mat`] for a vertex that is hard (or not looked up this step).
@@ -175,6 +177,7 @@ impl Default for SurfaceLoads {
             mat: Vec::new(),
             base: Vec::new(),
             foot: Vec::new(),
+            cut: Vec::new(),
         }
     }
 }
@@ -488,8 +491,11 @@ fn erode_depth(e: &Erosion, m: u8, p: i128, t: i128, removed: Real) -> Real {
 fn erode<G: Ground>(g: &G, c: Cols, loads: &mut SurfaceLoads, n: usize) -> Real {
     let tiles = n.div_ceil(TILE_VERTICES);
     let mm = crate::terrain::MAX_MATERIALS;
-    // (row key, vertex, depth): the key orders tile j, tile i, material.
-    let mut cut: Vec<(usize, u32, Real)> = Vec::new();
+    // The row key (tile j, tile i, material) above the vertex: one integer sorts as the pair. The
+    // depth is worked out again below from the same inputs (`removed` changes only after), so it
+    // is the value this pass found.
+    let mut cut = core::mem::take(&mut loads.cut);
+    cut.clear();
     for t in 0..loads.touched.len() {
         let v = loads.touched[t] as usize;
         // The targets looked the material up this step (`mat`, `base`): the same value as
@@ -507,19 +513,19 @@ fn erode<G: Ground>(g: &G, c: Cols, loads: &mut SurfaceLoads, n: usize) -> Real 
         }
         let (i, j) = (v % n, v / n);
         let key = ((j / TILE_VERTICES) * tiles + i / TILE_VERTICES) * mm + m as usize;
-        cut.push((key, v as u32, de));
+        cut.push(((key as u64) << 32) | v as u64);
     }
-    cut.sort_unstable_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+    cut.sort_unstable();
     let mut total = 0.0;
     let mut at = 0;
     while at < cut.len() {
-        let key = cut[at].0;
+        let key = (cut[at] >> 32) as usize;
         let mut row = ErosionRow { tile_i: ((key / mm) % tiles) as u32, tile_j: ((key / mm) / tiles) as u32, material: (key % mm) as u32, ..Default::default() };
         let mut place = Vec3::ZERO;
         let mut tau = [0i128; 3];
-        while at < cut.len() && cut[at].0 == key {
-            let (_, v, de) = cut[at];
-            let v = v as usize;
+        while at < cut.len() && (cut[at] >> 32) as usize == key {
+            let v = (cut[at] & 0xffff_ffff) as usize;
+            let de = erode_depth(&loads.erosion, loads.mat[v], loads.sum_p[v], loads.sum_t[v], c.removed[v]);
             c.removed[v] += de;
             c.heights[v] = (loads.base[v] - c.removed[v]) - c.compaction[v];
             grow(&mut loads.changed, v, n);
@@ -543,6 +549,8 @@ fn erode<G: Ground>(g: &G, c: Cols, loads: &mut SurfaceLoads, n: usize) -> Real 
         total += row.mass;
         loads.rows.push(row);
     }
+    cut.clear();
+    loads.cut = cut;
     total
 }
 

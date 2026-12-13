@@ -4,6 +4,9 @@
 // 2 m a step (36 engines × 12 samples on 0.8 m rings, 1 kN down and 0.1 kN outward each). Each
 // step's time includes building and applying its batch. WARM steps, then MEASURE steps timed;
 // median of `runs` fresh worlds. The native example's hash must match (printed by both).
+// Phase 30.6 adds the realistic footprints of the native example (each plume of radius R cut into 12
+// equal-area samples on a 4 × 4 grid less its corners; sea level R 2.07 m, vacuum 4.2 m; 12, 48, 72
+// and 432 loads); they use no trig, so their hashes must equal the native ones exactly.
 // Usage: node --experimental-strip-types scripts/surface-cost.mjs [runs]
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -53,13 +56,36 @@ function batch(count) {
   return b;
 }
 
-function time(count) {
+const PLUMES = [['sea level', 2.07, 0.598], ['vacuum', 4.2, 1.212]];
+const GRID = [-0.75, -0.25, 0.25, 0.75];
+
+function plumeBatch(count, plume, r) {
+  const b = new CommandBatch();
+  let n = 0;
+  for (let e = 0; e < 36; e++) {
+    const cx = -12.5 + 5 * (e % 6);
+    const cz = -12.5 + 5 * Math.floor(e / 6);
+    for (let i = 0; i < 4; i++) {
+      for (let j = 0; j < 4; j++) {
+        if ((i === 0 || i === 3) && (j === 0 || j === 3)) continue;
+        if (n === count) return b;
+        const x = GRID[i];
+        const z = GRID[j];
+        b.surfaceLoad({ x: cx + plume * x, y: 0, z: cz + plume * z }, { x: 100 * x, y: -1000, z: 100 * z }, r);
+        n++;
+      }
+    }
+  }
+  return b;
+}
+
+function time(count, plume = 0, r = 0) {
   const w = world();
   let ms = 0;
   let kg = 0;
   for (let k = 0; k < WARM + MEASURE; k++) {
     const t = performance.now();
-    if (count > 0 && w.apply(batch(count)).rejected !== 0) throw new Error('a load was rejected');
+    if (count > 0 && w.apply(plume === 0 ? batch(count) : plumeBatch(count, plume, r)).rejected !== 0) throw new Error('a load was rejected');
     w.step();
     if (k >= WARM) ms += performance.now() - t;
     kg += w.erosion().reduce((s, r) => s + r.mass, 0);
@@ -79,4 +105,15 @@ for (const count of [1, 12, 432]) {
   const last = all[all.length - 1];
   if (all.some((r) => r.hash !== last.hash)) throw new Error(`${count} loads: two runs gave two hashes`);
   console.log(`  ${count} loads: ${ms.toFixed(4)} ms a step, ${(ms - none).toFixed(4)} ms for the loads; hash 0x${last.hash.toString(16).padStart(16, '0')}, ${last.kg.toFixed(1)} kg eroded`);
+}
+for (const [name, plume, r] of PLUMES) {
+  console.log(`30.6 realistic footprints, ${name} plume ${plume} m, samples ${Math.round(r * 1000)} mm`);
+  for (const count of [12, 48, 72, 432]) {
+    const all = Array.from({ length: runs }, () => time(count, plume, r));
+    const ms = median(all.map((x) => x.ms)) - none;
+    const last = all[all.length - 1];
+    if (all.some((x) => x.hash !== last.hash)) throw new Error(`${count} loads: two runs gave two hashes`);
+    const verdict = count === 48 ? (ms <= 0.5 ? ' (inside the 0.5 ms budget)' : ' (OVER the 0.5 ms budget)') : count === 72 ? (ms <= 0.5 ? ' (inside the aimed 0.5 ms)' : ' (over the aimed 0.5 ms)') : '';
+    console.log(`  ${count} loads (${count / 12} engines): ${ms.toFixed(4)} ms for the loads${verdict}; hash 0x${last.hash.toString(16).padStart(16, '0')}`);
+  }
 }

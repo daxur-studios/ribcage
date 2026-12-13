@@ -12,6 +12,13 @@
 //! same way. Every case runs `--runs` times on a fresh world and the median is reported, in
 //! milliseconds a step, against the plan's assumed budget of 0.5 ms for 432 loads.
 //!
+//! Phase 30.6 adds realistic footprints, the shape a consuming game sends: each engine's plume of
+//! radius `R` is cut into 12 samples on a 4 × 4 grid less its corners (offsets ±0.25 R, ±0.75 R),
+//! each of radius `R / √12` (equal area). Two plumes at their widest (hover height): sea level,
+//! `R` = 2.07 m (0.60 m samples), and vacuum, `R` = 4.2 m (1.21 m samples); 12, 48, 72 and 432
+//! loads (1, 4, 6 and 36 engines). The 0.5 ms budget applies to 48 loads (required) and 72 (aimed);
+//! 432 is measured and must not grow.
+//!
 //! Usage: cargo run --release -p beam-core --example surface_cost -- [--runs R]
 
 use beam_core::command::{apply_commands, Command, CMD_SET_DEFORM_GRID, CMD_SET_EROSION, CMD_SET_SURFACE, CMD_SET_TERRAIN, CMD_SURFACE_CELLS, CMD_SURFACE_LOAD, REJECTED};
@@ -64,8 +71,35 @@ fn loads(count: usize, out: &mut Vec<Command>) {
     }
 }
 
+/// Plume radii (m) of the realistic cases, sea level and vacuum at hover height, with their samples'
+/// radii in mm (`R / √12`, rounded).
+const PLUMES: [(&str, Real, u32); 2] = [("sea level", 2.07, 598), ("vacuum", 4.2, 1212)];
+const GRID: [Real; 4] = [-0.75, -0.25, 0.25, 0.75];
+
+/// The first `count` loads of 36 engines on the same lattice, each plume of radius `plume` cut into
+/// 12 equal-area samples (the 4 × 4 grid less its corners). No trig, so wasm matches bit for bit.
+fn plume_loads(count: usize, plume: Real, r: u32, out: &mut Vec<Command>) {
+    out.clear();
+    for e in 0..36 {
+        let cx = -12.5 + 5.0 * (e % 6) as Real;
+        let cz = -12.5 + 5.0 * (e / 6) as Real;
+        for (i, &x) in GRID.iter().enumerate() {
+            for (j, &z) in GRID.iter().enumerate() {
+                if (i == 0 || i == 3) && (j == 0 || j == 3) {
+                    continue;
+                }
+                if out.len() == count {
+                    return;
+                }
+                out.push(rec(CMD_SURFACE_LOAD, r, 0, [cx + plume * x, 0.0, cz + plume * z, 100.0 * x, -1000.0, 100.0 * z]));
+            }
+        }
+    }
+}
+
 /// Mean ms a step over `MEASURE` steps after `WARM`, and the world's hash and eroded kg at the end.
-fn time(count: usize) -> (f64, u64, Real) {
+/// `plume` 0 is the 2 m ring fixture, otherwise the realistic footprint of that plume radius.
+fn time(count: usize, plume: Real, r: u32) -> (f64, u64, Real) {
     let mut w = world();
     let mut cmds = Vec::new();
     let mut results = Vec::new();
@@ -74,7 +108,11 @@ fn time(count: usize) -> (f64, u64, Real) {
     for n in 0..WARM + MEASURE {
         let t = Instant::now();
         if count > 0 {
-            loads(count, &mut cmds);
+            if plume == 0.0 {
+                loads(count, &mut cmds);
+            } else {
+                plume_loads(count, plume, r, &mut cmds);
+            }
             results.clear();
             apply_commands(&mut w, &cmds, &mut results);
         }
@@ -97,14 +135,14 @@ fn median(mut v: Vec<f64>) -> f64 {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let runs = args.iter().position(|a| a == "--runs").map(|i| args[i + 1].parse().unwrap()).unwrap_or(5);
-    let none = median((0..runs).map(|_| time(0).0).collect());
+    let none = median((0..runs).map(|_| time(0, 0.0, 0).0).collect());
     println!("30.5 native, median of {runs}, {MEASURE} steps after {WARM}, 2 m footprints, regolith eroding");
     println!("  0 loads: {none:.4} ms a step");
     for count in [1, 12, 432] {
         let mut t = Vec::new();
         let mut last = (0, 0.0);
         for _ in 0..runs {
-            let (ms, hash, kg) = time(count);
+            let (ms, hash, kg) = time(count, 0.0, 0);
             t.push(ms);
             if last.0 != 0 {
                 assert_eq!(last.0, hash, "{count} loads: two runs gave two hashes");
@@ -114,5 +152,25 @@ fn main() {
         let ms = median(t);
         let verdict = if count == 432 { if ms - none <= BUDGET_MS { " (inside the 0.5 ms budget)" } else { " (OVER the 0.5 ms budget)" } } else { "" };
         println!("  {count} loads: {ms:.4} ms a step, {:.4} ms for the loads{verdict}; hash {:#018x}, {:.1} kg eroded", ms - none, last.0, last.1);
+    }
+    for (name, plume, r) in PLUMES {
+        println!("30.6 realistic footprints, {name} plume {plume} m, samples {r} mm");
+        for count in [12, 48, 72, 432] {
+            let mut t = Vec::new();
+            let mut last = 0;
+            for _ in 0..runs {
+                let (ms, hash, _) = time(count, plume, r);
+                t.push(ms);
+                assert!(last == 0 || last == hash, "{count} loads: two runs gave two hashes");
+                last = hash;
+            }
+            let ms = median(t) - none;
+            let verdict = match count {
+                48 => if ms <= BUDGET_MS { " (inside the 0.5 ms budget)" } else { " (OVER the 0.5 ms budget)" },
+                72 => if ms <= BUDGET_MS { " (inside the aimed 0.5 ms)" } else { " (over the aimed 0.5 ms)" },
+                _ => "",
+            };
+            println!("  {count} loads ({} engines): {ms:.4} ms for the loads{verdict}; hash {last:#018x}", count / 12);
+        }
     }
 }
