@@ -10,7 +10,7 @@ tags: [ground, terrain, fracture, crater, debris]
 
 # Plan 032: Brittle ground and fracture
 
-**Status: proposed 2026-12-13. No weight on the roadmap yet. Waits for Plan 030 phase 30.3, which ships the patch channels this plan writes, and for [Plan 031](/docs/plans/031_rigid_solids.md)'s convex-hull solids, which chunks and shards are made of.** Evidence and decisions in [ER 032](/docs/engineering-records/032_brittle_ground_and_fracture.md).
+**Status: proposed 2026-12-13. Roadmap milestone 28 (weight 6, after milestone 27). Waits for Plan 030's merge (the ground patch, its loads, erosion and the removed-material table) and for [Plan 031](/docs/plans/031_rigid_solids.md)'s convex-hull solids, which chunks and shards are made of.** Evidence and decisions in [ER 032](/docs/engineering-records/032_brittle_ground_and_fracture.md).
 
 **TL;DR.**
 - Today the ground reacts in two ways: soft ground presses down (Plan 007), and loose ground erodes (Plan 030). Rock never changes. This plan adds a third reaction, **brittle**: a hit above the rock's strength cuts a crater, raises a rim, cracks the rock round it and throws part of the removed rock out as real chunks.
@@ -27,14 +27,14 @@ tags: [ground, terrain, fracture, crater, debris]
 | Loose (regolith, gravel) | scoured off, reported as mass | Plan 030 |
 | Brittle (rock rows) | crater, rim, damage, chunks and fines | this plan |
 
-- One ground, one patch, one per-vertex state (`compaction`, `removed`, `deposited`, `damage`; Plan 030 amendment), one report. A crater in rock and a scour pit in regolith save, move and restore the same way.
+- One ground, one patch, one per-vertex state (`compaction` and `removed` from Plan 030, `deposited` and `damage` added here in 32.3), one report. A crater in rock and a scour pit in regolith save, move and restore the same way.
 - Row 0 stays **bedrock**: unbreakable, as today, so every committed recording keeps its hash. Brittle rock is a new material row with strength columns set.
 - Damage links the reactions: rock with `damage` 1 behaves as rubble (a gravel row's compaction and erosion), so a second hit digs further and exhaust can scour a cracked crater floor.
 
 ## What exists today
 
 - The deform grid (0.25 m, 32 m square) and the planet patch; only soft rows ever move (`core/src/terrain.rs`, `core/src/planet_ground.rs`).
-- Plan 030: integer per-vertex load sums, `removed` depth, the 1 m tile removed-material table, restore commands, and (amended) `deposited` and `damage` channels nothing writes yet.
+- Plan 030: integer per-vertex load sums, `removed` depth, the 1 m tile removed-material table and its restore commands. Plan 030 shipped without `deposited` and `damage` (its 30.2 and 30.3 landed before the amendment that would have added them), so 32.3 adds both.
 - Impacts: `EVENT_IMPACT` and the impact table carry a craft-against-ground hit with its summed normal impulse (Plan 024, 24.1).
 - Fracture experiment, uncommitted at the time of writing: a convex cutter in TypeScript (`src/split-solid.ts`, plain JavaScript floats), local worlds per damaged building site with their own flat floor (`src/fracture.ts`), convex-solid contacts in the core for those sites (`core/src/fracture/contacts.rs`), a support graph (`core/src/fracture.rs`) and a masonry scene whose stones are 8-corner rigid segments (`src/masonry.ts`).
 - Rigid segments of nodes (Plan 005): a shard can be its corner nodes in one `SEG_NEVER_LIVE` segment, as the experiment already does. Such a shard has hollow faces and pays for a contact feature per corner.
@@ -96,8 +96,8 @@ The cutter uses only `+ − × ÷` and `sqrt` on f64 in a fixed order, and seeds
   Done when: a thrown rock can break on the ground in the main world.
 
 - [ ] **32.3 Brittle ground.** Build with: Opus.
-  The brittle columns and their command, integer impact sums per vertex, the crater, rim and damage writes, rubble behaviour at full damage, fines rows in the removed-material table, the event and wake rules shared with Plan 030.
-  **Test:** a hit below strength changes nothing; above it, the crater volume is inside its 32.0 band and the rim holds its share; contacts in three orders give bit-identical ground; a second hit in the same place digs deeper than the first; exhaust scours the cracked floor and not the intact rock; bedrock and a pad never change; table mass equals removed volume times density; every committed recording replays to its hash.
+  The patch's `deposited` and `damage` channels with their reads and restore commands, shaped like `removed` and saved only once relief has happened (one ABI and save bump); the brittle columns and their command, integer impact sums per vertex, the crater, rim and damage writes, rubble behaviour at full damage, fines rows in the removed-material table, the event and wake rules shared with Plan 030.
+  **Test:** a hit below strength changes nothing; above it, the crater volume is inside its 32.0 band and the rim holds its share; contacts in three orders give bit-identical ground; a second hit in the same place digs deeper than the first; exhaust scours the cracked floor and not the intact rock; bedrock and a pad never change; table mass equals removed volume times density; every committed recording replays to its hash; a patch with no relief saves and hashes as before, and a cratered patch saves, moves and restores bit for bit.
   Done when: rock cracks and craters by stated numbers in any order.
 
 - [ ] **32.4 Chunks and their budget.** Build with: Opus for the launch and fold-back; Sonnet for the cost sweep.
