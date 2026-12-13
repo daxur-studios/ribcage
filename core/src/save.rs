@@ -301,6 +301,12 @@ codec!(SurfaceLoads { ever, list, changed, erosion, rows } skip {
     base = Vec::new(),
     foot = Vec::new(),
     cut = Vec::new(),
+    w_p = Vec::new(),
+    w_pr = Vec::new(),
+    w_t = Vec::new(),
+    w_tau = Vec::new(),
+    wide = false,
+    bound = 0,
 });
 codec!(World {
     pos, vel, inv_mass, radius, force, env_force, node_flags, node_gen,

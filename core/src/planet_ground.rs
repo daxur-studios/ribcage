@@ -686,7 +686,8 @@ impl PlanetGround {
             loads.mat[v] = m;
             loads.base[v] = base;
             let x = base - patch.removed[v];
-            let Some(want) = surface_load::target(&table, m, loads.sum_p[v], loads.sum_pr[v], x, patch.heights[v]) else { continue };
+            let (p, pr) = loads.p_pr(v);
+            let Some(want) = surface_load::target(&table, m, p, pr, x, patch.heights[v]) else { continue };
             if patch.pending[v] == NO_STAMP {
                 touched.push(v as u32);
             }

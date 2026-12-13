@@ -10,7 +10,7 @@ tags: [ground, terrain, erosion, game-hooks, api]
 
 # Plan 030: Surface loads and erosion
 
-**Status: active. The consuming game agreed the API on 2026-12-13 (notes folded in below); 30.1 done 2026-12-13 (package 0.18.0, ABI 53); 30.2 and 30.3 done 2026-12-13 (package 0.19.0, ABI 54); 30.4 done 2026-12-13 (package 0.19.1); 30.5 done 2026-12-13 (package 0.19.2); 30.6 in progress (package 0.19.3 halves the cost; the budget is with the owner).** Evidence and decisions in [ER 030](/docs/engineering-records/030_surface_loads_and_erosion.md).
+**Status: active. The consuming game agreed the API on 2026-12-13 (notes folded in below); 30.1 done 2026-12-13 (package 0.18.0, ABI 53); 30.2 and 30.3 done 2026-12-13 (package 0.19.0, ABI 54); 30.4 done 2026-12-13 (package 0.19.1); 30.5 done 2026-12-13 (package 0.19.2); 30.6 done 2026-12-13 (package 0.19.4; 0.19.3 halved the cost first).** Evidence and decisions in [ER 030](/docs/engineering-records/030_surface_loads_and_erosion.md).
 
 **TL;DR.**
 - A consuming game computes rocket exhaust itself. It wants ribcage to own the ground's side: take a load on the ground each step, deform and erode it by material, and say how much material came loose and where.
@@ -173,7 +173,7 @@ The pad is rock (row 0) or a hard row with loose depth 0: it takes loads and nev
   **Test:** each material inside its stated bands; same scripts give the same hash; cost stated and against the budget.
   Done when: each ground erodes differently by stated numbers, at a stated cost.
 
-- [ ] **30.6 Ground pass cost.** Build with: Opus. First pass 2026-12-13 (package 0.19.3): 432 loads of 2 m from 10.4 to 5.2 ms natively, 10.9 to 4.8 ms in WebAssembly, every hash kept; still about 10 times the budget, which is with the owner (ER 030).
+- [x] **30.6 Ground pass cost.** Build with: Opus. Done 2026-12-13 (package 0.19.4; first pass 0.19.3). Budget agreed with the consuming game: 0.5 ms a physics step for the whole ground pass; 48 loads (4 engines × 12 samples) must meet it, 72 (6 engines) should, 432 (36 engines) must run, with any sample reduction keeping total force, its spread and replay, and never tied to graphics settings. Measured on the game's real footprints (12 samples of R/√12 under a plume of radius R): in WebAssembly, 4 vacuum engines (R 4.2 m, the largest) 0.24 ms, 6 engines 0.36 ms, 36 engines 1.74 ms; at sea level (R 2.07 m) 0.09, 0.13 and 0.83 ms. Every hash kept; no sample cap needed (ER 030).
   30.5 measured 432 loads of 2 m at 10.4 ms natively against the 0.5 ms budget (ER 030 has where the time goes). Keep each grid vertex's material and base height (rebuilt only when the grid moves or the terrain is set) instead of looking them up twice a vertex a step; sum in `i64` and count `k` in the footprint pass; then re-measure with `core/examples/surface_cost.rs` and `scripts/surface-cost.mjs`. Settle the budget with the owner: per 432 two-metre loads, or per engine.
   **Test:** `surface_load`, `erosion_bands` and `test/surface-load.test.ts` keep every hash; the recording replays that cross the ground pass; cost stated against the budget, native and WebAssembly.
   Done when: the cost is inside the agreed budget, or the gap and the remaining route are stated and agreed.

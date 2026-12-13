@@ -142,11 +142,23 @@ pub struct SurfaceLoads {
     /// The last step's erosion table (module docs). In no hash: it follows from the state.
     pub rows: Vec<ErosionRow>,
     /// Scratch: per-vertex pressure in millipascals, pressure times radius (mPa·mm), the
-    /// tangential stress's size (mPa) and its vector (mPa, world frame).
-    pub(crate) sum_p: Vec<i128>,
-    pub(crate) sum_pr: Vec<i128>,
-    pub(crate) sum_t: Vec<i128>,
-    pub(crate) tau: Vec<[i128; 3]>,
+    /// tangential stress's size (mPa) and its vector (mPa, world frame), as `i64` while
+    /// [`SurfaceLoads::bound`] shows no sum can leave its range (exact, so the same as the `i128`
+    /// saturating sums); past that the step widens to the `w_` sums (phase 30.6: wasm emulates
+    /// `i128`, and no realistic step comes near the bound).
+    pub(crate) sum_p: Vec<i64>,
+    pub(crate) sum_pr: Vec<i64>,
+    pub(crate) sum_t: Vec<i64>,
+    pub(crate) tau: Vec<[i64; 3]>,
+    /// The widened sums, saturating `i128`, used for the rest of a step once `wide` is set.
+    pub(crate) w_p: Vec<i128>,
+    pub(crate) w_pr: Vec<i128>,
+    pub(crate) w_t: Vec<i128>,
+    pub(crate) w_tau: Vec<[i128; 3]>,
+    /// This step's sums are the `w_` ones.
+    pub(crate) wide: bool,
+    /// The sum of the step's loads' largest share magnitudes so far: no vertex sum exceeds it.
+    pub(crate) bound: i128,
     pub(crate) touched: Vec<u32>,
     /// Scratch (phase 30.6): each touched vertex's material ([`NO_MATERIAL`] when hard) and base
     /// height, looked up once a step by the compaction targets and read again by erosion.
@@ -173,6 +185,12 @@ impl Default for SurfaceLoads {
             sum_pr: Vec::new(),
             sum_t: Vec::new(),
             tau: Vec::new(),
+            w_p: Vec::new(),
+            w_pr: Vec::new(),
+            w_t: Vec::new(),
+            w_tau: Vec::new(),
+            wide: false,
+            bound: 0,
             touched: Vec::new(),
             mat: Vec::new(),
             base: Vec::new(),
@@ -330,32 +348,106 @@ pub(crate) fn accumulate(loads: &mut SurfaceLoads, load: &SurfaceLoad, fr: &Fram
         return;
     }
     let pr = p * load.radius_mm as i128;
-    let SurfaceLoads { sum_p, sum_pr, sum_t, tau: sum_tau, touched, .. } = loads;
-    for &v in &foot {
-        let v = v as usize;
-        // Every share added is at least one millipascal of `p` or `t`, and those only grow.
-        if sum_p[v] == 0 && sum_t[v] == 0 {
-            touched.push(v as u32);
+    let big = [p, pr, t, tau[0], tau[1], tau[2]].iter().map(|x| x.unsigned_abs()).max().unwrap_or(0);
+    let big = if big > i128::MAX as u128 { i128::MAX } else { big as i128 };
+    loads.bound = loads.bound.saturating_add(big);
+    if !loads.wide && loads.bound > i64::MAX as i128 {
+        widen(loads);
+    }
+    if loads.wide {
+        let SurfaceLoads { w_p, w_pr, w_t, w_tau, touched, .. } = loads;
+        for &v in &foot {
+            let v = v as usize;
+            // Every share added is at least one millipascal of `p` or `t`, and those only grow.
+            if w_p[v] == 0 && w_t[v] == 0 {
+                touched.push(v as u32);
+            }
+            w_p[v] = w_p[v].saturating_add(p);
+            w_pr[v] = w_pr[v].saturating_add(pr);
+            w_t[v] = w_t[v].saturating_add(t);
+            for (s, t) in w_tau[v].iter_mut().zip(tau) {
+                *s = s.saturating_add(t);
+            }
         }
-        sum_p[v] = sum_p[v].saturating_add(p);
-        sum_pr[v] = sum_pr[v].saturating_add(pr);
-        sum_t[v] = sum_t[v].saturating_add(t);
-        for (s, t) in sum_tau[v].iter_mut().zip(tau) {
-            *s = s.saturating_add(t);
+    } else {
+        // Each share and every sum is within `bound`, so within `i64`: exact adds.
+        let (p, pr, t, tau) = (p as i64, pr as i64, t as i64, tau.map(|x| x as i64));
+        let SurfaceLoads { sum_p, sum_pr, sum_t, tau: sum_tau, touched, .. } = loads;
+        for &v in &foot {
+            let v = v as usize;
+            if sum_p[v] == 0 && sum_t[v] == 0 {
+                touched.push(v as u32);
+            }
+            sum_p[v] += p;
+            sum_pr[v] += pr;
+            sum_t[v] += t;
+            for (s, t) in sum_tau[v].iter_mut().zip(tau) {
+                *s += t;
+            }
         }
     }
     loads.foot = foot;
 }
 
-/// The compaction target height of one vertex, or none: `p_mpa` and `pr` its sums, `base` its base
-/// height less what has eroded there, `cur` its height now, `m` its material.
-pub(crate) fn target(table: &Table, m: u8, p_mpa: i128, pr: i128, base: Real, cur: Real) -> Option<Real> {
-    if p_mpa <= 0 || table.hard(m) {
+/// Moves the step's sums so far to the `i128` ones (exact: none has left `i64`) for the rest of it.
+fn widen(loads: &mut SurfaceLoads) {
+    let nn = loads.sum_p.len();
+    if loads.w_p.len() != nn {
+        loads.w_p = vec![0; nn];
+        loads.w_pr = vec![0; nn];
+        loads.w_t = vec![0; nn];
+        loads.w_tau = vec![[0; 3]; nn];
+    }
+    for &v in &loads.touched {
+        let v = v as usize;
+        loads.w_p[v] = loads.sum_p[v] as i128;
+        loads.w_pr[v] = loads.sum_pr[v] as i128;
+        loads.w_t[v] = loads.sum_t[v] as i128;
+        loads.w_tau[v] = loads.tau[v].map(|x| x as i128);
+    }
+    loads.wide = true;
+}
+
+impl SurfaceLoads {
+    /// Vertex `v`'s summed `p` and `p r` (mPa, mPa·mm) as reals: the integer sums rounded once,
+    /// whichever width holds them.
+    pub(crate) fn p_pr(&self, v: usize) -> (Real, Real) {
+        if self.wide {
+            (self.w_p[v] as Real, self.w_pr[v] as Real)
+        } else {
+            (self.sum_p[v] as Real, self.sum_pr[v] as Real)
+        }
+    }
+
+    /// Vertex `v`'s summed `p` and `t` (mPa) as reals.
+    fn p_t(&self, v: usize) -> (Real, Real) {
+        if self.wide {
+            (self.w_p[v] as Real, self.w_t[v] as Real)
+        } else {
+            (self.sum_p[v] as Real, self.sum_t[v] as Real)
+        }
+    }
+
+    /// Vertex `v`'s summed tangential stress vector (mPa).
+    fn tau_at(&self, v: usize) -> [i128; 3] {
+        if self.wide {
+            self.w_tau[v]
+        } else {
+            self.tau[v].map(|x| x as i128)
+        }
+    }
+}
+
+/// The compaction target height of one vertex, or none: `p_mpa` and `pr` its sums (as reals,
+/// [`SurfaceLoads::p_pr`]), `base` its base height less what has eroded there, `cur` its height
+/// now, `m` its material.
+pub(crate) fn target(table: &Table, m: u8, p_mpa: Real, pr: Real, base: Real, cur: Real) -> Option<Real> {
+    if !(p_mpa > 0.0) || table.hard(m) {
         return None;
     }
     let mi = m as usize;
-    let p = p_mpa as Real / 1000.0;
-    let rw = (pr as Real / p_mpa as Real) / 1000.0;
+    let p = p_mpa / 1000.0;
+    let rw = (pr / p_mpa) / 1000.0;
     let depth = table.max_depth[mi];
     let bearing = table.bearing[mi];
     let z = base - cur;
@@ -387,6 +479,8 @@ pub(crate) fn grow(rect: &mut [u32; 4], v: usize, n: usize) {
 
 /// Sizes the scratch for an `n`-by-`n` lattice (all zero between uses).
 pub(crate) fn ready(loads: &mut SurfaceLoads, n: usize) {
+    loads.wide = false;
+    loads.bound = 0;
     if loads.sum_p.len() != n * n {
         loads.sum_p = vec![0; n * n];
         loads.sum_pr = vec![0; n * n];
@@ -408,8 +502,16 @@ pub(crate) fn clear(loads: &mut SurfaceLoads) {
         loads.tau[v] = [0; 3];
         loads.mat[v] = NO_MATERIAL;
         loads.base[v] = 0.0;
+        if loads.wide {
+            loads.w_p[v] = 0;
+            loads.w_pr[v] = 0;
+            loads.w_t[v] = 0;
+            loads.w_tau[v] = [0; 3];
+        }
     }
     loads.touched.clear();
+    loads.wide = false;
+    loads.bound = 0;
 }
 
 /// A patch lattice as the ground pass sees it (the flat grid or the planet patch).
@@ -466,13 +568,13 @@ pub(crate) fn settle<G: Ground>(g: &G, c: Cols, touched: &[u32], loads: &mut Sur
 
 /// How deep vertex material `m` erodes this step under the sums `p` and `t` (mPa) with `removed`
 /// gone already (module docs); 0 when it does not.
-fn erode_depth(e: &Erosion, m: u8, p: i128, t: i128, removed: Real) -> Real {
+fn erode_depth(e: &Erosion, m: u8, p: Real, t: Real, removed: Real) -> Real {
     let mi = m as usize;
     let left = e.loose[mi] - removed;
     if !(left > 0.0) || !(e.rate[mi] > 0.0) {
         return 0.0;
     }
-    let s = (t as Real + e.kappa[mi] * p as Real) / 1000.0;
+    let s = (t + e.kappa[mi] * p) / 1000.0;
     let over = s - e.scour[mi];
     if !(over > 0.0) {
         return 0.0;
@@ -507,7 +609,8 @@ fn erode<G: Ground>(g: &G, c: Cols, loads: &mut SurfaceLoads, n: usize) -> Real 
         if !loads.erosion.erodes(m) {
             continue;
         }
-        let de = erode_depth(&loads.erosion, m, loads.sum_p[v], loads.sum_t[v], c.removed[v]);
+        let (p, t) = loads.p_t(v);
+        let de = erode_depth(&loads.erosion, m, p, t, c.removed[v]);
         if !(de > 0.0) {
             continue;
         }
@@ -525,14 +628,15 @@ fn erode<G: Ground>(g: &G, c: Cols, loads: &mut SurfaceLoads, n: usize) -> Real 
         let mut tau = [0i128; 3];
         while at < cut.len() && (cut[at] >> 32) as usize == key {
             let v = (cut[at] & 0xffff_ffff) as usize;
-            let de = erode_depth(&loads.erosion, loads.mat[v], loads.sum_p[v], loads.sum_t[v], c.removed[v]);
+            let (p, t) = loads.p_t(v);
+            let de = erode_depth(&loads.erosion, loads.mat[v], p, t, c.removed[v]);
             c.removed[v] += de;
             c.heights[v] = (loads.base[v] - c.removed[v]) - c.compaction[v];
             grow(&mut loads.changed, v, n);
             let dv = de * g.area(v);
             row.volume += dv;
             place = place + g.point(v, c.heights[v]) * dv;
-            for (s, t) in tau.iter_mut().zip(loads.tau[v]) {
+            for (s, t) in tau.iter_mut().zip(loads.tau_at(v)) {
                 *s = s.saturating_add(t);
             }
             row.vertices += 1;

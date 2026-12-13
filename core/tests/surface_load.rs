@@ -1,4 +1,4 @@
-//! Plan 030, phases 30.1 to 30.3: surface loads (`CMD_SURFACE_LOAD`, ABI 53), erosion
+//! Plan 030, phases 30.1 to 30.3 (and 30.6's wide sums): surface loads (`CMD_SURFACE_LOAD`, ABI 53), erosion
 //! (`CMD_SET_EROSION`, ABI 54) and site restore (`CMD_PATCH_COMPACTION`, `CMD_PATCH_REMOVED`).
 //!
 //! Scenes: flat sand under a 32 m deform grid (corner at -16 m, so the origin is vertex 64 of both
@@ -689,6 +689,40 @@ fn any_order_of_the_loads_gives_the_same_table() {
     assert!(depths(&a) == depths(&b) && depths(&a) == depths(&c));
     assert_eq!(state_hash(&a), state_hash(&b));
     assert_eq!(state_hash(&a), state_hash(&c));
+}
+
+/// Phase 30.6: the sums run in `i64` until a step's loads could leave it, then widen to `i128`.
+/// Two loads far past that range, overlapping, at the start, the end or the middle of the list
+/// (so the step widens at its first load or after the others have summed narrow) give the same
+/// ground, table and hash.
+#[test]
+fn loads_past_the_64_bit_sums_give_the_same_bits_in_any_order() {
+    let huge = [
+        load(Vec3::new(-1.0, 0.0, 0.5), Vec3::new(1.0e21, -1.0e22, -3.0e21), 0.8),
+        load(Vec3::new(-0.6, 0.0, 0.7), Vec3::new(-2.0e21, -5.0e21, 1.0e21), 1.1),
+    ];
+    let base = eroding_loads();
+    let first: Vec<_> = huge.iter().chain(base.iter()).cloned().collect();
+    let last: Vec<_> = base.iter().chain(huge.iter().rev()).cloned().collect();
+    let mut middle = base.clone();
+    middle.insert(4, huge[1]);
+    middle.insert(9, huge[0]);
+    let mut worlds = [eroding(sand_world(), 0.2), eroding(sand_world(), 0.2), eroding(sand_world(), 0.2)];
+    for _ in 0..4 {
+        for (w, l) in worlds.iter_mut().zip([&first, &last, &middle]) {
+            ok(w, l);
+            step(w);
+        }
+        assert!(!worlds[0].loads.rows.is_empty());
+        assert_eq!(worlds[0].loads.rows, worlds[1].loads.rows);
+        assert_eq!(worlds[0].loads.rows, worlds[2].loads.rows);
+    }
+    let [a, b, c] = &worlds;
+    assert!(heights(a).iter().any(|&h| h < -0.1), "the huge loads should have pressed");
+    assert!(heights(a) == heights(b) && heights(a) == heights(c), "the order changed the ground");
+    assert!(depths(a) == depths(b) && depths(a) == depths(c));
+    assert_eq!(state_hash(a), state_hash(b));
+    assert_eq!(state_hash(a), state_hash(c));
 }
 
 #[test]
