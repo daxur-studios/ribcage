@@ -60,16 +60,19 @@ export interface ErosionMaterial {
 }
 
 /**
- * Starting erosion values (plan 030; tuned against the plume tests in phase 30.5). A pad never
- * erodes; rock (row 0) has no erosion row at all.
+ * Erosion values per ground (plan 030), tuned in phase 30.5: under a lander-sized load (12 kN
+ * descending from 10 m to 1 m over 20 s, then 16 kN for 5 s at launch) each lands inside the
+ * bands of mass, depth and radius ER 030 states, regolith about a tonne over the descent. A pad
+ * never erodes; rock (row 0) has no erosion row at all. `core/tests/erosion_bands.rs` checks these
+ * numbers against the bands and reads them from this file.
  */
 export const EROSION_PRESETS: Readonly<Record<'regolith' | 'sand' | 'soil' | 'gravel' | 'snow' | 'mud' | 'pad', ErosionMaterial>> = {
-  regolith: { name: 'regolith', looseDepth: 0.3, density: 1500, scourThreshold: 2, erosionRate: 2e-6, pressureShare: 0.3 },
-  sand: { name: 'sand', looseDepth: 1.0, density: 1600, scourThreshold: 5, erosionRate: 1e-6, pressureShare: 0.2 },
-  soil: { name: 'soil', looseDepth: 0.2, density: 1300, scourThreshold: 50, erosionRate: 2e-7, pressureShare: 0.1 },
-  gravel: { name: 'gravel', looseDepth: 0.3, density: 1800, scourThreshold: 200, erosionRate: 1e-7, pressureShare: 0.1 },
-  snow: { name: 'snow', looseDepth: 1.5, density: 300, scourThreshold: 10, erosionRate: 2e-6, pressureShare: 0.2 },
-  mud: { name: 'mud', looseDepth: 0.3, density: 1700, scourThreshold: 100, erosionRate: 5e-8, pressureShare: 0.05 },
+  regolith: { name: 'regolith', looseDepth: 0.3, density: 1500, scourThreshold: 2, erosionRate: 1e-5, pressureShare: 0.3 },
+  sand: { name: 'sand', looseDepth: 1.0, density: 1600, scourThreshold: 5, erosionRate: 2.4e-5, pressureShare: 0.2 },
+  soil: { name: 'soil', looseDepth: 0.2, density: 1300, scourThreshold: 50, erosionRate: 1e-5, pressureShare: 0.1 },
+  gravel: { name: 'gravel', looseDepth: 0.3, density: 1800, scourThreshold: 120, erosionRate: 8e-6, pressureShare: 0.1 },
+  snow: { name: 'snow', looseDepth: 1.5, density: 300, scourThreshold: 3, erosionRate: 1.5e-4, pressureShare: 0.2 },
+  mud: { name: 'mud', looseDepth: 0.3, density: 1700, scourThreshold: 50, erosionRate: 6e-6, pressureShare: 0.05 },
   pad: { name: 'pad', looseDepth: 0, density: 2400, scourThreshold: 0, erosionRate: 0, pressureShare: 0 },
 };
 
