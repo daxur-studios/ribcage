@@ -218,12 +218,12 @@ export function aeroElementsFor(part: Part): AeroElement[] {
  * Sends the air (`CMD_SET_AIR` with the core's defaults) and every element of `aeroElementsFor`:
  * the element, its weighted nodes, then its frame.
  */
-export function compileAero(batch: CommandBatch, part: Part): number {
+export function compileAero(batch: CommandBatch, part: Part, requireConnected = false): number {
   batch.setAir(AIR_RHO0, AIR_SCALE_HEIGHT, [0, 0, 0], AIR_SOUND_SPEED);
   const elements = aeroElementsFor(part);
   let index = 0;
   for (const e of elements) {
-    batch.addAeroElement(e.kind ?? AERO_STATION, e.coef);
+    batch.addAeroElement(e.kind ?? AERO_STATION, requireConnected ? [...e.coef, 1] : e.coef);
     for (const n of e.nodes) batch.addAeroNode(index, n.node, n.weight);
     batch.setAeroFrame(index, e.frame);
     index++;

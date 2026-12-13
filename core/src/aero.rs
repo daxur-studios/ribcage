@@ -95,6 +95,9 @@ pub const MACH_COUNT: Real = 0.85;
 pub const MACH_HOLD: Real = 0.7;
 /// A frame slot with no node.
 pub const NO_FRAME: u32 = u32::MAX;
+/// Slot 5 is the optional connectivity policy for all three kinds. It already travels in
+/// commands, hashes and saves. Zero preserves the behaviour of pre-existing recordings.
+pub const REQUIRE_CONNECTED: Real = 1.0;
 /// Crossflow efficiency factor `η` in the station's normal coefficient.
 pub const ETA: Real = 0.7;
 /// Crossflow drag coefficient `C_dc` of a cylinder in the station's normal coefficient.
@@ -371,6 +374,24 @@ impl World {
         self.aero_node_ok(i) && self.node_gen[i as usize] == gen
     }
 
+    /// A torn surface has no single pose or velocity. Use the last completed split check,
+    /// including orientation-only nodes. A whole surface on detached debris still works.
+    /// The common unsplit case needs no extra node reads or per-step allocation.
+    fn aero_spans_vessels(&self, e: usize) -> bool {
+        if !self.vessel.ever || self.aero_el.coef[5][e] != REQUIRE_CONNECTED {
+            return false;
+        }
+        let el = &self.aero_el;
+        let start = el.node_start[e] as usize;
+        let end = start + el.node_count[e] as usize;
+        let nodes = &el.node[start..end];
+        let Some(&first) = nodes.first() else { return false };
+        let owner = self.node_vessel(first);
+        let frame = el.frame[e];
+        let used = if frame[2] != NO_FRAME && frame[3] != NO_FRAME { 4 } else { 2 };
+        nodes[1..].iter().chain(&frame[..used]).any(|&i| i != NO_FRAME && self.node_vessel(i) != owner)
+    }
+
     /// The dynamic pressure `½ ρ |u|²` an element sees now, Pa, and its first node, from the
     /// weighted node height and velocity and the wind (the same inputs as [`apply_aero`]); `None`
     /// for an inert element (a dead node, no weight). Read by the in-flight rule (phase 6.7) at
@@ -378,7 +399,7 @@ impl World {
     pub(crate) fn aero_dynamic_pressure(&self, e: usize) -> Option<(u32, Real)> {
         let el = &self.aero_el;
         let (s, n) = (el.node_start[e] as usize, el.node_count[e] as usize);
-        if n == 0 {
+        if n == 0 || self.aero_spans_vessels(e) {
             return None;
         }
         let (mut wsum, mut py, mut pos, mut vel) = (0.0 as Real, 0.0 as Real, Vec3::ZERO, Vec3::ZERO);
@@ -509,12 +530,12 @@ impl World {
     }
 
     /// The weighted state of element `e`, or `None` when it is inert (a dead node, no frame, no
-    /// nodes, weights not above zero).
+    /// nodes, weights not above zero, or nodes belonging to separate pieces).
     pub fn element_state(&self, e: usize) -> Option<ElementState> {
         let el = &self.aero_el;
         let (s, n) = (el.node_start[e] as usize, el.node_count[e] as usize);
         let frame = el.frame[e];
-        if n == 0 || frame[0] == NO_FRAME || frame[1] == NO_FRAME {
+        if n == 0 || frame[0] == NO_FRAME || frame[1] == NO_FRAME || self.aero_spans_vessels(e) {
             return None;
         }
         let fg = el.frame_gen[e];

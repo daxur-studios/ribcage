@@ -106,6 +106,52 @@ fn rod(m: Real, coef: [Real; 6]) -> World {
 }
 
 #[test]
+fn a_torn_station_stops_loading_both_pieces_but_whole_stations_keep_drag() {
+    let mut w = World::new();
+    w.air.wind = X * 20.0;
+    // One segment, cut through its middle. Segment ownership alone would miss the tear.
+    let seg = w.add_segment(u32::MAX, 0, 0.0, 0.0).unwrap();
+    for i in 0..4 {
+        let node = w.add_node(Vec3::new(i as Real, 100.0, 0.0), 0.01, 0.05).index;
+        assert!(w.assign_node_segment(node, seg));
+        if node != 0 {
+            w.add_beam(node - 1, node, BeamSpec {
+                rest: 1.0, compliance: 1e-8, damping: 50.0, yield_strain: 0.5, break_strain: 1.0,
+            });
+        }
+    }
+    let none = u32::MAX;
+    for (nodes, frame) in [
+        ([0, 1], [0, 1, none, none]), // left
+        ([2, 3], [2, 3, none, none]), // detached right
+        ([0, 2], [0, 1, none, none]), // only the load nodes span the cut
+        ([0, 1], [0, 2, none, none]), // only the frame spans it
+        ([0, 1], [0, 1, 2, 3]),       // optional second frame pair
+    ] {
+        let connected = beam_core::aero::REQUIRE_CONNECTED;
+        let e = w.add_aero_element(AERO_STATION, [1.0, 0.4, 0.0, 2.0, 0.0, connected]).unwrap();
+        for i in nodes {
+            assert!(w.add_aero_node(e, i, 1.0));
+        }
+        assert!(w.set_aero_frame(e, frame));
+    }
+    apply_aero(&mut w);
+    assert!(w.aero_force.iter().all(|f| f.x > 0.0));
+    w.delete_beam(1);
+    step(&mut w);
+    assert_ne!(w.node_vessel(0), w.node_vessel(2));
+    step(&mut w);
+    assert!(w.aero_force[..2].iter().all(|f| f.x > 0.0));
+    assert_eq!(w.aero_force[2..], [Vec3::ZERO; 3]);
+    assert_eq!(w.aero_flow[2..], [Vec3::ZERO; 3]);
+    // Altering only the detached piece cannot affect the left station.
+    let left = w.element_state(0).unwrap().vel;
+    w.vel[2] = X * 90.0;
+    assert_eq!(w.element_state(0).unwrap().vel, left);
+    assert!(w.element_state(2).is_none());
+}
+
+#[test]
 fn a_falling_rod_reaches_its_terminal_speed() {
     let m = 100.0;
     let (af, ca) = (1.0, 2.0);

@@ -974,6 +974,9 @@ export interface CompileCraftOptions {
    * declares none, after everything else. Flight scenarios turn it on.
    */
   aero?: boolean;
+  /** Stop applying loads to elements whose weighted or frame nodes have split across
+   * vessels. Whole detached elements keep their forces. Defaults off for old replays. */
+  requireConnectedAero?: boolean;
   /**
    * Send the hull (default false; plan 007, phase 7.5): every compartment with its volume, then its
    * triangles, after everything else. A craft sent without it floats on nothing, and its state
@@ -1139,7 +1142,7 @@ export function compileCraft(batch: CommandBatch, craft: Craft, options: Compile
   if (options.segments === false) {
     if (options.rigid) throw new Error('compileCraft: rigid needs the segment commands');
     if (options.joints !== false && (craft.joints ?? []).length > 0) throw new Error('compileCraft: hinges need the segment commands');
-    if (options.aero) compileAero(batch, craft);
+    if (options.aero) compileAero(batch, craft, options.requireConnectedAero);
     if (options.hull) compileHull(batch, craft);
     if (options.collide) compileCollide(batch, craft);
     compileSelf(batch, craft, options);
@@ -1235,7 +1238,7 @@ export function compileCraft(batch: CommandBatch, craft: Craft, options: Compile
       if (craft.segments[craft.nodes[w.a]!.segment]!.neverLive) batch.addWheel(w.a, w.b, w.radius, 0.12, 0.012);
     }
   }
-  if (options.aero) compileAero(batch, craft);
+  if (options.aero) compileAero(batch, craft, options.requireConnectedAero);
   if (options.hull) compileHull(batch, craft);
   if (options.collide) compileCollide(batch, craft);
   compileSelf(batch, craft, options);

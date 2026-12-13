@@ -9,6 +9,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { Core } from "../src/core.ts";
+import { CommandBatch, COMMAND_BYTES, CMD_ADD_AERO_ELEMENT } from "../src/commands.ts";
+import { compileCraft } from "../src/parts/assemble.ts";
 import { prepareFlight } from "../src/flight.ts";
 import { placeCraft } from "../src/landing.ts";
 import { aeroElementsFor, fallbackStation, PI, FALLBACK_C_AXIAL } from "../src/parts/aero.ts";
@@ -19,6 +21,27 @@ import { World } from "../src/world.ts";
 const WASM_PATH = new URL("../target/wasm32-unknown-unknown/release/beam_core.wasm", import.meta.url);
 const HOPPER = readFileSync(new URL("./fixtures/hopper.craft.json", import.meta.url), "utf8");
 const TALL = readFileSync(new URL("./fixtures/tall-rocket.craft.json", import.meta.url), "utf8");
+
+test("connected aero covers declared and fallback elements and leaves legacy commands unchanged", () => {
+  const craft = prepareFlight(HOPPER).loaded.craft;
+  const count = aeroElementsFor(craft).length;
+  assert.ok(count > craft.aero.length && craft.aero.length > 0);
+  for (const segments of [true, false]) {
+    for (const requireConnectedAero of [true, undefined]) {
+      const batch = new CommandBatch();
+      compileCraft(batch, craft, { segments, aero: true, requireConnectedAero });
+      const bytes = batch.bytes;
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      let seen = 0;
+      for (let k = 0; k < bytes.byteLength; k += COMMAND_BYTES) {
+        if (view.getUint32(k, true) !== CMD_ADD_AERO_ELEMENT) continue;
+        assert.equal(view.getFloat64(k + 16 + 5 * 8, true), requireConnectedAero ? 1 : 0);
+        seen++;
+      }
+      assert.equal(seen, count);
+    }
+  }
+});
 
 function everySegmentHasAnElement(name: string, part: Part): void {
   const els = aeroElementsFor(part);

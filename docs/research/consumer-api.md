@@ -222,6 +222,8 @@ On a tank, the mismatched export reports exactly those four differences.
 
 ribcage does not ship an aerodynamic model a game must copy. It ships the formulas the core uses, so a CAD or game tool can predict what the core will do. All of them are in `core/src/aero.rs`.
 
+For breakable aircraft use `compileCraft(batch, craft, { aero: true, requireConnectedAero: true })` with segments or collision enabled so the world tracks splits. Starting on the step after a split, a station, strip or plate spanning different vessels contributes no air or water drag, lift or flight-latch pressure. The test includes frame-only nodes. An intact surface on a detached wing still works. The host must release pilot commands to disconnected devices separately. The option defaults off to preserve existing recordings. Low-level callers can set the sixth slot of `addAeroElement` to 1 (zero-pad a plate).
+
 - **Wing strips (lifting line).** A wing is cut into strips. Each strip uses the whole wing's aspect ratio `A = 2 span² / S` (the root is a reflection plane; `src/parts/wing.ts`).
   - Lift slope: `a = 2πA / (2 + √(4 + A²β²))`.
   - Attached flow: `C_L = aα`; induced drag `C_L² / (π e A)` with `e = 0.8`.

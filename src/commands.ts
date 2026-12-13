@@ -713,6 +713,7 @@ export class CommandBatch {
    * Adds an aero element (plan 006, phase 6.2). Kind 1 is a body station; `coef` is
    * `[A_front, C_A, A_base, A_plan, C_base]`; kind 2 is a wing strip, `[S, A, C_D0, tau, C_f]`, kind 3 a plate, `[A, C_f]` (finite, zero or more; missing ones are zero). The
    * return value is the record's position in the batch (the core's result slot holds the element index; elements count up from 0 in the order added). Follow with `addAeroNode` for each node and `setAeroFrame`.
+   * Set `coef[5]` to 1 to require that the frame and weighted nodes remain on one vessel.
    */
   addAeroElement(kind: number, coef: readonly number[]): number {
     const f = [0, 0, 0, 0, 0, 0];

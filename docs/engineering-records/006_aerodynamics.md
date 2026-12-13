@@ -233,3 +233,9 @@ tags: [milestone-6, aerodynamics, wings, flutter, sleeping]
 - Per-triangle pressure for heating, re-entry and hypersonic flow (buoyancy per triangle is milestone 7).
 - Cambered sections and pitching moment per strip; propellers; servo-driven hinged flaps.
 - Panels stretched across a gap after a wing comes off (6.12 note); seam tearing in milestone 9.
+
+### 2026-12-13 — Aerodynamic loads after separation
+
+- **[finding]** A vessel split can leave one station with load or frame nodes on both pieces. Checking segment ownership misses tears inside a segment. An unconditional change also moved three recorded hard landings, so connectivity is opt-in. No recording was edited.
+- **[change]** With `requireConnectedAero`, check weighted and frame nodes against the last completed vessel split before evaluating pressure, air and water loads. Inert elements keep their slots. A detached but complete surface still acts. The sixth element value already survives saving and hashing. No per-step allocations.
+- **[verification]** Release aero_station passed 14 checks. The host option test, WebAssembly build, TypeScript check and eight landing, teleport and self-collision recording hashes passed. Before gating the change, aero_strip, aero_plate, water_drag, flutter, afloat, flood and round_sea also passed. On a consuming aircraft, three mixed stations became inert the step after separation, four detached strips retained passive loads and a mid-crash reload reproduced the same positions, forces and vessel IDs. The milder fold matched over 120 steps.
