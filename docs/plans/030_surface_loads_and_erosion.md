@@ -1,7 +1,7 @@
 ---
 type: Plan
 title: Surface loads and erosion
-description: Active - a generic distributed load on the ground for one step (position, footprint radius, force), summed without order effects, that compacts soft ground and erodes loose material separately, and reports removed material per 1 m tile so a consuming game can spawn debris. API agreed 2026-12-13; 30.1 done (package 0.18.0, ABI 53); 30.2 and 30.3 done (package 0.19.0, ABI 54), 30.4 next.
+description: Active - a generic distributed load on the ground for one step (position, footprint radius, force), summed without order effects, that compacts soft ground and erodes loose material separately, and reports removed material per 1 m tile so a consuming game can spawn debris. API agreed 2026-12-13; 30.1 done (package 0.18.0, ABI 53); 30.2 and 30.3 done (package 0.19.0, ABI 54); 30.4 done (package 0.19.1), 30.5 next.
 timestamp: 2026-12-13T00:00:00.000Z
 status: active
 record: /docs/engineering-records/030_surface_loads_and_erosion.md
@@ -10,7 +10,7 @@ tags: [ground, terrain, erosion, game-hooks, api]
 
 # Plan 030: Surface loads and erosion
 
-**Status: active. The consuming game agreed the API on 2026-12-13 (notes folded in below); 30.1 done 2026-12-13 (package 0.18.0, ABI 53); 30.2 and 30.3 done 2026-12-13 (package 0.19.0, ABI 54); phase 30.4 next.** Evidence and decisions in [ER 030](/docs/engineering-records/030_surface_loads_and_erosion.md).
+**Status: active. The consuming game agreed the API on 2026-12-13 (notes folded in below); 30.1 done 2026-12-13 (package 0.18.0, ABI 53); 30.2 and 30.3 done 2026-12-13 (package 0.19.0, ABI 54); 30.4 done 2026-12-13 (package 0.19.1); phase 30.5 next.** Evidence and decisions in [ER 030](/docs/engineering-records/030_surface_loads_and_erosion.md).
 
 **TL;DR.**
 - A consuming game computes rocket exhaust itself. It wants ribcage to own the ground's side: take a load on the ground each step, deform and erode it by material, and say how much material came loose and where.
@@ -163,7 +163,7 @@ The pad is rock (row 0) or a hard row with loose depth 0: it takes loads and nev
   **Test:** scour a site, read the patch, move the patch away and back with a fresh patch, restore: heights and `removed` bit-identical to before; save mid-erosion, load, run 300 steps: same hash as without the save; a re-anchor across a face seam keeps `removed`; the save and package tests and every recording ABI header test pass.
   Done when: a cleared site survives leaving, returning and a save.
 
-- [ ] **30.4 Consumer notes and package.** Build with: Sonnet.
+- [x] **30.4 Consumer notes and package.** Done 2026-12-13: the "Surface loads and erosion" section of `docs/research/consumer-api.md`, its sample type-checked by the packed-package test; `EROSION_PRESETS`, `setErosionRow` and `ErosionMaterial` exported from the entry; package 0.19.1 (ER 030). Build with: Sonnet.
   A section in the consumer guide: units, frames, one-step semantics, what the game owns, how to debit a site and spawn a bounded share of the table as debris, restore after a patch move. Package release notes.
   **Test:** the docs' code samples typecheck; `pnpm typecheck`.
   Done when: a game can use the API from the guide alone.
