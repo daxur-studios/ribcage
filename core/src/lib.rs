@@ -37,6 +37,7 @@ pub mod seat;
 pub mod segment;
 pub mod sim;
 pub mod sleep;
+pub mod surface_load;
 pub mod solver;
 pub mod stage;
 pub mod task;

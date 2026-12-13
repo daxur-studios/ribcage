@@ -179,7 +179,10 @@ use crate::world::{BeamSpec, World};
 /// 52 adds parachutes (plan 023, phase 23.4): `CMD_ADD_CHUTE` (79), `CMD_DEPLOY_CHUTE` (80) and
 /// event 28, `EVENT_CHUTE_DEPLOYED`. A world with no chute hashes and steps as before; a save
 /// carries the chutes.
-pub const ABI_VERSION: u32 = 52;
+/// 53 adds surface loads (plan 030, phase 30.1): `CMD_SURFACE_LOAD` (82), event 29,
+/// `EVENT_GROUND_CHANGED`, wake reason 13 and `rc_ground_changed`. A world that never sends a load
+/// hashes and steps as before; a save carries the loads' state and the last changed rectangle.
+pub const ABI_VERSION: u32 = 53;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -1291,6 +1294,18 @@ pub unsafe extern "C" fn rc_deform_grid_corner(h: *const Host, axis: u32) -> Rea
         }
         None => Real::NAN,
     }
+}
+
+/// The rectangle of ground patch vertices (the flat deform grid's or the planet patch's) that moved
+/// in the last step, from contact stamps and surface loads alike (plan 030, phase 30.1): `which` 0
+/// to 3 gives `i0, j0, i1, j1`, inclusive, `i` along the lattice's first axis. `u32::MAX` for `i0`
+/// when nothing moved. A reader only.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_ground_changed(h: *const Host, which: u32) -> u32 {
+    (*h).world.loads.changed.get(which as usize).copied().unwrap_or(u32::MAX)
 }
 
 /// The water at `(x, z)` now (plan 007, phase 7.4), seven `Real`: height, the surface normal

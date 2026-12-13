@@ -69,6 +69,8 @@ pub const PARK_GAP: Real = crate::contact::CONTACT_SKIN;
 pub const WAKE_COMMAND: u32 = 11;
 /// A wake from a character command (plan 028): only the character's own island wakes.
 pub const WAKE_CHARACTER: u32 = 12;
+/// A wake because a surface load moved the ground under the island (plan 030, phase 30.1).
+pub const WAKE_GROUND: u32 = crate::surface_load::WAKE_GROUND;
 
 const CHAR_IDLE: u8 = 1;
 const CHAR_BUSY: u8 = 2;
@@ -136,7 +138,9 @@ impl World {
             // Read at the start of the step, or nothing that moves a node.
             // Packing moves nothing; an unpacked craft that lands on a parked one wakes it by the
             // touch rule (phase 25.4).
-            CMD_REBASE | CMD_ADD_FORCE | CMD_SET_THROTTLE | CMD_SET_GIMBAL | CMD_SET_MOVE | CMD_SET_SLEEPING | CMD_PACK_VESSEL | CMD_UNPACK_VESSEL => {}
+            // A surface load wakes only what stands on ground it moved, after the step
+            // ([`crate::surface_load::WAKE_GROUND`]).
+            CMD_REBASE | CMD_ADD_FORCE | CMD_SET_THROTTLE | CMD_SET_GIMBAL | CMD_SET_MOVE | CMD_SET_SLEEPING | CMD_PACK_VESSEL | CMD_UNPACK_VESSEL | CMD_SURFACE_LOAD => {}
             CMD_SET_JOINT_TARGET | CMD_SET_JOINT_LOCK | CMD_SET_JOINT_PIN_BREAK | CMD_SET_JOINT_HURT => {
                 if let Some(ns) = self.joint_nodes.get(c.a as usize) {
                     self.park.pending.push((ns[0], WAKE_JOINT));

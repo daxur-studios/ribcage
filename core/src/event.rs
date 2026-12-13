@@ -130,6 +130,13 @@ pub const EVENT_EJECTED: u32 = 27;
 /// chute, `value` the fraction it opens to. Sent with the step after the command.
 pub const EVENT_CHUTE_DEPLOYED: u32 = 28;
 
+/// The ground patch changed this step (ABI 53, plan 030, phase 30.1): sent once per step in which
+/// any patch vertex moved, only on a world where a surface load has ever been sent. `index` is the
+/// rows in the step's erosion table and `value` the mass removed, kg (both 0 until erosion, phase
+/// 30.2). After the island events, the impacts and the splashes. `rc_ground_changed` gives the
+/// vertices' rectangle.
+pub const EVENT_GROUND_CHANGED: u32 = 29;
+
 /// One event. `index` is a world index (a beam for yield and break, a node for freeze), never a
 /// packed one.
 /// `step` is the world's step count after the step that produced the event. `value` is the

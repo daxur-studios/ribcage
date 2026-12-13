@@ -41,6 +41,7 @@
 
 use crate::maths::PI;
 use crate::real::{Real, Vec3};
+use crate::surface_load::{self, SurfaceLoads};
 use crate::terrain::{Plane, Stamp, Surface, MAX_MATERIALS, MAX_SINK_PER_STEP, MIN_FOOTPRINT_RADIUS, ROCK};
 use crate::STEP_SECONDS;
 
@@ -501,6 +502,13 @@ impl PlanetGround {
     /// vertex takes the lowest target asked (floored at its material's depth under the base),
     /// then moves down at most [`MAX_SINK_PER_STEP`]. Order-free.
     pub fn apply_stamps(&mut self, stamps: &[Stamp]) {
+        self.apply_ground(stamps, &mut SurfaceLoads::default(), Vec3::ZERO, 0.0);
+    }
+
+    /// The step's ground pass on the patch (plan 030, phase 30.1), as
+    /// [`crate::terrain::Terrain::apply_ground`]: stamps, then the surface loads of a planet
+    /// centred at `centre` with radius `radius`, then one sink limited move per vertex.
+    pub fn apply_ground(&mut self, stamps: &[Stamp], loads: &mut SurfaceLoads, centre: Vec3, radius: Real) {
         let Some(mut patch) = self.patch.take() else { return };
         let mut touched: Vec<u32> = Vec::new();
         let last = (PATCH_N - 1) as Real;
@@ -537,6 +545,9 @@ impl PlanetGround {
                 }
             }
         }
+        if !loads.list.is_empty() {
+            self.load_targets(&mut patch, &mut touched, loads, centre, radius);
+        }
         for &v in &touched {
             let v = v as usize;
             let want = patch.pending[v];
@@ -546,10 +557,82 @@ impl PlanetGround {
                 if want < cur {
                     let floor = cur - MAX_SINK_PER_STEP;
                     patch.heights[v] = if want > floor { want } else { floor };
+                    surface_load::grow(&mut loads.changed, v, PATCH_N);
                 }
             }
         }
         self.patch = Some(patch);
+    }
+
+    /// A surface load's footprint frame on the patch lattice, or `None` when its centre is under
+    /// an uploaded mesh window (which the patch does not carry) or behind the patch's face. On the
+    /// patch the plane is the dented surface's; past it, the face grids' height with no slope.
+    fn load_frame(&self, patch: &PlanetPatch, centre: Vec3, radius: Real, c: Vec3) -> Option<surface_load::Frame> {
+        let d = c - centre;
+        if self.meshes.iter().any(|m| m.hit(d).is_some()) {
+            return None;
+        }
+        let f = patch.face as usize;
+        let (u, v) = face_uv(f, d)?;
+        let (h, hu, hv) = if patch.contains(u, v) {
+            let (h, hu, hv, _) = crate::terrain::locate_grid(&patch.heights, PATCH_N as u32, PATCH_N as u32, patch.u0, patch.v0, patch.du, u, v);
+            (h, hu, hv)
+        } else {
+            (self.height_along(d), 0.0, 0.0)
+        };
+        let (n, qu, qv, _, _) = tangent_frame(radius, f, u, v, h, hu, hv);
+        Some(surface_load::Frame { gi: (u - patch.u0) / patch.du, gj: (v - patch.v0) / patch.du, eu: qu * patch.du, ev: qv * patch.du, normal: n })
+    }
+
+    /// How many patch vertices a surface load reaches now (the command's result); 0 with no patch.
+    pub fn load_reach(&self, centre: Vec3, radius: Real, c: Vec3, radius_mm: u32) -> u32 {
+        let Some(patch) = &self.patch else { return 0 };
+        match self.load_frame(patch, centre, radius, c) {
+            Some(fr) => surface_load::reach(&fr, radius_mm, PATCH_N),
+            None => 0,
+        }
+    }
+
+    fn table(&self) -> surface_load::Table<'_> {
+        surface_load::Table { stiffness: &self.surf_stiffness, bearing: &self.surf_bearing, max_depth: &self.surf_max_depth }
+    }
+
+    /// The material a patch vertex compacts as, or `None` when a cell around it is hard.
+    fn vertex_material(&self, face: usize, u: Real, v: Real, du: Real) -> Option<u8> {
+        let table = self.table();
+        let h = 0.5 * du;
+        for (a, b) in [(-h, -h), (h, -h), (-h, h), (h, h)] {
+            if table.hard(self.base_at(face_w(face, u + a, v + b)).1) {
+                return None;
+            }
+        }
+        Some(self.base_at(face_w(face, u, v)).1)
+    }
+
+    /// As [`crate::terrain::Terrain`]'s: the summed shares, then each vertex's target into the `min`.
+    fn load_targets(&self, patch: &mut PlanetPatch, touched: &mut Vec<u32>, loads: &mut SurfaceLoads, centre: Vec3, radius: Real) {
+        surface_load::ready(loads, PATCH_N);
+        for l in 0..loads.list.len() {
+            let load = loads.list[l];
+            if let Some(fr) = self.load_frame(patch, centre, radius, load.centre) {
+                surface_load::accumulate(loads, &load, &fr, PATCH_N);
+            }
+        }
+        let table = self.table();
+        let f = patch.face as usize;
+        for t in 0..loads.touched.len() {
+            let v = loads.touched[t] as usize;
+            let (u, w) = (patch.u0 + (v % PATCH_N) as Real * patch.du, patch.v0 + (v / PATCH_N) as Real * patch.du);
+            let Some(m) = self.vertex_material(f, u, w, patch.du) else { continue };
+            let Some(want) = surface_load::target(&table, m, loads.sum_p[v], loads.sum_pr[v], self.patch_base(f, u, w), patch.heights[v]) else { continue };
+            if patch.pending[v] == NO_STAMP {
+                touched.push(v as u32);
+            }
+            if want < patch.pending[v] {
+                patch.pending[v] = want;
+            }
+        }
+        surface_load::clear(loads);
     }
 
     fn stamp_vertex(&self, patch: &mut PlanetPatch, touched: &mut Vec<u32>, i: usize, j: usize, st: &Stamp) {
@@ -570,6 +653,15 @@ impl PlanetGround {
 #[allow(clippy::too_many_arguments)]
 #[inline]
 fn tangent(centre: Vec3, radius: Real, f: usize, u: Real, v: Real, h: Real, hu: Real, hv: Real, material: u8) -> Surface {
+    let (n, _, _, rh, dir) = tangent_frame(radius, f, u, v, h, hu, hv);
+    Surface { plane: Plane { normal: n, offset: n.dot(centre) + rh * n.dot(dir) }, material }
+}
+
+/// The curved surface's frame at `(u, v)` on face `f`: the outward unit normal, `∂q/∂u` and
+/// `∂q/∂v` (metres per face unit), `R + h` and the radial direction.
+#[allow(clippy::too_many_arguments)]
+#[inline]
+fn tangent_frame(radius: Real, f: usize, u: Real, v: Real, h: Real, hu: Real, hv: Real) -> (Vec3, Vec3, Vec3, Real, Vec3) {
     let (_, _, a, b) = face_axes(f);
     let w = face_w(f, u, v);
     let l = w_len(w);
@@ -587,7 +679,7 @@ fn tangent(centre: Vec3, radius: Real, f: usize, u: Real, v: Real, h: Real, hu: 
     if n.dot(dir) < 0.0 {
         n = n * -1.0;
     }
-    Surface { plane: Plane { normal: n, offset: n.dot(centre) + rh * n.dot(dir) }, material }
+    (n, qu, qv, rh, dir)
 }
 
 #[cfg(test)]

@@ -149,6 +149,16 @@ export const CMD_REMOVE_PLANET_MESH = 78;
 export const CMD_ADD_CHUTE = 79;
 /** Opens a parachute toward a deploy fraction over a time. See `CommandBatch.deployChute`. */
 export const CMD_DEPLOY_CHUTE = 80;
+/** A force on the ground over a disk for one step (plan 030, phase 30.1). See `CommandBatch.surfaceLoad`. */
+export const CMD_SURFACE_LOAD = 82;
+/** A point or vector `surfaceLoad` takes: any `{ x, y, z }`, a Three.js `Vector3` included. */
+export interface Vec3Like {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+/** Largest `surfaceLoad` radius, metres. */
+export const MAX_SURFACE_LOAD_RADIUS = 1000;
 /**
  * Self-collision modes: off (the core's default), on with activation (16.3: damaged, folded and
  * driven parts collide with the rest of their craft; the assembler's default), or every tagged
@@ -583,6 +593,26 @@ export class CommandBatch {
    */
   deployChute(chute: number, target: number, seconds: number): number {
     return this.#push(CMD_DEPLOY_CHUTE, chute, 0, [target, seconds]);
+  }
+
+  /**
+   * Puts `force` (newtons, world frame: what the gas or the weight does to the ground) on the
+   * ground for the coming step, spread evenly over a disk of `radiusMetres` around `centre` on the
+   * ground's own plane there (plan 030, phase 30.1). Send it again every step it acts; many may
+   * overlap, in any order. The part along the ground's normal into it compacts soft ground in the
+   * deformable grid or the planet patch, by the same bearing law as a wheel's rut; rock and pads
+   * (a cell of stiffness or max depth zero, and the vertices touching one) hold. No node is pushed:
+   * thrust and any pressure back on parts stay ordinary forces. The radius is rounded to whole
+   * millimetres, 0.001 to 1000 m. The world sends `ground-changed` after a step that moved the
+   * ground; `World.groundChanged()` gives the vertices. Result: how many patch vertices the disk
+   * reaches now (0 off the patch, not an error), or rejected for a number not finite, a radius out
+   * of range, or no ground.
+   */
+  surfaceLoad(centre: Vec3Like, force: Vec3Like, radiusMetres: number): number {
+    const mm = Math.round(radiusMetres * 1000);
+    // Out of range or not a number: 0 makes the core reject it.
+    const a = Number.isFinite(mm) && mm >= 1 && mm <= MAX_SURFACE_LOAD_RADIUS * 1000 ? mm : 0;
+    return this.#push(CMD_SURFACE_LOAD, a, 0, [centre.x, centre.y, centre.z, force.x, force.y, force.z]);
   }
 
   /**

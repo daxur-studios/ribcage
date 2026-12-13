@@ -460,6 +460,14 @@ pub const CMD_ADD_CHUTE: u32 = 79;
 /// breaks the chute's tie group. Sends `EVENT_CHUTE_DEPLOYED` with the coming step. Rejected for an
 /// unknown chute, a fraction not above the last or above 1, or a time below zero. Result: 1.
 pub const CMD_DEPLOY_CHUTE: u32 = 80;
+/// A force on the ground spread evenly over a disk for the coming step (ABI 53, plan 030, phase
+/// 30.1; see [`crate::surface_load`]): `f[0..3]` = the disk's centre (m), `f[3..6]` = the force on
+/// the ground (N), world frame; `a` = the radius in whole millimetres, 1 to 1,000,000; `b` = 0.
+/// Only the part along the ground's normal into it compacts soft ground, in the step's stamp pass;
+/// no node is touched. Rejected for a number not finite, a radius out of range, `b` not 0, or no
+/// ground. Result: how many patch vertices the disk reaches on the ground as it is now (0 off the
+/// patch, which is not an error).
+pub const CMD_SURFACE_LOAD: u32 = 82;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -747,6 +755,22 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 return REJECTED;
             };
             w.add_chute(c.a, c.b, canopy as u32, lines as u32, packed, tie).unwrap_or(REJECTED)
+        }
+        CMD_SURFACE_LOAD => {
+            if !finite(&c.f) || c.a == 0 || c.a > crate::surface_load::MAX_LOAD_RADIUS_MM || c.b != 0 {
+                return REJECTED;
+            }
+            let centre = Vec3::new(c.f[0], c.f[1], c.f[2]);
+            let reach = if let Some(t) = w.terrain.as_ref() {
+                t.load_reach(centre, c.a)
+            } else if let (Some(g), Some(p)) = (w.planet_ground.as_ref(), w.planet.as_ref()) {
+                g.load_reach(p.centre, p.radius, centre, c.a)
+            } else {
+                return REJECTED;
+            };
+            w.loads.ever = true;
+            w.loads.list.push(crate::surface_load::SurfaceLoad { centre, force: Vec3::new(c.f[3], c.f[4], c.f[5]), radius_mm: c.a });
+            reach
         }
         CMD_DEPLOY_CHUTE => {
             if w.deploy_chute(c.a, c.f[0], c.f[1]) {

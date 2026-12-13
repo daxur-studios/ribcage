@@ -1,16 +1,16 @@
 ---
 type: Plan
 title: Surface loads and erosion
-description: Proposed - a generic distributed load on the ground for one step (position, footprint radius, force), summed without order effects, that compacts soft ground and erodes loose material separately, and reports removed material per 1 m tile so a consuming game can spawn debris. Waiting for the API to be agreed.
+description: Active - a generic distributed load on the ground for one step (position, footprint radius, force), summed without order effects, that compacts soft ground and erodes loose material separately, and reports removed material per 1 m tile so a consuming game can spawn debris. API agreed 2026-12-13; 30.1 done (package 0.18.0, ABI 53), 30.2 next.
 timestamp: 2026-12-13T00:00:00.000Z
-status: proposed
+status: active
 record: /docs/engineering-records/030_surface_loads_and_erosion.md
 tags: [ground, terrain, erosion, game-hooks, api]
 ---
 
 # Plan 030: Surface loads and erosion
 
-**Status: proposed. Nothing is built until the API below is agreed with the consuming game.** Evidence and decisions in [ER 030](/docs/engineering-records/030_surface_loads_and_erosion.md).
+**Status: active. The consuming game agreed the API on 2026-12-13 (notes folded in below); 30.1 done 2026-12-13 (package 0.18.0, ABI 53); phase 30.2 next.** Evidence and decisions in [ER 030](/docs/engineering-records/030_surface_loads_and_erosion.md).
 
 **TL;DR.**
 - A consuming game computes rocket exhaust itself. It wants ribcage to own the ground's side: take a load on the ground each step, deform and erode it by material, and say how much material came loose and where.
@@ -76,7 +76,7 @@ Numbers are **provisional**. Master ends at command 80, event 28, ABI 52 and pac
 
 ### Event, table and reads after a step
 
-**`EVENT_GROUND_CHANGED` (29).** One per step in which any patch vertex moved, sent only on worlds where a surface load or erosion command has ever run (older scenes keep their event bytes). `index` = rows in this step's erosion table; `value` = total removed mass this step (kg). After the island events, before splashes.
+**`EVENT_GROUND_CHANGED` (29).** One per step in which any patch vertex moved, sent only on worlds where a surface load or erosion command has ever run (older scenes keep their event bytes). `index` = rows in this step's erosion table; `value` = total removed mass this step (kg). After the island events, the impacts and the splashes: the ground changes in the stamp pass, which runs after them.
 
 **The erosion table** (`rc_erosion_count`, `rc_erosion_ptr`; 80-byte rows). One row per 1 m tile (4 × 4 patch vertices, tiles fixed to the patch's lattice) and material with mass above zero, in ascending `j`, then `i`, then material order:
 
@@ -88,7 +88,7 @@ Numbers are **provisional**. Master ends at command 80, event 28, ABI 52 and pac
 | `mass` | f64 | kg removed this step (`volume · density`) |
 | `volume` | f64 | m³ removed this step |
 | `point` | 3 × f64 | mass-weighted place on the new surface, world frame |
-| `throw` | 3 × f64 | unit direction of the summed tangential stress there, world frame; zero when it cancels |
+| `throw` | 3 × f64 | unit direction of the summed tangential stress there, world frame; zero when it cancels (a valid row: the game throws it radially) |
 
 Compaction never enters this table. The sum of `mass` over the rows equals the step's removed volume times density exactly as summed in the core (a test checks it).
 
@@ -98,7 +98,7 @@ Compaction never enters this table. The sum of `mass` over the rows equals the s
 
 ### TypeScript host
 
-- `CommandBatch.surfaceLoad(centre: V3, force: V3, radius: number): number`. Rounds the radius to whole millimetres and rejects one out of range.
+- `CommandBatch.surfaceLoad(centre: Vec3Like, force: Vec3Like, radiusMetres: number): number` (any `{ x, y, z }`). Takes the radius in metres, rounds it to whole millimetres for the record and rejects one out of range.
 - `CommandBatch.setErosion(row, looseDepth, density, scourThreshold, erosionRate, pressureShare): number`.
 - `CommandBatch.patchCompaction(first, values)` and `CommandBatch.patchRemoved(first, values)`. `World.restorePatch({ compaction, removed })` batches whole arrays, skipping zero runs.
 - `World.erosion(): ErosionRow[]`, `World.groundChanged(): { i0, j0, i1, j1 } | null`, `World.groundPatch(): { heights, removed, compaction, …corner }`.
@@ -109,13 +109,13 @@ Compaction never enters this table. The sum of `mass` over the rows equals the s
 
 1. Commands, including this step's loads, are checked and kept in a per-step list.
 2. The step solves as today. Loads change no node.
-3. After the solve, where stamps are applied today, for every load in **any** order and every patch vertex within its radius (measured in the ground's tangent plane at the load's centre; the nearest vertex when none is inside):
+3. After the solve, where stamps are applied today, for every load in **any** order and every patch vertex within its radius (measured in the ground's tangent plane at the load's centre; the nearest vertex when none is inside). `k` counts the footprint's lattice points **as if the patch went on forever**, so a footprint hanging over the patch edge puts only its own share on the vertices that remain and the rest of its force is lost, never piled onto the edge:
    - per-vertex normal stress `p += N / (k · A_v)` and scour stress `s += (|T| + κ N) / (k · A_v)`, where `k` is the load's vertex count and `A_v` the vertex's ground area (0.0625 m² on flat ground; the patch's own area on a planet). Dividing by `k · A_v`, not `πr²`, keeps each load's force exactly on the vertices it covers.
    - the tangential stress vector `τ += T / (k · A_v)` (only for the throw direction).
    - All four sums are **integers**: each share is rounded to whole millipascals (vector parts likewise) before it is added. Integer sums do not depend on order, so a permuted load list gives bit-identical ground.
-4. **Compaction** uses the existing footing law per vertex with the summed `p` and a pressure-weighted footprint radius: above `bearing · (1 + z / 2r)`, the target is pressed to where it holds, never deeper than `max_depth` below `base − removed`. The target joins the contact stamps' `min`, so loads and wheels share one sink limit per vertex per step.
+4. **Compaction** uses the existing footing law per vertex with the summed `p` and a pressure-weighted footprint radius: above `bearing · (1 + z / 2r)`, the target is pressed to where it holds, `z* = 2r (p / bearing − 1)`, never deeper than `max_depth` below `base − removed`. The target joins the contact stamps' `min`, so loads and wheels share one sink limit per vertex per step. **A vertex that touches a hard cell** (any of the four patch cells around it rock, stiffness 0 or max depth 0, such as a pad) **never moves**, and its share is not handed to its neighbours: a footprint across a pad edge presses the soil side with the soil's own share only.
 5. **Erosion** per vertex with loose material left: removed depth `Δe = min(k_e · max(0, s − s_c) · Δt, MAX_ERODE_PER_STEP, loose_depth − removed)`. `removed += Δe`, height drops by `Δe`. Mass `Δe · A_v · density` goes into its tile's row.
-6. Any sleeping segment or parked island with a ground contact on a changed vertex wakes with the new reason `WAKE_GROUND` (13), so a craft never hangs over ground that left.
+6. A parked island with a node over a load's footprint that changed the ground wakes with the new reason `WAKE_GROUND` (13), so a craft never hangs over ground that left (from 30.1 for compaction, 30.2 adds erosion). A sleeping segment needs no new trigger: it is a rigid body still under gravity, so it follows the ground down and the contact wake fires as before.
 7. The event, the table and the changed rectangle are written. Contacts see the new ground next step.
 
 **[assumption]** `MAX_ERODE_PER_STEP` = 0.01 m (60 cm/s), the same idea as the 0.05 m sink cap: one bad load cannot dig a well in a step. Checked in 30.5.
@@ -146,16 +146,16 @@ The pad is rock (row 0) or a hard row with loose depth 0: it takes loads and nev
 
 ## Phases and acceptance
 
-- [ ] **30.0 Agree the API** (no code). The consuming game reads this plan and either agrees or asks for changes, each logged in the ER. Done when the owner says the API is agreed.
+- [x] **30.0 Agree the API** (no code). Agreed 2026-12-13 with five notes (ER 030). The consuming game reads this plan and either agrees or asks for changes, each logged in the ER. Done when the owner says the API is agreed.
 
-- [ ] **30.1 Loads and compaction.** Build with: Opus (integer sums, the split against the dented normal, sharing the stamp's sink limit).
-  `CMD_SURFACE_LOAD`, the per-step list, integer accumulation, compaction through the stamp path on the flat grid and the planet patch, `load_ever`, the hash rule, `rc_ground_changed`, `EVENT_GROUND_CHANGED` (index 0 until erosion), the TS `surfaceLoad`, `groundChanged` and event. ABI and package bump.
-  **Test:** two half loads at one place give the same ground as one full load within one millipascal's worth of depth, on flat sand, across a pad edge, on a 20° slope and after a `CMD_MOVE_DEFORM_GRID`; a load list in three orders gives bit-identical heights and hash; rock and a pad never change; a load below bearing changes nothing; loads off the patch return 0 and change nothing; a world with no load command hashes as before and every committed recording replays; same hash on 1, 2, 8 threads and in WebAssembly.
+- [x] **30.1 Loads and compaction.** Done 2026-12-13: `core/tests/surface_load.rs` (14 tests) and `test/surface-load.test.ts`; 432 loads a step cost about 0.64 ms in WebAssembly (ER 030). Build with: Opus (integer sums, the split against the dented normal, sharing the stamp's sink limit).
+  `CMD_SURFACE_LOAD`, the per-step list, integer accumulation, compaction through the stamp path on the flat grid and the planet patch, `load_ever`, the hash rule, `rc_ground_changed`, `EVENT_GROUND_CHANGED` (index 0 until erosion), `WAKE_GROUND` for parked craft, the TS `surfaceLoad`, `groundChanged` and event. ABI and package bump. A first WebAssembly timing of 432 loads a step.
+  **Test:** two half loads at one place give the same ground as one full load within the rounding of one millipascal a load (a separate test from order), on flat sand, across a pad edge, on a 20° slope and after a `CMD_MOVE_DEFORM_GRID`; a load list in three orders gives bit-identical heights and hash (exact, no tolerance); a footprint half over the patch edge presses the edge no deeper than the same footprint wholly inside; a footprint across a pad edge leaves the pad and presses the soil as soil alone; a parked craft over a pressed footprint wakes; rock and a pad never change; a load below bearing changes nothing; loads off the patch return 0 and change nothing; a world with no load command hashes as before and every committed recording replays; same hash on 1, 2, 8 threads and in WebAssembly.
   Done when: loads press the ground the same way in any order.
 
 - [ ] **30.2 Erosion and the report.** Build with: Opus.
   `CMD_SET_EROSION`, the `removed` array, the scour law and caps, the erosion table, `WAKE_GROUND`, the TS `setErosion`, `erosion()` and presets.
-  **Test:** a load that only compacts (soft row, loose depth 0) writes no erosion row; Σ row mass equals removed volume × density; erosion stops at loose depth; a straight-down load erodes only through `κ`; opposite tangential loads still erode (scour adds magnitudes) and their throw cancels to zero; permuted loads give bit-identical tables; a parked craft beside a scoured hole wakes when the ground under its foot drops; table and event bytes equal on 1, 2, 8 threads and in WebAssembly.
+  **Test:** a load that only compacts (soft row, loose depth 0) writes no erosion row; a zero throw is a valid row; Σ row mass equals removed volume × density; erosion stops at loose depth; a straight-down load erodes only through `κ`; opposite tangential loads still erode (scour adds magnitudes) and their throw cancels to zero; permuted loads give bit-identical tables; a parked craft beside a scoured hole wakes when the ground under its foot drops; table and event bytes equal on 1, 2, 8 threads and in WebAssembly.
   Done when: removed material is reported once, apart from compaction.
 
 - [ ] **30.3 Leave, return and save.** Build with: Sonnet.
@@ -169,7 +169,7 @@ The pad is rock (row 0) or a hard row with loose depth 0: it takes loads and nev
   Done when: a game can use the API from the guide alone.
 
 - [ ] **30.5 Tune and cost.** Build with: Opus for the bands, Sonnet for the sweep.
-  Per preset: a fixed scripted load (a disk descending from 10 m to 1 m over 20 s, and a fixed launch load for 5 s) over each material; state removed mass, crater depth and radius bands. Cost: 1, 12 and 432 loads of 2 m radius per step, native and WebAssembly. **[assumption]** budget 0.5 ms per step natively for 432 such loads.
+  Per preset: a fixed scripted load (a disk descending from 10 m to 1 m over 20 s, and a fixed launch load for 5 s) over each material; state removed mass, crater depth and radius bands. Cost: 1, 12 and 432 loads of 2 m radius per step (432 = the game's worst fixture, 36 engines × 12 footprint samples), native and WebAssembly. **[assumption]** budget 0.5 ms per step natively for 432 such loads.
   **Test:** each material inside its stated bands; same scripts give the same hash; cost stated and against the budget.
   Done when: each ground erodes differently by stated numbers, at a stated cost.
 

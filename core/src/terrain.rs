@@ -29,6 +29,7 @@
 use crate::maths::PI;
 pub use crate::planet_ground::PlanetGround;
 use crate::real::{Real, Vec3};
+use crate::surface_load::{self, SurfaceLoads};
 use crate::STEP_SECONDS;
 
 /// Most grid points along one side. **[assumption]** 257 gives a 256-cell side (a power of two
@@ -552,6 +553,13 @@ impl Terrain {
     /// `min`, floored at `max_depth` under the base ground there), then moves down by at most
     /// [`MAX_SINK_PER_STEP`] toward it; so the result does not depend on the order of the stamps.
     pub fn apply_stamps(&mut self, stamps: &[Stamp]) {
+        self.apply_ground(stamps, &mut SurfaceLoads::default());
+    }
+
+    /// The step's ground pass (plan 030, phase 30.1): the stamps, then the surface loads' compaction
+    /// targets (see [`crate::surface_load`]) into the same per-vertex `min`, then one sink limited
+    /// move. `loads.changed` grows to hold every vertex that moved; the list is left for the caller.
+    pub fn apply_ground(&mut self, stamps: &[Stamp], loads: &mut SurfaceLoads) {
         let Some(mut grid) = self.grid.take() else { return };
         let mut touched: Vec<u32> = Vec::new();
         for st in stamps {
@@ -579,6 +587,9 @@ impl Terrain {
                 }
             }
         }
+        if !loads.list.is_empty() {
+            self.load_targets(&mut grid, &mut touched, loads);
+        }
         for &v in &touched {
             let v = v as usize;
             let want = grid.pending[v];
@@ -588,10 +599,75 @@ impl Terrain {
                 if want < cur {
                     let floor = cur - MAX_SINK_PER_STEP;
                     grid.heights[v] = if want > floor { want } else { floor };
+                    surface_load::grow(&mut loads.changed, v, GRID_N);
                 }
             }
         }
         self.grid = Some(grid);
+    }
+
+    /// A surface load's footprint frame on the grid lattice: the centre in grid steps from the
+    /// corner, the two steps on the dented surface's plane at the centre and its normal (the plane
+    /// [`Terrain::surface_at`] gives there).
+    fn load_frame(&self, grid: &DeformGrid, c: Vec3) -> surface_load::Frame {
+        let (_, sx, sz, _) = if grid.contains(c.x, c.z) { grid.locate(c.x, c.z) } else { self.locate(c.x, c.z) };
+        let len = (1.0 + sx * sx + sz * sz).sqrt();
+        surface_load::Frame {
+            gi: (c.x - grid.x0) / GRID_CELL,
+            gj: (c.z - grid.z0) / GRID_CELL,
+            eu: Vec3::new(GRID_CELL, sx * GRID_CELL, 0.0),
+            ev: Vec3::new(0.0, sz * GRID_CELL, GRID_CELL),
+            normal: Vec3::new(-sx / len, 1.0 / len, -sz / len),
+        }
+    }
+
+    /// How many grid vertices a surface load reaches now (the command's result); 0 with no grid.
+    pub fn load_reach(&self, centre: Vec3, radius_mm: u32) -> u32 {
+        match &self.grid {
+            Some(g) => surface_load::reach(&self.load_frame(g, centre), radius_mm, GRID_N),
+            None => 0,
+        }
+    }
+
+    /// The material a grid vertex compacts as, or `None` when a cell around it is hard (it holds).
+    fn vertex_material(&self, vx: Real, vz: Real) -> Option<u8> {
+        let table = self.table();
+        let h = 0.5 * GRID_CELL;
+        for (dx, dz) in [(-h, -h), (h, -h), (-h, h), (h, h)] {
+            if table.hard(self.cell_material[self.locate(vx + dx, vz + dz).3]) {
+                return None;
+            }
+        }
+        Some(self.cell_material[self.locate(vx, vz).3])
+    }
+
+    fn table(&self) -> surface_load::Table<'_> {
+        surface_load::Table { stiffness: &self.surf_stiffness, bearing: &self.surf_bearing, max_depth: &self.surf_max_depth }
+    }
+
+    /// Every load's shares summed per vertex, then each loaded vertex's compaction target into the
+    /// step's `min`.
+    fn load_targets(&self, grid: &mut DeformGrid, touched: &mut Vec<u32>, loads: &mut SurfaceLoads) {
+        surface_load::ready(loads, GRID_N);
+        for l in 0..loads.list.len() {
+            let load = loads.list[l];
+            let fr = self.load_frame(grid, load.centre);
+            surface_load::accumulate(loads, &load, &fr, GRID_N);
+        }
+        let table = self.table();
+        for t in 0..loads.touched.len() {
+            let v = loads.touched[t] as usize;
+            let (vx, vz) = (grid.x0 + (v % GRID_N) as Real * GRID_CELL, grid.z0 + (v / GRID_N) as Real * GRID_CELL);
+            let Some(m) = self.vertex_material(vx, vz) else { continue };
+            let Some(want) = surface_load::target(&table, m, loads.sum_p[v], loads.sum_pr[v], self.base_height_at(vx, vz), grid.heights[v]) else { continue };
+            if grid.pending[v] == NO_STAMP {
+                touched.push(v as u32);
+            }
+            if want < grid.pending[v] {
+                grid.pending[v] = want;
+            }
+        }
+        surface_load::clear(loads);
     }
 
     fn stamp_vertex(&self, grid: &mut DeformGrid, touched: &mut Vec<u32>, i: usize, j: usize, st: &Stamp) {

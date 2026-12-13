@@ -30,8 +30,8 @@ import {
 } from './core.ts';
 import type { World } from './world.ts';
 
-/** The highest event kind this layer knows (ABI 52; 18 is reserved). Records of a later kind are kept with no extras. */
-export const EVENT_KIND_MAX = 28;
+/** The highest event kind this layer knows (ABI 53; 18 is reserved). Records of a later kind are kept with no extras. */
+export const EVENT_KIND_MAX = 29;
 
 /** No node on this event (`GameEvent.node`). */
 export const NO_NODE = 0xffff_ffff;
@@ -67,6 +67,7 @@ export const EVENT_NAMES: readonly string[] = [
   'seated',
   'ejected',
   'chute-deployed',
+  'ground-changed',
 ];
 
 /**

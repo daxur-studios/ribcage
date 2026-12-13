@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 52;
+export const ABI_VERSION = 53;
 
 /** 32-bit floats per debug-view primitive (`RECORD_F32` in core/src/debug.rs): kind, category, a (3), b (3), radius, value, index, sub. */
 export const DEBUG_RECORD_F32 = 12;
@@ -156,6 +156,7 @@ interface Exports {
   rc_vessel_checks_ptr(h: number): number;
   rc_deform_grid_ptr(h: number): number;
   rc_deform_grid_corner(h: number, axis: number): number;
+  rc_ground_changed(h: number, which: number): number;
   rc_step_begin(h: number): number;
   rc_island_weight(h: number, i: number): number;
   rc_island_solve_local(h: number, i: number): void;
@@ -393,6 +394,12 @@ export const EVENT_SEATED = 26;
 export const EVENT_EJECTED = 27;
 /** A parachute stage began (ABI 52): one per `deployChute`. `index` is the chute, `value` the target fraction. */
 export const EVENT_CHUTE_DEPLOYED = 28;
+/**
+ * The ground patch moved this step (ABI 53, plan 030): once per such step, only on a world that has
+ * sent a surface load. `index` the step's erosion rows and `value` the mass removed, kg (both 0
+ * until erosion lands). `World.groundChanged()` gives the vertices.
+ */
+export const EVENT_GROUND_CHANGED = 29;
 /** `CoreImpact.vesselB` of an impact with the ground (`hooks::GROUND`). */
 export const IMPACT_GROUND = 0xffff_fffe;
 /** `CoreImpact.material` of a craft-against-craft impact (`hooks::NO_MATERIAL`). */
@@ -999,6 +1006,15 @@ export class Core {
       z0: x.rc_deform_grid_corner(h, 1),
       heights: new Float64Array(x.memory.buffer, ptr, 128 * 128).slice(),
     };
+  }
+
+  /** The ground patch vertices the last step moved (plan 030), inclusive, or null for none. */
+  groundChanged(h: HostPtr): { i0: number; j0: number; i1: number; j1: number } | null {
+    const x = this.#x;
+    const i0 = x.rc_ground_changed(h, 0) >>> 0;
+    const i1 = x.rc_ground_changed(h, 2) >>> 0;
+    if (i0 > i1) return null;
+    return { i0, j0: x.rc_ground_changed(h, 1) >>> 0, i1, j1: x.rc_ground_changed(h, 3) >>> 0 };
   }
 
   /** The flooded fraction of a compartment, 0 to 1 (0 for one that does not exist). */

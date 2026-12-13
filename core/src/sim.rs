@@ -296,13 +296,8 @@ pub fn finish_step(world: &mut World, begun: Begun, outs: Vec<crate::task::Islan
     check_stamps_match_world(world, &islands, &stamps);
     // The deform stamp (phase 7.2): every island's requests at once, in island order; the grid
     // takes one commutative min per vertex, so the order cannot matter. No-op without a grid.
-    if !stamps.is_empty() {
-        if let Some(t) = world.terrain.as_mut() {
-            t.apply_stamps(&stamps);
-        } else if let Some(g) = world.planet_ground.as_mut() {
-            g.apply_stamps(&stamps);
-        }
-    }
+    // The surface loads (plan 030, phase 30.1) join the same min, on the ground as the step began.
+    crate::surface_load::ground_pass(world, &stamps, done);
     // Break groups (phase 13.5b): a group that has lost its share breaks the rest, before the
     // breaches, flooding and vessels read this step's breaks. No-op without groups.
     crate::break_group::group_break_pass(world, done);
@@ -661,6 +656,12 @@ fn physics_hash_state(world: &World) -> u64 {
             mix_real(&mut h, c.per_step[i]);
             mix(&mut h, c.deploys[i] as u64);
         }
+    }
+    // Surface loads (plan 030, phase 30.1), only once one was sent: a world without them hashes
+    // as before. The list is empty between steps and the ground they press is hashed with the
+    // grid or the patch.
+    if world.loads.ever {
+        mix(&mut h, 0x3001);
     }
     // Tanks and feeds (plan 021, phase 21.1), only once one exists: a world without them hashes
     // as before. The node generations are left out, as the thrusters' are.

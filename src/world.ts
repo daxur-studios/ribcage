@@ -190,6 +190,15 @@ export class World {
     return this.#core.deformGrid(this.#h);
   }
 
+  /**
+   * The rectangle of ground patch vertices (the deform grid's or the planet patch's, `i` along its
+   * first axis) that moved in the last step, from wheels, feet and surface loads alike, inclusive;
+   * null when none did (plan 030). Redraw only that part.
+   */
+  groundChanged(): { i0: number; j0: number; i1: number; j1: number } | null {
+    return this.#core.groundChanged(this.#h);
+  }
+
   /** Ends the world. Using it afterwards is an error. */
   free(): void {
     this.#core.hostFree(this.#h);
