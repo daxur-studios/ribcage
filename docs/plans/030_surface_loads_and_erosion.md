@@ -1,7 +1,7 @@
 ---
 type: Plan
 title: Surface loads and erosion
-description: Active - a generic distributed load on the ground for one step (position, footprint radius, force), summed without order effects, that compacts soft ground and erodes loose material separately, and reports removed material per 1 m tile so a consuming game can spawn debris. API agreed 2026-12-13; 30.1 done (package 0.18.0, ABI 53), 30.2 next.
+description: Active - a generic distributed load on the ground for one step (position, footprint radius, force), summed without order effects, that compacts soft ground and erodes loose material separately, and reports removed material per 1 m tile so a consuming game can spawn debris. API agreed 2026-12-13; 30.1 done (package 0.18.0, ABI 53), 30.2 next. Amended 2026-12-13: the patch also carries deposited and damage channels, reserved for Plan 032 (brittle ground).
 timestamp: 2026-12-13T00:00:00.000Z
 status: active
 record: /docs/engineering-records/030_surface_loads_and_erosion.md
@@ -10,7 +10,7 @@ tags: [ground, terrain, erosion, game-hooks, api]
 
 # Plan 030: Surface loads and erosion
 
-**Status: active. The consuming game agreed the API on 2026-12-13 (notes folded in below); 30.1 done 2026-12-13 (package 0.18.0, ABI 53); phase 30.2 next.** Evidence and decisions in [ER 030](/docs/engineering-records/030_surface_loads_and_erosion.md).
+**Status: active. The consuming game agreed the API on 2026-12-13 (notes folded in below); 30.1 done 2026-12-13 (package 0.18.0, ABI 53); phase 30.2 next. Amended 2026-12-13 before 30.2: two more per-vertex channels, `deposited` and `damage`, ride in the patch, saves and restore so Plan 032 (brittle ground, crater rims) needs no second format change; this plan never writes them.** Evidence and decisions in [ER 030](/docs/engineering-records/030_surface_loads_and_erosion.md).
 
 **TL;DR.**
 - A consuming game computes rocket exhaust itself. It wants ribcage to own the ground's side: take a load on the ground each step, deform and erode it by material, and say how much material came loose and where.
@@ -18,7 +18,7 @@ tags: [ground, terrain, erosion, game-hooks, api]
 - Two ground changes stay apart: **compaction** (ground pressed down, no material lost; the existing rut law) and **removal** (loose material scoured off, reported as mass). A pressed rut never produces flying stones.
 - After the step the host reads a table of removed material per 1 m tile (mass, place, throw direction) and the rectangle of patch vertices that changed. Ribcage spawns no debris; the game does.
 - Only the fine ground patch (the flat deform grid, or the planet patch) changes. Loads elsewhere are accepted and change nothing.
-- New: 4 commands, 1 event, 1 table, 5 material fields, a per-vertex `removed` array in the patch and in saves. One ABI bump and one package minor version.
+- New: 6 commands, 1 event, 1 table, 5 material fields, per-vertex `removed`, `deposited` and `damage` arrays in the patch and in saves. `deposited` and `damage` are reserved for [Plan 032](/docs/plans/032_brittle_ground_and_fracture.md): this plan carries, saves and restores them, and leaves them at zero. One ABI bump and one package minor version.
 
 ## The request
 
@@ -94,7 +94,18 @@ Compaction never enters this table. The sum of `mass` over the rows equals the s
 
 **Changed region** (`rc_ground_changed`): the smallest rectangle of patch vertices `i0, j0, i1, j1` that moved this step, from loads, erosion and contact stamps alike, or empty. The game redraws only that part.
 
-**Patch state**: `rc_deform_grid_ptr` (heights, as today), and new `rc_patch_removed_ptr` and `rc_patch_compaction_ptr` (one f64 per vertex each). Enough to save a site before the patch leaves it and restore it with the two commands above.
+**Patch state**: `rc_deform_grid_ptr` (heights, as today), and new `rc_patch_removed_ptr`, `rc_patch_compaction_ptr`, `rc_patch_deposited_ptr` and `rc_patch_damage_ptr` (one f64 per vertex each). Enough to save a site before the patch leaves it and restore it with the restore commands.
+
+### Reserved for brittle ground (amended 2026-12-13)
+
+Plan 032 will make rock fracture: a hard hit cuts a crater, throws part of the rock out as chunks, raises a rim, and leaves the rock round it weaker. Two things it needs live in the patch this plan is defining, so they go in now, while the save and restore format is still open:
+
+- **`deposited`** (m, ≥ 0): material laid on top of the base, such as a crater rim or ejecta that landed. The vertex height becomes `base − compaction − removed + deposited`. This is the only way the patch can rise above its base; nothing in this plan writes it.
+- **`damage`** (0 to 1, no unit): how much of the ground's strength is lost there (cracked rock). Plan 032 decides what it weakens. Nothing in this plan writes or reads it.
+- **`CMD_PATCH_DEPOSITED` (86)** and **`CMD_PATCH_DAMAGE` (87)**: restore commands shaped like `CMD_PATCH_REMOVED` (`a` first vertex, `b` count 1 to 6, `f[0..b]` values). Rejected, nothing written, for no patch, a run past the last vertex, a value that is not finite, a negative deposit, or a damage outside 0 to 1. **Result:** 1.
+- They move with the patch, re-anchor across a face seam and ignore a rebase exactly as `removed` does, and enter the save codec in the same format change.
+- Hash: they enter the state hash only once a vertex has ever held a non-zero value (`relief_ever`, apart from `load_ever`), so a world that never wrote them hashes as before.
+- TypeScript: `World.groundPatch()` also returns `deposited` and `damage`, and `World.restorePatch()` takes them.
 
 ### TypeScript host
 
@@ -125,7 +136,7 @@ Compaction never enters this table. The sum of `mass` over the rows equals the s
 ### Determinism, saves and the ABI
 
 - Integer per-vertex sums (above), fixed vertex order, the core's own maths only (`+ − × ÷`, `sqrt`, `floor`). Same bits on 1, 2 and 8 threads and in WebAssembly.
-- New state: per-vertex `removed` in `DeformGrid` and `PlanetPatch`, five erosion columns per material table (flat and planet), and a `load_ever` flag. Moving the patch moves `removed` with the heights; a face re-anchor carries it like the dents; a ground shift (rebase) leaves it alone.
+- New state: per-vertex `removed`, `deposited` and `damage` in `DeformGrid` and `PlanetPatch`, five erosion columns per material table (flat and planet), and a `load_ever` flag. Moving the patch moves `removed` with the heights; a face re-anchor carries it like the dents; a ground shift (rebase) leaves it alone.
 - State hash: the new fields enter only once `load_ever` is set, so every committed recording replays to its hash.
 - The per-step load list is scratch, empty between steps, so a save taken between steps holds no loads.
 - Saves: the codec gains the new fields (save format changes). ABI and package minor version go up once, in 30.1; committed recordings get the new ABI header word as AGENTS.md says.
@@ -154,13 +165,13 @@ The pad is rock (row 0) or a hard row with loose depth 0: it takes loads and nev
   Done when: loads press the ground the same way in any order.
 
 - [ ] **30.2 Erosion and the report.** Build with: Opus.
-  `CMD_SET_EROSION`, the `removed` array, the scour law and caps, the erosion table, `WAKE_GROUND`, the TS `setErosion`, `erosion()` and presets.
-  **Test:** a load that only compacts (soft row, loose depth 0) writes no erosion row; a zero throw is a valid row; Σ row mass equals removed volume × density; erosion stops at loose depth; a straight-down load erodes only through `κ`; opposite tangential loads still erode (scour adds magnitudes) and their throw cancels to zero; permuted loads give bit-identical tables; a parked craft beside a scoured hole wakes when the ground under its foot drops; table and event bytes equal on 1, 2, 8 threads and in WebAssembly.
+  `CMD_SET_EROSION`, the `removed` array, the scour law and caps, the erosion table, `WAKE_GROUND`, the TS `setErosion`, `erosion()` and presets. The `deposited` and `damage` arrays go in beside `removed` (zero, carried through moves and re-anchors, hashed under `relief_ever`), so the patch layout changes once.
+  **Test:** a load that only compacts (soft row, loose depth 0) writes no erosion row; a zero throw is a valid row; Σ row mass equals removed volume × density; erosion stops at loose depth; a straight-down load erodes only through `κ`; opposite tangential loads still erode (scour adds magnitudes) and their throw cancels to zero; permuted loads give bit-identical tables; a parked craft beside a scoured hole wakes when the ground under its foot drops; table and event bytes equal on 1, 2, 8 threads and in WebAssembly; erosion and loads leave `deposited` and `damage` at zero and a world that never sets them hashes as without them.
   Done when: removed material is reported once, apart from compaction.
 
 - [ ] **30.3 Leave, return and save.** Build with: Sonnet.
-  `CMD_PATCH_COMPACTION`, `CMD_PATCH_REMOVED`, `rc_patch_removed_ptr`, `rc_patch_compaction_ptr`, `World.groundPatch()`, `World.restorePatch()`, the save codec, `removed` through move, re-anchor and rebase.
-  **Test:** scour a site, read the patch, move the patch away and back with a fresh patch, restore: heights and `removed` bit-identical to before; save mid-erosion, load, run 300 steps: same hash as without the save; a re-anchor across a face seam keeps `removed`; the save and package tests and every recording ABI header test pass.
+  `CMD_PATCH_COMPACTION`, `CMD_PATCH_REMOVED`, `CMD_PATCH_DEPOSITED`, `CMD_PATCH_DAMAGE`, `rc_patch_removed_ptr`, `rc_patch_compaction_ptr`, `rc_patch_deposited_ptr`, `rc_patch_damage_ptr`, `World.groundPatch()`, `World.restorePatch()`, the save codec, `removed` through move, re-anchor and rebase.
+  **Test:** scour a site, read the patch, move the patch away and back with a fresh patch, restore: heights and `removed` bit-identical to before; a site with restored deposits and damage reads back bit-identical and its height is `base − compaction − removed + deposited`; each restore command rejects its bad inputs and writes nothing; save mid-erosion, load, run 300 steps: same hash as without the save; a re-anchor across a face seam keeps `removed`; the save and package tests and every recording ABI header test pass.
   Done when: a cleared site survives leaving, returning and a save.
 
 - [ ] **30.4 Consumer notes and package.** Build with: Sonnet.
@@ -179,7 +190,7 @@ The pad is rock (row 0) or a hard row with loose depth 0: it takes loads and nev
 
 ## Not in this plan
 
-- Material piling up again (rims, berms, ejecta landing). Ground only goes down; the game's debris is ordinary nodes.
+- Writing `deposited` or `damage` (rims, berms, ejecta landing, cracked rock): [Plan 032](/docs/plans/032_brittle_ground_and_fracture.md). This plan only reserves, saves and restores them; its own loads and erosion still only lower the ground, and the game's debris is ordinary nodes.
 - Two distant sites at full resolution at once. One patch; the game saves and restores sites with 30.3.
 - Heat, melting, fluid flow of the plume, dust, light, sound and vapour.
 - Loads on craft parts: those are ordinary node forces.

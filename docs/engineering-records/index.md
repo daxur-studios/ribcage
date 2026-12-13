@@ -29,4 +29,5 @@ description: Append-only decisions, findings, and verification evidence.
 | [Characters](/docs/engineering-records/028_characters.md) | [/docs/plans/028_characters.md] | Findings and decisions for the balance assist, gait, damage, pin break, seats, crowd and googly eyes. |
 | [Physics warp](/docs/engineering-records/029_physics_warp.md) | [/docs/plans/029_physics_warp.md] | Evidence and decisions for step-cost ceilings, warp on the craft page, the host warp policy and burns on rails. |
 | [Surface loads and erosion](/docs/engineering-records/030_surface_loads_and_erosion.md) | [/docs/plans/030_surface_loads_and_erosion.md] | Evidence and decisions for the surface load API, compaction apart from removal, the erosion report and site restore. |
+| [Brittle ground and fracture](/docs/engineering-records/032_brittle_ground_and_fracture.md) | [/docs/plans/032_brittle_ground_and_fracture.md] | Evidence and decisions for rock that cracks and craters, chunks and fines, the core shard cutter and objects that split. |
 <!-- ae-managed:end -->
