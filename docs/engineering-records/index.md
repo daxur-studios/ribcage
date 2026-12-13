@@ -26,8 +26,4 @@ description: Append-only decisions, findings, and verification evidence.
 | [Scale, far scenes and teleport](/docs/engineering-records/015_scale_far_scenes_and_teleport.md) | [/docs/plans/015_scale_far_scenes_and_teleport.md] | Measurements and decisions for scaling, far-from-origin floating point, the floating origin and whole-vessel teleport. |
 | [Self-collision inside a craft](/docs/engineering-records/016_self_collision.md) | [/docs/plans/016_self_collision.md] | Findings and decisions for letting damaged parts of one craft collide with the rest of it. |
 | [Landing gear and a full flight](/docs/engineering-records/017_gear_and_full_flight.md) | [/docs/plans/017_gear_and_full_flight.md] | Findings and decisions for the gear flight, and the 2026-12-05 roadmap reset. |
-| [Characters](/docs/engineering-records/028_characters.md) | [/docs/plans/028_characters.md] | Findings and decisions for the balance assist, gait, damage, pin break, seats, crowd and googly eyes. |
-| [Physics warp](/docs/engineering-records/029_physics_warp.md) | [/docs/plans/029_physics_warp.md] | Evidence and decisions for step-cost ceilings, warp on the craft page, the host warp policy and burns on rails. |
-| [Surface loads and erosion](/docs/engineering-records/030_surface_loads_and_erosion.md) | [/docs/plans/030_surface_loads_and_erosion.md] | Evidence and decisions for the surface load API, compaction apart from removal, the erosion report and site restore. |
-| [Brittle ground and fracture](/docs/engineering-records/032_brittle_ground_and_fracture.md) | [/docs/plans/032_brittle_ground_and_fracture.md] | Evidence and decisions for rock that cracks and craters, chunks and fines, the core shard cutter and objects that split. |
 <!-- ae-managed:end -->
