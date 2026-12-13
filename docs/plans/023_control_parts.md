@@ -76,10 +76,11 @@ Roadmap milestone 17. Weight 6. Drafted before the milestone started.
     - the lift change follows the measured hinge angle within 2%;
     - a flap torn off (broken hinge) stops lifting;
     - the reference plane's circuit hash is unchanged, because its strips keep the number path.
-- [ ] **23.7 Grid fins** (weight 8, **Opus** for the coefficients, **Sonnet** for the part).
+- [x] **23.7 Grid fins** (weight 8, **Opus** for the coefficients, **Sonnet** for the part).
   - A wing strip with a grid-fin table: low lift slope, late stall and high drag, with the coefficients from a published lattice-fin curve and stated.
   - Mounted on a servo hinge.
   - *Observable:* "Grid fin steering": a falling booster steered to a stated side lands within a stated distance of its target.
+  - Done 2026-12-13 (host only): the table is a strip of aspect 1 (slope 1.48/rad, no stall to 45°) with the lattice's profile drag 0.6 on the fin's face area. The empty, legless booster falls 1500 m engine first and lands within 5 m of a target 40 m to the side (1.75 m in the tune), against about 40 m with the fins held. Details and the roll finding are in ER 023.
 - [ ] **23.8 The craft file and determinism** (weight 6, **Sonnet**; **Opus** if a hash differs). Every control part and its actions in the craft file, with a round trip byte for byte. *Observable:* every new scene gives one hash on 1, 2 and 8 threads and in WebAssembly.
 - [ ] **23.9 Page and video** (weight 10, **Sonnet**; ticks **Haiku**). *Observable:* the scenes above in the Rockets, Control and Flight groups, with buttons for every action; a narrated video kept local, with audio checked; the roadmap's seven checks ticked.
 

@@ -114,3 +114,44 @@ export function gridFinRocket(hopper: CraftFile): CraftFile {
     joins: [...hopper.joins, ...GRID_FIN_PORTS.map((port, k) => ({ child: `fin${k}`, childPort: 'mount', parent: hopper.root, parentPort: port, clock: 0 }))],
   };
 }
+
+// ---------------------------------------------------------------------------------------------
+// Plan 023, phase 23.7: the grid fin that steers.
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The grid fin as a control surface (23.7). The lattice turns on a radial shaft: a hinged panel
+ * (`addControlPanel`) whose hinge runs out along the welded paddle's upper middle rail and whose
+ * chord is the lattice depth along the air. Its strip's reference area is the lattice face (span by
+ * width, the area the air passes through), not the panel's own.
+ *
+ * The coefficient table **[assumption, stated]**: published subsonic lattice-fin tests (Washington
+ * and Miller, 1993, and later tunnel work) show a normal force that does not stall the way a planar
+ * fin does, a low slope per face area, and a high axial drag. The core's strip law gives that shape
+ * with aspect 1: slope 2πA / (2 + sqrt(4 + A²)) = 1.48 per radian (a third of a 6:1 wing's), and
+ * past 14° its flat-plate branch `sin 2α` lies above the linear one, so the normal force keeps
+ * rising to 45° (no stall in the fin's range). Profile drag 0.6 on the face, the paddle's earlier
+ * open-lattice value (half a flat plate's). The numbers are stated, not digitised from a curve.
+ */
+export const GRID_FIN_ASPECT = 1;
+export const GRID_FIN_CD0 = LATTICE_CD;
+
+/** Point index in `gridFinParams().points` of station `k`'s point `j` (0..2 across z) on side `side`. */
+export function gridFinPoint(k: number, side: 'lo' | 'hi', j: number): number {
+  return 4 + 6 * k + (side === 'hi' ? 3 : 0) + j;
+}
+
+/** The shaft: the paddle's upper middle rail from the first station to the last, and a reference point off it. */
+export const GRID_FIN_SHAFT = { hinge: [gridFinPoint(0, 'hi', 1), gridFinPoint(STATIONS.length - 1, 'hi', 1)], ref: gridFinPoint(0, 'lo', 1) } as const;
+
+/** The lattice face the air passes through: the shaft's span by the mount's width, m². */
+export const GRID_FIN_FACE = (STATIONS[STATIONS.length - 1]! - STATIONS[0]!) * GRID_FIN_MOUNT.width;
+
+/**
+ * The hopper with four grid-fin mounts (`gridFinRocket`) whose paddles carry no air of their own:
+ * each is the welded housing of a turning fin added by `addControlPanel`, so no drag is counted twice.
+ */
+export function gridFinSteerRocket(hopper: CraftFile): CraftFile {
+  const file = gridFinRocket(hopper);
+  return { ...file, parts: file.parts.map((p) => (p.type === 'custom' ? { ...p, params: { ...(p.params as CustomParams), aero: [] } } : p)) };
+}

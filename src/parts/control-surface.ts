@@ -44,6 +44,10 @@ export interface ControlPanelSpec {
   limit: number;
   /** Aspect ratio of the whole wing the panel belongs to (its strip's `A`). */
   aspect: number;
+  /** The strip's profile drag (default `WING_CD0`; the grid fin's is its lattice drag, `grid-fin.ts`). */
+  cd0?: number;
+  /** The strip's reference area, m² (default the panel's own; the grid fin's is its lattice face). */
+  refArea?: number;
 }
 
 /** The hinge on the craft. `up` is the side a positive angle moves the trailing edge to. */
@@ -61,7 +65,7 @@ export interface ControlPanelParts {
   nodes: [number, number, number, number];
   firstBeam: number;
   beams: number;
-  /** Panel area, m². */
+  /** The strip's area, m² (the panel's own unless `refArea` was given). */
   area: number;
 }
 
@@ -69,7 +73,7 @@ export interface ControlPanelParts {
  * Appends a control panel on `mount` to `batch`, the records landing on a world with counts
  * `base`. No drive is sent: hold it with `driveControlPanel(…, 0)` once the joint indices are known,
  * or it swings free. The strip's coefficients are the wing's: profile drag
- * `WING_CD0`, spanwise friction twice the skin friction, `tau` 0.
+ * `spec.cd0` (default `WING_CD0`), spanwise friction twice the skin friction, `tau` 0.
  */
 export function addControlPanel(batch: CommandBatch, base: AirbrakeBase, mount: ControlPanelMount, spec: ControlPanelSpec): ControlPanelParts {
   const panel = addHingedPanel(batch, base, mount, spec);
@@ -77,7 +81,7 @@ export function addControlPanel(batch: CommandBatch, base: AirbrakeBase, mount: 
   // The hinge is ordered so that cross(h1 - h0, aft) points along up; the span h1 -> h0 then puts
   // the strip's normal (chord x span, chord TE -> LE = -aft) away from up, on the lift side.
   const strip = base.elements;
-  batch.addAeroElement(AERO_STRIP, [panel.area, spec.aspect, WING_CD0, 0, 2 * SKIN_FRICTION]);
+  batch.addAeroElement(AERO_STRIP, [spec.refArea ?? panel.area, spec.aspect, spec.cd0 ?? WING_CD0, 0, 2 * SKIN_FRICTION]);
   batch.addAeroNode(strip, h0, 3);
   batch.addAeroNode(strip, h1, 3);
   batch.addAeroNode(strip, f0, 1);
@@ -88,7 +92,7 @@ export function addControlPanel(batch: CommandBatch, base: AirbrakeBase, mount: 
   // A second servo on the same hinge, measuring at the far trailing node: driven at both ends.
   const [c0, c1] = flipped ? [mount.hinge[1], mount.hinge[0]] : mount.hinge;
   const farJointRecord = batch.addJoint(c0, c1, mount.ref, h0, h1, f1, -spec.limit, spec.limit);
-  return { jointRecord: panel.jointRecord, farJointRecord, strip, nodes: panel.nodes, firstBeam: panel.firstBeam, beams: panel.beams, area: panel.area };
+  return { jointRecord: panel.jointRecord, farJointRecord, strip, nodes: panel.nodes, firstBeam: panel.firstBeam, beams: panel.beams, area: spec.refArea ?? panel.area };
 }
 
 /**
