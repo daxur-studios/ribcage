@@ -168,7 +168,7 @@ The pad is rock (row 0) or a hard row with loose depth 0: it takes loads and nev
   **Test:** the docs' code samples typecheck; `pnpm typecheck`.
   Done when: a game can use the API from the guide alone.
 
-- [ ] **30.5 Tune and cost.** Build with: Opus for the bands, Sonnet for the sweep.
+- [x] **30.5 Tune and cost.** Done 2026-12-13: every preset inside its bands (`core/tests/erosion_bands.rs`, ER 030); 432 loads of 2 m cost 10.4 ms natively and 10.9 ms in WebAssembly, about 20 times the 0.5 ms budget, with where the time goes in ER 030. Build with: Opus for the bands, Sonnet for the sweep.
   Per preset: a fixed scripted load (a disk descending from 10 m to 1 m over 20 s, and a fixed launch load for 5 s) over each material; state removed mass, crater depth and radius bands. Cost: 1, 12 and 432 loads of 2 m radius per step (432 = the game's worst fixture, 36 engines × 12 footprint samples), native and WebAssembly. **[assumption]** budget 0.5 ms per step natively for 432 such loads.
   **Test:** each material inside its stated bands; same scripts give the same hash; cost stated and against the budget.
   Done when: each ground erodes differently by stated numbers, at a stated cost.
