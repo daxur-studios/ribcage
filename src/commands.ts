@@ -159,6 +159,14 @@ export interface Vec3Like {
 }
 /** Largest `surfaceLoad` radius, metres. */
 export const MAX_SURFACE_LOAD_RADIUS = 1000;
+/** Erosion columns of a material row (plan 030, phase 30.2). See `CommandBatch.setErosion`. */
+export const CMD_SET_EROSION = 83;
+/** Writes patch vertices' compaction depths (plan 030, phase 30.3). See `CommandBatch.patchCompaction`. */
+export const CMD_PATCH_COMPACTION = 84;
+/** Writes patch vertices' eroded depths (plan 030, phase 30.3). See `CommandBatch.patchRemoved`. */
+export const CMD_PATCH_REMOVED = 85;
+/** Most depths one `patchCompaction` or `patchRemoved` record carries. */
+export const DEPTHS_PER_RECORD = 6;
 /**
  * Self-collision modes: off (the core's default), on with activation (16.3: damaged, folded and
  * driven parts collide with the rest of their craft; the assembler's default), or every tagged
@@ -613,6 +621,37 @@ export class CommandBatch {
     // Out of range or not a number: 0 makes the core reject it.
     const a = Number.isFinite(mm) && mm >= 1 && mm <= MAX_SURFACE_LOAD_RADIUS * 1000 ? mm : 0;
     return this.#push(CMD_SURFACE_LOAD, a, 0, [centre.x, centre.y, centre.z, force.x, force.y, force.z]);
+  }
+
+  /**
+   * Sets material row `row`'s erosion (plan 030, phase 30.2; `EROSION_PRESETS` in `surface.ts`
+   * holds a starting set): `looseDepth` metres of it can erode (0: never), `density` kg/m³ as it
+   * lies, scouring starts above `scourThreshold` Pa and removes `erosionRate` metres per second per
+   * pascal over it, and `pressureShare` (0 to 1) of the normal pressure scours as tangential stress
+   * does. Each step, the surface loads' stresses erode the patch's vertices of that material, at
+   * most 1 cm a step each; `World.erosion()` gives what went, per 1 m tile. One table for the
+   * world's ground, flat or planet; the rows match `setSurface`'s. Result: 1, or rejected for row
+   * 0 or past 7, a number not finite or below zero, a share above 1, or no ground.
+   */
+  setErosion(row: number, looseDepth: number, density: number, scourThreshold: number, erosionRate: number, pressureShare: number): number {
+    return this.#push(CMD_SET_EROSION, row, 0, [looseDepth, density, scourThreshold, erosionRate, pressureShare]);
+  }
+
+  /**
+   * Writes the compaction depth (metres below `base − removed`) of up to six patch vertices from
+   * `first` (`i + 128 j`) on, the flat deform grid's or the planet patch's (plan 030, phase 30.3);
+   * each height becomes `base − removed − compaction` at once. With `patchRemoved` it puts back a
+   * site read with `World.groundPatch()`, bit for bit; `World.restorePatch` does both for a whole
+   * patch. Result: 1, or rejected with no patch, a run past it, more than six values, or a depth not
+   * finite, below zero or past the vertex material's max depth (0 beside a hard cell).
+   */
+  patchCompaction(first: number, depths: readonly number[]): number {
+    return this.#push(CMD_PATCH_COMPACTION, first, depths.length, depths);
+  }
+
+  /** As `patchCompaction`, for the eroded depth; the limit is the material's loose depth. */
+  patchRemoved(first: number, depths: readonly number[]): number {
+    return this.#push(CMD_PATCH_REMOVED, first, depths.length, depths);
   }
 
   /**

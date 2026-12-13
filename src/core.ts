@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 53;
+export const ABI_VERSION = 54;
 
 /** 32-bit floats per debug-view primitive (`RECORD_F32` in core/src/debug.rs): kind, category, a (3), b (3), radius, value, index, sub. */
 export const DEBUG_RECORD_F32 = 12;
@@ -157,6 +157,12 @@ interface Exports {
   rc_deform_grid_ptr(h: number): number;
   rc_deform_grid_corner(h: number, axis: number): number;
   rc_ground_changed(h: number, which: number): number;
+  rc_patch_heights_ptr(h: number): number;
+  rc_patch_removed_ptr(h: number): number;
+  rc_patch_compaction_ptr(h: number): number;
+  rc_patch_corner(h: number, which: number): number;
+  rc_erosion_count(h: number): number;
+  rc_erosion_ptr(h: number): number;
   rc_step_begin(h: number): number;
   rc_island_weight(h: number, i: number): number;
   rc_island_solve_local(h: number, i: number): void;
@@ -396,10 +402,61 @@ export const EVENT_EJECTED = 27;
 export const EVENT_CHUTE_DEPLOYED = 28;
 /**
  * The ground patch moved this step (ABI 53, plan 030): once per such step, only on a world that has
- * sent a surface load. `index` the step's erosion rows and `value` the mass removed, kg (both 0
- * until erosion lands). `World.groundChanged()` gives the vertices.
+ * sent a surface load. `index` the step's erosion rows and `value` the mass eroded, kg (ABI 54;
+ * both 0 when nothing eroded). `World.groundChanged()` gives the vertices, `World.erosion()` the rows.
  */
 export const EVENT_GROUND_CHANGED = 29;
+/** Vertices along a side of the ground patch (the flat deform grid or the planet patch). */
+export const PATCH_SIDE = 128;
+/** Patch vertices along a side of an erosion tile (1 m on the flat grid). */
+export const EROSION_TILE_VERTICES = 4;
+/** Bytes per erosion row (`surface_load::ErosionRow`). */
+export const EROSION_ROW_BYTES = 80;
+
+/**
+ * One row of a step's erosion table (plan 030, phase 30.2): what one 1 m tile of the patch lost of
+ * one material that step. Rows come in ascending `tileJ`, `tileI`, `material`, whatever the order
+ * of the loads.
+ */
+export interface ErosionRow {
+  /** The tile: patch vertices `4·tileI` to `4·tileI + 3` along `i`, likewise along `j`. */
+  tileI: number;
+  tileJ: number;
+  /** The material row it eroded from. */
+  material: number;
+  /** How many of the tile's vertices lost it. */
+  vertices: number;
+  /** Kilograms removed: `volume · density`. */
+  mass: number;
+  /** Cubic metres removed: each vertex's depth times its ground area, summed. */
+  volume: number;
+  /** Volume-weighted place of the eroded vertices on the new surface, world frame: where debris starts. */
+  point: { x: number; y: number; z: number };
+  /** Unit direction of the tile's summed tangential stress, world frame; all zero when it cancels (throw radially). */
+  throw: { x: number; y: number; z: number };
+}
+
+/**
+ * The ground patch as a site to save (plan 030, phase 30.3): the flat deform grid's or the planet
+ * patch's 128 by 128 vertices, `i + 128 j`. Every height is `base − removed − compaction` once the
+ * world has sent a surface load, erosion or restore command; before that the depths read 0.
+ */
+export interface GroundPatch {
+  /** The corner: `x0`, `z0` on the flat grid; `u0`, `v0` on the planet patch's face. */
+  corner0: number;
+  corner1: number;
+  /** Vertex spacing: metres on the flat grid, face units on the planet. */
+  spacing: number;
+  /** The planet patch's face, 0 to 5; −1 for the flat grid. */
+  face: number;
+  /** Heights: metres on the flat grid, radial metres above the planet's radius on the planet. */
+  heights: Float64Array;
+  /** Metres eroded below the base. */
+  removed: Float64Array;
+  /** Metres compacted below `base − removed`. */
+  compaction: Float64Array;
+}
+
 /** `CoreImpact.vesselB` of an impact with the ground (`hooks::GROUND`). */
 export const IMPACT_GROUND = 0xffff_fffe;
 /** `CoreImpact.material` of a craft-against-craft impact (`hooks::NO_MATERIAL`). */
@@ -1006,6 +1063,48 @@ export class Core {
       z0: x.rc_deform_grid_corner(h, 1),
       heights: new Float64Array(x.memory.buffer, ptr, 128 * 128).slice(),
     };
+  }
+
+  /** The ground patch: corner, spacing, face and its three per-vertex arrays (copies), or null. */
+  groundPatch(h: HostPtr): GroundPatch | null {
+    const x = this.#x;
+    const hp = x.rc_patch_heights_ptr(h);
+    if (hp === 0) return null;
+    const n = PATCH_SIDE * PATCH_SIDE;
+    const read = (ptr: number) => new Float64Array(x.memory.buffer, ptr, n).slice();
+    return {
+      corner0: x.rc_patch_corner(h, 0),
+      corner1: x.rc_patch_corner(h, 1),
+      spacing: x.rc_patch_corner(h, 2),
+      face: x.rc_patch_corner(h, 3),
+      heights: read(hp),
+      removed: read(x.rc_patch_removed_ptr(h)),
+      compaction: read(x.rc_patch_compaction_ptr(h)),
+    };
+  }
+
+  /** The last step's erosion table (plan 030, phase 30.2), one object per row. */
+  erosion(h: HostPtr): ErosionRow[] {
+    const x = this.#x;
+    const count = x.rc_erosion_count(h) >>> 0;
+    if (count === 0) return [];
+    const v = new DataView(x.memory.buffer, x.rc_erosion_ptr(h), count * EROSION_ROW_BYTES);
+    const rows: ErosionRow[] = [];
+    for (let r = 0; r < count; r++) {
+      const o = r * EROSION_ROW_BYTES;
+      const f = (k: number) => v.getFloat64(o + 16 + k * 8, true);
+      rows.push({
+        tileI: v.getUint32(o, true),
+        tileJ: v.getUint32(o + 4, true),
+        material: v.getUint32(o + 8, true),
+        vertices: v.getUint32(o + 12, true),
+        mass: f(0),
+        volume: f(1),
+        point: { x: f(2), y: f(3), z: f(4) },
+        throw: { x: f(5), y: f(6), z: f(7) },
+      });
+    }
+    return rows;
   }
 
   /** The ground patch vertices the last step moved (plan 030), inclusive, or null for none. */

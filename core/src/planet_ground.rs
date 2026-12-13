@@ -42,7 +42,7 @@
 use crate::maths::PI;
 use crate::real::{Real, Vec3};
 use crate::surface_load::{self, SurfaceLoads};
-use crate::terrain::{Plane, Stamp, Surface, MAX_MATERIALS, MAX_SINK_PER_STEP, MIN_FOOTPRINT_RADIUS, ROCK};
+use crate::terrain::{Plane, Stamp, Surface, MAX_MATERIALS, MIN_FOOTPRINT_RADIUS, ROCK};
 use crate::STEP_SECONDS;
 
 /// Most vertices along one face side: 128 cells, 16,641 heights a face, 800 KB for six.
@@ -156,6 +156,10 @@ pub struct PlanetPatch {
     pub du: Real,
     /// `PATCH_N²` radial heights, row after row along `u`.
     pub heights: Vec<Real>,
+    /// Per vertex, metres eroded and metres compacted, as the flat grid's
+    /// ([`crate::terrain::DeformGrid::removed`]).
+    pub removed: Vec<Real>,
+    pub compaction: Vec<Real>,
     pub(crate) pending: Vec<Real>,
 }
 
@@ -395,7 +399,8 @@ impl PlanetGround {
                 heights.push(self.patch_base(face, u0 + i as Real * du, v0 + j as Real * du));
             }
         }
-        PlanetPatch { face: face as u8, u0, v0, du, heights, pending: vec![NO_STAMP; PATCH_N * PATCH_N] }
+        let n = PATCH_N * PATCH_N;
+        PlanetPatch { face: face as u8, u0, v0, du, heights, removed: vec![0.0; n], compaction: vec![0.0; n], pending: vec![NO_STAMP; n] }
     }
 
     /// Places a fresh patch, sampled from the faces. Caller has checked [`PlanetGround::patch_ok`].
@@ -410,8 +415,10 @@ impl PlanetGround {
     /// interpolating heights instead would halve a rut one cell wide, since the two grids do not
     /// line up. Carrying depths, not heights, adds no false dent on a slope. This re-anchors the
     /// patch on another face, or at another spacing, without losing the ruts it overlaps. With no
-    /// old patch it is `set_patch`. Caller has checked [`PlanetGround::patch_ok`].
-    pub fn reanchor_patch(&mut self, face: u32, u0: Real, v0: Real, du: Real) {
+    /// old patch it is `set_patch`. With `depths` (a world that tracks them, plan 030) each new
+    /// vertex also takes the deepest erosion of the same four, the rest of its dent as compaction,
+    /// and its height from the two. Caller has checked [`PlanetGround::patch_ok`].
+    pub fn reanchor_patch(&mut self, face: u32, u0: Real, v0: Real, du: Real, depths: bool) {
         let mut p = self.sampled_patch(face as usize, u0, v0, du);
         if let Some(old) = &self.patch {
             let n = PATCH_N;
@@ -437,10 +444,54 @@ impl PlanetGround {
                     if e > 0.0 {
                         p.heights[i + j * n] -= e;
                     }
+                    if depths {
+                        let r = old.removed[a].max(old.removed[a + 1]).max(old.removed[a + n]).max(old.removed[a + n + 1]);
+                        let c = e - r;
+                        p.removed[i + j * n] = r;
+                        p.compaction[i + j * n] = if c > 0.0 { c } else { 0.0 };
+                    }
                 }
             }
         }
         self.patch = Some(p);
+        if depths {
+            self.canonical(false);
+        }
+    }
+
+    /// Writes the patch's heights from its depths (see [`surface_load::canonical`]).
+    pub(crate) fn canonical(&mut self, adopt: bool) {
+        let Some(mut patch) = self.patch.take() else { return };
+        let view = PatchView { g: self, face: patch.face as usize, u0: patch.u0, v0: patch.v0, du: patch.du, centre: Vec3::ZERO, radius: 0.0 };
+        let PlanetPatch { heights, removed, compaction, pending, .. } = &mut patch;
+        surface_load::canonical(&view, surface_load::Cols { heights, removed, compaction, pending }, adopt);
+        self.patch = Some(patch);
+    }
+
+    /// The material patch vertex `v` compacts and erodes as; `None` when hard or with no patch.
+    pub(crate) fn patch_material(&self, v: usize) -> Option<u8> {
+        let p = self.patch.as_ref()?;
+        let (u, w) = (p.u0 + (v % PATCH_N) as Real * p.du, p.v0 + (v / PATCH_N) as Real * p.du);
+        self.vertex_material(p.face as usize, u, w, p.du)
+    }
+
+    /// As [`crate::terrain::Terrain`]'s `set_grid_depth`, on the patch.
+    pub(crate) fn set_patch_depth(&mut self, v: usize, removed: bool, depth: Real) {
+        let Some(p) = self.patch.as_ref() else { return };
+        let (u, w) = (p.u0 + (v % PATCH_N) as Real * p.du, p.v0 + (v / PATCH_N) as Real * p.du);
+        let base = self.patch_base(p.face as usize, u, w);
+        let Some(p) = self.patch.as_mut() else { return };
+        if removed {
+            p.removed[v] = depth;
+        } else {
+            p.compaction[v] = depth;
+        }
+        p.heights[v] = (base - p.removed[v]) - p.compaction[v];
+    }
+
+    /// The patch's erosion and compaction depths, per vertex, for the host.
+    pub fn patch_depths(&self) -> Option<(&[Real], &[Real])> {
+        self.patch.as_ref().map(|p| (&p.removed[..], &p.compaction[..]))
     }
 
     /// Whether the patch moved by `(di, dj)` whole spacings still fits. False with no patch.
@@ -461,7 +512,10 @@ impl PlanetGround {
             for i in 0..n {
                 let (oi, oj) = (i + di, j + dj);
                 if (0..n).contains(&oi) && (0..n).contains(&oj) {
-                    p.heights[(i + j * n) as usize] = old.heights[(oi + oj * n) as usize];
+                    let (v, o) = ((i + j * n) as usize, (oi + oj * n) as usize);
+                    p.heights[v] = old.heights[o];
+                    p.removed[v] = old.removed[o];
+                    p.compaction[v] = old.compaction[o];
                 }
             }
         }
@@ -500,16 +554,17 @@ impl PlanetGround {
 
     /// Applies a step's stamps to the patch, as [`crate::terrain::Terrain::apply_stamps`]: each
     /// vertex takes the lowest target asked (floored at its material's depth under the base),
-    /// then moves down at most [`MAX_SINK_PER_STEP`]. Order-free.
+    /// then moves down at most [`crate::terrain::MAX_SINK_PER_STEP`]. Order-free.
     pub fn apply_stamps(&mut self, stamps: &[Stamp]) {
         self.apply_ground(stamps, &mut SurfaceLoads::default(), Vec3::ZERO, 0.0);
     }
 
     /// The step's ground pass on the patch (plan 030, phase 30.1), as
     /// [`crate::terrain::Terrain::apply_ground`]: stamps, then the surface loads of a planet
-    /// centred at `centre` with radius `radius`, then one sink limited move per vertex.
-    pub fn apply_ground(&mut self, stamps: &[Stamp], loads: &mut SurfaceLoads, centre: Vec3, radius: Real) {
-        let Some(mut patch) = self.patch.take() else { return };
+    /// centred at `centre` with radius `radius`, then one sink limited move per vertex, then
+    /// erosion. Returns the mass eroded, kg.
+    pub fn apply_ground(&mut self, stamps: &[Stamp], loads: &mut SurfaceLoads, centre: Vec3, radius: Real) -> Real {
+        let Some(mut patch) = self.patch.take() else { return 0.0 };
         let mut touched: Vec<u32> = Vec::new();
         let last = (PATCH_N - 1) as Real;
         let range = |offset: Real, r: Real, du: Real| -> (usize, usize) {
@@ -548,20 +603,11 @@ impl PlanetGround {
         if !loads.list.is_empty() {
             self.load_targets(&mut patch, &mut touched, loads, centre, radius);
         }
-        for &v in &touched {
-            let v = v as usize;
-            let want = patch.pending[v];
-            if want < NO_STAMP {
-                patch.pending[v] = NO_STAMP;
-                let cur = patch.heights[v];
-                if want < cur {
-                    let floor = cur - MAX_SINK_PER_STEP;
-                    patch.heights[v] = if want > floor { want } else { floor };
-                    surface_load::grow(&mut loads.changed, v, PATCH_N);
-                }
-            }
-        }
+        let view = PatchView { g: self, face: patch.face as usize, u0: patch.u0, v0: patch.v0, du: patch.du, centre, radius };
+        let PlanetPatch { heights, removed, compaction, pending, .. } = &mut patch;
+        let mass = surface_load::settle(&view, surface_load::Cols { heights, removed, compaction, pending }, &touched, loads, PATCH_N, NO_STAMP);
         self.patch = Some(patch);
+        mass
     }
 
     /// A surface load's footprint frame on the patch lattice, or `None` when its centre is under
@@ -624,7 +670,8 @@ impl PlanetGround {
             let v = loads.touched[t] as usize;
             let (u, w) = (patch.u0 + (v % PATCH_N) as Real * patch.du, patch.v0 + (v / PATCH_N) as Real * patch.du);
             let Some(m) = self.vertex_material(f, u, w, patch.du) else { continue };
-            let Some(want) = surface_load::target(&table, m, loads.sum_p[v], loads.sum_pr[v], self.patch_base(f, u, w), patch.heights[v]) else { continue };
+            let x = self.patch_base(f, u, w) - patch.removed[v];
+            let Some(want) = surface_load::target(&table, m, loads.sum_p[v], loads.sum_pr[v], x, patch.heights[v]) else { continue };
             if patch.pending[v] == NO_STAMP {
                 touched.push(v as u32);
             }
@@ -632,12 +679,11 @@ impl PlanetGround {
                 patch.pending[v] = want;
             }
         }
-        surface_load::clear(loads);
     }
 
     fn stamp_vertex(&self, patch: &mut PlanetPatch, touched: &mut Vec<u32>, i: usize, j: usize, st: &Stamp) {
         let v = i + j * PATCH_N;
-        let floor = self.patch_base(patch.face as usize, patch.u0 + i as Real * patch.du, patch.v0 + j as Real * patch.du) - st.max_depth;
+        let floor = self.patch_base(patch.face as usize, patch.u0 + i as Real * patch.du, patch.v0 + j as Real * patch.du) - patch.removed[v] - st.max_depth;
         let t = if st.target > floor { st.target } else { floor };
         if patch.pending[v] == NO_STAMP {
             touched.push(v as u32);
@@ -645,6 +691,49 @@ impl PlanetGround {
         if t < patch.pending[v] {
             patch.pending[v] = t;
         }
+    }
+}
+
+/// The patch as the ground pass sees it ([`surface_load::Ground`]); `centre` and `radius` are the
+/// planet's (only area and point read them).
+struct PatchView<'a> {
+    g: &'a PlanetGround,
+    face: usize,
+    u0: Real,
+    v0: Real,
+    du: Real,
+    centre: Vec3,
+    radius: Real,
+}
+
+impl PatchView<'_> {
+    fn at(&self, v: usize) -> (Real, Real) {
+        (self.u0 + (v % PATCH_N) as Real * self.du, self.v0 + (v / PATCH_N) as Real * self.du)
+    }
+}
+
+impl surface_load::Ground for PatchView<'_> {
+    fn base(&self, v: usize) -> Real {
+        let (u, w) = self.at(v);
+        self.g.patch_base(self.face, u, w)
+    }
+
+    fn material(&self, v: usize) -> Option<u8> {
+        let (u, w) = self.at(v);
+        self.g.vertex_material(self.face, u, w, self.du)
+    }
+
+    fn area(&self, v: usize) -> Real {
+        let (u, w) = self.at(v);
+        let (_, qu, qv, _, _) = tangent_frame(self.radius, self.face, u, w, 0.0, 0.0, 0.0);
+        qu.cross(qv).length() * self.du * self.du
+    }
+
+    fn point(&self, v: usize, h: Real) -> Vec3 {
+        let (u, w) = self.at(v);
+        let d = face_w(self.face, u, w);
+        let l = w_len(d);
+        self.centre + Vec3::new(d.x / l, d.y / l, d.z / l) * (self.radius + h)
     }
 }
 

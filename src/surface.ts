@@ -40,3 +40,40 @@ export function coverWith(batch: CommandBatch, t: Terrain, row: number, material
   batch.setSurface(row, material.kp, material.cp, material.friction, material.bearing, material.maxDepth);
   batch.allSurfaceCells(new Uint8Array(cellCount(t)).fill(row));
 }
+
+/**
+ * A material's erosion (plan 030, phase 30.2), written with `CommandBatch.setErosion` into the same
+ * row as its `setSurface`.
+ */
+export interface ErosionMaterial {
+  name: string;
+  /** Metres of it that can erode; 0 never erodes. */
+  looseDepth: number;
+  /** Bulk density as it lies, kg/m³. */
+  density: number;
+  /** Scour threshold, Pa: stress below it removes nothing. */
+  scourThreshold: number;
+  /** Metres per second per pascal over the threshold. */
+  erosionRate: number;
+  /** Share of normal pressure that scours as tangential stress does, 0 to 1. */
+  pressureShare: number;
+}
+
+/**
+ * Starting erosion values (plan 030; tuned against the plume tests in phase 30.5). A pad never
+ * erodes; rock (row 0) has no erosion row at all.
+ */
+export const EROSION_PRESETS: Readonly<Record<'regolith' | 'sand' | 'soil' | 'gravel' | 'snow' | 'mud' | 'pad', ErosionMaterial>> = {
+  regolith: { name: 'regolith', looseDepth: 0.3, density: 1500, scourThreshold: 2, erosionRate: 2e-6, pressureShare: 0.3 },
+  sand: { name: 'sand', looseDepth: 1.0, density: 1600, scourThreshold: 5, erosionRate: 1e-6, pressureShare: 0.2 },
+  soil: { name: 'soil', looseDepth: 0.2, density: 1300, scourThreshold: 50, erosionRate: 2e-7, pressureShare: 0.1 },
+  gravel: { name: 'gravel', looseDepth: 0.3, density: 1800, scourThreshold: 200, erosionRate: 1e-7, pressureShare: 0.1 },
+  snow: { name: 'snow', looseDepth: 1.5, density: 300, scourThreshold: 10, erosionRate: 2e-6, pressureShare: 0.2 },
+  mud: { name: 'mud', looseDepth: 0.3, density: 1700, scourThreshold: 100, erosionRate: 5e-8, pressureShare: 0.05 },
+  pad: { name: 'pad', looseDepth: 0, density: 2400, scourThreshold: 0, erosionRate: 0, pressureShare: 0 },
+};
+
+/** Writes `material`'s erosion as row `row`. */
+export function setErosionRow(batch: CommandBatch, row: number, material: ErosionMaterial): number {
+  return batch.setErosion(row, material.looseDepth, material.density, material.scourThreshold, material.erosionRate, material.pressureShare);
+}

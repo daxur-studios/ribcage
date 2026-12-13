@@ -16,7 +16,7 @@
 //! inside, the nearest vertex takes the whole load.
 //!
 //! **The split.** `n` is the ground normal at the centre; the normal force `N = max(0, −F·n)`, so a
-//! load pulling away presses nothing. The tangential part matters from phase 30.2 (scour).
+//! load pulling away presses nothing, and the tangential part `T = F − (F·n) n`, kept whole.
 //!
 //! **Compaction.** Per vertex, `p = Σ N / (k A_v)` with `A_v = |e_u × e_v|` (each load's own vertex
 //! area), and a pressure-weighted radius `r_w = Σ p r / Σ p`. As the stamp's footing law: the
@@ -26,6 +26,23 @@
 //! of [`crate::terrain::MAX_SINK_PER_STEP`]. A vertex touching a hard cell (any of the four cells
 //! around it, stiffness or max depth zero) never moves, and its share stays its own, so a pad edge
 //! hands no load to the soil beside it.
+//!
+//! **Erosion** (phase 30.2). Beside `p`, each vertex sums the scour stress of its loads' tangential
+//! parts, `t = Σ |T| / (k A_v)`, and the tangential stress vector `τ = Σ T / (k A_v)`, both in whole
+//! millipascals as `p`. After the compaction move, a vertex whose material has loose depth left
+//! loses `Δe = min(k_e · max(0, s − s_c) · Δt, MAX_ERODE_PER_STEP, loose − removed)` with the scour
+//! `s = t + κ p` of its material ([`Erosion`]). `removed += Δe` and the vertex drops by `Δe`. Every
+//! eroded vertex goes into one row of the step's table per 1 m tile (4 by 4 vertices of the
+//! lattice) and material ([`ErosionRow`]), rows in ascending tile `j`, tile `i` and material, each
+//! row's vertices in ascending index, so the table does not depend on the loads' order either.
+//!
+//! **Height from depths.** Once a world has [`SurfaceLoads::ever`] set, the patch keeps two depths
+//! per vertex, `compaction` and `removed`, and every height it writes is exactly
+//! `(base − removed) − compaction`. A host that reads both arrays and writes them back onto a fresh
+//! patch with `CMD_PATCH_COMPACTION` and `CMD_PATCH_REMOVED` (phase 30.3) gets the same heights bit
+//! for bit. The first command that sets `ever` adopts the ground as it is ([`begin`]): each
+//! vertex's compaction is how far it lies below its base. A world that never sets it keeps its
+//! heights exactly as before.
 //!
 //! Only `+ − × ÷`, `sqrt`, `floor` and `ceil`, every loop in ascending order.
 
@@ -40,6 +57,66 @@ pub const MAX_LOAD_RADIUS_MM: u32 = 1_000_000;
 pub const WAKE_GROUND: u32 = 13;
 /// [`SurfaceLoads::changed`] when no vertex moved.
 pub const NO_CHANGE: [u32; 4] = [u32::MAX, u32::MAX, 0, 0];
+/// Deepest one vertex may erode in a step, metres (60 cm/s). **[assumption]** as the sink limit:
+/// one bad load cannot dig a well in a step (plan 030; checked in 30.5).
+pub const MAX_ERODE_PER_STEP: Real = 0.01;
+/// Patch vertices along a side of an erosion tile (4 × 0.25 m = 1 m on the flat grid).
+pub const TILE_VERTICES: usize = 4;
+/// Bytes per [`ErosionRow`].
+pub const EROSION_ROW_BYTES: usize = 80;
+
+/// The erosion columns of the material table (phase 30.2, `CMD_SET_EROSION`), one array per field,
+/// [`crate::terrain::MAX_MATERIALS`] rows. Row 0 (rock) and a row never written stay zero and never
+/// erode. One table for the world's ground, flat or planet, as a world has one.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Erosion {
+    /// How deep the loose layer is, metres; 0 never erodes.
+    pub loose: [Real; crate::terrain::MAX_MATERIALS],
+    /// Its bulk density as it lies, kg/m³.
+    pub density: [Real; crate::terrain::MAX_MATERIALS],
+    /// The scour threshold `s_c`, Pa.
+    pub scour: [Real; crate::terrain::MAX_MATERIALS],
+    /// The rate `k_e`, metres per second per pascal over the threshold.
+    pub rate: [Real; crate::terrain::MAX_MATERIALS],
+    /// `κ`, the share of normal pressure that scours (0 to 1).
+    pub kappa: [Real; crate::terrain::MAX_MATERIALS],
+}
+
+impl Erosion {
+    fn erodes(&self, m: u8) -> bool {
+        let m = m as usize;
+        self.loose[m] > 0.0 && self.rate[m] > 0.0
+    }
+
+    fn any(&self) -> bool {
+        (0..crate::terrain::MAX_MATERIALS).any(|m| self.erodes(m as u8))
+    }
+}
+
+/// One row of the step's erosion table (80 bytes, read by the host through `rc_erosion_ptr`): the
+/// material one 1 m tile of the patch lost this step.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ErosionRow {
+    /// The tile in the patch as the step ended: vertices `4 tile_i ..= 4 tile_i + 3` along `i`.
+    pub tile_i: u32,
+    pub tile_j: u32,
+    /// The material row.
+    pub material: u32,
+    /// How many vertices of the tile lost this material.
+    pub vertices: u32,
+    /// Kilograms removed this step, `volume · density`.
+    pub mass: Real,
+    /// Cubic metres removed this step: each vertex's depth times its ground area, summed.
+    pub volume: Real,
+    /// The volume-weighted place of the eroded vertices on the new surface, world frame.
+    pub point: [Real; 3],
+    /// The unit direction of the tile's summed tangential stress, world frame; zero when it
+    /// cancels (still a row: throw it radially).
+    pub throw: [Real; 3],
+}
+
+const _: () = assert!(core::mem::size_of::<ErosionRow>() == EROSION_ROW_BYTES);
 
 /// One load, as the command gave it (world frame).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -57,17 +134,36 @@ pub struct SurfaceLoads {
     /// The loads for the coming step, in command order; emptied by the step.
     pub list: Vec<SurfaceLoad>,
     /// The rectangle of patch vertices that moved in the last step, `i0, j0, i1, j1` inclusive,
-    /// from loads and contact stamps alike; [`NO_CHANGE`] (`i0 > i1`) when none did. In no hash.
+    /// from loads, erosion and contact stamps alike; [`NO_CHANGE`] (`i0 > i1`) when none did. In
+    /// no hash.
     pub changed: [u32; 4],
-    /// Scratch: per-vertex pressure in millipascals, and pressure times radius (mPa·mm).
+    /// The erosion columns (phase 30.2).
+    pub erosion: Erosion,
+    /// The last step's erosion table (module docs). In no hash: it follows from the state.
+    pub rows: Vec<ErosionRow>,
+    /// Scratch: per-vertex pressure in millipascals, pressure times radius (mPa·mm), the
+    /// tangential stress's size (mPa) and its vector (mPa, world frame).
     pub(crate) sum_p: Vec<i128>,
     pub(crate) sum_pr: Vec<i128>,
+    pub(crate) sum_t: Vec<i128>,
+    pub(crate) tau: Vec<[i128; 3]>,
     pub(crate) touched: Vec<u32>,
 }
 
 impl Default for SurfaceLoads {
     fn default() -> Self {
-        SurfaceLoads { ever: false, list: Vec::new(), changed: NO_CHANGE, sum_p: Vec::new(), sum_pr: Vec::new(), touched: Vec::new() }
+        SurfaceLoads {
+            ever: false,
+            list: Vec::new(),
+            changed: NO_CHANGE,
+            erosion: Erosion::default(),
+            rows: Vec::new(),
+            sum_p: Vec::new(),
+            sum_pr: Vec::new(),
+            sum_t: Vec::new(),
+            tau: Vec::new(),
+            touched: Vec::new(),
+        }
     }
 }
 
@@ -168,12 +264,22 @@ pub(crate) fn reach(fr: &Frame, radius_mm: u32, n: usize) -> u32 {
     on
 }
 
+/// A stress in pascals as whole millipascals, rounded half up; 0 for anything not a number. `as`
+/// saturates: a share past i64 is clamped, never wrapped.
+fn mpa(x: Real) -> i128 {
+    let m = (x * 1000.0 + 0.5).floor();
+    if m.is_nan() {
+        0
+    } else {
+        m as i64 as i128
+    }
+}
+
 /// Adds one load's shares to the scratch sums. `fr` is its frame, `n` the lattice size.
 pub(crate) fn accumulate(loads: &mut SurfaceLoads, load: &SurfaceLoad, fr: &Frame, n: usize) {
-    let normal_force = -load.force.dot(fr.normal);
-    if !(normal_force > 0.0) {
-        return;
-    }
+    let along = load.force.dot(fr.normal);
+    let normal_force = -along;
+    let tangential = load.force - fr.normal * along;
     let area = fr.eu.cross(fr.ev).length();
     if !(area > 0.0) {
         return;
@@ -188,22 +294,30 @@ pub(crate) fn accumulate(loads: &mut SurfaceLoads, load: &SurfaceLoad, fr: &Fram
     } else {
         (k, false)
     };
-    let p = normal_force / (k as Real * area);
-    let mpa = (p * 1000.0 + 0.5).floor();
-    if !(mpa >= 1.0) {
+    let ka = k as Real * area;
+    // The normal share as phase 30.1: nothing below one millipascal or for a load pulling away.
+    let p = if normal_force > 0.0 { mpa(normal_force / ka) } else { 0 };
+    let p = if p >= 1 { p } else { 0 };
+    let t = mpa(tangential.length() / ka);
+    let tau = if t >= 1 { [mpa(tangential.x / ka), mpa(tangential.y / ka), mpa(tangential.z / ka)] } else { [0; 3] };
+    let t = if t >= 1 { t } else { 0 };
+    if p == 0 && t == 0 {
         return;
     }
-    // `as` saturates: a share past i64 is clamped, never wrapped.
-    let mpa = mpa as i64 as i128;
-    let pr = mpa * load.radius_mm as i128;
-    let SurfaceLoads { sum_p, sum_pr, touched, .. } = loads;
+    let pr = p * load.radius_mm as i128;
+    let SurfaceLoads { sum_p, sum_pr, sum_t, tau: sum_tau, touched, .. } = loads;
     let mut add = |i: usize, j: usize| {
         let v = i + j * n;
-        if sum_p[v] == 0 {
+        // Every share added is at least one millipascal of `p` or `t`, and those only grow.
+        if sum_p[v] == 0 && sum_t[v] == 0 {
             touched.push(v as u32);
         }
-        sum_p[v] = sum_p[v].saturating_add(mpa);
+        sum_p[v] = sum_p[v].saturating_add(p);
         sum_pr[v] = sum_pr[v].saturating_add(pr);
+        sum_t[v] = sum_t[v].saturating_add(t);
+        for (s, t) in sum_tau[v].iter_mut().zip(tau) {
+            *s = s.saturating_add(t);
+        }
     };
     if nearest_only {
         if let Some((i, j)) = nearest(fr, n) {
@@ -215,7 +329,7 @@ pub(crate) fn accumulate(loads: &mut SurfaceLoads, load: &SurfaceLoad, fr: &Fram
 }
 
 /// The compaction target height of one vertex, or none: `p_mpa` and `pr` its sums, `base` its base
-/// height, `cur` its height now, `m` its material.
+/// height less what has eroded there, `cur` its height now, `m` its material.
 pub(crate) fn target(table: &Table, m: u8, p_mpa: i128, pr: i128, base: Real, cur: Real) -> Option<Real> {
     if p_mpa <= 0 || table.hard(m) {
         return None;
@@ -257,6 +371,8 @@ pub(crate) fn ready(loads: &mut SurfaceLoads, n: usize) {
     if loads.sum_p.len() != n * n {
         loads.sum_p = vec![0; n * n];
         loads.sum_pr = vec![0; n * n];
+        loads.sum_t = vec![0; n * n];
+        loads.tau = vec![[0; 3]; n * n];
     }
     loads.touched.clear();
 }
@@ -264,28 +380,199 @@ pub(crate) fn ready(loads: &mut SurfaceLoads, n: usize) {
 /// Zeroes the scratch the last pass touched.
 pub(crate) fn clear(loads: &mut SurfaceLoads) {
     for &v in &loads.touched {
-        loads.sum_p[v as usize] = 0;
-        loads.sum_pr[v as usize] = 0;
+        let v = v as usize;
+        loads.sum_p[v] = 0;
+        loads.sum_pr[v] = 0;
+        loads.sum_t[v] = 0;
+        loads.tau[v] = [0; 3];
     }
     loads.touched.clear();
 }
 
+/// A patch lattice as the ground pass sees it (the flat grid or the planet patch).
+pub(crate) trait Ground {
+    /// Vertex `v`'s base height (the ground before any dent).
+    fn base(&self, v: usize) -> Real;
+    /// The material vertex `v` compacts and erodes as, or `None` when a cell around it is hard.
+    fn material(&self, v: usize) -> Option<u8>;
+    /// Vertex `v`'s share of ground area, m², for the volume it loses.
+    fn area(&self, v: usize) -> Real;
+    /// Vertex `v` at height `h`, world frame.
+    fn point(&self, v: usize, h: Real) -> Vec3;
+}
+
+/// A patch's per-vertex arrays.
+pub(crate) struct Cols<'a> {
+    pub heights: &'a mut [Real],
+    pub removed: &'a mut [Real],
+    pub compaction: &'a mut [Real],
+    pub pending: &'a mut [Real],
+}
+
+/// The end of the ground pass on an `n` by `n` lattice: each vertex in `touched` moves toward the
+/// lowest target asked of it by at most the sink limit, then the loads erode (module docs), then
+/// the scratch is cleared. On a world with `loads.ever` every height written is
+/// `(base − removed) − compaction`. `no_stamp` is the pending value that means nothing asked.
+pub(crate) fn settle<G: Ground>(g: &G, c: Cols, touched: &[u32], loads: &mut SurfaceLoads, n: usize, no_stamp: Real) -> Real {
+    let canon = loads.ever;
+    for &v in touched {
+        let v = v as usize;
+        let want = c.pending[v];
+        if want < no_stamp {
+            c.pending[v] = no_stamp;
+            let cur = c.heights[v];
+            if want < cur {
+                let floor = cur - crate::terrain::MAX_SINK_PER_STEP;
+                let h = if want > floor { want } else { floor };
+                if canon {
+                    let x = g.base(v) - c.removed[v];
+                    let depth = x - h;
+                    c.compaction[v] = if depth > 0.0 { depth } else { 0.0 };
+                    c.heights[v] = x - c.compaction[v];
+                } else {
+                    c.heights[v] = h;
+                }
+                grow(&mut loads.changed, v, n);
+            }
+        }
+    }
+    let mass = if canon && !loads.touched.is_empty() && loads.erosion.any() { erode(g, c, loads, n) } else { 0.0 };
+    clear(loads);
+    mass
+}
+
+/// How deep vertex material `m` erodes this step under the sums `p` and `t` (mPa) with `removed`
+/// gone already (module docs); 0 when it does not.
+fn erode_depth(e: &Erosion, m: u8, p: i128, t: i128, removed: Real) -> Real {
+    let mi = m as usize;
+    let left = e.loose[mi] - removed;
+    if !(left > 0.0) || !(e.rate[mi] > 0.0) {
+        return 0.0;
+    }
+    let s = (t as Real + e.kappa[mi] * p as Real) / 1000.0;
+    let over = s - e.scour[mi];
+    if !(over > 0.0) {
+        return 0.0;
+    }
+    let d = e.rate[mi] * over * crate::STEP_SECONDS;
+    let d = if d < MAX_ERODE_PER_STEP { d } else { MAX_ERODE_PER_STEP };
+    if d < left {
+        d
+    } else {
+        left
+    }
+}
+
+/// Erodes the loaded vertices and writes the step's table; returns the mass removed (the rows'
+/// masses summed in row order).
+fn erode<G: Ground>(g: &G, c: Cols, loads: &mut SurfaceLoads, n: usize) -> Real {
+    let tiles = n.div_ceil(TILE_VERTICES);
+    let mm = crate::terrain::MAX_MATERIALS;
+    // (row key, vertex, depth): the key orders tile j, tile i, material.
+    let mut cut: Vec<(usize, u32, Real)> = Vec::new();
+    for t in 0..loads.touched.len() {
+        let v = loads.touched[t] as usize;
+        let Some(m) = g.material(v) else { continue };
+        if !loads.erosion.erodes(m) {
+            continue;
+        }
+        let de = erode_depth(&loads.erosion, m, loads.sum_p[v], loads.sum_t[v], c.removed[v]);
+        if !(de > 0.0) {
+            continue;
+        }
+        let (i, j) = (v % n, v / n);
+        let key = ((j / TILE_VERTICES) * tiles + i / TILE_VERTICES) * mm + m as usize;
+        cut.push((key, v as u32, de));
+    }
+    cut.sort_unstable_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+    let mut total = 0.0;
+    let mut at = 0;
+    while at < cut.len() {
+        let key = cut[at].0;
+        let mut row = ErosionRow { tile_i: ((key / mm) % tiles) as u32, tile_j: ((key / mm) / tiles) as u32, material: (key % mm) as u32, ..Default::default() };
+        let mut place = Vec3::ZERO;
+        let mut tau = [0i128; 3];
+        while at < cut.len() && cut[at].0 == key {
+            let (_, v, de) = cut[at];
+            let v = v as usize;
+            c.removed[v] += de;
+            c.heights[v] = (g.base(v) - c.removed[v]) - c.compaction[v];
+            grow(&mut loads.changed, v, n);
+            let dv = de * g.area(v);
+            row.volume += dv;
+            place = place + g.point(v, c.heights[v]) * dv;
+            for (s, t) in tau.iter_mut().zip(loads.tau[v]) {
+                *s = s.saturating_add(t);
+            }
+            row.vertices += 1;
+            at += 1;
+        }
+        let w = place * (1.0 / row.volume);
+        row.point = [w.x, w.y, w.z];
+        let d = Vec3::new(tau[0] as Real, tau[1] as Real, tau[2] as Real);
+        let len = d.length();
+        if len > 0.0 {
+            row.throw = [d.x / len, d.y / len, d.z / len];
+        }
+        row.mass = row.volume * loads.erosion.density[row.material as usize];
+        total += row.mass;
+        loads.rows.push(row);
+    }
+    total
+}
+
+/// Writes every patch vertex's height from its depths, `(base − removed) − compaction`. With
+/// `adopt`, first sets each vertex's compaction to how far it lies below `base − removed` (what a
+/// world that never tracked the depths had, [`begin`]).
+pub(crate) fn canonical<G: Ground>(g: &G, c: Cols, adopt: bool) {
+    for v in 0..c.heights.len() {
+        let x = g.base(v) - c.removed[v];
+        if adopt {
+            let depth = x - c.heights[v];
+            c.compaction[v] = if depth > 0.0 { depth } else { 0.0 };
+        }
+        c.heights[v] = x - c.compaction[v];
+    }
+}
+
+/// Writes the world's patch heights from their depths (after a move, a re-anchor or a rebase on a
+/// world with [`SurfaceLoads::ever`]); with `adopt`, first takes the depths from the heights.
+pub(crate) fn canonical_world(world: &mut crate::world::World, adopt: bool) {
+    if let Some(t) = world.terrain.as_mut() {
+        t.canonical(adopt);
+    } else if let Some(g) = world.planet_ground.as_mut() {
+        g.canonical(adopt);
+    }
+}
+
+/// Marks the world as one that uses surface loads, erosion or site restore: the first time, the
+/// patch's heights become its depths (module docs).
+pub(crate) fn begin(world: &mut crate::world::World) {
+    if !world.loads.ever {
+        world.loads.ever = true;
+        canonical_world(world, true);
+    }
+}
+
 /// The step's ground pass, after the island events, the impacts and the splashes: the contact
-/// stamps and the surface loads into the grid or the patch, then [`EVENT_GROUND_CHANGED`] (on a
-/// world that ever sent a load) and the parked islands' wakes. Empties the load list.
+/// stamps and the surface loads into the grid or the patch, erosion and its table, then
+/// [`EVENT_GROUND_CHANGED`] (on a world that ever sent a load: `index` the table's rows, `value`
+/// the mass removed, kg) and the parked islands' wakes. Empties the load list.
 ///
 /// [`EVENT_GROUND_CHANGED`]: crate::event::EVENT_GROUND_CHANGED
 pub(crate) fn ground_pass(world: &mut crate::world::World, stamps: &[crate::terrain::Stamp], step: u64) {
     world.loads.changed = NO_CHANGE;
+    world.loads.rows.clear();
     let any_loads = !world.loads.list.is_empty();
     if stamps.is_empty() && !any_loads {
         return;
     }
     let mut on_patch = None;
+    let mut mass = 0.0;
     if let Some(t) = world.terrain.as_mut() {
-        t.apply_ground(stamps, &mut world.loads);
+        mass = t.apply_ground(stamps, &mut world.loads);
     } else if let (Some(g), Some(p)) = (world.planet_ground.as_mut(), world.planet.as_ref()) {
-        g.apply_ground(stamps, &mut world.loads, p.centre, p.radius);
+        mass = g.apply_ground(stamps, &mut world.loads, p.centre, p.radius);
         on_patch = Some((p.centre, p.radius));
     }
     world.loads.list.clear();
@@ -294,7 +581,8 @@ pub(crate) fn ground_pass(world: &mut crate::world::World, stamps: &[crate::terr
         return;
     }
     if world.loads.ever {
-        world.events.push(crate::event::Event { kind: crate::event::EVENT_GROUND_CHANGED, index: 0, step, value: 0.0 });
+        let rows = world.loads.rows.len() as u32;
+        world.events.push(crate::event::Event { kind: crate::event::EVENT_GROUND_CHANGED, index: rows, step, value: mass });
     }
     if any_loads && world.park.ever {
         wake_ground(world, changed, on_patch);

@@ -45,7 +45,7 @@ use crate::planet::Planet;
 use crate::planet_ground::{PlanetGround, PlanetPatch};
 use crate::real::Vec3;
 use crate::sleep::{Sleep, SwitchCheck};
-use crate::surface_load::{SurfaceLoad, SurfaceLoads};
+use crate::surface_load::{Erosion, ErosionRow, SurfaceLoad, SurfaceLoads};
 use crate::teleport::{Staged, Teleport};
 use crate::terrain::{DeformGrid, Terrain};
 use crate::vessel::Vessel;
@@ -259,7 +259,7 @@ codec!(Vessel { ever, of, seg, torn, next, pending, checks });
 codec!(Air { ever, rho0, scale_height, wind, sound_speed });
 codec!(Elements { kind, node_start, node_count, frame, frame_gen, coef, deflection, node, node_gen, weight });
 codec!(Planet { centre, mu, radius, sea_radius, r_min });
-codec!(PlanetPatch { face, u0, v0, du, heights, pending });
+codec!(PlanetPatch { face, u0, v0, du, heights, removed, compaction, pending });
 codec!(PlanetGround {
     friction, n, heights, cell_material, surf_stiffness, surf_damping, surf_friction,
     surf_bearing, surf_max_depth, surface_ever, patch, meshes,
@@ -280,7 +280,7 @@ codec!(Teleport { ever, staged, moved, events });
 codec!(Impact { vessel_a, vessel_b, node_a, node_b, material, contacts, impulse, speed, point });
 codec!(Splash { vessel, node, nodes, entering, speed, point });
 codec!(Hooks { impact_speed, impact_impulse, splash_speed, impacts, splashes, overflow, wet });
-codec!(DeformGrid { x0, z0, heights, pending });
+codec!(DeformGrid { x0, z0, heights, removed, compaction, pending });
 codec!(Terrain {
     nx, nz, x0, z0, cell, friction, heights, cell_material, surf_stiffness, surf_damping,
     surf_friction, surf_bearing, surf_max_depth, surface_ever, grid,
@@ -288,10 +288,14 @@ codec!(Terrain {
 codec!(Fuel { capacity, fuel, nodes, node_gen, share, base, feed_thruster, feed_flow, feed_tanks, body_refreshes, staged });
 codec!(Chutes { plate, first, canopy, lines, packed, tie, open, target, per_step, deploys, pending });
 codec!(SurfaceLoad { centre, force, radius_mm });
-codec!(SurfaceLoads { ever, list, changed } skip {
+codec!(Erosion { loose, density, scour, rate, kappa });
+codec!(ErosionRow { tile_i, tile_j, material, vertices, mass, volume, point, throw });
+codec!(SurfaceLoads { ever, list, changed, erosion, rows } skip {
     // Per-vertex sums, all zero between steps.
     sum_p = Vec::new(),
     sum_pr = Vec::new(),
+    sum_t = Vec::new(),
+    tau = Vec::new(),
     touched = Vec::new(),
 });
 codec!(World {
