@@ -10,7 +10,7 @@ tags: [ground, terrain, erosion, game-hooks, api]
 
 # Plan 030: Surface loads and erosion
 
-**Status: active. The consuming game agreed the API on 2026-12-13 (notes folded in below); 30.1 done 2026-12-13 (package 0.18.0, ABI 53); 30.2 and 30.3 done 2026-12-13 (package 0.19.0, ABI 54); 30.4 done 2026-12-13 (package 0.19.1); 30.5 done 2026-12-13 (package 0.19.2); 30.6 done 2026-12-13 (package 0.19.4; 0.19.3 halved the cost first).** Evidence and decisions in [ER 030](/docs/engineering-records/030_surface_loads_and_erosion.md).
+**Status: active. The consuming game agreed the API on 2026-12-13 (notes folded in below); 30.1 done 2026-12-13 (package 0.18.0, ABI 53); 30.2 and 30.3 done 2026-12-13 (package 0.19.0, ABI 54); 30.4 done 2026-12-13 (package 0.19.1); 30.5 done 2026-12-13 (package 0.19.2); 30.6 done 2026-12-13 (package 0.19.4; 0.19.3 halved the cost first); 30.7 done 2026-12-13 (the craft page's Surface loads scene and its narrated video, no package change).** Evidence and decisions in [ER 030](/docs/engineering-records/030_surface_loads_and_erosion.md).
 
 **TL;DR.**
 - A consuming game computes rocket exhaust itself. It wants ribcage to own the ground's side: take a load on the ground each step, deform and erode it by material, and say how much material came loose and where.
@@ -178,7 +178,7 @@ The pad is rock (row 0) or a hard row with loose depth 0: it takes loads and nev
   **Test:** `surface_load`, `erosion_bands` and `test/surface-load.test.ts` keep every hash; the recording replays that cross the ground pass; cost stated against the budget, native and WebAssembly.
   Done when: the cost is inside the agreed budget, or the gap and the remaining route are stated and agreed.
 
-- [ ] **30.7 Page scene and narrated video.** Build with: Sonnet.
+- [x] **30.7 Page scene and narrated video.** Build with: Sonnet. Done 2026-12-13: the craft page's "Surface loads" scene (`?scene=exhaust`, `src/surface-scene.ts`), its headless test, and a 75 s narrated video kept local (ER 030).
   A "Surface loads" scene: a scripted load disk lands on regolith, across a pad edge and on sand beside a parked craft; the page turns erosion rows into a bounded number of ordinary small nodes as debris; the changed rectangle redraws the ground. Narrated video (local Kokoro), kept local.
   Done when: seen on the page with a narrated video.
 

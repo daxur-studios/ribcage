@@ -6,11 +6,11 @@
  * a real `World` still fits the same type, so the headless runs and the page read the same numbers.
  */
 
-import type { AeroView, PackedVessel, SleepView, VesselProps, VesselView } from './core.ts';
+import type { AeroView, ErosionRow, PackedVessel, SleepView, VesselProps, VesselView } from './core.ts';
 import type { Snapshot, World } from './world.ts';
 
 /** The reads the page's scripts and status numbers make of a world. */
-export type WorldReads = Pick<World, 'positions' | 'vessels' | 'vesselProps' | 'sleep' | 'snapshot' | 'packed'>;
+export type WorldReads = Pick<World, 'positions' | 'vessels' | 'vesselProps' | 'sleep' | 'snapshot' | 'packed' | 'erosion'>;
 
 /** What a frame gathered, any part of it. */
 export interface ViewData {
@@ -23,6 +23,8 @@ export interface ViewData {
   aero?: AeroView;
   /** The packed vessels (`packed`, plan 025, 25.6). */
   packed?: PackedVessel[];
+  /** The last step's erosion table (`erosion`, plan 030, 30.7). */
+  erosion?: ErosionRow[];
 }
 
 /** A `WorldReads` over copies; `update` swaps in the newest. Reading what was never gathered throws. */
@@ -67,5 +69,9 @@ export class WorldView implements WorldReads {
 
   packed(): PackedVessel[] {
     return this.#need('packed');
+  }
+
+  erosion(): ErosionRow[] {
+    return this.#need('erosion');
   }
 }

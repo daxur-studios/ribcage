@@ -11,6 +11,7 @@
 
 import { warpScenario } from './warp-scene.ts';
 import { isStabilityKind, stabilityScenario, type StabilityKind } from './stability-scene.ts';
+import { isSurfaceKind, surfaceScenario, type SurfaceKind } from './surface-scene.ts';
 import { CommandBatch } from './commands.ts';
 import { prepareFlight, type Flight } from './flight.ts';
 import { centreOf, clearance, hopCommands, lostLegs, PAD, prepareDrop, prepareHop, tiltDegrees, type Spot } from './landing.ts';
@@ -189,7 +190,7 @@ export function craftCentre(craft: LoadedCraft['craft'], positions: ArrayLike<nu
 export type MechKind = 'unit' | 'arm' | 'legs' | 'gear' | 'catch';
 export const MECH_KINDS: readonly MechKind[] = ['unit', 'arm', 'legs', 'gear', 'catch'];
 
-export type ScenarioKind = FlightKind | RocketKind | SelfKind | 'fly' | 'hop' | 'drop' | 'part' | 'rocket' | 'rover' | 'plane' | 'circuit' | 'pull' | 'mud' | 'raft' | MechKind | CollideKind | PageScaleKind | 'warp' | StabilityKind;
+export type ScenarioKind = FlightKind | RocketKind | SelfKind | 'fly' | 'hop' | 'drop' | 'part' | 'rocket' | 'rover' | 'plane' | 'circuit' | 'pull' | 'mud' | 'raft' | MechKind | CollideKind | PageScaleKind | 'warp' | StabilityKind | SurfaceKind;
 
 /**
  * What the page starts: a flight, and the commands a script adds on each step (none for hand flying).
@@ -225,8 +226,14 @@ export interface Scenario {
   self?: boolean;
   /** What the scene holds, for the status line. */
   counts?: string;
-  /** The camera's offset from the craft at the start. */
+  /** The camera's offset from the craft at the start (from `look` when the scene gives one). */
   view?: [number, number, number];
+  /** A fixed point the camera looks at, held in place of following the craft (the Surface loads scene, plan 030, 30.7). */
+  look?: [number, number, number];
+  /** The scene turns the nodes layer on: its small loose nodes (the Surface loads debris) are the point. */
+  nodes?: true;
+  /** A surface load to mark at a step: its centre, nozzle height and plume radius on the ground, metres; `null` while off. */
+  plume?: (step: number) => { x: number; z: number; h: number; r: number } | null;
   /** The Flight scenes (plan 017, 17.5): a committed recording the page replays to its hash. */
   recorded?: Recorded;
   /** The chase camera: the point it keeps in view with the plane (the runway's middle), and the nose and tail nodes that say which way the plane heads. */
@@ -245,6 +252,8 @@ export interface Scenario {
   warp?: { line(): string };
   /** Text the status line appends each frame (the Stability scenes, plan 025, 25.6). */
   line?: () => string;
+  /** The page gathers the last step's erosion table each step for the script (the Surface loads scene, plan 030, 30.7). */
+  erosion?: true;
   /** False for scenes that are not landings (the Rockets group settles on its pad): no slow motion near the ground. */
   slowMo?: false;
 }
@@ -464,6 +473,7 @@ export function scenarioFor(kind: ScenarioKind, craftText: string, opts: Scenari
   if (isScalePageKind(kind)) return scalePageScenario(kind, opts.hopperText ?? craftText);
   if (kind === 'warp') return warpScenario(opts.hopperText ?? craftText);
   if (isStabilityKind(kind)) return stabilityScenario(kind);
+  if (isSurfaceKind(kind)) return surfaceScenario();
   if (isFlightKind(kind)) return flightScenario(kind, opts.planeText ?? craftText);
   if (isRocketKind(kind)) return rocketScenario(kind, opts.rocketText ?? craftText);
   switch (kind) {
