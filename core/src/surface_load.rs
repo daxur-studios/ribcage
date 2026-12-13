@@ -148,7 +148,16 @@ pub struct SurfaceLoads {
     pub(crate) sum_t: Vec<i128>,
     pub(crate) tau: Vec<[i128; 3]>,
     pub(crate) touched: Vec<u32>,
+    /// Scratch (phase 30.6): each touched vertex's material ([`NO_MATERIAL`] when hard) and base
+    /// height, looked up once a step by the compaction targets and read again by erosion.
+    pub(crate) mat: Vec<u8>,
+    pub(crate) base: Vec<Real>,
+    /// Scratch: one footprint's vertices, so a load walks its footprint once.
+    pub(crate) foot: Vec<u32>,
 }
+
+/// [`SurfaceLoads::mat`] for a vertex that is hard (or not looked up this step).
+pub(crate) const NO_MATERIAL: u8 = u8::MAX;
 
 impl Default for SurfaceLoads {
     fn default() -> Self {
@@ -163,6 +172,9 @@ impl Default for SurfaceLoads {
             sum_t: Vec::new(),
             tau: Vec::new(),
             touched: Vec::new(),
+            mat: Vec::new(),
+            base: Vec::new(),
+            foot: Vec::new(),
         }
     }
 }
@@ -285,14 +297,23 @@ pub(crate) fn accumulate(loads: &mut SurfaceLoads, load: &SurfaceLoad, fr: &Fram
         return;
     }
     let r = load.radius_mm as Real / 1000.0;
-    let k = footprint(fr, r, n, |_, _| {});
-    let (k, nearest_only) = if k == 0 {
+    // One walk: the vertices on the patch go to `foot` and `k` counts the whole footprint.
+    let mut foot = core::mem::take(&mut loads.foot);
+    foot.clear();
+    let k = footprint(fr, r, n, |i, j| foot.push((i + j * n) as u32));
+    let k = if k == 0 {
         match nearest(fr, n) {
-            Some(_) => (1, true),
-            None => return,
+            Some((i, j)) => {
+                foot.push((i + j * n) as u32);
+                1
+            }
+            None => {
+                loads.foot = foot;
+                return;
+            }
         }
     } else {
-        (k, false)
+        k
     };
     let ka = k as Real * area;
     // The normal share as phase 30.1: nothing below one millipascal or for a load pulling away.
@@ -302,12 +323,13 @@ pub(crate) fn accumulate(loads: &mut SurfaceLoads, load: &SurfaceLoad, fr: &Fram
     let tau = if t >= 1 { [mpa(tangential.x / ka), mpa(tangential.y / ka), mpa(tangential.z / ka)] } else { [0; 3] };
     let t = if t >= 1 { t } else { 0 };
     if p == 0 && t == 0 {
+        loads.foot = foot;
         return;
     }
     let pr = p * load.radius_mm as i128;
     let SurfaceLoads { sum_p, sum_pr, sum_t, tau: sum_tau, touched, .. } = loads;
-    let mut add = |i: usize, j: usize| {
-        let v = i + j * n;
+    for &v in &foot {
+        let v = v as usize;
         // Every share added is at least one millipascal of `p` or `t`, and those only grow.
         if sum_p[v] == 0 && sum_t[v] == 0 {
             touched.push(v as u32);
@@ -318,14 +340,8 @@ pub(crate) fn accumulate(loads: &mut SurfaceLoads, load: &SurfaceLoad, fr: &Fram
         for (s, t) in sum_tau[v].iter_mut().zip(tau) {
             *s = s.saturating_add(t);
         }
-    };
-    if nearest_only {
-        if let Some((i, j)) = nearest(fr, n) {
-            add(i, j);
-        }
-    } else {
-        footprint(fr, r, n, add);
     }
+    loads.foot = foot;
 }
 
 /// The compaction target height of one vertex, or none: `p_mpa` and `pr` its sums, `base` its base
@@ -373,6 +389,8 @@ pub(crate) fn ready(loads: &mut SurfaceLoads, n: usize) {
         loads.sum_pr = vec![0; n * n];
         loads.sum_t = vec![0; n * n];
         loads.tau = vec![[0; 3]; n * n];
+        loads.mat = vec![NO_MATERIAL; n * n];
+        loads.base = vec![0.0; n * n];
     }
     loads.touched.clear();
 }
@@ -385,6 +403,8 @@ pub(crate) fn clear(loads: &mut SurfaceLoads) {
         loads.sum_pr[v] = 0;
         loads.sum_t[v] = 0;
         loads.tau[v] = [0; 3];
+        loads.mat[v] = NO_MATERIAL;
+        loads.base[v] = 0.0;
     }
     loads.touched.clear();
 }
@@ -472,7 +492,12 @@ fn erode<G: Ground>(g: &G, c: Cols, loads: &mut SurfaceLoads, n: usize) -> Real 
     let mut cut: Vec<(usize, u32, Real)> = Vec::new();
     for t in 0..loads.touched.len() {
         let v = loads.touched[t] as usize;
-        let Some(m) = g.material(v) else { continue };
+        // The targets looked the material up this step (`mat`, `base`): the same value as
+        // `g.material(v)` and `g.base(v)`, once.
+        let m = loads.mat[v];
+        if m == NO_MATERIAL {
+            continue;
+        }
         if !loads.erosion.erodes(m) {
             continue;
         }
@@ -496,7 +521,7 @@ fn erode<G: Ground>(g: &G, c: Cols, loads: &mut SurfaceLoads, n: usize) -> Real 
             let (_, v, de) = cut[at];
             let v = v as usize;
             c.removed[v] += de;
-            c.heights[v] = (g.base(v) - c.removed[v]) - c.compaction[v];
+            c.heights[v] = (loads.base[v] - c.removed[v]) - c.compaction[v];
             grow(&mut loads.changed, v, n);
             let dv = de * g.area(v);
             row.volume += dv;

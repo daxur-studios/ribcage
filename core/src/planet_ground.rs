@@ -655,6 +655,19 @@ impl PlanetGround {
         Some(self.base_at(face_w(face, u, v)).1)
     }
 
+    /// [`PlanetGround::vertex_material`] and the vertex's base height from one lookup (phase 30.6).
+    fn vertex_ground(&self, face: usize, u: Real, v: Real, du: Real) -> Option<(u8, Real)> {
+        let table = self.table();
+        let h = 0.5 * du;
+        for (a, b) in [(-h, -h), (h, -h), (-h, h), (h, h)] {
+            if table.hard(self.base_at(face_w(face, u + a, v + b)).1) {
+                return None;
+            }
+        }
+        let (base, m) = self.base_at(face_w(face, u, v));
+        Some((m, base))
+    }
+
     /// As [`crate::terrain::Terrain`]'s: the summed shares, then each vertex's target into the `min`.
     fn load_targets(&self, patch: &mut PlanetPatch, touched: &mut Vec<u32>, loads: &mut SurfaceLoads, centre: Vec3, radius: Real) {
         surface_load::ready(loads, PATCH_N);
@@ -669,8 +682,10 @@ impl PlanetGround {
         for t in 0..loads.touched.len() {
             let v = loads.touched[t] as usize;
             let (u, w) = (patch.u0 + (v % PATCH_N) as Real * patch.du, patch.v0 + (v / PATCH_N) as Real * patch.du);
-            let Some(m) = self.vertex_material(f, u, w, patch.du) else { continue };
-            let x = self.patch_base(f, u, w) - patch.removed[v];
+            let Some((m, base)) = self.vertex_ground(f, u, w, patch.du) else { continue };
+            loads.mat[v] = m;
+            loads.base[v] = base;
+            let x = base - patch.removed[v];
             let Some(want) = surface_load::target(&table, m, loads.sum_p[v], loads.sum_pr[v], x, patch.heights[v]) else { continue };
             if patch.pending[v] == NO_STAMP {
                 touched.push(v as u32);

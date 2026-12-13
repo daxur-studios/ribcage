@@ -297,6 +297,9 @@ codec!(SurfaceLoads { ever, list, changed, erosion, rows } skip {
     sum_t = Vec::new(),
     tau = Vec::new(),
     touched = Vec::new(),
+    mat = Vec::new(),
+    base = Vec::new(),
+    foot = Vec::new(),
 });
 codec!(World {
     pos, vel, inv_mass, radius, force, env_force, node_flags, node_gen,

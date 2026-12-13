@@ -665,16 +665,35 @@ impl Terrain {
         }
     }
 
-    /// The material a grid vertex compacts as, or `None` when a cell around it is hard (it holds).
-    fn vertex_material(&self, vx: Real, vz: Real) -> Option<u8> {
+    /// The index of the cell under `(x, z)`, as [`Terrain::locate`] gives it, without the height.
+    fn cell_index(&self, x: Real, z: Real) -> usize {
+        let ax = axis(x, self.x0, self.cell, self.nx);
+        let az = axis(z, self.z0, self.cell, self.nz);
+        ax.cell + az.cell * (self.nx as usize - 1)
+    }
+
+    /// Whether a cell around grid vertex `(vx, vz)` is hard (it holds).
+    fn vertex_held(&self, vx: Real, vz: Real) -> bool {
         let table = self.table();
         let h = 0.5 * GRID_CELL;
-        for (dx, dz) in [(-h, -h), (h, -h), (-h, h), (h, h)] {
-            if table.hard(self.cell_material[self.locate(vx + dx, vz + dz).3]) {
-                return None;
-            }
+        [(-h, -h), (h, -h), (-h, h), (h, h)].iter().any(|&(dx, dz)| table.hard(self.cell_material[self.cell_index(vx + dx, vz + dz)]))
+    }
+
+    /// The material a grid vertex compacts as, or `None` when a cell around it is hard (it holds).
+    fn vertex_material(&self, vx: Real, vz: Real) -> Option<u8> {
+        if self.vertex_held(vx, vz) {
+            return None;
         }
-        Some(self.cell_material[self.locate(vx, vz).3])
+        Some(self.cell_material[self.cell_index(vx, vz)])
+    }
+
+    /// [`Terrain::vertex_material`] and [`Terrain::base_height_at`] from one lookup (phase 30.6).
+    fn vertex_ground(&self, vx: Real, vz: Real) -> Option<(u8, Real)> {
+        if self.vertex_held(vx, vz) {
+            return None;
+        }
+        let (h, _, _, cell) = self.locate(vx, vz);
+        Some((self.cell_material[cell], h))
     }
 
     fn table(&self) -> surface_load::Table<'_> {
@@ -682,7 +701,8 @@ impl Terrain {
     }
 
     /// Every load's shares summed per vertex, then each loaded vertex's compaction target into the
-    /// step's `min`.
+    /// step's `min`. Each loaded vertex's material and base go into `loads.mat` and `loads.base`
+    /// for erosion to read.
     fn load_targets(&self, grid: &mut DeformGrid, touched: &mut Vec<u32>, loads: &mut SurfaceLoads) {
         surface_load::ready(loads, GRID_N);
         for l in 0..loads.list.len() {
@@ -694,8 +714,10 @@ impl Terrain {
         for t in 0..loads.touched.len() {
             let v = loads.touched[t] as usize;
             let (vx, vz) = (grid.x0 + (v % GRID_N) as Real * GRID_CELL, grid.z0 + (v / GRID_N) as Real * GRID_CELL);
-            let Some(m) = self.vertex_material(vx, vz) else { continue };
-            let x = self.base_height_at(vx, vz) - grid.removed[v];
+            let Some((m, base)) = self.vertex_ground(vx, vz) else { continue };
+            loads.mat[v] = m;
+            loads.base[v] = base;
+            let x = base - grid.removed[v];
             let Some(want) = surface_load::target(&table, m, loads.sum_p[v], loads.sum_pr[v], x, grid.heights[v]) else { continue };
             if grid.pending[v] == NO_STAMP {
                 touched.push(v as u32);
