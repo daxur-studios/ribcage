@@ -64,7 +64,7 @@ Roadmap milestone 17. Weight 6. Drafted before the milestone started.
   - *Observable:*
     - "Chute landing": the hopper's pod lands below 8 m/s.
     - "Chute torn": an opening too fast snaps the lines.
-- [ ] **23.5 Airbrake** (weight 8, **Sonnet**).
+- [x] **23.5 Airbrake** (weight 8, **Sonnet**).
   - A hinged panel part with an aero plate.
   - Deploy and stow are servo targets, and the plate's drag follows the panel because the plate is tied to the panel's nodes.
   - *Observable:* "Airbrake": the plane's deceleration from the stated speed matches the plate's drag at the measured angle within 5%, and it stows again.

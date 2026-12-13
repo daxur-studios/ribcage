@@ -71,6 +71,7 @@ export { toCad, fromCad, contractToCad, checkConformance, exampleExports, DEFAUL
 // Rockets (plan 021): decouplers, tanks and feeds from a craft file, and the staging list.
 export { decoupler, type DecouplerParams } from './parts/decoupler.ts';
 export { addChute, chuteBase, CHUTE_RING, CHUTE_CANOPY_BEAMS, type ChuteSpec, type ChuteBase, type ChuteParts } from './parts/chute.ts';
+export { addAirbrake, driveAirbrake, type AirbrakeSpec, type AirbrakeBase, type AirbrakeMount, type AirbrakeParts } from './parts/airbrake.ts';
 export { decouplerGroup, type CraftDecoupler } from './parts/assemble.ts';
 export { Staging, compileFuel, fuelled, stagingList, pushDirection, ownNodes, partThruster, type StagingList, type StageAction, type FuelBase } from './staging.ts';
 export { FLIGHT_FEEDS, FLIGHT_STAGING, FLIGHT_TANKS, STAGE_ALTITUDE, prepareTwoStageFlight, runTwoStageFlight, twoStageFlightAssembly, type FlightRun, type FlightSample, type TwoStageFlight } from './two-stage-flight.ts';
