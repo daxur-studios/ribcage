@@ -139,3 +139,8 @@ Every other binary is under 10 s. Ignored tests (`cantilever`, `energy`, the `fl
 
 - **[change]** When a full run is due, start `node scripts/run-full-suites.mjs` directly. It queues `pnpm test` and `cargo test --release` in separate exclusive turns with stable labels. It waits for the first turn to return before requesting the second. An ordinary test failure still collects the other result. A timeout, interruption or changed checkout stops the run. The runner compares HEAD and local changes at suite boundaries and keeps each run's logs in its own folder under `artifacts/full-suites/`. The full-run cadence and scoped checks are unchanged.
 - **[verified]** Isolated queue with small substitute commands. An already waiting short test ran between the two exclusive suites. Checked separate logs, progress, both failure orders, timeout, simulated edit and nested launch rejection. No full test run or change to the last-pass date.
+
+## 2026-12-14 — Queue boundaries for phase checks
+
+- **[guidance]** Extend the full-suite handoff pattern to independent phase groups. One background script can queue compatible functional checks separately from heavy suites and timings. A continuous comparison or steps that need the same mutable build stay together. Preserve prerequisites, failure reporting, logs, progress and the existing full-suite cadence.
+- **[review]** Checked the phase 30.1, 30.2–30.3, 30.5 and 30.6 scripts. The latter two include two cost measurements among eight steps. Updated the slow-run instructions for future batches. No physics or suite changes and no full run.
