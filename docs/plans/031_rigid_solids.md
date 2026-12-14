@@ -3,14 +3,14 @@ type: Plan
 title: Rigid solids
 description: Proposed - collision shapes (sphere, box, capsule, convex hull) on rigid bodies, static and kinematic solids, static triangle-mesh levels, per-shape friction and restitution, layers, sensors and ray and overlap queries, all colliding two ways with the soft node-beam craft, so a game can make the parts that never bend cheap and replace a separate rigid-body engine.
 timestamp: 2026-12-13T00:00:00.000Z
-status: proposed
+status: active
 record: /docs/engineering-records/031_rigid_solids.md
 tags: [collision, rigid-bodies, shapes, queries, performance, api]
 ---
 
 # Plan 031: Rigid solids
 
-**Status: proposed 2026-12-13, milestone 27 (weight 8), placed after milestone 17. Phase 31.0 is next.** Evidence and decisions in [ER 031](/docs/engineering-records/031_rigid_solids.md).
+**Status: active from 2026-12-14 (proposed 2026-12-13), milestone 27 (weight 8), placed after milestone 17. Phase 31.0 is in progress.** Evidence and decisions in [ER 031](/docs/engineering-records/031_rigid_solids.md).
 
 **TL;DR.**
 - Ribcage already mixes rigid and soft in one craft: segments go rigid, merge into one body, and live beams push and pull on it through riding nodes (Plan 005). An always-rigid segment exists (`SEG_NEVER_LIVE`).
