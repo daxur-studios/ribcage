@@ -1,7 +1,8 @@
 /**
  * Purpose: Plan 023, phase 23.9. The craft page's seven control scenes run, in Node, through the
  * page's own loop (the scene's script, one command list a step, the world bound) and end on the
- * final hashes of the 23.8 fixtures, cut to the same length. A press of each scene's buttons runs
+ * final hashes of the 23.8 fixtures, cut to the same length (RCS turn and grid fins re-recorded after
+ * 23.9 with the host's own atan2 and acos, `src/det-math.ts`, so Chrome ends on them too). A press of each scene's buttons runs
  * without error and changes the run.
  * Value: what the page shows is what the tests checked, with the same controllers sending the same
  * commands.
@@ -45,18 +46,18 @@ function runPage(core: Core, s: Scenario, steps: number, press?: [number, string
 
 const hex = (h: bigint) => h.toString(16).padStart(16, "0");
 
-/** Each scene as its fixture cut it, its step count, its 23.8 final hash and one button to press. */
+/** Each scene as its fixture cut it, its step count, its fixture's final hash and one button to press. */
 const RUNS: readonly { kind: ControlKind; make: (core: Core) => Scenario; steps: number; hash: string; press: [number, string] }[] = [
   { kind: "gimbalhold", make: (c) => controlScenario("gimbalhold", c, TEXTS), steps: 360, hash: "6403a366b11efcd1", press: [120, "gimbal"] },
-  { kind: "rcsturn", make: (c) => controlScenario("rcsturn", c, TEXTS), steps: 360, hash: "c777570413426db0", press: [60, "right"] },
+  { kind: "rcsturn", make: (c) => controlScenario("rcsturn", c, TEXTS), steps: 360, hash: "197a5bb4aeb838e7", press: [60, "right"] },
   { kind: "chuteland", make: (c) => chute(c, "chuteland", TEXTS.hopperText, { ...CHUTE_LANDING, height: 60, steps: 960 }), steps: 221, hash: "450fe7322f9c8c9c", press: [30, "stage0"] },
   { kind: "chutetorn", make: (c) => chute(c, "chutetorn", TEXTS.hopperText, CHUTE_TORN), steps: 721, hash: "8618610b37cf074f", press: [240, "stage0"] },
   { kind: "airbrake", make: (c) => controlScenario("airbrake", c, TEXTS), steps: 240, hash: "c7a6917fca3032e8", press: [30, "open"] },
   { kind: "surfaces", make: (c) => controlScenario("surfaces", c, TEXTS), steps: 600, hash: "2aedff65d8c21f3c", press: [60, "flapdown"] },
-  { kind: "gridfin", make: (c) => gridFin(c, TEXTS.hopperText, { height: 200 }), steps: 240, hash: "2346f7ff79b7fbb7", press: [60, "up"] },
+  { kind: "gridfin", make: (c) => gridFin(c, TEXTS.hopperText, { height: 200 }), steps: 240, hash: "fa1169cf2426f439", press: [60, "up"] },
 ];
 
-test("the control scenes run through the page's loop to their 23.8 hashes, and their buttons work", async () => {
+test("the control scenes run through the page's loop to their fixtures' hashes, and their buttons work", async () => {
   const core = await Core.load(new Uint8Array(readFileSync(WASM_PATH)));
   assert.deepEqual(RUNS.map((r) => r.kind).sort(), [...CONTROL_KINDS].sort());
   const cp = new Checkpoints(RUNS.length, "scenes");

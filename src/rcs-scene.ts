@@ -20,6 +20,7 @@
  */
 
 import { CommandBatch } from './commands.ts';
+import { atan2, hypot3 } from './det-math.ts';
 import type { Core } from './core.ts';
 import { EVENT_BREAK } from './core.ts';
 import { prepareFlight, type Flight } from './flight.ts';
@@ -93,7 +94,7 @@ const centre = (pos: Float64Array, nodes: number[]): V3 => {
 export function headingOf(craft: RcsCraft, pos: Float64Array): number {
   const a = centre(pos, craft.mounts[0]!);
   const b = centre(pos, craft.mounts[2]!);
-  return Math.atan2(a[2] - b[2], a[0] - b[0]);
+  return atan2(a[2] - b[2], a[0] - b[0]);
 }
 
 /** The pulse controller: reads the positions after a step, adds the throttles for the next. */
@@ -141,7 +142,7 @@ export class RcsController {
       const tail = at(pos, th.tail);
       const head = at(pos, th.head);
       const d: V3 = [head[0] - tail[0], head[1] - tail[1], head[2] - tail[2]];
-      const l = Math.hypot(d[0], d[1], d[2]);
+      const l = hypot3(d[0], d[1], d[2]);
       // Torque about the vertical through the centre of mass: (r × F)·y, half the push on each end.
       let ty = 0;
       for (const q of [tail, head]) ty += 0.5 * ((q[2] - com[2]) * d[0] - (q[0] - com[0]) * d[2]);

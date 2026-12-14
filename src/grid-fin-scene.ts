@@ -20,6 +20,7 @@
 
 import { CommandBatch } from './commands.ts';
 import type { Core } from './core.ts';
+import { acos, atan2, hypot3 } from './det-math.ts';
 import { EVENT_JOINT_BROKEN } from './core.ts';
 import { prepareFlight, type Flight } from './flight.ts';
 import { clearance, partNodes } from './landing.ts';
@@ -238,16 +239,17 @@ export class GridFinPilot {
     const pa = mean(this.engine);
     const pb = mean(this.pod);
     const d: V3 = [pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]];
-    const dl = Math.hypot(d[0], d[1], d[2]);
+    const dl = hypot3(d[0], d[1], d[2]);
     const tilt: [number, number] = [d[0] / dl, d[2] / dl];
     // Each fin's turn direction as the craft now stands (it rolls), and the roll rate from fin 0's shaft.
     const turn = this.shafts.map(([a, b]): V3 => {
       const rx = pos[3 * b]! - pos[3 * a]!;
       const rz = pos[3 * b + 2]! - pos[3 * a + 2]!;
-      const r = Math.hypot(rx, rz);
+      const r = Math.sqrt(rx * rx + rz * rz);
       return [rz / r, 0, -rx / r];
     });
-    const azimuth = Math.atan2(turn[0]![0], -turn[0]![2]);
+    // Own trig, not Math's: Chrome's and Node's atan2 and acos differ by an ulp (23.9).
+    const azimuth = atan2(turn[0]![0], -turn[0]![2]);
     let dAz = azimuth - this.#prevAzimuth;
     if (dAz > Math.PI) dAz -= 2 * Math.PI;
     if (dAz < -Math.PI) dAz += 2 * Math.PI;
@@ -256,7 +258,7 @@ export class GridFinPilot {
     // The rate is low-passed (time constant about 0.1 s): the raw difference carries the frame's ringing.
     for (let c = 0; c < 2; c++) this.#tiltRate[c] += GRID_RATE_FILTER * ((tilt[c]! - this.#prevTilt[c]!) * 60 - this.#tiltRate[c]!);
     this.#prevTilt = tilt;
-    const lean = Math.acos(Math.max(-1, Math.min(1, d[1] / dl))) / DEG;
+    const lean = acos(Math.max(-1, Math.min(1, d[1] / dl))) / DEG;
     if (this.touched || clearance(this.flight.loaded.craft, pos, this.flight.field) <= 0) {
       this.touched = true;
       return { now, vel, lean, tilt, touched: true, angles: null };
