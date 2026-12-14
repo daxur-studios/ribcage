@@ -3,7 +3,7 @@ type: Plan
 title: "Control parts: gimbal, RCS, parachutes, airbrakes, moving surfaces, grid fins"
 description: Milestone 17 - the parts a player steers and lands with, built mostly from joints, thrusters and aero elements that exist, plus two new pieces of numerics (rope lines and aero strips that follow a hinge), on the craft page with a narrated video.
 timestamp: 2026-12-05T21:00:00.000Z
-status: active
+status: done
 record: /docs/engineering-records/023_control_parts.md
 tags: [milestone-17, gimbal, rcs, parachute, airbrake, control-surfaces, grid-fins]
 ---
@@ -82,7 +82,7 @@ Roadmap milestone 17. Weight 6. Drafted before the milestone started.
   - *Observable:* "Grid fin steering": a falling booster steered to a stated side lands within a stated distance of its target.
   - Done 2026-12-13 (host only): the table is a strip of aspect 1 (slope 1.48/rad, no stall to 45°) with the lattice's profile drag 0.6 on the fin's face area. The empty, legless booster falls 1500 m engine first and lands within 5 m of a target 40 m to the side (1.75 m in the tune), against about 40 m with the fins held. Details and the roll finding are in ER 023.
 - [x] **23.8 The craft file and determinism** (weight 6, **Sonnet**; **Opus** if a hash differs). Every control part and its actions in the craft file, with a round trip byte for byte. *Observable:* every new scene gives one hash on 1, 2 and 8 threads and in WebAssembly.
-- [ ] **23.9 Page and video** (weight 10, **Sonnet**; ticks **Haiku**). *Observable:* the scenes above in the Rockets, Control and Flight groups, with buttons for every action; a narrated video kept local, with audio checked; the roadmap's seven checks ticked.
+- [x] **23.9 Page and video** (weight 10, **Sonnet**; ticks **Haiku**). *Observable:* the scenes above in the Rockets, Control and Flight groups, with buttons for every action; a narrated video kept local, with audio checked; the roadmap's seven checks ticked.
 
 ## Open questions
 

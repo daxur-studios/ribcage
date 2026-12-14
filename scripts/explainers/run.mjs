@@ -2,7 +2,7 @@
 // page is built into dist/, then record and render with stop-motion-ui.
 // Value: an explainer of headless work is re-runnable from the repo like any other scenario, while
 // the clip itself stays local in artifacts/.
-// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|selfcollision|roundplanets|debugview|events|worldsave|rockets|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes> [--no-voice] [--skip-build]
+// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes> [--no-voice] [--skip-build]
 // Env: STOP_MOTION_CLI (the stop-motion-ui bin) and STOP_MOTION_LIB (its lib/index.mjs) when the
 // package is not installed in this repo; local paths stay in the environment, never in the repo.
 import { spawnSync } from 'node:child_process';
@@ -204,6 +204,35 @@ SHORTS.stability = {
     ['toweroff', 'A twenty metre lattice tower, pinned at its foot and knocked at the top. Without damping it sways on by tens of centimetres, for as long as you watch.'],
     ['toweron', 'With damping it settles within six seconds. The damping pass slows only bending and stretching. A craft moving or spinning as a whole keeps its motion.'],
     ['close', 'Plan thirteen\'s guards and its energy monitor are green. The monitor flags any island whose energy rises with nothing pushing it, and it found none across forty recordings. Every scene here is live beams, so a hard enough knock still breaks them.'],
+  ],
+};
+
+// Plan 023, phase 23.9: two control-parts videos (the recorder caps one at 120 s), one recipe
+// (`controls.demo.mjs`) picks the scenes by the name in `SHORT`.
+SHORTS['controls-rockets'] = {
+  audio: 'controls-rockets',
+  recipe: 'controls',
+  page: 'craft.html',
+  out: ['artifacts', 'videos', 'controls', 'rockets'],
+  segments: [
+    ['gimbal', 'Plan twenty three: control parts, on the craft page. Gimbal hold, in the Rockets group. The tall rocket lifts off in a fifteen metre a second side wind, and the gimbal controller swings the engine to hold it upright.'],
+    ['gimbaloff', 'Six seconds in, the page ends on the same hash as its recording. Now press Gimbal off. The engine centres, and the wind starts to tip the rocket.'],
+    ['rcs', 'The new Control group. RCS turn: the hopper with four RCS blocks, in empty space. Short pulses turn it ninety degrees, and opposite pulses stop it.'],
+    ['rcsturn', 'Six seconds in, it has turned and stopped. Press Turn minus ninety, and the controller brings it back the other way.'],
+    ['gridfin', 'Grid fin steering, in the Rockets group. A booster dropped from fifteen hundred metres steers on four grid fins for a point forty metres aside. One shortcut: the booster has its legs off, so it does not land, it hits.'],
+  ],
+};
+SHORTS['controls-surfaces'] = {
+  audio: 'controls-surfaces',
+  recipe: 'controls',
+  page: 'craft.html',
+  out: ['artifacts', 'videos', 'controls', 'surfaces'],
+  segments: [
+    ['chute', 'Plan twenty three, part two: chutes and surfaces. Chute landing, in the Flight group. The hopper two hundred and fifty metres up. The chute opens reefed at one second, then fully at six, and the hopper comes down slowly onto its legs.'],
+    ['torn', 'Chute torn. Eight seconds of free fall from two kilometres, then the chute opens in a quarter of a second. The lines snap, and the canopy tears away. Twelve seconds, on the recording\'s hash.'],
+    ['airbrake', 'Airbrake. The reference plane in level flight. A servo swings the panel into the flow at one second, and stows it at two and a half. Four seconds, on the recording\'s hash.'],
+    ['surfaces', 'Moving surfaces. A wing on a stand in a fifty metre a second wind. The flap and aileron run their timeline, then the flap\'s hinge pins break, and the flap tears away. Ten seconds, on the recording\'s hash.'],
+    ['close', 'Every scene on this page runs the same controller as its headless test, and four of them land on their recording\'s hash in the browser. The RCS and grid fin pilots use the browser\'s own trigonometry, so they drift from the recordings by a rounding error. Each scene has a button for every action its craft has.'],
   ],
 };
 

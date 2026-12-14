@@ -21,10 +21,10 @@
 import { CommandBatch } from './commands.ts';
 import type { Core } from './core.ts';
 import { EVENT_JOINT_BROKEN } from './core.ts';
-import { prepareFlight } from './flight.ts';
+import { prepareFlight, type Flight } from './flight.ts';
 import { clearance, partNodes } from './landing.ts';
 import type { ControlPanelSpec } from './parts/control-surface.ts';
-import { buildControls, sendControlAction } from './parts/controls.ts';
+import { buildControls, sendControlAction, type BuiltControls } from './parts/controls.ts';
 import { parseCraft, saveCraft } from './parts/craft-file.ts';
 import { GRID_FIN_ASPECT, GRID_FIN_CD0, GRID_FIN_FACE, GRID_FIN_PORTS, GRID_FIN_SHAFT, gridFinPoint, gridFinSteerRocket } from './parts/grid-fin.ts';
 import { Recorder, type Recording } from './recording.ts';
@@ -148,96 +148,157 @@ export interface GridFinRun {
   recording: Recording;
 }
 
-/** Runs the drop with `steer`; `onSecond` is called each simulated second (progress). */
-export function runGridFinDrop(core: Core, hopperText: string, steer: GridSteer, opts: { height?: number; target?: number; steps?: number } = {}, onSecond?: (s: number) => void): GridFinRun {
+/** The drop's setup: the booster's flight, its built fins, and the pilot that steers it with `steer`. */
+export function prepareGridFinDrop(core: Core, hopperText: string, steer: GridSteer, opts: { height?: number; target?: number } = {}): { flight: Flight; built: BuiltControls; pilot: GridFinPilot } {
   const height = opts.height ?? GRID_DROP.height;
-  const target = opts.target ?? GRID_DROP.target;
-  const steps = opts.steps ?? GRID_DROP.steps;
   const flight = prepareFlight(saveCraft(gridFinBooster(hopperText, height)));
-  const craft = flight.loaded.craft;
-  const setup = flight.setup;
-  const built = buildControls(core, setup, flight.loaded.file, craft);
-  // The controller's shafts run inner to outer (the turn direction is up x radial).
-  const shafts = GRID_FIN_PORTS.map((_, k) => {
-    const entry = craft.tree.find((t) => t.id === `fin${k}`)!;
-    return GRID_FIN_SHAFT.hinge.map((p) => entry.nodeOf[p]!) as [number, number];
-  });
-  const tank = partNodes(craft, 'tank');
-  const world = new World(core);
-  try {
-    const rec = new Recorder(world);
-    const applied = rec.setup(setup);
-    if (applied.rejected > 0) throw new Error(`${applied.rejected} setup records refused`);
-    const joints = GRID_FIN_PORTS.map((_, k) => built.panels.get(`fin${k}`)!.joints);
-    const place = (pos: ArrayLike<number>): [number, number, number] => {
-      let x = 0;
-      let y = 0;
-      let z = 0;
-      for (const i of tank) {
-        x += pos[3 * i]!;
-        y += pos[3 * i + 1]!;
-        z += pos[3 * i + 2]!;
-      }
-      return [x / tank.length, y / tank.length, z / tank.length];
-    };
-    const engine = partNodes(craft, 'engine');
-    const pod = partNodes(craft, 'pod');
-    const mean = (pos: ArrayLike<number>, ns: number[]): V3 => {
+  const built = buildControls(core, flight.setup, flight.loaded.file, flight.loaded.craft);
+  return { flight, built, pilot: new GridFinPilot(flight, built, steer, opts.target ?? GRID_DROP.target) };
+}
+
+/** What the pilot read after a step. */
+export interface GridReading {
+  /** The tank's centre and its velocity, m and m/s. */
+  now: V3;
+  vel: V3;
+  /** Lean from upright, degrees, and the lean vector (x, z). */
+  lean: number;
+  tilt: [number, number];
+  /** True once the craft has touched the ground: nothing more is sent. */
+  touched: boolean;
+  /** The fin angles sent for the next step, or `null` on a step with no tick. */
+  angles: number[] | null;
+}
+
+/**
+ * The steering loop: reads the positions after each step and, every `GRID_EVERY` steps, sends each
+ * fin's angle for the next. `steer` may be swapped between steps (the page's Steer buttons).
+ */
+export class GridFinPilot {
+  steer: GridSteer;
+  readonly target: number;
+  readonly flight: Flight;
+  readonly built: BuiltControls;
+  /** Each fin's shaft nodes, inner to outer (the turn direction is up x radial). */
+  readonly shafts: [number, number][];
+  readonly tank: number[];
+  readonly engine: number[];
+  readonly pod: number[];
+  touched = false;
+  #prev: V3 | null = null;
+  #prevTilt: [number, number] = [0, 0];
+  #tiltRate: [number, number] = [0, 0];
+  #prevAzimuth = 0;
+  #rollRate = 0;
+
+  constructor(flight: Flight, built: BuiltControls, steer: GridSteer, target: number) {
+    const craft = flight.loaded.craft;
+    this.flight = flight;
+    this.built = built;
+    this.steer = steer;
+    this.target = target;
+    this.shafts = GRID_FIN_PORTS.map((_, k) => {
+      const entry = craft.tree.find((t) => t.id === `fin${k}`)!;
+      return GRID_FIN_SHAFT.hinge.map((p) => entry.nodeOf[p]!) as [number, number];
+    });
+    this.tank = partNodes(craft, 'tank');
+    this.engine = partNodes(craft, 'engine');
+    this.pod = partNodes(craft, 'pod');
+  }
+
+  /** The tank's centre. */
+  place(pos: ArrayLike<number>): V3 {
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    for (const i of this.tank) {
+      x += pos[3 * i]!;
+      y += pos[3 * i + 1]!;
+      z += pos[3 * i + 2]!;
+    }
+    return [x / this.tank.length, y / this.tank.length, z / this.tank.length];
+  }
+
+  /** Takes the positions before the first step. */
+  start(pos: ArrayLike<number>): void {
+    this.#prev = this.place(pos);
+  }
+
+  /** Reads the positions after step `s`; on a tick, appends the fin actions for step `s + 1` to `batch`. */
+  after(pos: Float64Array, s: number, batch: CommandBatch): GridReading {
+    const mean = (ns: number[]): V3 => {
       const m: V3 = [0, 0, 0];
       for (const i of ns) for (let c = 0; c < 3; c++) m[c] += pos[3 * i + c]! / ns.length;
       return m;
     };
+    const now = this.place(pos);
+    const prev = this.#prev ?? now;
+    const vel: V3 = [(now[0] - prev[0]) * 60, (now[1] - prev[1]) * 60, (now[2] - prev[2]) * 60];
+    this.#prev = now;
+    const pa = mean(this.engine);
+    const pb = mean(this.pod);
+    const d: V3 = [pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]];
+    const dl = Math.hypot(d[0], d[1], d[2]);
+    const tilt: [number, number] = [d[0] / dl, d[2] / dl];
+    // Each fin's turn direction as the craft now stands (it rolls), and the roll rate from fin 0's shaft.
+    const turn = this.shafts.map(([a, b]): V3 => {
+      const rx = pos[3 * b]! - pos[3 * a]!;
+      const rz = pos[3 * b + 2]! - pos[3 * a + 2]!;
+      const r = Math.hypot(rx, rz);
+      return [rz / r, 0, -rx / r];
+    });
+    const azimuth = Math.atan2(turn[0]![0], -turn[0]![2]);
+    let dAz = azimuth - this.#prevAzimuth;
+    if (dAz > Math.PI) dAz -= 2 * Math.PI;
+    if (dAz < -Math.PI) dAz += 2 * Math.PI;
+    this.#prevAzimuth = azimuth;
+    if (s > 0) this.#rollRate += GRID_RATE_FILTER * (dAz * 60 - this.#rollRate);
+    // The rate is low-passed (time constant about 0.1 s): the raw difference carries the frame's ringing.
+    for (let c = 0; c < 2; c++) this.#tiltRate[c] += GRID_RATE_FILTER * ((tilt[c]! - this.#prevTilt[c]!) * 60 - this.#tiltRate[c]!);
+    this.#prevTilt = tilt;
+    const lean = Math.acos(Math.max(-1, Math.min(1, d[1] / dl))) / DEG;
+    if (this.touched || clearance(this.flight.loaded.craft, pos, this.flight.field) <= 0) {
+      this.touched = true;
+      return { now, vel, lean, tilt, touched: true, angles: null };
+    }
+    let angles: number[] | null = null;
+    if ((s + 1) % GRID_EVERY === 0) {
+      angles = this.steer({ e: [this.target - now[0], -now[2]], v: [vel[0], vel[2]], tilt, tiltRate: [this.#tiltRate[0], this.#tiltRate[1]], fall: -vel[1], roll: this.#rollRate, turn, step: s + 1 });
+      angles.forEach((a, k) => sendControlAction(batch, this.built, `fin${k}`, a));
+    }
+    return { now, vel, lean, tilt, touched: false, angles };
+  }
+}
+
+/** Runs the drop with `steer`; `onSecond` is called each simulated second (progress). */
+export function runGridFinDrop(core: Core, hopperText: string, steer: GridSteer, opts: { height?: number; target?: number; steps?: number } = {}, onSecond?: (s: number) => void): GridFinRun {
+  const steps = opts.steps ?? GRID_DROP.steps;
+  const { flight, built, pilot } = prepareGridFinDrop(core, hopperText, steer, opts);
+  const world = new World(core);
+  try {
+    const rec = new Recorder(world);
+    const applied = rec.setup(flight.setup);
+    if (applied.rejected > 0) throw new Error(`${applied.rejected} setup records refused`);
+    const joints = GRID_FIN_PORTS.map((_, k) => built.panels.get(`fin${k}`)!.joints);
     const out: GridFinRun = { land: [NaN, NaN], touchStep: -1, touchSpeed: NaN, trace: [], maxLean: 0, broken: 0, hash: 0n, recording: null as unknown as Recording };
-    let pos = world.positions();
-    let prev = place(pos);
-    let vel: V3 = [0, 0, 0];
-    let prevTilt: [number, number] = [0, 0];
-    const tiltRate: [number, number] = [0, 0];
-    let prevAzimuth = 0;
-    let rollRate = 0;
+    pilot.start(world.positions());
     let batch = new CommandBatch();
     for (let s = 0; s < steps; s++) {
       rec.step(batch);
       batch = new CommandBatch();
-      pos = world.positions();
-      const now = place(pos);
-      vel = [(now[0] - prev[0]) * 60, (now[1] - prev[1]) * 60, (now[2] - prev[2]) * 60];
-      prev = now;
+      const pos = world.positions();
       for (const e of world.events()) if (e.kind === EVENT_JOINT_BROKEN) out.broken++;
-      const pa = mean(pos, engine);
-      const pb = mean(pos, pod);
-      const d: V3 = [pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]];
-      const dl = Math.hypot(d[0], d[1], d[2]);
-      const tilt: [number, number] = [d[0] / dl, d[2] / dl];
-      // Each fin's turn direction as the craft now stands (it rolls), and the roll rate from fin 0's shaft.
-      const turn = shafts.map(([a, b]): V3 => {
-        const rx = pos[3 * b]! - pos[3 * a]!;
-        const rz = pos[3 * b + 2]! - pos[3 * a + 2]!;
-        const r = Math.hypot(rx, rz);
-        return [rz / r, 0, -rx / r];
-      });
-      const azimuth = Math.atan2(turn[0]![0], -turn[0]![2]);
-      let dAz = azimuth - prevAzimuth;
-      if (dAz > Math.PI) dAz -= 2 * Math.PI;
-      if (dAz < -Math.PI) dAz += 2 * Math.PI;
-      prevAzimuth = azimuth;
-      if (s > 0) rollRate += GRID_RATE_FILTER * (dAz * 60 - rollRate);
-      // The rate is low-passed (time constant about 0.1 s): the raw difference carries the frame's ringing.
-      for (let c = 0; c < 2; c++) tiltRate[c] += GRID_RATE_FILTER * ((tilt[c]! - prevTilt[c]!) * 60 - tiltRate[c]!);
-      prevTilt = tilt;
-      const lean = Math.acos(Math.max(-1, Math.min(1, d[1] / dl))) / DEG;
-      out.maxLean = Math.max(out.maxLean, lean);
-      if (clearance(craft, pos, flight.field) <= 0) {
+      const r = pilot.after(pos, s, batch);
+      out.maxLean = Math.max(out.maxLean, r.lean);
+      if (r.touched) {
         out.touchStep = s;
-        out.touchSpeed = -vel[1];
-        out.land = [now[0], now[2]];
+        out.touchSpeed = -r.vel[1];
+        out.land = [r.now[0], r.now[2]];
         break;
       }
-      if ((s + 1) % GRID_EVERY === 0) {
-        const angles = steer({ e: [target - now[0], -now[2]], v: [vel[0], vel[2]], tilt, tiltRate: [tiltRate[0], tiltRate[1]], fall: -vel[1], roll: rollRate, turn, step: s + 1 });
-        angles.forEach((a, k) => sendControlAction(batch, built, `fin${k}`, a));
+      if (r.angles) {
         const ja = world.joints().angle;
-        out.trace.push({ step: s + 1, x: now[0], z: now[2], y: now[1], lean, tilt, sent: angles, measured: joints.map(([a, b]) => (ja[a]! + ja[b]!) / 2) });
+        out.trace.push({ step: s + 1, x: r.now[0], z: r.now[2], y: r.now[1], lean: r.lean, tilt: r.tilt, sent: r.angles, measured: joints.map(([a, b]) => (ja[a]! + ja[b]!) / 2) });
       }
       if (onSecond && (s + 1) % 60 === 0) onSecond((s + 1) / 60);
     }

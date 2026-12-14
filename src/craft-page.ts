@@ -47,6 +47,8 @@ import { SELF_KINDS, selfLegScenario, selfWingScenario, type SelfKind } from './
 import { collisionScenario, type CollideExtras, type CollideKind } from './collision-page.ts';
 import { flightScenario, isFlightKind, type FlightKind, type GearProbe, type Recorded, type Strip } from './flight-page.ts';
 import { isRocketKind, rocketScenario, type FuelGauges, type RocketKind } from './rocket-page.ts';
+import { controlScenario, isControlKind, type ControlKind } from './control-page.ts';
+import type { Core } from './core.ts';
 
 type V = [number, number, number];
 
@@ -190,7 +192,7 @@ export function craftCentre(craft: LoadedCraft['craft'], positions: ArrayLike<nu
 export type MechKind = 'unit' | 'arm' | 'legs' | 'gear' | 'catch';
 export const MECH_KINDS: readonly MechKind[] = ['unit', 'arm', 'legs', 'gear', 'catch'];
 
-export type ScenarioKind = FlightKind | RocketKind | SelfKind | 'fly' | 'hop' | 'drop' | 'part' | 'rocket' | 'rover' | 'plane' | 'circuit' | 'pull' | 'mud' | 'raft' | MechKind | CollideKind | PageScaleKind | 'warp' | StabilityKind | SurfaceKind;
+export type ScenarioKind = FlightKind | RocketKind | SelfKind | 'fly' | 'hop' | 'drop' | 'part' | 'rocket' | 'rover' | 'plane' | 'circuit' | 'pull' | 'mud' | 'raft' | MechKind | CollideKind | PageScaleKind | 'warp' | StabilityKind | SurfaceKind | ControlKind;
 
 /**
  * What the page starts: a flight, and the commands a script adds on each step (none for hand flying).
@@ -248,6 +250,8 @@ export interface Scenario {
   fuel?: FuelGauges;
   /** A node whose vessel the follow camera keeps after a split (default: the lowest-numbered live node's). */
   follow?: number;
+  /** Nodes the camera frames for the whole run (the surfaces stand's wing box, so a torn flap can fly off screen). */
+  subject?: number[];
   /** The Warp scene (plan 025, 25.6): the hopper on the page's rails; the status line shows its line. */
   warp?: { line(): string };
   /** Text the status line appends each frame (the Stability scenes, plan 025, 25.6). */
@@ -280,6 +284,8 @@ export interface ScenarioOptions {
   hopperText?: string;
   /** Self-collision on (default) or off, for the `selfleg` and `selfwing` scenes. */
   selfOn?: boolean;
+  /** A core to prepare on: the control scenes build their parts with a probe world (plan 023, 23.9). */
+  core?: Core;
 }
 
 /** The test rover of phase 5.6: a truss on four rotor-driven wheels, set down on the landing field's pad. */
@@ -476,6 +482,10 @@ export function scenarioFor(kind: ScenarioKind, craftText: string, opts: Scenari
   if (isSurfaceKind(kind)) return surfaceScenario();
   if (isFlightKind(kind)) return flightScenario(kind, opts.planeText ?? craftText);
   if (isRocketKind(kind)) return rocketScenario(kind, opts.rocketText ?? craftText);
+  if (isControlKind(kind)) {
+    if (!opts.core) throw new Error(`the ${kind} scene needs a core to build its control parts`);
+    return controlScenario(kind, opts.core, { hopperText: opts.hopperText ?? craftText, planeText: opts.planeText, rocketText: opts.rocketText });
+  }
   switch (kind) {
     case 'fly':
       return { kind, flight: prepareFlight(craftText, undefined, { sleeping }), script: null, steps: null };

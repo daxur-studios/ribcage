@@ -73,6 +73,7 @@ import { isStabilityKind } from '../src/stability-scene.ts';
 import { isSurfaceKind } from '../src/surface-scene.ts';
 import { chaseCamera, FLIGHT_KINDS, FlightWatcher, isFlightKind, planeForward } from '../src/flight-page.ts';
 import { gaugeText, isRocketKind, ROCKET_KINDS } from '../src/rocket-page.ts';
+import { CONTROL_KINDS, isControlKind } from '../src/control-page.ts';
 
 let MAX_STEPS_PER_FRAME = 8;
 /** The rover on mud runs its settle, drive and rest (`runRover`), then stops. */
@@ -614,7 +615,7 @@ function refreshState(r: Run): void {
   if (r.scenario.flight.segmentOf === null || r.seg === null || r.sleepView === null || r.bodies === null || r.vessels === null) return;
   r.modes = segmentModes(r.seg, r.sleepView);
   r.vesselCount = vesselCount(r.vessels);
-  r.rootNodes = rootVesselNodes(r.vessels, r.scenario.follow);
+  r.rootNodes = r.scenario.subject ?? rootVesselNodes(r.vessels, r.scenario.follow);
   if (stateBox.checked) beamModeColours(r.snap.beams.ends, r.seg.nodeSegment, r.modes, r.beamRgb);
   else if (r.scenario.plane && r.vesselCount > 1) vesselBeamColours(r.snap.beams.ends, r.vessels, r.scenario.plane.flight.marks.nose, r.beamRgb);
 }
@@ -694,8 +695,8 @@ function followCraft(r: Run, dt: number): void {
   const c = craftCentre(r.craft, positions, r.rootNodes);
   const t = controls.target;
   // A rocket climbs at up to ~200 m/s; a glide that closes half the gap in 0.3 s trails it by tens of metres, off the
-  // top of a view framed on a few metres of craft. Rockets and the Warp scene's hopper (1.4 km/s) are carried exactly, so they stay where the view framed them.
-  const next = isRocketKind(r.scenario.kind) || r.scenario.warp ? c : followStep([t.x, t.y, t.z], c, dt, FOLLOW_HALF_LIFE);
+  // top of a view framed on a few metres of craft. Rockets, the control scenes (a falling booster at 150 m/s) and the Warp scene's hopper (1.4 km/s) are carried exactly, so they stay where the view framed them.
+  const next = isRocketKind(r.scenario.kind) || isControlKind(r.scenario.kind) || r.scenario.warp ? c : followStep([t.x, t.y, t.z], c, dt, FOLLOW_HALF_LIFE);
   camera.position.x += next[0] - t.x;
   camera.position.y += next[1] - t.y;
   camera.position.z += next[2] - t.z;
@@ -864,7 +865,7 @@ async function openRun(kind: ScenarioKind, scenario: Scenario, recorder: ListRec
       modes: [],
       bodies: null,
       vessels: null,
-      rootNodes: null,
+      rootNodes: scenario.subject ?? null,
       vesselCount: 1,
       beamRgb: new Uint8Array(snap.beams.flags.length * 3),
       breachAsk: false,
@@ -907,7 +908,7 @@ function currentSpot(): Spot {
 async function startScenario(kind: ScenarioKind, until = -1): Promise<void> {
   let scenario: Scenario;
   try {
-    scenario = scenarioFor(kind, craftText, { spot: currentSpot(), speed: dropSpeed, part: partSel.value, sleeping: sleepBox.checked, rocketText, planeText, hopperText: hopperRaw !== '' ? hopperRaw : undefined, raftText: kind === 'raft' && raftRaw !== '' ? atSurface(core, raftRaw, SEA) : undefined, breachAt: breachAtParam >= 0 ? breachAtParam : undefined, ground: GROUNDS.find((g) => g.name === groundParam), selfOn: selfBox.checked });
+    scenario = scenarioFor(kind, craftText, { spot: currentSpot(), speed: dropSpeed, part: partSel.value, sleeping: sleepBox.checked, rocketText, planeText, hopperText: hopperRaw !== '' ? hopperRaw : undefined, raftText: kind === 'raft' && raftRaw !== '' ? atSurface(core, raftRaw, SEA) : undefined, breachAt: breachAtParam >= 0 ? breachAtParam : undefined, ground: GROUNDS.find((g) => g.name === groundParam), selfOn: selfBox.checked, core });
   } catch (e) {
     message = `Could not start ${kind}: ${e instanceof Error ? e.message : String(e)}`;
     return;
@@ -1406,7 +1407,7 @@ function pickScene(value: string): void {
   } else if (value === 'fx-plane' || value === 'fx-pull') {
     fxBox.checked = true;
     (value === 'fx-plane' ? planeBtn : pullBtn).click();
-  } else if (value === 'warp' || isStabilityKind(value) || isSurfaceKind(value) || isScalePageKind(value) || isFlightKind(value) || isRocketKind(value) || MECH_KINDS.some((k) => k === value) || SELF_KINDS.some((k) => k === value)) {
+  } else if (value === 'warp' || isStabilityKind(value) || isSurfaceKind(value) || isScalePageKind(value) || isFlightKind(value) || isRocketKind(value) || isControlKind(value) || MECH_KINDS.some((k) => k === value) || SELF_KINDS.some((k) => k === value)) {
     void startScenario(value as ScenarioKind);
   } else {
     const kind = COLLIDE_KINDS.find((k) => k === value);
@@ -1644,7 +1645,7 @@ async function main(): Promise<void> {
   const sceneParam = sceneAsked === 'fx-plane' ? 'plane' : sceneAsked === 'fx-pull' ? 'pull' : dropAsked ? 'drop' : sceneAsked;
   if (sceneAsked === 'fx-plane' || sceneAsked === 'fx-pull') fxPick = sceneAsked;
   const kind: ScenarioKind =
-    sceneParam === 'hop' || sceneParam === 'drop' || sceneParam === 'part' || sceneParam === 'rocket' || sceneParam === 'rover' || sceneParam === 'mud' || sceneParam === 'raft' || sceneParam === 'plane' || sceneParam === 'circuit' || sceneParam === 'pull' || sceneParam === 'warp' ? sceneParam : sceneParam !== null && (isScalePageKind(sceneParam) || isStabilityKind(sceneParam) || isSurfaceKind(sceneParam)) ? sceneParam : FLIGHT_KINDS.find((k) => k === sceneParam) ?? ROCKET_KINDS.find((k) => k === sceneParam) ?? MECH_KINDS.find((k) => k === sceneParam) ?? SELF_KINDS.find((k) => k === sceneParam) ?? COLLIDE_KINDS.find((k) => k === sceneParam) ?? 'fly';
+    sceneParam === 'hop' || sceneParam === 'drop' || sceneParam === 'part' || sceneParam === 'rocket' || sceneParam === 'rover' || sceneParam === 'mud' || sceneParam === 'raft' || sceneParam === 'plane' || sceneParam === 'circuit' || sceneParam === 'pull' || sceneParam === 'warp' ? sceneParam : sceneParam !== null && (isScalePageKind(sceneParam) || isStabilityKind(sceneParam) || isSurfaceKind(sceneParam)) ? sceneParam : FLIGHT_KINDS.find((k) => k === sceneParam) ?? ROCKET_KINDS.find((k) => k === sceneParam) ?? CONTROL_KINDS.find((k) => k === sceneParam) ?? MECH_KINDS.find((k) => k === sceneParam) ?? SELF_KINDS.find((k) => k === sceneParam) ?? COLLIDE_KINDS.find((k) => k === sceneParam) ?? 'fly';
   const rocketRes = await fetch('./tall-rocket.craft.json');
   if (rocketRes.ok) rocketText = await rocketRes.text();
   rocketBtn.disabled = rocketText === '';

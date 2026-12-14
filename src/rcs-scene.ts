@@ -108,6 +108,8 @@ export class RcsController {
   yaw = 0;
   rate = 0;
   last = 0;
+  /** The heading to turn to, radians from the start (the page's buttons move it). */
+  target = RCS_TARGET;
   /** Pulses started (a set going from off to on) and the steps with any nozzle firing. */
   pulses = 0;
   firing = 0;
@@ -167,7 +169,7 @@ export class RcsController {
     this.#prev = h;
     this.yaw += d;
     this.rate = d / DT;
-    const e = RCS_TARGET - this.yaw;
+    const e = this.target - this.yaw;
     const want = Math.sign(e) * Math.min(RCS_MAX_RATE, Math.sqrt(2 * RCS_BRAKE * this.alpha * Math.abs(e)));
     let u = (want - this.rate) / (this.alpha * RCS_CLOSE);
     u = Math.max(-1, Math.min(1, u));
