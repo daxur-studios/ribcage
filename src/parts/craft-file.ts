@@ -30,9 +30,21 @@
  * Version 4 (plan 018, phase 18.5) adds the part type `custom`: a part whose params are its
  * skeleton as data (points, members, rings, patches, air elements and surface quads; `custom.ts`),
  * built with the same compiler and refused by the same budget as a generated part.
+ * Version 5 (plan 023, phase 23.8) adds control parts and their actions, two lists after
+ * `staging`. `controls` (each {id, type, ...}): a `gimbal` ({engine, limit, rate}: an engine part,
+ * radians and rad/s), a `chute` ({at: {part, point}, spec}), an `airbrake` and a `panel` (a flap,
+ * an aileron or a grid fin's lattice; each {part, hinge, ref, aft, spec}, and a panel's optional
+ * `cuts`). Points are a part's own point numbers. A hinged panel lies from its hinge along `aft`
+ * (from its first point towards its second, as the craft stands when built), and a positive angle
+ * turns its free edge towards cross(hinge[1] - hinge[0], aft); `cuts` are the part's strip
+ * elements that give the panel their area (`shortenStrip`). `controlActions` (each {name, targets},
+ * each target {control, scale}, and `seconds` for a chute) are what the host sends by name: a
+ * panel or airbrake target holds its angle at value times scale, a chute target opens the canopy
+ * to value times scale over `seconds`. A gimbal has no action: the host steers it each step. The
+ * builder is `controls.ts`.
  * A file is saved at the lowest version that says it, so a craft with no moving part is still
- * written as version 1, one with no rocket part or list as version 1 or 2, and one with no custom
- * part as version 3 or lower, byte for byte as before.
+ * written as version 1, one with no rocket part or list as version 1 or 2, one with no custom
+ * part as version 3 or lower, and one with no control as version 4 or lower, byte for byte as before.
  */
 
 import { JOINT_MODES, type CraftAction, type JointMode } from './actions.ts';
@@ -47,6 +59,7 @@ import { decoupler, type DecouplerParams } from './decoupler.ts';
 import { engine, type EngineParams } from './engine.ts';
 import { leg, type LegParams } from './leg.ts';
 import { MATERIALS } from './material.ts';
+import { shortenStrip } from './control-surface.ts';
 import type { Part } from './part.ts';
 import { pod, type PodParams } from './pod.ts';
 import { tank, type TankParams } from './tank.ts';
@@ -54,7 +67,7 @@ import { truss, type TrussParams } from './truss.ts';
 import { wing, type WingParams } from './wing.ts';
 
 export const CRAFT_FORMAT = 'ribcage-craft';
-export const CRAFT_VERSION = 4;
+export const CRAFT_VERSION = 5;
 
 /** Why a craft file is refused. */
 export type CraftFileRefusal =
@@ -122,6 +135,80 @@ export interface CraftFile {
   feeds?: CraftFeed[];
   /** The staging list (version 3); none when absent. */
   staging?: CraftStageAction[][];
+  /** Control parts (version 5); none when absent. */
+  controls?: CraftControl[];
+  /** Named actions on the control parts (version 5); none when absent. */
+  controlActions?: CraftControlAction[];
+}
+
+/** A point of a part: the part's id and its own point (node) number. */
+export interface CraftPoint {
+  part: string;
+  point: number;
+}
+
+/** The chute's numbers (`ChuteSpec`, `chute.ts`). */
+export interface CraftChuteSpec {
+  radius: number;
+  dome: number;
+  line: number;
+  area: number;
+  nodeMass: number;
+  packed: number;
+  lineBreak: number;
+  lineCompliance: number;
+}
+
+/** The airbrake's numbers (`AirbrakeSpec`, `airbrake.ts`). */
+export interface CraftAirbrakeSpec {
+  chord: number;
+  nodeMass: number;
+  open: number;
+  rate: number;
+  cap: number;
+  limit: number;
+}
+
+/** A control panel's numbers (`ControlPanelSpec`, `control-surface.ts`). */
+export interface CraftPanelSpec {
+  chord: number;
+  nodeMass: number;
+  rate: number;
+  cap: number;
+  limit: number;
+  aspect: number;
+  cd0?: number;
+  refArea?: number;
+}
+
+/** Where a hinged panel sits: points of one part (the hinge in order, a reference off it, and the aft direction from one point to another). */
+export interface CraftHinged {
+  id: string;
+  part: string;
+  hinge: [number, number];
+  ref: number;
+  aft: [number, number];
+}
+
+/** A control part (version 5). */
+export type CraftControl =
+  | { id: string; type: 'gimbal'; engine: string; limit: number; rate: number }
+  | { id: string; type: 'chute'; at: CraftPoint; spec: CraftChuteSpec }
+  | (CraftHinged & { type: 'airbrake'; spec: CraftAirbrakeSpec })
+  | (CraftHinged & { type: 'panel'; spec: CraftPanelSpec; cuts?: number[] });
+
+/** One control a control action drives (version 5). */
+export interface CraftControlTarget {
+  control: string;
+  scale: number;
+  /** A chute's opening time, seconds; a chute target only. */
+  seconds?: number;
+}
+
+/** A named action on control parts (version 5). */
+export interface CraftControlAction {
+  name: string;
+  targets: CraftControlTarget[];
 }
 
 /** A tank (version 3): the part whose own nodes hold the fuel, its capacity and the fuel it starts with, in kilograms. */
@@ -298,8 +385,9 @@ function readFile(raw: unknown): CraftFile {
   const v2 = v >= 2;
   const v3 = v >= 3;
   const v4 = v >= 4;
-  const keys = ['format', 'version', 'root', 'place', 'parts', 'joins', ...(v2 ? ['actions'] : []), ...(v3 ? ['tanks', 'feeds', 'staging'] : [])];
-  const top = exactKeys(raw, keys, ['actions', 'tanks', 'feeds', 'staging'], 'the craft file');
+  const v5 = v >= 5;
+  const keys = ['format', 'version', 'root', 'place', 'parts', 'joins', ...(v2 ? ['actions'] : []), ...(v3 ? ['tanks', 'feeds', 'staging'] : []), ...(v5 ? ['controls', 'controlActions'] : [])];
+  const top = exactKeys(raw, keys, ['actions', 'tanks', 'feeds', 'staging', 'controls', 'controlActions'], 'the craft file');
 
   const root = text(top.root, 'root');
   const place = exactKeys(top.place, ['x', 'y', 'z', 'yaw', 'pitch'], ['pitch'], 'place');
@@ -377,7 +465,123 @@ function readFile(raw: unknown): CraftFile {
     });
   }
   readRocket(top, file);
+  readControls(top, file);
   return file;
+}
+
+/** A whole number from 0, or a refusal. */
+function index(v: unknown, where: string): number {
+  const n = finite(v, where);
+  if (!Number.isInteger(n) || n < 0) throw new CraftFileError('bad-value', `${where} must be a whole number from 0, not ${n}`);
+  return n;
+}
+
+/** Reads a spec of numbers with exactly `keys` (those in `optional` may be left out), each above 0 unless named in `zero` (0 or more). */
+function numbers<T>(raw: unknown, keys: readonly string[], optional: readonly string[], where: string, zero: readonly string[] = []): T {
+  const o = exactKeys(raw, keys, optional, where);
+  const out: Raw = {};
+  for (const k of keys) {
+    if (o[k] === undefined) continue;
+    const n = finite(o[k], `${where}.${k}`);
+    if (zero.includes(k) ? n < 0 : !(n > 0)) throw new CraftFileError('bad-value', `${where}.${k} must be ${zero.includes(k) ? '0 or more' : 'above 0'}, not ${n}`);
+    out[k] = n;
+  }
+  return out as T;
+}
+
+const CHUTE_KEYS = ['radius', 'dome', 'line', 'area', 'nodeMass', 'packed', 'lineBreak', 'lineCompliance'] as const;
+const AIRBRAKE_KEYS = ['chord', 'nodeMass', 'open', 'rate', 'cap', 'limit'] as const;
+const PANEL_KEYS = ['chord', 'nodeMass', 'rate', 'cap', 'limit', 'aspect', 'cd0', 'refArea'] as const;
+
+/** Reads a version 5 file's controls and control actions into `file`, checking every part and control they name. */
+function readControls(top: Raw, file: CraftFile): void {
+  const typeOf = new Map(file.parts.map((p) => [p.id, p.type] as const));
+  const part = (v: unknown, where: string): string => {
+    const id = text(v, where);
+    if (!typeOf.has(id)) throw new CraftFileError('bad-value', `${where} names ${describe(id)}, which is not a part of the craft`);
+    return id;
+  };
+  const pair = (v: unknown, where: string): [number, number] => {
+    if (!Array.isArray(v) || v.length !== 2) throw new CraftFileError('shape', `${where} must be a list of two points, not ${describe(v)}`);
+    const p: [number, number] = [index(v[0], `${where}[0]`), index(v[1], `${where}[1]`)];
+    if (p[0] === p[1]) throw new CraftFileError('bad-value', `${where} names point ${p[0]} twice`);
+    return p;
+  };
+  if (top.controls !== undefined) {
+    if (!Array.isArray(top.controls)) throw new CraftFileError('shape', `controls must be a list, not ${describe(top.controls)}`);
+    const seen = new Set<string>();
+    const gimballed = new Set<string>();
+    file.controls = (top.controls as unknown[]).map((c, i): CraftControl => {
+      const where = `controls[${i}]`;
+      if (!isRaw(c)) throw new CraftFileError('shape', `${where} must be an object, not ${describe(c)}`);
+      const id = text(c.id, `${where}.id`);
+      if (seen.has(id)) throw new CraftFileError('bad-value', `${where}.id: two controls are called ${id}`);
+      seen.add(id);
+      if (c.type === 'gimbal') {
+        const o = exactKeys(c, ['id', 'type', 'engine', 'limit', 'rate'], [], where);
+        const engine = part(o.engine, `${where}.engine`);
+        if (typeOf.get(engine) !== 'engine') throw new CraftFileError('bad-value', `${where}.engine names ${engine}, a ${typeOf.get(engine)}, not an engine`);
+        if (gimballed.has(engine)) throw new CraftFileError('bad-value', `${where}.engine: ${engine} already has a gimbal`);
+        gimballed.add(engine);
+        const n = numbers<{ limit: number; rate: number }>({ limit: o.limit, rate: o.rate }, ['limit', 'rate'], [], where);
+        return { id, type: 'gimbal', engine, limit: n.limit, rate: n.rate };
+      }
+      if (c.type === 'chute') {
+        const o = exactKeys(c, ['id', 'type', 'at', 'spec'], [], where);
+        const at = exactKeys(o.at, ['part', 'point'], [], `${where}.at`);
+        const spec = numbers<CraftChuteSpec>(o.spec, CHUTE_KEYS, [], `${where}.spec`);
+        if (spec.packed > 1) throw new CraftFileError('bad-value', `${where}.spec.packed must be at most 1, not ${spec.packed}`);
+        return { id, type: 'chute', at: { part: part(at.part, `${where}.at.part`), point: index(at.point, `${where}.at.point`) }, spec };
+      }
+      if (c.type === 'airbrake' || c.type === 'panel') {
+        const panel = c.type === 'panel';
+        const o = exactKeys(c, ['id', 'type', 'part', 'hinge', 'ref', 'aft', 'spec', ...(panel ? ['cuts'] : [])], ['cuts'], where);
+        const hinged: CraftHinged = { id, part: part(o.part, `${where}.part`), hinge: pair(o.hinge, `${where}.hinge`), ref: index(o.ref, `${where}.ref`), aft: pair(o.aft, `${where}.aft`) };
+        if (hinged.hinge.includes(hinged.ref)) throw new CraftFileError('bad-value', `${where}.ref is on the hinge`);
+        if (!panel) return { ...hinged, type: 'airbrake', spec: numbers<CraftAirbrakeSpec>(o.spec, AIRBRAKE_KEYS, [], `${where}.spec`, ['open']) };
+        const spec = numbers<CraftPanelSpec>(o.spec, PANEL_KEYS, ['cd0', 'refArea'], `${where}.spec`, ['cd0']);
+        const out: CraftControl = { ...hinged, type: 'panel', spec };
+        if (o.cuts !== undefined) {
+          if (!Array.isArray(o.cuts)) throw new CraftFileError('shape', `${where}.cuts must be a list, not ${describe(o.cuts)}`);
+          const cuts = (o.cuts as unknown[]).map((e, k) => index(e, `${where}.cuts[${k}]`));
+          if (cuts.length === 0 || new Set(cuts).size !== cuts.length) throw new CraftFileError('bad-value', `${where}.cuts must name at least one strip, each once`);
+          out.cuts = cuts;
+        }
+        return out;
+      }
+      throw new CraftFileError('bad-value', `${where}.type is ${describe(c.type)}; the control types are gimbal, chute, airbrake, panel`);
+    });
+  }
+  if (top.controlActions !== undefined) {
+    if (!Array.isArray(top.controlActions)) throw new CraftFileError('shape', `controlActions must be a list, not ${describe(top.controlActions)}`);
+    const typeOfControl = new Map((file.controls ?? []).map((c) => [c.id, c.type] as const));
+    const names = new Set((file.actions ?? []).map((a) => a.name));
+    file.controlActions = (top.controlActions as unknown[]).map((a, i): CraftControlAction => {
+      const where = `controlActions[${i}]`;
+      const o = exactKeys(a, ['name', 'targets'], [], where);
+      const name = text(o.name, `${where}.name`);
+      if (names.has(name)) throw new CraftFileError('bad-value', `${where}.name: two actions are called ${name}`);
+      names.add(name);
+      if (!Array.isArray(o.targets)) throw new CraftFileError('shape', `${where}.targets must be a list, not ${describe(o.targets)}`);
+      const targets = (o.targets as unknown[]).map((t, k): CraftControlTarget => {
+        const at = `${where}.targets[${k}]`;
+        const q = exactKeys(t, ['control', 'scale', 'seconds'], ['seconds'], at);
+        const control = text(q.control, `${at}.control`);
+        const type = typeOfControl.get(control);
+        if (type === undefined) throw new CraftFileError('bad-value', `${at}.control names ${describe(control)}, which is not a control of the craft`);
+        if (type === 'gimbal') throw new CraftFileError('bad-value', `${at}.control names ${control}, a gimbal, which the host steers itself`);
+        const target: CraftControlTarget = { control, scale: finite(q.scale, `${at}.scale`) };
+        if (type === 'chute') {
+          if (q.seconds === undefined) throw new CraftFileError('missing-field', `${at} drives a chute and is missing "seconds"`);
+          const seconds = finite(q.seconds, `${at}.seconds`);
+          if (!(seconds > 0)) throw new CraftFileError('bad-value', `${at}.seconds must be above 0, not ${seconds}`);
+          target.seconds = seconds;
+        } else if (q.seconds !== undefined) throw new CraftFileError('unknown-field', `${at} drives a ${type}, which takes no "seconds"`);
+        return target;
+      });
+      return { name, targets };
+    });
+  }
 }
 
 /** Reads a version 3 file's tanks, feeds and staging list into `file`, checking every part they name. */
@@ -457,23 +661,27 @@ export function parseCraft(source: string): CraftFile {
   return readFile(raw);
 }
 
+/** The lists after `joins`, in file order. */
+const LISTS = ['actions', 'tanks', 'feeds', 'staging', 'controls', 'controlActions'] as const;
+
 /** The canonical text of a craft file. Checks the file first, so it never writes what it would refuse to read. */
 export function saveCraft(file: CraftFile): string {
   const version = craftVersion(file);
   const raw: Raw = { format: CRAFT_FORMAT, version, root: file.root, place: file.place, parts: file.parts, joins: file.joins };
-  for (const k of ['actions', 'tanks', 'feeds', 'staging'] as const) if (file[k] !== undefined) raw[k] = file[k];
+  for (const k of LISTS) if (file[k] !== undefined) raw[k] = file[k];
   const c = readFile(raw);
   const out: Raw = { format: CRAFT_FORMAT, version, root: c.root, place: c.place, parts: c.parts, joins: c.joins };
-  for (const k of ['actions', 'tanks', 'feeds', 'staging'] as const) if (c[k] !== undefined) out[k] = c[k];
+  for (const k of LISTS) if (c[k] !== undefined) out[k] = c[k];
   return `${JSON.stringify(out, null, 2)}\n`;
 }
 
 /**
- * The lowest version that says the file: 4 once it has a custom part; 3 once it has a decoupler, an engine with a nozzle port,
+ * The lowest version that says the file: 5 once it has a control or a control action; 4 once it has a custom part; 3 once it has a decoupler, an engine with a nozzle port,
  * a tank, a feed or a staging
  * list; else 2 once it has a wheel, a chassis, a hinge, a slider or an action; else 1.
  */
 export function craftVersion(file: CraftFile): number {
+  if (file.controls !== undefined || file.controlActions !== undefined) return 5;
   if (file.parts.some((p) => V4_TYPES.includes(p.type))) return 4;
   const rocket = file.tanks !== undefined || file.feeds !== undefined || file.staging !== undefined || file.parts.some((p) => V3_TYPES.includes(p.type) || (p.type === 'engine' && p.params.nozzlePort !== undefined));
   if (rocket) return 3;
@@ -535,9 +743,40 @@ export function buildAssembly(file: CraftFile): Assembly {
       throw e;
     }
   });
+  cutControls(file, parts);
   const assembly: Assembly = { parts, root: file.root, joins: file.joins.map((j) => ({ ...j, ...(j.hinge === undefined ? {} : { hinge: { ...j.hinge } }), ...(j.slider === undefined ? {} : { slider: { ...j.slider } }), ...(j.unit === undefined ? {} : { unit: { ...j.unit } }) })), place: { ...file.place } };
   if (file.actions !== undefined) assembly.actions = file.actions.map((a) => ({ name: a.name, targets: a.targets.map((t) => ({ ...t })) }));
   return assembly;
+}
+
+/**
+ * Checks every control's points against its part, and takes each panel's area off the strips it
+ * names (`cuts`): the panel's hinge width times its chord, shared evenly.
+ */
+function cutControls(file: CraftFile, parts: { id: string; part: Part }[]): void {
+  const of = (id: string): Part => parts.find((p) => p.id === id)!.part;
+  (file.controls ?? []).forEach((c, i) => {
+    const where = `controls[${i}] (${c.id})`;
+    const check = (id: string, points: readonly number[]): void => {
+      const n = of(id).nodes.length;
+      for (const p of points) if (p >= n) throw new CraftFileError('bad-value', `${where} names point ${p} of ${id}, which has ${n} points`);
+    };
+    if (c.type === 'chute') check(c.at.part, [c.at.point]);
+    if (c.type !== 'airbrake' && c.type !== 'panel') return;
+    check(c.part, [...c.hinge, c.ref, ...c.aft]);
+    if (c.type !== 'panel' || c.cuts === undefined) return;
+    const entry = parts.find((p) => p.id === c.part)!;
+    const [a, b] = c.hinge.map((k) => entry.part.nodes[k]!);
+    const area = (Math.hypot(b!.x - a!.x, b!.y - a!.y, b!.z - a!.z) * c.spec.chord) / c.cuts.length;
+    for (const e of c.cuts) {
+      try {
+        entry.part = shortenStrip(entry.part, e, area);
+      } catch (err) {
+        if (err instanceof Error) throw new CraftFileError('bad-value', `${where}.cuts: ${err.message}`, { cause: err });
+        throw err;
+      }
+    }
+  });
 }
 
 export interface LoadedCraft {

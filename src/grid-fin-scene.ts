@@ -12,8 +12,10 @@
  * angle to every fin. Each fin's angle is the push along its turn direction, read every tick
  * because the craft rolls. The signs were found by probes (ER 023, 23.7): a positive push leans
  * the craft away from it, a lean carries the craft towards the lean, and the roll damper's gain is
- * negative. The craft rolls in air with no fins too (the plain hopper, about 100°/s by 8 s), which
+ * negative. The craft rolls in air with no fins too (the plain hopper, about 100Â°/s by 8 s), which
  * the damper holds down; that roll is a follow-up for the body aero, not this phase.
+ * Since phase 23.8 the four lattices and their actions (`fin0` to `fin3`, value in radians) are in
+ * the craft file (`gridFinBooster`).
  */
 
 import { CommandBatch } from './commands.ts';
@@ -21,10 +23,10 @@ import type { Core } from './core.ts';
 import { EVENT_JOINT_BROKEN } from './core.ts';
 import { prepareFlight } from './flight.ts';
 import { clearance, partNodes } from './landing.ts';
-import { chuteBase } from './parts/chute.ts';
-import { addControlPanel, driveControlPanel, type ControlPanelParts, type ControlPanelSpec } from './parts/control-surface.ts';
+import type { ControlPanelSpec } from './parts/control-surface.ts';
+import { buildControls, sendControlAction } from './parts/controls.ts';
 import { parseCraft, saveCraft } from './parts/craft-file.ts';
-import { GRID_FIN_ASPECT, GRID_FIN_CD0, GRID_FIN_FACE, GRID_FIN_PORTS, GRID_FIN_SHAFT, gridFinSteerRocket } from './parts/grid-fin.ts';
+import { GRID_FIN_ASPECT, GRID_FIN_CD0, GRID_FIN_FACE, GRID_FIN_PORTS, GRID_FIN_SHAFT, gridFinPoint, gridFinSteerRocket } from './parts/grid-fin.ts';
 import { Recorder, type Recording } from './recording.ts';
 import { World } from './world.ts';
 
@@ -45,7 +47,13 @@ export const GRID_DROP = { height: 1500, target: 40, steps: 3600 } as const;
  */
 export const GRID_BOOSTER_MASS = { tank: 1000, pod: 300, engine: 1700 } as const;
 
-/** The steerable booster's craft file: the hopper without legs, with the booster's masses and four grid-fin housings. */
+/**
+ * The steerable booster's craft file: the hopper without legs, with the booster's masses, four
+ * grid-fin housings, the lattice on each (`fin0` to `fin3`, the same ids as their housings) and an
+ * action per fin, in radians. The lattice lies up the shaft's paddle (aft: lower rail to upper) and
+ * its hinge runs from the shaft's outer end inwards, so a positive angle turns it towards
+ * up x radial, the controller's turn direction.
+ */
 export function gridFinBooster(hopperText: string, height: number): ReturnType<typeof parseCraft> {
   const hopper = parseCraft(hopperText);
   const masses: Record<string, number> = GRID_BOOSTER_MASS;
@@ -55,6 +63,9 @@ export function gridFinBooster(hopperText: string, height: number): ReturnType<t
   hopper.joins = hopper.joins.filter((j) => !j.child.startsWith('leg'));
   const file = gridFinSteerRocket(hopper);
   file.place = { ...file.place, y: file.place.y + height };
+  const [inner, outer] = GRID_FIN_SHAFT.hinge;
+  file.controls = GRID_FIN_PORTS.map((_, k) => ({ id: `fin${k}`, type: 'panel' as const, part: `fin${k}`, hinge: [outer, inner] as [number, number], ref: GRID_FIN_SHAFT.ref, aft: [gridFinPoint(0, 'lo', 1), inner] as [number, number], spec: { ...GRID_FIN_SPEC } }));
+  file.controlActions = GRID_FIN_PORTS.map((_, k) => ({ name: `fin${k}`, targets: [{ control: `fin${k}`, scale: 1 }] }));
   return file;
 }
 
@@ -145,43 +156,19 @@ export function runGridFinDrop(core: Core, hopperText: string, steer: GridSteer,
   const flight = prepareFlight(saveCraft(gridFinBooster(hopperText, height)));
   const craft = flight.loaded.craft;
   const setup = flight.setup;
-  const fins: ControlPanelParts[] = [];
-  const shafts: [number, number][] = [];
-  // The fins' indices come from a dry run of the craft's own setup.
-  const probe = new World(core);
-  try {
-    const result = probe.apply(setup);
-    if (result.rejected > 0) throw new Error(`${result.rejected} craft records refused`);
-    const pos = probe.positions();
-    const at = (i: number): V3 => [pos[3 * i]!, pos[3 * i + 1]!, pos[3 * i + 2]!];
-    const base = chuteBase(probe, setup, result);
-    for (let k = 0; k < GRID_FIN_PORTS.length; k++) {
-      const entry = craft.tree.find((t) => t.id === `fin${k}`);
-      if (!entry) throw new Error(`the craft has no fin${k}`);
-      const [a, b] = GRID_FIN_SHAFT.hinge.map((p) => entry.nodeOf[p]!) as [number, number];
-      const ref = entry.nodeOf[GRID_FIN_SHAFT.ref]!;
-      const pa = at(a);
-      const pb = at(b);
-      const r = Math.hypot(pb[0] - pa[0], pb[2] - pa[2]);
-      // Turn direction: up x radial (horizontal), the way a positive angle moves the trailing edge.
-      const t: V3 = [(pb[2] - pa[2]) / r, 0, -(pb[0] - pa[0]) / r];
-      const p = addControlPanel(setup, base, { hinge: [a, b], ref, at: [pa, pb], aft: [0, 1, 0], up: t }, GRID_FIN_SPEC);
-      fins.push(p);
-      shafts.push([a, b]);
-      base.nodes += 4;
-      base.beams += p.beams;
-      base.elements += 1;
-    }
-  } finally {
-    probe.free();
-  }
+  const built = buildControls(core, setup, flight.loaded.file, craft);
+  // The controller's shafts run inner to outer (the turn direction is up x radial).
+  const shafts = GRID_FIN_PORTS.map((_, k) => {
+    const entry = craft.tree.find((t) => t.id === `fin${k}`)!;
+    return GRID_FIN_SHAFT.hinge.map((p) => entry.nodeOf[p]!) as [number, number];
+  });
   const tank = partNodes(craft, 'tank');
   const world = new World(core);
   try {
     const rec = new Recorder(world);
     const applied = rec.setup(setup);
     if (applied.rejected > 0) throw new Error(`${applied.rejected} setup records refused`);
-    const joints = fins.map((p) => [applied.results[p.jointRecord]!, applied.results[p.farJointRecord]!] as const);
+    const joints = GRID_FIN_PORTS.map((_, k) => built.panels.get(`fin${k}`)!.joints);
     const place = (pos: ArrayLike<number>): [number, number, number] => {
       let x = 0;
       let y = 0;
@@ -208,9 +195,7 @@ export function runGridFinDrop(core: Core, hopperText: string, steer: GridSteer,
     const tiltRate: [number, number] = [0, 0];
     let prevAzimuth = 0;
     let rollRate = 0;
-    const first = new CommandBatch();
-    for (const j of joints) driveControlPanel(first, j, GRID_FIN_SPEC, 0);
-    let batch = first;
+    let batch = new CommandBatch();
     for (let s = 0; s < steps; s++) {
       rec.step(batch);
       batch = new CommandBatch();
@@ -250,7 +235,7 @@ export function runGridFinDrop(core: Core, hopperText: string, steer: GridSteer,
       }
       if ((s + 1) % GRID_EVERY === 0) {
         const angles = steer({ e: [target - now[0], -now[2]], v: [vel[0], vel[2]], tilt, tiltRate: [tiltRate[0], tiltRate[1]], fall: -vel[1], roll: rollRate, turn, step: s + 1 });
-        angles.forEach((a, k) => driveControlPanel(batch, joints[k]!, GRID_FIN_SPEC, a));
+        angles.forEach((a, k) => sendControlAction(batch, built, `fin${k}`, a));
         const ja = world.joints().angle;
         out.trace.push({ step: s + 1, x: now[0], z: now[2], y: now[1], lean, tilt, sent: angles, measured: joints.map(([a, b]) => (ja[a]! + ja[b]!) / 2) });
       }

@@ -7,6 +7,8 @@
  *   the opening shock snaps the lines with ordinary break events and the canopy flies off.
  * Value: the roadmap's parachute checks, with the chute built by the same builder a consuming game
  * uses (`src/parts/chute.ts`). When each stage fires is host policy, here fixed steps, recorded.
+ * Since phase 23.8 the chute and its stages are in the craft file (`chuteCraftFile`): one control,
+ * and one control action per stage, which the host sends at its step.
  */
 
 import { CommandBatch } from './commands.ts';
@@ -14,8 +16,9 @@ import type { Core } from './core.ts';
 import { BEAM_BROKEN, EVENT_BREAK, EVENT_CHUTE_DEPLOYED } from './core.ts';
 import { prepareFlight, type Flight } from './flight.ts';
 import { clearance, partNodes } from './landing.ts';
-import { addChute, chuteBase, CHUTE_RING, type ChuteParts, type ChuteSpec } from './parts/chute.ts';
-import { parseCraft, saveCraft } from './parts/craft-file.ts';
+import { CHUTE_RING, type ChuteParts, type ChuteSpec } from './parts/chute.ts';
+import { loadCraft, parseCraft, saveCraft, type CraftFile } from './parts/craft-file.ts';
+import { buildControls, sendControlAction } from './parts/controls.ts';
 import { Recorder, type Recording } from './recording.ts';
 import { World } from './world.ts';
 
@@ -69,32 +72,30 @@ export interface ChuteRun {
   parts: ChuteParts;
 }
 
-/** The hopper placed `height` up with a packed chute on its pod's top node. */
-export function prepareChuteCraft(hopperText: string, height: number): { flight: Flight; anchor: number } {
+/** The hopper's craft file placed `height` up, with a packed chute (`chute`) on its pod's top point and one action per stage of `plan` (`stage0`, `stage1`, ...). */
+export function chuteCraftFile(hopperText: string, plan: ChutePlan): CraftFile {
   const file = parseCraft(hopperText);
-  file.place = { ...file.place, y: file.place.y + height };
-  const flight = prepareFlight(saveCraft(file));
-  const craft = flight.loaded.craft;
-  let anchor = -1;
-  for (const i of partNodes(craft, 'pod')) if (anchor < 0 || craft.nodes[i]!.y > craft.nodes[anchor]!.y) anchor = i;
-  return { flight, anchor };
+  file.place = { ...file.place, y: file.place.y + plan.height };
+  const { craft } = loadCraft(hopperText);
+  const pod = craft.tree.find((t) => t.id === 'pod')!;
+  let point = 0;
+  pod.nodeOf.forEach((n, k) => {
+    if (craft.nodes[n]!.y > craft.nodes[pod.nodeOf[point]!]!.y) point = k;
+  });
+  file.controls = [{ id: 'chute', type: 'chute', at: { part: 'pod', point }, spec: { ...HOPPER_CHUTE } }];
+  file.controlActions = plan.stages.map(([, target, seconds], k) => ({ name: `stage${k}`, targets: [{ control: 'chute', scale: target, seconds }] }));
+  return file;
 }
 
 /** Runs one of the two scenes. `onSecond` is called each simulated second (progress). */
 export function runChute(core: Core, hopperText: string, plan: ChutePlan, onSecond?: (s: number) => void): ChuteRun {
-  const { flight, anchor } = prepareChuteCraft(hopperText, plan.height);
-  // The chute's indices come from a dry run of the craft's own setup.
-  const probe = new World(core);
-  let parts: ChuteParts;
+  const file = chuteCraftFile(hopperText, plan);
+  const flight = prepareFlight(saveCraft(file));
   const setup = flight.setup;
-  try {
-    const result = probe.apply(setup);
-    if (result.rejected > 0) throw new Error(`${result.rejected} craft records refused`);
-    const pos = probe.positions();
-    parts = addChute(setup, chuteBase(probe, setup, result), anchor, [pos[3 * anchor]!, pos[3 * anchor + 1]!, pos[3 * anchor + 2]!], HOPPER_CHUTE);
-  } finally {
-    probe.free();
-  }
+  const built = buildControls(core, setup, flight.loaded.file, flight.loaded.craft);
+  const parts = built.chutes.get('chute')!;
+  const c = file.controls![0]!;
+  const anchor = c.type === 'chute' ? flight.loaded.craft.tree.find((t) => t.id === 'pod')!.nodeOf[c.at.point]! : -1;
   const world = new World(core);
   try {
     const rec = new Recorder(world);
@@ -111,7 +112,9 @@ export function runChute(core: Core, hopperText: string, plan: ChutePlan, onSeco
     let pos = world.positions();
     for (let s = 0; s < plan.steps; s++) {
       const batch = new CommandBatch();
-      for (const [at, target, seconds] of plan.stages) if (at === s) batch.deployChute(parts.chute, target, seconds);
+      plan.stages.forEach(([at], k) => {
+        if (at === s) sendControlAction(batch, built, `stage${k}`, 1);
+      });
       const before = pos[3 * anchor + 1]!;
       rec.step(batch);
       pos = world.positions();

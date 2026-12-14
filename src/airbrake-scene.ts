@@ -9,13 +9,16 @@
  * aero view gives the air velocity at the plate, and `q A C_N(a) sin a` is the plate's drag along
  * the flow (no friction: `C_f` is 0). It is the drag of whichever angle the panel really reached,
  * not the commanded angle.
+ * Since phase 23.8 the panel and its action (`airbrake`, value 1 opens, 0 stows) are in the craft
+ * file (`airbrakeCraftFile`).
  */
 
 import { CommandBatch } from './commands.ts';
 import type { Core } from './core.ts';
 import { DT, GRAVITY, preparePlaneFlight, type PlaneFlight } from './plane-flight.ts';
-import { addAirbrake, driveAirbrake, type AirbrakeParts, type AirbrakeSpec } from './parts/airbrake.ts';
-import { chuteBase } from './parts/chute.ts';
+import type { AirbrakeParts, AirbrakeSpec } from './parts/airbrake.ts';
+import { loadCraft, parseCraft, saveCraft as saveCraftText, type CraftFile } from './parts/craft-file.ts';
+import { buildControls, sendControlAction, type BuiltControls } from './parts/controls.ts';
 import { Recorder, type Recording } from './recording.ts';
 import { World } from './world.ts';
 
@@ -68,64 +71,50 @@ const unit = (a: V3): V3 => {
 /** A plate's normal coefficient at angle `a` to the flow (the core's `plate_cn`). */
 export const plateCn = (a: number): number => 1.2 * Math.sin(a) * (1 + 0.67 * Math.cos(a));
 
-/** The fuselage's top hinge nodes, a node below them, and the stowed directions, from the flown craft. */
-function mountOf(flight: PlaneFlight): { hinge: [number, number]; ref: number; aft: V3; up: V3 } {
-  const craft = flight.craft;
+/**
+ * The plane's craft file with the airbrake (`brake`) on the fuselage's top edge at `HINGE_RING`,
+ * lying aft along the top, and its action `airbrake` (1 opens to `open`, 0 stows).
+ */
+export function airbrakeCraftFile(craftText: string): CraftFile {
+  const file = parseCraft(craftText);
+  const craft = loadCraft(craftText).craft;
   const fus = craft.tree.find((t) => t.id === 'fuselage');
   if (!fus) throw new Error('the plane has no fuselage');
   // The fuselage is a square truss: rings of four nodes, nose first (z falling).
   const ids = [...new Set(fus.nodeOf)].sort((a, b) => a - b);
   const ring = (k: number) => ids.slice(4 * k, 4 * k + 4);
   const at = (i: number): V3 => [craft.nodes[i]!.x, craft.nodes[i]!.y, craft.nodes[i]!.z];
-  const mid = (r: number[]): V3 => r.map(at).reduce((s, p) => [s[0] + p[0] / 4, s[1] + p[1] / 4, s[2] + p[2] / 4], [0, 0, 0] as V3);
+  const point = (n: number): number => fus.nodeOf.indexOf(n);
   const here = ring(HINGE_RING);
   const next = ring(HINGE_RING + 1);
-  const aft = unit(sub(mid(next), mid(here)));
-  const c = mid(here);
-  // Up: out of the fuselage on the side of the two nodes highest across the axis.
+  // The two highest nodes of the ring, left to right: with the panel lying aft (-z), a positive angle lifts it.
   const byUp = [...here].sort((a, b) => at(b)[1] - at(a)[1]);
   const top = byUp.slice(0, 2).sort((a, b) => at(a)[0] - at(b)[0]) as [number, number];
-  const toTop = sub(mid([top[0], top[1], top[0], top[1]]), c);
-  const up = unit(sub(toTop, aft.map((v) => v * dot(toTop, aft)) as V3));
-  return { hinge: top, ref: byUp[2]!, aft, up };
+  // Aft: from the left hinge node to the node of the next ring nearest it across the axis.
+  const across = (i: number, j: number): number => Math.hypot(at(i)[0] - at(j)[0], at(i)[1] - at(j)[1]);
+  const behind = next.reduce((best, j) => (across(top[0], j) < across(top[0], best) ? j : best));
+  file.controls = [{ id: 'brake', type: 'airbrake', part: 'fuselage', hinge: [point(top[0]), point(top[1])], ref: point(byUp[2]!), aft: [point(top[0]), point(behind)], spec: { ...PLANE_AIRBRAKE } }];
+  file.controlActions = [{ name: 'airbrake', targets: [{ control: 'brake', scale: PLANE_AIRBRAKE.open }] }];
+  return file;
 }
 
 /**
  * Builds the flight: the plane's air start with the panel added stowed, its servo holding 0. Only
  * the panel's nodes are added to the plane's launch, at the same speed.
  */
-export function prepareAirbrake(core: Core, craftText: string): { flight: PlaneFlight; setup: CommandBatch; parts: AirbrakeParts; joint: number; mass: number } {
-  const flight = preparePlaneFlight(craftText);
-  const mount = mountOf(flight);
+export function prepareAirbrake(core: Core, craftText: string): { flight: PlaneFlight; setup: CommandBatch; built: BuiltControls; parts: AirbrakeParts; joint: number; mass: number } {
+  const flight = preparePlaneFlight(saveCraftText(airbrakeCraftFile(craftText)));
   const setup = flight.setup;
-  const probe = new World(core);
-  let parts: AirbrakeParts;
-  let joint: number;
-  try {
-    const result = probe.apply(setup);
-    if (result.rejected > 0) throw new Error(`${result.rejected} plane records refused`);
-    const pos = probe.positions();
-    const at = (i: number): V3 => [pos[3 * i]!, pos[3 * i + 1]!, pos[3 * i + 2]!];
-    const base = chuteBase(probe, setup, result);
-    const extra = new CommandBatch();
-    parts = addAirbrake(extra, base, { ...mount, at: [at(mount.hinge[0]), at(mount.hinge[1])] }, PLANE_AIRBRAKE);
-    const added = probe.apply(extra);
-    if (added.rejected > 0) throw new Error(`${added.rejected} airbrake records refused`);
-    joint = added.results[parts.jointRecord]!;
-    // The same records go into the real setup after the plane's.
-    parts = addAirbrake(setup, base, { ...mount, at: [at(mount.hinge[0]), at(mount.hinge[1])] }, PLANE_AIRBRAKE);
-  } finally {
-    probe.free();
-  }
-  driveAirbrake(setup, joint, PLANE_AIRBRAKE, false);
+  const built = buildControls(core, setup, flight.loaded.file, flight.craft);
+  const { joint, ...parts } = built.airbrakes.get('brake')!;
   const m = PLANE_AIRBRAKE.nodeMass;
   for (const n of parts.nodes) setup.addForce(n, 0, m * GRAVITY, (m * flight.speed) / DT);
-  return { flight, setup, parts, joint, mass: flight.mass + 4 * m };
+  return { flight, setup, built, parts, joint, mass: flight.mass + 4 * m };
 }
 
 /** Runs the scene; `deploy` false is the baseline (the panel stays stowed). */
 export function runAirbrake(core: Core, craftText: string, deploy: boolean, onSecond?: (s: number) => void): AirbrakeRun {
-  const { flight, setup, parts, joint, mass } = prepareAirbrake(core, craftText);
+  const { flight, setup, built, parts, joint, mass } = prepareAirbrake(core, craftText);
   const world = new World(core);
   try {
     const rec = new Recorder(world);
@@ -145,8 +134,8 @@ export function runAirbrake(core: Core, craftText: string, deploy: boolean, onSe
     const [h0, h1, f0] = parts.nodes;
     for (let s = 0; s < AIRBRAKE_PLAN.end; s++) {
       const batch = new CommandBatch();
-      if (deploy && s === AIRBRAKE_PLAN.deploy) driveAirbrake(batch, joint, PLANE_AIRBRAKE, true);
-      if (deploy && s === AIRBRAKE_PLAN.stow) driveAirbrake(batch, joint, PLANE_AIRBRAKE, false);
+      if (deploy && s === AIRBRAKE_PLAN.deploy) sendControlAction(batch, built, 'airbrake', 1);
+      if (deploy && s === AIRBRAKE_PLAN.stow) sendControlAction(batch, built, 'airbrake', 0);
       rec.step(batch);
       const pos = world.positions();
       const now = centre(pos);

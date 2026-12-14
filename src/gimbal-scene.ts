@@ -12,6 +12,7 @@
  * angles by projecting it on the engine frame the core uses (`setupGimbal`): `q` along the frame's
  * x, `p` along minus its y. The core holds both within the limit and turns them at the slew rate,
  * so the controller needs no clamp of its own; it clamps only so the record says what is sent.
+ * Since phase 23.8 the gimbal is in the craft file (`gimbalCraftFile`).
  */
 
 import { CommandBatch } from './commands.ts';
@@ -20,6 +21,8 @@ import { EVENT_BREAK } from './core.ts';
 import { prepareFlight, type Flight } from './flight.ts';
 import { partNodes } from './landing.ts';
 import { AIR_RHO0, AIR_SCALE_HEIGHT, AIR_SOUND_SPEED } from './parts/aero.ts';
+import { buildControls } from './parts/controls.ts';
+import { parseCraft, saveCraft } from './parts/craft-file.ts';
 import { Recorder, type Recording } from './recording.ts';
 import { World } from './world.ts';
 
@@ -49,9 +52,16 @@ export interface GimbalRocket {
   tip: number;
 }
 
+/** The rocket's craft file with a gimbal (`gimbal`) on its engine. */
+export function gimbalCraftFile(craftText: string): string {
+  const file = parseCraft(craftText);
+  file.controls = [{ id: 'gimbal', type: 'gimbal', engine: 'engine', limit: GIMBAL_LIMIT, rate: GIMBAL_RATE }];
+  return saveCraft(file);
+}
+
 /** The setup: the craft on the landing field, the side wind, and (with `gimbal`) the gimbal. */
-export function prepareGimbalRocket(craftText: string, gimbal: boolean): GimbalRocket {
-  const flight = prepareFlight(craftText);
+export function prepareGimbalRocket(core: Core, craftText: string, gimbal: boolean): GimbalRocket {
+  const flight = prepareFlight(gimbal ? gimbalCraftFile(craftText) : craftText);
   const craft = flight.loaded.craft;
   const t = craft.thrusters[0];
   if (!t) throw new Error('the craft has no thruster');
@@ -61,7 +71,7 @@ export function prepareGimbalRocket(craftText: string, gimbal: boolean): GimbalR
   let tip = pod[0]!;
   for (const i of pod) if (craft.nodes[i]!.y > craft.nodes[tip]!.y) tip = i;
   flight.setup.setAir(AIR_RHO0, AIR_SCALE_HEIGHT, [GIMBAL_WIND, 0, 0], AIR_SOUND_SPEED);
-  if (gimbal) flight.setup.setupGimbal(0, GIMBAL_LIMIT, GIMBAL_RATE, ref);
+  buildControls(core, flight.setup, flight.loaded.file, craft);
   flight.setup.setThrottle(0, 1);
   return { flight, tail: t.tail, head: t.head, ref, tip };
 }
@@ -129,7 +139,7 @@ export interface GimbalRun {
 
 /** Flies the rocket for `steps`, with the controller when `gimbal`, recording every command list. */
 export function runGimbalHold(core: Core, craftText: string, gimbal: boolean, steps = GIMBAL_STEPS, onSecond?: (s: number) => void): GimbalRun {
-  const rocket = prepareGimbalRocket(craftText, gimbal);
+  const rocket = prepareGimbalRocket(core, craftText, gimbal);
   const world = new World(core);
   try {
     const rec = new Recorder(world);
