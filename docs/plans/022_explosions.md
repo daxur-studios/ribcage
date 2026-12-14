@@ -34,22 +34,28 @@ Roadmap milestone 16. Weight 7. It comes after milestone 15, because yield follo
   - Free nodes on a grid at 30 distances receive impulses within 2% of the frozen law.
   - Momentum given equals the sum of the impulses.
   - A world with no blast hashes as before.
-- [ ] **22.2 Blast against structures** (weight 15, **Opus** for tuning, **Sonnet** for the scenes). *Observable:*
+- [x] **22.2 Blast against structures** (weight 15, **Opus** for tuning, **Sonnet** for the scenes). *Observable:*
   - "Blast near a tower": the tower near the blast loses its near side, and one farther away only sways, with no break.
   - The thresholds are stated.
   - One hash on two runs.
+- [ ] **22.2b Travelling shock front** (weight 10, **Opus**; added 2026-12-14 at Bruno's request). Today every node in range takes its impulse in the step the blast is sent; a real front reaches far things later. *Observable:*
+  - A frozen arrival-time curve `t_a(Z)·W^(1/3)` from the same published source as 22.0, with its fit error stated.
+  - A blast is held in the world as a pending front (centre, yield, cut-off, start step) until its cut-off radius is passed. Each step, a node or surface takes its impulse in the step its arrival time falls in, by the same law as now, so the total momentum is unchanged.
+  - A node at 60 m from 100 kg takes its impulse about a tenth of a second later than one at 6 m, within one step of the curve.
+  - Pending fronts go into the hash and the save; ABI bump. A world with no blast hashes as before.
+  - `EVENT_EXPLOSION` also gives the front's radius per step while it travels, so 22.5 can draw the shock ring from it.
 - [ ] **22.3 Exploding parts** (weight 15, **Opus**). *Observable:*
   - The explosive tag on tanks and engines.
   - "Rocket crash": a full tank hitting the ground at the stated speed explodes, and one at half that speed does not.
   - "Plane crash": the plane flown into terrain explodes at its engine.
   - `CMD_EXPLODE` works on a resting rocket.
 - [ ] **22.4 Determinism** (weight 5, **Sonnet**; **Opus** if a hash differs). *Observable:* every blast scene gives one hash on 1, 2 and 8 threads and in WebAssembly.
-- [ ] **22.5 Effects** (weight 15, **Sonnet**). *Observable:*
-  - Flash, fireball, smoke column and thrown debris, driven by `EVENT_EXPLOSION`, from bounded pools seeded by step and vessel.
+- [ ] **22.5 Effects** (weight 10, **Sonnet**). *Observable:*
+  - Flash, fireball, a shock ring at the front's radius (22.2b), smoke column and thrown debris, driven by `EVENT_EXPLOSION`, from bounded pools seeded by step and vessel.
   - The hash is unchanged with effects on and off.
   - The effects stay inside the milestone 9 effects budget.
   - The CPU twin agrees with the shader within 1e-3 m.
-- [ ] **22.6 Explosions page and video** (weight 20, **Sonnet**; ticks **Haiku**). *Observable:*
+- [ ] **22.6 Explosions page and video** (weight 15, **Sonnet**; ticks **Haiku**). *Observable:*
   - A new page, "Explosions": blast near a tower, a yield slider, effects on and off.
   - The craft page's Crashes group has "Rocket crash" and "Plane crash".
   - A narrated video kept local, with audio checked.

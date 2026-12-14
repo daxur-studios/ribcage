@@ -1,4 +1,4 @@
-//! Blasts (plan 022, phases 22.0 and 22.1): one command, a centre, a yield and a cut-off radius,
+//! Blasts (plan 022, phases 22.0 to 22.2): one command, a centre, a yield and a cut-off radius,
 //! that gives every node in range an impulse by a stated law.
 //!
 //! **The law.** Hopkinson-Cranz scaling: with the yield `W` in kilograms of TNT and a node at
@@ -15,6 +15,14 @@
 //! **A node's share.** `J = I · A` along `(p − centre) / r`, where `A = π · max(radius, 0.05 m)²`,
 //! the footprint area ground contact uses ([`crate::terrain::MIN_FOOTPRINT_RADIUS`]). There is no
 //! shielding in version 1: a node behind a wall takes the same impulse as one in the open.
+//!
+//! **A surface's share** (phase 22.2). A live aero plate (scaled by its deploy fraction) or wing
+//! strip with a full frame also takes `J = I · A · |n · r̂|` at its weighted point, along its unit
+//! frame normal `n` away from the centre, split over its nodes by weight, so a wall square on to
+//! the blast takes its whole area, one edge on nothing, and the nodes behind one face do not take
+//! the blast once each. A plate whose coefficient slot 2 is [`BLAST_ONE_SIDED`] takes it only on
+//! the side its normal points to, the outer face of a closed wall. A node's own footprint share
+//! is given as well; it is small beside a wall's. The row's node count counts each node once.
 //!
 //! **Delivery.** At the command, as a force `J / Δt` for the coming step through
 //! [`World::add_env_force`], so the solver, rigid bodies and the stress estimate take it like any
@@ -33,6 +41,7 @@
 //! row; its effect is the motion it starts, which the state hash already covers. A world with no
 //! blast hashes and steps as before.
 
+use crate::aero::{AERO_PLATE, AERO_STRIP, BLAST_ONE_SIDED, NO_FRAME};
 use crate::event::{Event, EVENT_EXPLOSION};
 use crate::maths::{cbrt, exp, ln, PI};
 use crate::pack::NODE_PACKED;
@@ -87,6 +96,17 @@ pub fn impulse_per_area(r: Real, yield_kg: Real) -> Real {
     w3 * scaled_impulse(r / w3)
 }
 
+/// What one blast gave, booked as it goes.
+#[derive(Default)]
+struct Given {
+    /// Node `i` took something (sized on first use).
+    reached: Vec<bool>,
+    clipped: u32,
+    total: Vec3,
+    size: Real,
+    segs: Vec<u32>,
+}
+
 /// The blast state. Saved; in no hash.
 #[derive(Clone, Debug, Default)]
 pub struct Blast {
@@ -113,13 +133,9 @@ impl World {
         }
         let w3 = cbrt(yield_kg);
         let reach = if radius < Z_MAX * w3 { radius } else { Z_MAX * w3 };
-        let (mut nodes, mut clipped) = (0u32, 0u32);
-        let mut total = Vec3::ZERO;
-        let mut size = 0.0;
-        let mut segs: Vec<u32> = Vec::new();
+        let mut acc = Given::default();
         for i in 0..self.pos.len() {
-            let flags = self.node_flags[i];
-            if flags & NODE_ALIVE == 0 || flags & (NODE_PACKED | NODE_FROZEN) != 0 || self.inv_mass[i] == 0.0 {
+            if !self.blast_takes(i) {
                 continue;
             }
             let d = self.pos[i] - centre;
@@ -128,29 +144,39 @@ impl World {
                 continue;
             }
             let rf = if self.radius[i] > MIN_FOOTPRINT_RADIUS { self.radius[i] } else { MIN_FOOTPRINT_RADIUS };
-            let mut j = w3 * scaled_impulse(r / w3) * PI * rf * rf;
+            let j = w3 * scaled_impulse(r / w3) * PI * rf * rf;
+            self.blast_give(i, j, d * (1.0 / r), &mut acc);
+        }
+        // Surfaces (phase 22.2): every live plate and wing strip takes `I · A · |n · r̂|` at its
+        // weighted point, along its normal away from the centre, split over its nodes by weight;
+        // a one-sided plate only from the side its normal points to.
+        for e in 0..self.aero_el.kind.len() {
+            let Some((area, normal, st)) = self.blast_surface(e) else { continue };
+            let d = st.pos - centre;
+            let r = d.dot(d).sqrt();
+            if !(r <= reach) || r == 0.0 {
+                continue;
+            }
+            let c = normal.dot(d) / r;
+            // A one-sided wall faces the blast when its normal points back at the centre.
+            if self.aero_el.kind[e] == AERO_PLATE && self.aero_el.coef[2][e] == BLAST_ONE_SIDED && !(c < 0.0) {
+                continue;
+            }
+            let facing = if c < 0.0 { -c } else { c };
+            let j = w3 * scaled_impulse(r / w3) * area * facing;
             if !(j > 0.0) {
                 continue;
             }
-            let dv = j * self.inv_mass[i];
-            if dv > self.max_speed {
-                j *= self.max_speed / dv;
-                clipped += 1;
-            }
-            let jv = d * (j / r);
-            self.add_env_force(i as u32, jv * (1.0 / crate::STEP_SECONDS));
-            total = total + jv;
-            size += j;
-            nodes += 1;
-            if self.park.ever {
-                self.park.pending.push((i as u32, WAKE_BLAST));
-            }
-            if let Some(&s) = self.node_segment.get(i) {
-                if s != crate::segment::NO_SEGMENT {
-                    segs.push(s);
+            let dir = if c < 0.0 { normal * -1.0 } else { normal };
+            let (s, n) = (self.aero_el.node_start[e] as usize, self.aero_el.node_count[e] as usize);
+            for k in s..s + n {
+                let (i, w) = (self.aero_el.node[k] as usize, self.aero_el.weight[k]);
+                if self.blast_takes(i) {
+                    self.blast_give(i, j * (w / st.wsum), dir, &mut acc);
                 }
             }
         }
+        let mut segs = core::mem::take(&mut acc.segs);
         segs.sort_unstable();
         segs.dedup();
         for s in segs {
@@ -158,13 +184,81 @@ impl World {
                 self.blast.wake.insert(k, s);
             }
         }
+        let nodes = acc.reached.iter().filter(|&&b| b).count() as u32;
         let row = (self.blast.rows.len() / BLAST_ROW) as u32;
         let v = if vessel == NO_VESSEL { u32::MAX as Real } else { vessel as Real };
+        let t = acc.total;
         self.blast.rows.extend_from_slice(&[
-            centre.x, centre.y, centre.z, yield_kg, radius, v, nodes as Real, clipped as Real, total.x, total.y, total.z, size,
+            centre.x, centre.y, centre.z, yield_kg, radius, v, nodes as Real, acc.clipped as Real, t.x, t.y, t.z, acc.size,
         ]);
         self.blast.pending.push(Event { kind: EVENT_EXPLOSION, index: row, step: self.step_count + 1, value: yield_kg });
         Some(nodes)
+    }
+
+    /// Whether node `i` can take a blast: alive, not packed or frozen, not pinned.
+    fn blast_takes(&self, i: usize) -> bool {
+        let flags = self.node_flags[i];
+        flags & NODE_ALIVE != 0 && flags & (NODE_PACKED | NODE_FROZEN) == 0 && self.inv_mass[i] != 0.0
+    }
+
+    /// A plate's or wing strip's catching area (a plate's scaled by its deploy fraction), unit
+    /// normal and weighted point; `None` for another kind, a dead or torn element or a flat frame.
+    fn blast_surface(&self, e: usize) -> Option<(Real, Vec3, crate::aero::ElementState)> {
+        let el = &self.aero_el;
+        let kind = el.kind[e];
+        if kind != AERO_PLATE && kind != AERO_STRIP {
+            return None;
+        }
+        let frame = el.frame[e];
+        if frame[2] == NO_FRAME || frame[3] == NO_FRAME {
+            return None;
+        }
+        let st = self.element_state(e)?;
+        let at = |k: usize| self.pos[frame[k] as usize];
+        let normal = (at(1) - at(0)).cross(at(3) - at(2));
+        let nl = normal.length();
+        if !(nl > 0.0) || !nl.is_finite() {
+            return None;
+        }
+        let area = if kind == AERO_PLATE {
+            let d = el.deflection[e];
+            el.coef[0][e] * if d < 0.0 { 0.0 } else if d > 1.0 { 1.0 } else { d }
+        } else {
+            el.coef[0][e]
+        };
+        if area > 0.0 { Some((area, normal * (1.0 / nl), st)) } else { None }
+    }
+
+    /// Gives node `i` an impulse of size `j` along unit `dir` for the coming step, its speed
+    /// change clipped to `max_speed`, and books it in `acc`.
+    fn blast_give(&mut self, i: usize, mut j: Real, dir: Vec3, acc: &mut Given) {
+        if !(j > 0.0) {
+            return;
+        }
+        let dv = j * self.inv_mass[i];
+        if dv > self.max_speed {
+            j *= self.max_speed / dv;
+            acc.clipped += 1;
+        }
+        let jv = dir * j;
+        self.add_env_force(i as u32, jv * (1.0 / crate::STEP_SECONDS));
+        acc.total = acc.total + jv;
+        acc.size += j;
+        if acc.reached.len() < self.pos.len() {
+            acc.reached.resize(self.pos.len(), false);
+        }
+        if acc.reached[i] {
+            return;
+        }
+        acc.reached[i] = true;
+        if self.park.ever {
+            self.park.pending.push((i as u32, WAKE_BLAST));
+        }
+        if let Some(&s) = self.node_segment.get(i) {
+            if s != crate::segment::NO_SEGMENT {
+                acc.segs.push(s);
+            }
+        }
     }
 
     /// The start of a step: this step's blasts become the readable list and their events go out.

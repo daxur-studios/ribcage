@@ -77,11 +77,16 @@ pub const AERO_STATION: u32 = 1;
 /// the whole wing's aspect ratio, profile drag, flap effectiveness, spanwise friction). Frame:
 /// `[trailing edge, leading edge, span root, span tip]`, all four required.
 pub const AERO_STRIP: u32 = 2;
-/// Element kind: plate (phase 6.5; an airbrake or flap). Coefficients: `[A, C_f, 0, 0, 0, 0]` (full
-/// area, friction coefficient). Frame: two edges `[a0, a1, b0, b1]`, all four required; the normal
+/// Element kind: plate (phase 6.5; an airbrake or flap). Coefficients: `[A, C_f, side, 0, 0, 0]` (full
+/// area, friction coefficient, and [`BLAST_ONE_SIDED`] in slot 2 for a wall that takes a blast only
+/// from the side its normal points to; the air ignores slot 2). Frame: two edges `[a0, a1, b0, b1]`, all four required; the normal
 /// is `(a1 - a0) x (b1 - b0)`. The deflection slot is the **deploy fraction** (0 folded flat to 1
 /// fully out) and scales `A`; a plate folded to 0 gives no force.
 pub const AERO_PLATE: u32 = 3;
+/// Plate slot 2 (phase 22.2): the plate is one face of a closed wall and takes a blast only when
+/// the centre is on the side its normal `A × B` points to. Zero (the default) takes it from either
+/// side, as a thin airbrake or a wing does.
+pub const BLAST_ONE_SIDED: Real = 1.0;
 /// Normal-force coefficient of a plate: `1.2 sin a (1 + 0.67 cos a)`, slope 2 at zero, 1.2 broadside.
 pub const PLATE_CN: Real = 1.2;
 /// Oswald efficiency of the strip's induced drag.
