@@ -10,7 +10,7 @@ tags: [collision, rigid-bodies, shapes, queries, performance, api]
 
 # Plan 031: Rigid solids
 
-**Status: active from 2026-12-14 (proposed 2026-12-13), milestone 27 (weight 8), placed after milestone 17. Phase 31.0 is in progress.** Evidence and decisions in [ER 031](/docs/engineering-records/031_rigid_solids.md).
+**Status: active from 2026-12-14 (proposed 2026-12-13), milestone 27 (weight 8), placed after milestone 17. Phase 31.0 is done; 31.1 is next.** Evidence and decisions in [ER 031](/docs/engineering-records/031_rigid_solids.md).
 
 **TL;DR.**
 - Ribcage already mixes rigid and soft in one craft: segments go rigid, merge into one body, and live beams push and pull on it through riding nodes (Plan 005). An always-rigid segment exists (`SEG_NEVER_LIVE`).
@@ -51,7 +51,7 @@ tags: [collision, rigid-bodies, shapes, queries, performance, api]
 
 ## Phases and acceptance
 
-- [ ] **31.0 Baseline and design check** (no core change). Re-read this plan against the code. Measure the cost of a pile of 200 lattice-built boxes falling on terrain, as built today, and the same scene in the local copy of the JavaScript build of a rigid-body engine kept under the external folder (no download). Write both numbers and the plan's targets in the ER. Settle decision 2 (zero-node slots) by reading `body.rs` and `sleep.rs`.
+- [x] **31.0 Baseline and design check** (no core change). Re-read this plan against the code. Measure the cost of a pile of 200 lattice-built boxes falling on terrain, as built today, and the same scene in the local copy of the JavaScript build of a rigid-body engine kept under the external folder (no download). Write both numbers and the plan's targets in the ER. Settle decision 2 (zero-node slots) by reading `body.rs` and `sleep.rs`.
 - [ ] **31.1 Solids exist.** Commands to add a solid with shapes (sphere, box, capsule, convex hull) and a density or mass, and to add shapes to an always-rigid segment; static and dynamic kinds; mass and inertia from shapes; the hash and save codec; ABI bump. Test: a solid falls and spins with momentum and energy kept, a static one never moves, a world with no solid hashes as before.
 - [ ] **31.2 Craft against solids.** Node spheres and beam capsules against every shape, and solids against terrain, planet ground and water (buoyancy from the shape's volume below the surface). Broadphase as decision 7. Test: a rover and a hopper land on a static box and a hull and park; a dynamic crate lands on a craft and the craft's beams take the load; a fast node does not pass through a thin box at 100 m/s.
 - [ ] **31.3 Solid against solid.** Pairs of sphere, capsule, box and hull with up to four contact points. Test: a 10-box stack and a 5-hull pile stand for 60 s with drift under 1 mm and then sleep; box-on-box sliding matches `μ g` deceleration within 5%; same hash on 1, 2 and 8 threads and in WebAssembly.
