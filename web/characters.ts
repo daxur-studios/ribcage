@@ -15,7 +15,7 @@ import { catEyes, GooglyEyes, walkerEyes, type Eye } from '../src/googly.ts';
 import { addHuman } from '../src/parts/human.ts';
 import { addRobot } from '../src/parts/robot.ts';
 import type { Walker } from '../src/parts/walker.ts';
-import { compileTerrain, flatTerrain, type Terrain } from '../src/terrain.ts';
+import { compileTerrain, flatTerrain, heightAt, type Terrain } from '../src/terrain.ts';
 import { World } from '../src/world.ts';
 import { BoxGeometry, BufferAttribute, BufferGeometry, CircleGeometry, CylinderGeometry, DoubleSide, Mesh, MeshStandardMaterial, SphereGeometry, MeshBasicNodeMaterial, Vector3 } from 'three/webgpu';
 import { Stage } from './stage3d.ts';
@@ -64,15 +64,18 @@ function broken(rocks: boolean): Terrain {
   return t;
 }
 
-/** Flat ground, or flat to z = 3, 15 degrees up for 14 m, then flat again. */
+/** The ramps start after a 3 m run-up. The traverse starts on the incline. */
 function ground(kind: string): Terrain {
   if (kind === 'rough' || kind === 'rocks') return broken(kind === 'rocks');
-  if (kind !== 'slope') return flatTerrain(101, 101, -50, -50, 1);
+  if (!['slope', 'downhill', 'traverse'].includes(kind)) return flatTerrain(101, 101, -50, -50, 1);
   const t = flatTerrain(41, 61, -20, -10, 1);
-  const rise = Math.tan((15 * Math.PI) / 180);
+  const rise = 0.2679491924311227; // tan(15°)
   for (let j = 0; j < t.nz; j++) {
-    const h = Math.max(0, Math.min(14, t.z0 + j - 3)) * rise;
-    for (let i = 0; i < t.nx; i++) t.heights[i + j * t.nx] = h;
+    const run = Math.max(0, Math.min(14, t.z0 + j - 3));
+    for (let i = 0; i < t.nx; i++) {
+      const distance = kind === 'traverse' ? t.x0 + i : kind === 'downhill' ? -run : run;
+      t.heights[i + j * t.nx] = distance * rise;
+    }
   }
   return t;
 }
@@ -291,7 +294,8 @@ function drawCat(cat: Cat, parts: Parts, p: Float64Array): void {
     const { hip: h, knee: k } = cat.hinges[leg]!;
     const hip = mean(p, [h, h + 1], new Vector3());
     const knee = mean(p, [k, k + 1], new Vector3());
-    const paw = mean(p, cat.feet.slice(2 * leg, 2 * leg + 2), new Vector3());
+    const pads = cat.feet.slice(2 * leg, 2 * leg + 2);
+    const paw = mean(p, pads, new Vector3());
     limb(parts.limbs[2 * leg]!, hip, knee, 0.028);
     limb(parts.limbs[2 * leg + 1]!, knee, paw, 0.02);
     for (const [i, at] of [hip, knee].entries()) {
@@ -301,7 +305,10 @@ function drawCat(cat: Cat, parts: Parts, p: Float64Array): void {
     }
     const foot = parts.feet[leg]!;
     foot.position.copy(paw);
-    foot.scale.setScalar(0.027);
+    // The two pad centres follow the shin's roll, including across a slope.
+    const across = mean(p, [pads[1]!], A).sub(mean(p, [pads[0]!], B));
+    foot.scale.set(0.025, 0.025 + across.length() / 2, 0.025);
+    foot.quaternion.setFromUnitVectors(UP, across.normalize());
   }
 }
 
@@ -336,7 +343,8 @@ function drawBiped(f: Figure, walker: Walker, p: Float64Array): void {
     const y = z.clone().cross(x);
     box.matrix.makeBasis(x, y, z);
     box.quaternion.setFromRotationMatrix(box.matrix);
-    box.scale.set(width + 0.04, 0.06, length + 0.06);
+    // The contact nodes have a 4 cm radius. Centre the sole on their plane.
+    box.scale.set(width + 0.04, 0.08, length + 0.06);
   }
   for (let arm = 0; arm < 2; arm++) {
     const { shoulder: s, elbow: e } = walker.armHinges[arm]!;
@@ -421,9 +429,10 @@ function restart(): void {
   } else {
     t = ground(sceneBox.value);
     compileTerrain(b, t);
-    const human = addHuman(b, { node: 0, segment: 0, joint: 0, character: 0 }, { x: -1.2, y: 0, z: 0 });
-    const robot = addRobot(b, { node: human.nodeCount, segment: human.segmentCount, joint: human.jointCount, character: 1 }, { x: 1.2, y: 0, z: 0 });
-    const cat = addCat(b, { node: human.nodeCount + robot.nodeCount, segment: human.segmentCount + robot.segmentCount, joint: human.jointCount + robot.jointCount, character: 2 }, { x: -2.4, y: 0, z: 0 });
+    const startAt = (x: number) => ({ x, y: sceneBox.value === 'traverse' ? heightAt(t, x, 0) + 0.1 : 0, z: 0 });
+    const human = addHuman(b, { node: 0, segment: 0, joint: 0, character: 0 }, startAt(-1.2));
+    const robot = addRobot(b, { node: human.nodeCount, segment: human.segmentCount, joint: human.jointCount, character: 1 }, startAt(1.2));
+    const cat = addCat(b, { node: human.nodeCount + robot.nodeCount, segment: human.segmentCount + robot.segmentCount, joint: human.jointCount + robot.jointCount, character: 2 }, startAt(-2.4));
     for (const [walker, weight] of [[human, 1], [robot, KIND_WEIGHT.robot]] as const) {
       for (const joint of walker.shoulders) b.setJointPinBreak(joint, SHOULDER_BREAK * weight);
     }

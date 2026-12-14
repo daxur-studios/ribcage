@@ -62,10 +62,12 @@
 //! Only `+ − × ÷` and `sqrt`, own `atan2`, ascending order throughout.
 
 use crate::body::NO_BODY;
+use crate::island::Island;
 use crate::maths::{atan2, Quat, Sym3};
 use crate::planet::{gravity_at, up_at, Planet};
 use crate::real::{Real, Vec3};
 use crate::solver::{apply_correction, Endpoint, Mass, Pose, Vel};
+use crate::terrain::Ground;
 use crate::world::World;
 
 /// The assist's spring: natural frequency in hertz and damping ratio **[guess]**.
@@ -461,7 +463,7 @@ pub struct Support {
     pub mu: Real,
     /// Normal force the feet gave in the last substep, newtons.
     pub load: Real,
-    /// The ground's unit normal under the feet, for a character that levels with it; zero when
+    /// The ground's unit normal under the feet, for torso levelling and slope walking; zero when
     /// not asked for or no foot is on the ground.
     pub normal: Vec3,
     /// Nothing touches the torso or the feet (only worked out for a character that rights itself).
@@ -531,6 +533,11 @@ pub fn assist_substep(
         let h2 = h * h;
         // What the body levels with: the local up, or the ground under its feet.
         let level = if ch.level_ground != 0 && sup.normal.length() > 0.5 { sup.normal } else { up };
+        let slope = if ch.leg_count > 0 && ch.gait_stride > 0.0 && ch.state == CHAR_STANDING && sup.normal.dot(up) >= 0.65 {
+            slope_mix(up.cross(sup.normal).length())
+        } else {
+            0.0
+        };
 
         // Twist.
         {
@@ -623,7 +630,10 @@ pub fn assist_substep(
             if stance > Real::NEG_INFINITY {
                 low = stance;
             }
-            let err = ch.hip - low;
+            // Leave room for the bent stance leg. Holding the full straight-leg height
+            // while the foot is descending would kick the walker off the ramp.
+            let crouch = if ch.level_ground == 0 { 0.08 * slope } else { 0.0 };
+            let err = ch.hip * (1.0 - crouch) - low;
             if err > HOVER_DEAD && hover_k > 0.0 {
                 let vu = v.lin[bu].dot(up);
                 let mut f = mass * (k_pos * err - k_vel * vu);
@@ -663,7 +673,18 @@ pub fn assist_substep(
             let target = if hl > 1.0e-9 { hd * (ch.speed / hl) } else { Vec3::ZERO };
             let rel = v.lin[bu] - end.velocity(m, s.rot, v);
             let flat = rel - up * rel.dot(up);
-            let err = target - flat;
+            let mut err = target - flat;
+            if slope > 0.0 && ch.speed > GAIT_MIN_SPEED {
+                // Resist sideways drift, letting the legs handle part of the load along
+                // the stride (more uphill than downhill). Still subject to grip below.
+                let n = sup.normal;
+                let downhill = n - up * n.dot(up);
+                let travel = target / ch.speed;
+                let along = downhill.dot(travel);
+                let bias = if along < 0.0 { 0.75 } else { 0.35 };
+                let correction = downhill - travel * (along * bias);
+                err = err - correction * (PUSH_TAU * gravity_at(planet, s.centre[bu]).length() * slope);
+            }
             let el = err.length();
             if push_on && el > SPEED_DEAD {
                 let dir = err / el;
@@ -832,11 +853,78 @@ pub fn ankle_angle(hip: Real, knee: Real, p: Real) -> Real {
     (hip - knee - lift).clamp(-ANKLE_MAX, ANKLE_MAX)
 }
 
+/// Blend from the original gait to the shorter slope stroke by about ten degrees.
+fn slope_mix(grade: Real) -> Real {
+    ((grade - 0.01) / 0.17).clamp(0.0, 1.0)
+}
+
+/// A two-link leg in its hinge plane. Aim for a short, level stroke along the slope in
+/// stance. In swing, bring the foot back over the same track with clearance in the middle.
+/// The cat's front knees bend the other way, as given by the hinge axes.
+fn slope_angles(isl: &Island, ground: Ground, ch: &CharSpec, k: usize, walking: bool, flat: (Real, Real, Real)) -> (Real, Real, Real) {
+    let (h, j, a) = (ch.leg_hip[k], ch.leg_knee[k], ch.leg_ankle[k]);
+    if h == NO_LEG || j == NO_LEG || ch.foot_count % ch.leg_count != 0 {
+        return flat;
+    }
+    let axis = |joint: u32| {
+        let ends = isl.joint_ends[joint as usize];
+        let (l, r) = (isl.pos[ends[0] as usize], isl.pos[ends[1] as usize]);
+        ((l + r) * 0.5, r - l)
+    };
+    let (hip, across) = axis(h);
+    let (knee, bend) = axis(j);
+    let per = (ch.foot_count / ch.leg_count) as usize;
+    let first = ch.foot_first as usize + k * per;
+    let foot = isl.pos[first..first + per].iter().fold(Vec3::ZERO, |s, &p| s + p) / per as Real;
+    let end = if a == NO_LEG { foot } else { axis(a).0 };
+    let thigh = (knee - hip).length();
+    let shin = (end - knee).length();
+    let reach = thigh + shin;
+    let up = up_at(&isl.planet, hip);
+    let plane = ground.plane_at(foot);
+    let n = plane.normal;
+    let forward = up.cross(across);
+    let grade = up.cross(n).length();
+    if grade < 0.01 || n.dot(up) < 0.65 || plane.distance(foot) > 0.65 * reach
+        || forward.length() < 1.0e-6 || thigh.min(shin) < 1.0e-6 {
+        return flat;
+    }
+    let f = forward / forward.length();
+    let pitch = atan2(-n.dot(f), n.dot(up));
+    // A levelling torso already pitches the legs to the slope. Upright walkers
+    // need the knee on the uphill side to bend a little further.
+    let body = isl.node_body[ch.node as usize] as usize;
+    let side = up.cross(f);
+    let dh = if ch.level_ground != 0 { 0.0 } else { (hip - isl.body_centre[body]).dot(side) * n.dot(side) };
+    let p = leg_phase(ch.phase, ch.leg_offset[k]);
+    let swing = ((p - 0.5) * 2.0).max(0.0);
+    let arc = 4.0 * swing * (1.0 - swing);
+    let lift = if !walking { 0.0 } else if a == NO_LEG { arc } else { arc * arc };
+    let stroke = if !walking { 0.0 } else if p < 0.5 { 1.0 - 4.0 * p } else { 2.0 * swing - 1.0 };
+    let span = if a == NO_LEG { 0.33 } else { 0.36 };
+    let along = stroke * (0.25 * ch.gait_stride).min(span * reach)
+        + if ch.level_ground != 0 { 0.0 } else { 0.4 * reach * n.dot(f) };
+    // Keep some bend in the downhill knee even at full extension across the hill.
+    let depth = (0.93 - 0.17 * lift) * reach + dh - 0.7 * dh.abs();
+    let cos_k = ((depth * depth + along * along - thigh * thigh - shin * shin) / (2.0 * thigh * shin)).clamp(-1.0, 1.0);
+    let sin_k = (1.0 - cos_k * cos_k).sqrt();
+    let sign = if across.dot(bend) > 0.0 { -1.0 } else { 1.0 };
+    let knee = atan2(sin_k, cos_k);
+    let leg = atan2(along, depth) + sign * atan2(shin * sin_k, thigh + shin * cos_k);
+    let hip = if ch.level_ground != 0 { leg } else { leg + pitch };
+    // The walkers' neutral sole rises 2 cm over 21 cm from heel to toe.
+    let sole = if per == 4 { 0.095 } else { 0.0 };
+    let ankle = (leg - sign * knee + sole - 0.15 * lift).clamp(-ANKLE_MAX, ANKLE_MAX);
+    let mix = slope_mix(grade);
+    (flat.0 + mix * (hip - flat.0), flat.1 + mix * (knee - flat.1), flat.2 + mix * (ankle - flat.2))
+}
+
 /// Sets the servo of every leg joint of a standing or rising character, once per step, in the
 /// island's joint specs (the world's own settings are untouched). A character that is down or at
 /// dial zero leaves its leg joints as the world has them (free, unless the game drives them).
-pub fn drive_legs(chars: &[CharSpec], specs: &mut [crate::joint::JointSpec], lean: &[[Real; MAX_LEGS]]) {
-    for (c, ch) in chars.iter().enumerate() {
+pub fn drive_legs(isl: &mut Island, ground: Option<Ground>) {
+    let lean = hip_leans(&isl.chars, &isl.joint_ends, &isl.pos, &isl.node_body, &isl.body_rot, &isl.body_centre, &isl.planet);
+    for (c, ch) in isl.chars.iter().enumerate() {
         if ch.leg_count == 0 || !(ch.gait_stride > 0.0) || ch.dial <= 0.0 {
             continue;
         }
@@ -845,12 +933,16 @@ pub fn drive_legs(chars: &[CharSpec], specs: &mut [crate::joint::JointSpec], lea
         }
         let walking = ch.state == CHAR_STANDING && ch.speed > GAIT_MIN_SPEED;
         for k in 0..ch.leg_count as usize {
-            let (hip, knee, ankle) = if walking {
+            let flat = if walking {
                 let p = leg_phase(ch.phase, ch.leg_offset[k]);
                 let (hip, knee) = leg_angles(ch.gait_hip, ch.gait_knee, p);
                 (hip, knee, ankle_angle(hip, knee, p))
             } else {
                 (0.0, 0.0, 0.0)
+            };
+            let (hip, knee, ankle) = match ground {
+                Some(g) if ch.state == CHAR_STANDING && isl.node_body[ch.node as usize] != NO_BODY => slope_angles(isl, g, ch, k, walking, flat),
+                _ => flat,
             };
             // The hip aims in the world, not in the torso: a leaning torso swings the thigh back
             // by as much, so the legs stay under the body instead of leaning with it.
@@ -860,7 +952,7 @@ pub fn drive_legs(chars: &[CharSpec], specs: &mut [crate::joint::JointSpec], lea
                 if j == NO_LEG {
                     continue;
                 }
-                let sp = &mut specs[j as usize];
+                let sp = &mut isl.joint_spec[j as usize];
                 sp.mode = crate::joint::JOINT_SERVO;
                 sp.target = target;
                 sp.rate = ch.gait_rate;

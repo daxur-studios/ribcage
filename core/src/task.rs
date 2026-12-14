@@ -98,6 +98,11 @@ pub fn prepare_island(isl: &mut Island, shared: &Shared) {
     if let Some(ground) = shared.ground {
         find_contacts(isl, ground);
     }
+    // Set gait targets while the terrain under the swinging feet is still available.
+    // The prepared joint settings travel to the worker with the island.
+    if !isl.chars.is_empty() {
+        crate::character::drive_legs(isl, shared.ground);
+    }
     if shared.estimate {
         // Asks the solver to read off each node's contact impulse (output only).
         isl.contact_impulse = vec![Vec3::ZERO; isl.node_world.len()];

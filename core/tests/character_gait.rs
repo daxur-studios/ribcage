@@ -199,8 +199,7 @@ fn walker_at_a_wall_reports_stuck() {
 
 #[test]
 fn one_hash_on_every_thread_count() {
-    let run = |threads: u32| -> u64 {
-        let mut w = flat_world();
+    let run = |threads: u32, mut w: World| -> u64 {
         w.threads = threads;
         let a = walker(&mut w, Vec3::ZERO, HUMAN);
         let b = walker(&mut w, Vec3::new(6.0, 0.0, 0.0), ROBOT);
@@ -217,10 +216,12 @@ fn one_hash_on_every_thread_count() {
         }
         state_hash(&w)
     };
-    let one = run(1);
-    assert_eq!(run(1), one, "a repeat differs");
-    assert_eq!(run(2), one);
-    assert_eq!(run(8), one);
+    for scene in [flat_world, ramp_world] {
+        let one = run(1, scene());
+        assert_eq!(run(1, scene()), one, "a repeat differs");
+        assert_eq!(run(2, scene()), one);
+        assert_eq!(run(8, scene()), one);
+    }
 }
 
 /// Height noise in [0, 1) from a grid cell: fixed, so every run walks the same ground.

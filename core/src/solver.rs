@@ -1466,20 +1466,6 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     // Characters (plan 028, phase 28.0): the assist's work, the substeps each had a term at its
     // cap, and the normal impulses seen so far (to read each substep's load from the difference).
     let nchars = isl.chars.len();
-    // The legs' servos for this step, from the gait clock (phase 28.2); the world's own joint
-    // settings are not touched.
-    if nchars > 0 {
-        let lean = crate::character::hip_leans(
-            &isl.chars,
-            &isl.joint_ends,
-            &isl.pos,
-            &isl.node_body,
-            &isl.body_rot,
-            &isl.body_centre,
-            &isl.planet,
-        );
-        crate::character::drive_legs(&isl.chars, &mut isl.joint_spec, &lean);
-    }
     // Each character's own rigid bodies, torso and legs: what its parts touching each other are
     // told apart from the world by (phase 28.3). Only for one that rights itself.
     let char_own: Vec<Vec<u32>> = (0..nchars)
@@ -1687,9 +1673,9 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                         } else {
                             char_load[c]
                         };
-                        // The ground under the feet (phase 28.3), for a character that levels with it.
+                        // The ground under the feet for torso levelling and the slope gait.
                         let mut normal = Vec3::ZERO;
-                        if ch.level_ground != 0 {
+                        if ch.level_ground != 0 || ch.leg_count > 0 {
                             for k in 0..nc {
                                 if feet.contains(&isl.contact_node[k]) {
                                     normal = normal + isl.contact_normal[k];
