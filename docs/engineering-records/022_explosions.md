@@ -47,3 +47,16 @@ Append-only. Newest section last.
 - **[finding]** The Swisdak coefficient check is still open: the DTIC copy of the 1994 report could not be fetched on 2026-12-14 (the site answered 403 and showed a maintenance page). The tuning above stands on the frozen law as it is.
 - **[decision]** Bruno asked for travelling shockwaves (a big blast's front reaching far things later). Added to Plan 022 as phase 22.2b (weight 10, taken from 22.5 and 22.6): pending fronts held in the world, a frozen arrival-time curve, and the front's radius for the shock ring in 22.5.
 - **[finding]** Suites run (scoped, through the queue): the wasm build and `pnpm typecheck`; `cargo test --release` for blast, blast_surfaces (new), aero_plate, aero_strip and aero_station (39 pass); `test/blast-scenes.test.ts` (new, passes). Worlds with no plate in a blast step as before, so no recording moves. The full suites have not run since; the next milestone-end run covers them.
+
+## 2026-12-14: scope widened
+
+- **[decision]** Bruno widened the milestone: yields from a vehicle up to a nuclear bomb, fuelled rockets that explode only in some crashes, craters in the ground, and blasts that work with the fracture work (Plan 032).
+  - Phase 22.2b now also covers big yields. The positive-phase duration `t_d(Z)·W^(1/3)` spreads a node's impulse over the steps its push lasts. A nuclear blast is taken as half its yield in TNT, an **[assumption]**.
+  - 22.3 now covers a burst or a blast: propellant TNT equivalence, times a mixing share by impact speed, with a spread hashed from step and part. It also covers chain explosions and tanks torn in flight.
+  - New phase 22.3b covers craters: a cube-root crater law, removed material plus a rim, clipped to the 32 m patch.
+  - New weights: 22.2b 12, 22.3 14, 22.3b 8, 22.4 4, 22.5 8, 22.6 9. The done phases are unchanged, and the total is 100.
+  - Roadmap milestone 16 gains a crater check (now five checks, still 0%, so the overall percentage is unchanged), and checks 1 and 3 name the yield range and the burst-or-blast spread.
+- **[decision]** The plan gained a *Destruction together* section, with a pointer line in Plan 032. Every target takes one impulse law, a front reaches each thing once, a blast counts toward a breakable solid's split threshold, and the host forwards blasts to the fracture experiment's per-site worlds until fracture lives in the main world.
+- **[finding]** The pressure-held tank and implosion idea (Bruno's North Star) is scoped under *Later* and not scheduled.
+  - Hull compartments with a live volume, breach detection, a load on each triangle, rope beams and yield already exist.
+  - What is missing is a gas pressure for each compartment, pushing on the hull triangles, a leak on breach or vent, and a skin that is weak in compression. That is about one spike-sized phase.

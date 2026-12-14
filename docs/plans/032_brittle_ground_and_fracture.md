@@ -119,7 +119,7 @@ The cutter uses only `+ − × ÷` and `sqrt` on f64 in a fixed order, and seeds
 - Fracturing a whole cliff or overhang: the patch is a height field, so it cannot hold an overhang or a cave. A volume ground (voxels or a signed distance field) would be its own plan, only if a scene needs it.
 - Buildings and the town experiment's support graph, fire and per-site worlds. They stay with their own work; this plan only takes the cutter.
 - Cracks drawn as lines on the ground. `damage` can drive a texture on the page; that is the visual layer's choice.
-- Explosions as a source of craters (Plan 022): once both exist, a blast becomes one more impact source for 32.3.
+- Explosions as a source of craters (Plan 022): once both exist, a blast becomes one more impact source for 32.3. Plan 022's *Destruction together* rules (2026-12-14) say how blasts reach this plan's work: a breakable solid (32.2) counts a blast's impulse toward its split threshold like a contact impulse, and a blast crater's rim uses 32.3's `deposited` channel.
 
 ## Roadmap
 
