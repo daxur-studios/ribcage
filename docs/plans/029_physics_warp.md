@@ -35,7 +35,7 @@ Roadmap milestone 25, weight 3. It is planned after milestone 17, so the gimbal 
 
 ## Phases and acceptance
 
-- [ ] **29.1 Cost sweep** (weight 25, **Sonnet**).
+- [x] **29.1 Cost sweep** (weight 25, **Sonnet**). Done 2026-12-15 (ER 029): the table of costs and ceilings is there; the hash test passes.
   - Measure the cost of one step, native and in WebAssembly in the browser, for each of these scenes:
     - a rover on terrain
     - the plane in flight
