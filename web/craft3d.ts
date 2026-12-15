@@ -38,6 +38,7 @@ import {
 } from '../src/craft-page.ts';
 import { GROUNDS, ROVER_DRIVE_STEPS, ROVER_REST_STEPS, ROVER_SETTLE_STEPS } from '../src/ground-scenes.ts';
 import { craftPanels } from '../src/craft-panels.ts';
+import { catchUp } from '../src/physics-warp.ts';
 import { STEP_SECONDS } from '../src/design.ts';
 import { prepareFlight } from '../src/flight.ts';
 import { clearance, HOP_STEPS, PAD, ROUGH_SPOTS, type Spot } from '../src/landing.ts';
@@ -1564,12 +1565,11 @@ function frame(now: number): void {
   last = now;
   if (run?.playing) {
     run.slow = slowBox.checked && run.scenario.slowMo !== false ? slowFactor(run.read.altitude, -run.read.climb, run.touchStep < 0 ? -1 : run.step - run.touchStep) : 1;
-    run.owed += dt * Number(rateSel.value) * run.slow * 60;
-    if (run.pending) run.owed = Math.min(run.owed, MAX_STEPS_PER_FRAME);
-    else {
-      let n = Math.min(MAX_STEPS_PER_FRAME, Math.floor(run.owed));
-      run.owed = n === MAX_STEPS_PER_FRAME ? 0 : run.owed - n;
-      const capped = n === MAX_STEPS_PER_FRAME;
+    const due = catchUp(run.owed, dt * Number(rateSel.value) * run.slow * 60, MAX_STEPS_PER_FRAME, run.pending);
+    run.owed = due.owed;
+    if (!run.pending) {
+      let n = due.n;
+      const capped = due.capped;
       if (run.until >= 0) n = Math.min(n, run.until - run.step);
       if (stopAt >= 0 && !run.player) n = Math.min(n, Math.max(0, stopAt - run.step));
       if (run.player) n = Math.min(n, run.total - run.step);
