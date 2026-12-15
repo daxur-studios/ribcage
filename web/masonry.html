@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stone wall · ribcage</title>
+<link rel="icon" href="./logo.png" type="image/png">
+<link rel="stylesheet" href="./site.css">
+<style>
+  body { font:15px/1.4 system-ui,sans-serif; background:#111c21; }
+  nav[data-site-nav] { font:13px/1.4 var(--font); z-index:2; }
+  #stage { min-height:260px; }
+  header { position:absolute; inset:0 0 auto; display:flex; justify-content:space-between;
+    padding:clamp(12px,3vw,32px); pointer-events:none; color:#fff; background:linear-gradient(#112632a6,transparent); }
+  h1 { font: bold clamp(24px,4vw,44px)/1.15 Georgia,serif; margin:3px 0 36px; }
+  small { font:bold 11px var(--font); letter-spacing:.15em; text-transform:uppercase; color:#f8d48e; }
+  #counts { background:#102126e8; border-radius:10px; align-self:flex-start; padding:10px 16px; font-variant-numeric:tabular-nums; }
+  #counts b { color:#ffd180; display:inline-block; text-align:right; min-width:2ch; margin-right:5px; }
+  #view { position:absolute; bottom:14px; right:14px; }
+  footer { width:min(900px,100%); padding:16px 20px; margin:auto; }
+  #shots, .row { display:flex; align-items:center; gap:10px; }
+  #shots { margin:10px 0 14px; }
+  button,select { padding:8px 14px; font:600 14px system-ui; border:1px solid #476067; border-radius:7px; background:#203238; }
+  button:hover:not(:disabled) { border-color:#ffd180; }
+  #shots button { flex:1; text-align:center; font-size:16px; }
+  #shots button[aria-pressed=true] { background:#ffd180; color:#222117; border-color:#ffd180; }
+  #shots span { font:12px var(--font); opacity:.85; padding-left:8px; }
+  #play { min-width:90px; }
+  #time { font:13px var(--font); }
+  #seek { flex:1; min-width:30px; accent-color:#ffd180; }
+  #plain { color:#b8c9cd; font-size:14px; }
+  @media(max-width:560px) {
+    #shots span { display:block; padding:3px 0 0; }
+    button,select { padding:8px; }
+    footer { padding:12px; }
+    #counts { padding:6px 9px; font-size:13px; }
+    #play { min-width:68px; }
+    .row,#shots { gap:6px; }
+  }
+</style>
+<script type="importmap">
+{"imports":{"three":"./vendor/three.webgpu.js","three/webgpu":"./vendor/three.webgpu.js","three/addons/":"./vendor/addons/"}}
+</script>
+</head>
+<body>
+<main id="stage">
+  <canvas aria-label="Stone wall and boulder. Drag to orbit and scroll to zoom."></canvas>
+  <header>
+    <div><small>Masonry joints</small><h1>Stone wall</h1></div>
+    <div id="counts"><b id="broken">0</b> broken joints<br><b id="detached">0</b> <span id="unit">loose stones</span></div>
+  </header>
+  <button id="view">Reset view</button>
+</main>
+<footer>
+  <a href="./fracture.html" style="color:#ffd180">Try Fracture town to split the stones themselves →</a>
+  <div id="plain" role="status">Loading the wall…</div>
+  <div id="shots" role="group" aria-label="Throw a boulder at a fresh wall">
+    <button id="light" disabled>Light<span></span></button>
+    <button id="medium" disabled>Medium<span></span></button>
+    <button id="heavy" disabled>Heavy<span></span></button>
+  </div>
+  <div class="row">
+    <button id="play" disabled>Play</button>
+    <input type="range" id="seek" min="0" value="0" disabled aria-label="Replay frame">
+    <output id="time">0.00 s</output>
+    <select id="speed" aria-label="Playback speed">
+      <option value="0.125">⅛ speed</option><option value="0.5" selected>½ speed</option><option value="1">1× speed</option>
+    </select>
+  </div>
+</footer>
+<script type="module" src="./masonry.js"></script>
+</body>
+</html>

@@ -54,6 +54,19 @@ const EMPTY_DEBUG = new Float32Array(0);
 export type HostPtr = number;
 
 interface Exports {
+  rc_ruin_geometry(h: number): number;
+  rc_debris_new(): number;
+  rc_debris_gather(d: number, h: number, x: number, z: number, turn: number): void;
+  rc_debris_solve(d: number): void;
+  rc_debris_apply(d: number, h: number, plot: number): void;
+  rc_debris_free(d: number): void;
+  rc_ruin_step(h: number): number;
+  rc_ruin_sleeping?(h: number): number;
+  rc_ruin_hits_len(h: number): number;
+  rc_fracture_wave(distance: number, strength: number): number;
+  rc_support_new(count: number): number;
+  rc_support_resolve(pointer: number, count: number): number;
+  rc_support_free(pointer: number, count: number): void;
   memory: WebAssembly.Memory;
   rc_abi_version(): number;
   rc_host_new(): number;
@@ -692,6 +705,66 @@ export class Core {
   /** Size of the module's linear memory in bytes (grows as scenes grow). */
   get memoryBytes(): number {
     return this.#x.memory.buffer.byteLength;
+  }
+
+  fractureWave(distance: number, blast: CoreBlast): number {
+    return distance <= blast.radius ? this.#x.rc_fracture_wave(distance, blast.yieldKg) : 0;
+  }
+
+  /** Check one damaged structure, in place. Rows are defined in core/src/fracture.rs. */
+  resolveSupports(rows: Uint32Array): void {
+    const count = rows.length / 8;
+    if (!Number.isInteger(count) || !count || count > 4096) throw new RangeError('Invalid support count');
+    const x = this.#x;
+    const p = x.rc_support_new(count);
+    try {
+      new Uint32Array(x.memory.buffer, p, rows.length).set(rows);
+      if (!x.rc_support_resolve(p, count)) throw new Error('Invalid support graph');
+      rows.set(new Uint32Array(x.memory.buffer, p, rows.length));
+    } finally {
+      x.rc_support_free(p, count);
+    }
+  }
+
+  /** Optional geometry for an isolated ruin, rebuilt after each topology change. */
+  ruinGeometry(h: HostPtr, loops: Uint32Array): void {
+    this.#inbox(h, new Uint8Array(loops.buffer,loops.byteOffset,loops.byteLength));
+    if (!this.#x.rc_ruin_geometry(h)) throw new Error('Invalid ruin geometry');
+  }
+
+  ruinStep(h: HostPtr): number {
+    return this.#x.rc_ruin_step(h);
+  }
+
+  ruinSleeping(h: HostPtr): number {
+    return this.#x.rc_ruin_sleeping?.(h) ?? 0;
+  }
+
+  /** One shared tick for loose sections before each plot solves its fixed contacts. */
+  debrisContacts(plots: {host:HostPtr; x:number; z:number; turn:boolean}[]) {
+    const x = this.#x, d = x.rc_debris_new();
+    try {
+      for (const plot of plots) x.rc_debris_gather(d,plot.host,plot.x,plot.z,+plot.turn);
+      x.rc_debris_solve(d);
+      plots.forEach(({host},i)=>x.rc_debris_apply(d,host,i));
+    } finally { x.rc_debris_free(d); }
+  }
+
+  /** Solved falling-piece contacts from the last local step. Read before
+   * another packet is packed or geometry is rebuilt. */
+  ruinHits(h: HostPtr) {
+    const x = this.#x, len = x.rc_ruin_hits_len(h);
+    if (!len) return;
+    const data = new DataView(x.memory.buffer,x.rc_packet_ptr(h),len);
+    const hits = [];
+    for (let k=0;k<len;k+=72) {
+      const v = (i:number): [number,number,number] =>
+        [data.getFloat64(i,true),data.getFloat64(i+8,true),data.getFloat64(i+16,true)];
+      hits.push({node:data.getUint32(k,true),fixed:data.getUint32(k+4,true),
+        impulse:data.getFloat64(k+8,true),speed:data.getFloat64(k+16,true),
+        point:v(k+24),normal:v(k+48)});
+    }
+    return hits;
   }
 
   hostNew(): HostPtr {

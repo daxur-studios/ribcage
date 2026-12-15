@@ -24,10 +24,35 @@ struct Run {
     build_ms: f64,
     copy_ms: f64,
     hash: u64,
+    /// Mean drop of the top ring below its spawned height, metres.
+    sag: f64,
+}
+
+/// Top-ring node indices, by the scene's own packing (column, ring, side). The scene keeps its
+/// node list private, and the load only reads it, so the benchmark recomputes the same indices.
+fn top_ring(spec: BenchSpec) -> Vec<u32> {
+    let per_column = spec.rings * spec.sides;
+    let mut v = Vec::new();
+    for c in 0..spec.columns {
+        for k in 0..spec.sides {
+            v.push(c * per_column + (spec.rings - 1) * spec.sides + k);
+        }
+    }
+    v
+}
+
+fn mean_top_y(world: &beam_core::world::World, top: &[u32]) -> f64 {
+    let mut sum = 0.0;
+    for i in top {
+        sum += world.pos[*i as usize].y;
+    }
+    sum / top.len() as f64
 }
 
 fn run(spec: BenchSpec, rule: SubstepRule, steps: u32) -> Run {
     let mut s = bench_scene(spec);
+    let top = top_ring(spec);
+    let y0 = mean_top_y(&s.world, &top);
     let mut stats = StepStats::default();
     for _ in 0..WARMUP_STEPS {
         s.apply_load();
@@ -56,7 +81,8 @@ fn run(spec: BenchSpec, rule: SubstepRule, steps: u32) -> Run {
     }
     let copy_ms = t.elapsed().as_secs_f64() * 1e3 / reps as f64;
     let hash = state_hash(&s.world);
-    Run { stats, ms, build_ms, copy_ms, hash }
+    let sag = y0 - mean_top_y(&s.world, &top);
+    Run { stats, ms, build_ms, copy_ms, hash, sag }
 }
 
 fn pct(sorted: &[f64], p: f64) -> f64 {
@@ -84,7 +110,27 @@ fn main() {
     let steps = num("--steps", 600);
     let repeats = num("--repeats", 3);
     let spec = if args.iter().any(|a| a == "--small") { BenchSpec::SMALL } else { BenchSpec::STANDARD };
-    let rules = [("c = 1 (default, max 32)", SubstepRule::DEFAULT), ("c = 0.5 (max 64)", SubstepRule { c: 0.5, max: 64 })];
+    // `--max N` (repeatable) prices a substep cap instead of the default pair, for the
+    // substep-count curve: the scene asks for 17, so a cap of 8 shows what the stiffest islands
+    // would cost and lose, and a cap of 32 is the same run as the default on this scene.
+    let mut caps: Vec<u32> = Vec::new();
+    for i in 0..args.len() {
+        if args[i] == "--max" {
+            if let Some(m) = args.get(i + 1).and_then(|v| v.parse::<u32>().ok()) {
+                caps.push(m);
+            }
+        }
+    }
+    let rules: Vec<(String, SubstepRule)> = if caps.is_empty() {
+        vec![
+            ("c = 1 (default, max 32)".to_string(), SubstepRule::DEFAULT),
+            ("c = 0.5 (max 64)".to_string(), SubstepRule { c: 0.5, max: 64 }),
+        ]
+    } else {
+        caps.iter()
+            .map(|m| (format!("c = 1 (max {m})"), SubstepRule { c: beam_core::solver::SUBSTEP_C, max: *m }))
+            .collect()
+    };
 
     println!(
         "scene: {} columns x {} rings x {} nodes: {} nodes, {} beams; {} steps timed after {} warm-up, {} repeats{}",
@@ -100,16 +146,16 @@ fn main() {
     );
     println!();
     println!(
-        "{:<24} {:>8} {:>10} {:>14} {:>9} {:>9} {:>9} {:>9} {:>14}",
-        "rule", "islands", "substeps", "beam solves", "mean ms", "median", "p95", "max", "ns / solve"
+        "{:<24} {:>8} {:>10} {:>14} {:>9} {:>9} {:>9} {:>9} {:>14} {:>10}",
+        "rule", "islands", "substeps", "beam solves", "mean ms", "median", "p95", "max", "ns / solve", "sag mm"
     );
     let mut json = String::new();
     let mut best_means = Vec::new();
     let mut done_repeats = 0u32;
-    for (name, rule) in rules {
+    for (name, rule) in &rules {
         let mut best: Option<(Summary, Run)> = None;
         for repeat in 1..=repeats {
-            let r = run(spec, rule, steps);
+            let r = run(spec, *rule, steps);
             // One progress line per finished repeat (outside the timed section) for `daxur queue run`.
             done_repeats += 1;
             eprintln!(r#"{{"type":"progress","done":{done_repeats},"total":{},"unit":"repeats","message":"{name} {repeat}/{repeats}"}}"#, rules.len() as u32 * repeats);
@@ -121,8 +167,9 @@ fn main() {
         let (s, r) = best.unwrap();
         let ns_per_solve = s.mean * 1e6 / r.stats.beam_solves as f64;
         println!(
-            "{:<24} {:>8} {:>10} {:>14} {:>9.3} {:>9.3} {:>9.3} {:>9.3} {:>14.1}",
-            name, r.stats.islands, r.stats.max_substeps, r.stats.beam_solves, s.mean, s.median, s.p95, s.max, ns_per_solve
+            "{:<24} {:>8} {:>10} {:>14} {:>9.3} {:>9.3} {:>9.3} {:>9.3} {:>14.1} {:>10.4}",
+            name, r.stats.islands, r.stats.max_substeps, r.stats.beam_solves, s.mean, s.median, s.p95, s.max, ns_per_solve,
+            r.sag * 1e3
         );
         println!(
             "{:<24} build islands {:.3} ms, copy back {:.3} ms ({:.1}% of the step outside the solve); end hash {:016x}",
@@ -135,7 +182,7 @@ fn main() {
         best_means.push(s.mean);
         let _ = write!(
             json,
-            "{}{{\"rule\":\"{}\",\"c\":{},\"max\":{},\"islands\":{},\"substeps\":{},\"beam_solves\":{},\"mean_ms\":{:.4},\"median_ms\":{:.4},\"p95_ms\":{:.4},\"max_ms\":{:.4},\"build_ms\":{:.4},\"copy_ms\":{:.4}}}",
+            "{}{{\"rule\":\"{}\",\"c\":{},\"max\":{},\"islands\":{},\"substeps\":{},\"beam_solves\":{},\"mean_ms\":{:.4},\"median_ms\":{:.4},\"p95_ms\":{:.4},\"max_ms\":{:.4},\"build_ms\":{:.4},\"copy_ms\":{:.4},\"sag_m\":{:.6}}}",
             if json.is_empty() { "" } else { "," },
             name,
             rule.c,
@@ -148,11 +195,16 @@ fn main() {
             s.p95,
             s.max,
             r.build_ms,
-            r.copy_ms
+            r.copy_ms,
+            r.sag
         );
     }
     println!();
-    println!("c = 0.5 costs {:.2}x the step time of c = 1 on this scene.", best_means[1] / best_means[0]);
+    if caps.is_empty() {
+        println!("c = 0.5 costs {:.2}x the step time of c = 1 on this scene.", best_means[1] / best_means[0]);
+    } else {
+        println!("substep caps {} at c = 1: sag shown on the top ring (mm).", caps.iter().map(|m| m.to_string()).collect::<Vec<_>>().join(", "));
+    }
 
     let doc = format!(
         "{{\"beams\":{},\"nodes\":{},\"steps\":{},\"rules\":[{}]}}\n",
