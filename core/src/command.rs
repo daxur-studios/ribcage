@@ -486,12 +486,13 @@ pub const CMD_PATCH_COMPACTION: u32 = 84;
 pub const CMD_PATCH_REMOVED: u32 = 85;
 /// Most depths one `CMD_PATCH_COMPACTION` or `CMD_PATCH_REMOVED` record carries.
 pub const DEPTHS_PER_RECORD: u32 = 6;
-/// A blast (ABI 55, plan 022, phase 22.1; see [`crate::blast`]): `f[0..3]` = centre (m), `f[3]`
-/// = yield (kg of TNT), `f[4]` = cut-off radius (m), `a` = the vessel it came from, kept in its
-/// blast row (`u32::MAX` for none). Every free node within the radius (and the law's reach) takes
-/// its impulse as a force over the coming step; `EVENT_EXPLOSION` at that step. Rejected for a
-/// centre that is not finite or a yield or radius not finite and above zero. Result: the number
-/// of nodes reached.
+/// A blast (ABI 55, plan 022, phases 22.1 and 22.2b; see [`crate::blast`]): `f[0..3]` = centre
+/// (m), `f[3]` = yield (kg of TNT), `f[4]` = cut-off radius (m), `a` = the vessel it came from,
+/// kept in its blast row (`u32::MAX` for none). Starts a shock front at the coming step: every
+/// free node within the radius (and the law's reach) takes its impulse as forces from when the
+/// front reaches it, over its positive phase (ABI 56); `EVENT_EXPLOSION` at the front's first
+/// step. Rejected for a centre that is not finite or a yield or radius not finite and above zero.
+/// Result: the number of nodes within reach at the command.
 pub const CMD_BLAST: u32 = 81;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;

@@ -70,7 +70,7 @@ Roadmap milestone 16. Weight 7. It comes after milestone 15, because yield follo
   - "Blast near a tower": the tower near the blast loses its near side, and one farther away only sways, with no break.
   - The thresholds are stated.
   - One hash on two runs.
-- [ ] **22.2b Travelling shock front and big yields** (weight 12, **Opus**; added 2026-12-14 at Bruno's request, widened the same day). Today every node in range takes its impulse in the step the blast is sent; a real front reaches far things later and, for a big yield, pushes for many steps. *Observable:*
+- [x] **22.2b Travelling shock front and big yields** (weight 12, **Opus**; added 2026-12-14 at Bruno's request, widened the same day). Today every node in range takes its impulse in the step the blast is sent; a real front reaches far things later and, for a big yield, pushes for many steps. *Observable:*
   - Frozen curves for arrival time `t_a(Z)·W^(1/3)` and positive-phase duration `t_d(Z)·W^(1/3)`, from the same published source as 22.0, each with its fit error stated.
   - The world holds a blast as a pending front (centre, yield, cut-off, start step) until the cut-off radius is passed. Each step, every node or surface whose push falls in that step takes its share of the impulse, by the same law as now, so the total momentum is unchanged.
     - A share is the part of `[t_a, t_a + t_d]` that falls in that step, weighted by a fixed falling shape.
@@ -78,6 +78,7 @@ Roadmap milestone 16. Weight 7. It comes after milestone 15, because yield follo
   - A blast of 500 t of TNT (1 kt nuclear) pushes a node at 1 km over many steps. The sum of its shares matches the law within 2%, and the run stays deterministic.
   - Pending fronts go into the hash and the save, with an ABI bump. A world with no blast hashes as before.
   - `EVENT_EXPLOSION` also gives the front's radius each step while it travels, so 22.5 can draw the shock ring from it.
+  - *Done 2026-12-14:* the radius comes in the blast's row of `Core.blasts` each step (`[12]` radius, `[13]` time since the blast), and `EVENT_EXPLOSION` comes once per blast, so a listener counts each blast once. ABI 56, package 0.21.0. Details in the engineering record.
 - [ ] **22.3 Exploding parts** (weight 14, **Opus**). *Observable:*
   - The explosive tag on tanks and engines, with a propellant kind (TNT equivalence) and a mixing curve.
   - "Rocket crash": a full tank hitting the ground at the stated speed explodes, and one at half that speed bursts without a blast. Among a stated set of crash speeds, some blast and some burst, the same on every replay.

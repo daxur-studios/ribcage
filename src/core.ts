@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 55;
+export const ABI_VERSION = 56;
 
 /** 32-bit floats per debug-view primitive (`RECORD_F32` in core/src/debug.rs): kind, category, a (3), b (3), radius, value, index, sub. */
 export const DEBUG_RECORD_F32 = 12;
@@ -366,9 +366,11 @@ export const EVENT_FLAMEOUT = 16;
  */
 export const EVENT_STAGED = 17;
 /**
- * A blast went off (ABI 55, plan 022, phase 22.1): `index` its row in the step's blast list
- * (`Core.blasts`: centre, yield, radius, vessel, nodes reached, impulse given), `value` the yield
- * in kilograms of TNT. First among the events of the step after the blast command.
+ * A blast went off (ABI 55, plan 022, phases 22.1 and 22.2b): `index` its front's row in the step's
+ * blast list (`Core.blasts`: centre, yield, radius, vessel, nodes reached and impulse given so far,
+ * the front's radius), `value` the yield in kilograms of TNT. Once per blast, first among the
+ * events of the step after the blast command; the row stays in the list while the front travels
+ * (ABI 56).
  */
 export const EVENT_EXPLOSION = 18;
 /**
@@ -522,13 +524,17 @@ export const WAKE_OFF = 7;
 export const WAKE_FORCE = 8;
 /** Its vessel entered flight (plan 006, phase 6.7). */
 export const WAKE_FLIGHT = 9;
-/** A blast reached one of its nodes (ABI 55, plan 022, phase 22.1); the rest of its craft wakes as neighbours. */
+/** A blast's front reached one of its nodes (ABI 55, plan 022, phase 22.1; each step it pushes, ABI 56); the rest of its craft wakes as neighbours. */
 export const WAKE_BLAST = 14;
 
-/** Numbers per row of the core's blast list (`blast::BLAST_ROW`). */
-export const BLAST_REALS = 12;
+/** Numbers per row of the core's blast list (`blast::BLAST_ROW`, ABI 56). */
+export const BLAST_REALS = 14;
 
-/** One blast the last step started with (ABI 55); an `EVENT_EXPLOSION`'s `index` is its row. */
+/**
+ * One blast front live in the last step (ABI 56): a blast's front travels out from its centre and
+ * keeps a row each step until every node it reached has taken its whole impulse. An
+ * `EVENT_EXPLOSION`'s `index` is its row in the step the blast starts.
+ */
 export interface CoreBlast {
   /** The centre, metres. */
   x: number;
@@ -540,14 +546,18 @@ export interface CoreBlast {
   radius: number;
   /** The vessel it came from, or 0xFFFFFFFF for none. */
   vessel: number;
-  /** Nodes that took an impulse. */
+  /** Nodes that have taken some of their impulse so far. */
   nodes: number;
-  /** Nodes whose speed change was clipped to the max speed. */
+  /** Impulses whose speed change was clipped to the max speed, so far. */
   clipped: number;
-  /** The impulse given, summed over the nodes, newton-seconds. */
+  /** The impulse given so far, summed over the nodes, newton-seconds. */
   impulse: [number, number, number];
-  /** The sum of the impulses' sizes, newton-seconds. */
+  /** The sum of the sizes of the impulse given so far, newton-seconds. */
   impulseSize: number;
+  /** The front's radius at the end of the step, metres, at most its reach (the cut-off radius or 40 m per cube root of a kilogram). */
+  front: number;
+  /** The time since the blast at the end of the step, seconds. */
+  time: number;
 }
 
 /** One switch pass of the last step (`sleep::SwitchCheck`): totals before and after. */
@@ -810,7 +820,7 @@ export class Core {
     return out;
   }
 
-  /** The blasts the last step started with (ABI 55); an `EVENT_EXPLOSION`'s `index` is its row. */
+  /** The blast fronts live in the last step (ABI 56); an `EVENT_EXPLOSION`'s `index` is its row. */
   blasts(h: HostPtr): CoreBlast[] {
     const n = this.#x.rc_blast_count(h);
     const v = new Float64Array(this.#x.memory.buffer, this.#x.rc_blast_ptr(h), n * BLAST_REALS);
@@ -820,6 +830,7 @@ export class Core {
       out.push({
         x: v[o], y: v[o + 1], z: v[o + 2], yieldKg: v[o + 3], radius: v[o + 4], vessel: v[o + 5],
         nodes: v[o + 6], clipped: v[o + 7], impulse: [v[o + 8], v[o + 9], v[o + 10]], impulseSize: v[o + 11],
+        front: v[o + 12], time: v[o + 13],
       });
     }
     return out;
@@ -885,7 +896,7 @@ export class Core {
     return this.#bytes(1, this.#x.rc_impacts_ptr(h), this.#x.rc_impact_count(h) * IMPACT_BYTES);
   }
 
-  /** The blasts the last step started with, {@link BLAST_REALS} f64s a row (live view, ABI 55). */
+  /** The blast fronts live in the last step, {@link BLAST_REALS} f64s a row (live view, ABI 56). */
   blastsView(h: HostPtr): DataView {
     return this.#bytes(3, this.#x.rc_blast_ptr(h), this.#x.rc_blast_count(h) * BLAST_REALS * 8);
   }

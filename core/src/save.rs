@@ -30,7 +30,7 @@
 //! same hash is refused, so a damaged file cannot come back as a different world.
 
 use crate::aero::{Air, Elements};
-use crate::blast::Blast;
+use crate::blast::{Blast, Front, Hit};
 use crate::body::SpinForm;
 use crate::collide::{Collide, CraftPair, SearchStats};
 use crate::estimate::Estimate;
@@ -286,7 +286,9 @@ codec!(Terrain {
     nx, nz, x0, z0, cell, friction, heights, cell_material, surf_stiffness, surf_damping,
     surf_friction, surf_bearing, surf_max_depth, surface_ever, grid,
 });
-codec!(Blast { pending, rows, last, wake });
+codec!(Hit { id, arrive, duration, taken, first, count });
+codec!(Front { centre, yield_kg, radius, reach, vessel, start, nodes, surfaces, gives, reached, clipped, total, size });
+codec!(Blast { fronts, last, wake });
 codec!(Fuel { capacity, fuel, nodes, node_gen, share, base, feed_thruster, feed_flow, feed_tanks, body_refreshes, staged });
 codec!(Chutes { plate, first, canopy, lines, packed, tie, open, target, per_step, deploys, pending });
 codec!(SurfaceLoad { centre, force, radius_mm });

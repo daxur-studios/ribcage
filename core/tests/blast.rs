@@ -1,16 +1,23 @@
-//! Plan 022, phase 22.1: the blast command. Free nodes at 30 distances take the impulse of the
-//! frozen law (and that law is within 2% of the Kingery-Bulmash source it was fitted to); the
-//! momentum the nodes gain is the impulse the blast row reports; the speed clip, pinned and far
-//! nodes, refused records, the event, a save between the command and its step, the wake of a
-//! sleeping craft, and a blast that reaches nothing leaving the world's hash as it was.
+//! Plan 022, phases 22.1 and 22.2b: the blast command and its travelling front. Free nodes at 30
+//! distances take the impulse of the frozen law (and that law is within 2% of the Kingery-Bulmash
+//! source it was fitted to), each from when the front reaches it; the momentum the nodes gain is
+//! the impulse the blast rows report; a node at 60 m from 100 kg is hit about a tenth of a second
+//! after one at 6 m; 500 t at a kilometre gives its whole impulse over many steps, through a save
+//! mid-front; the speed clip, pinned and far nodes, refused records, the event, a save between the
+//! command and its step, the wake of a sleeping craft, and a blast that reaches nothing leaving
+//! the world's hash as it was once its front has passed.
 
-use beam_core::blast::{impulse_per_area, scaled_impulse, BLAST_ROW, COEF, WAKE_BLAST, Z_FLOOR, Z_MAX};
+use beam_core::blast::{
+    arrival_time, impulse_per_area, positive_duration, scaled_arrival, scaled_impulse, share_by, BLAST_ROW, COEF, WAKE_BLAST,
+    Z_ARRIVAL_FLOOR, Z_FLOOR, Z_MAX,
+};
 use beam_core::command::*;
-use beam_core::event::{EVENT_EXPLOSION, EVENT_WAKE};
+use beam_core::event::{Event, EVENT_EXPLOSION, EVENT_WAKE};
 use beam_core::real::{Real, Vec3};
 use beam_core::sim::{state_hash, step};
 use beam_core::sleep::WAKE_NEIGHBOUR;
 use beam_core::world::World;
+use beam_core::STEP_SECONDS;
 
 fn rec(kind: u32, a: u32, b: u32, f: [Real; 6]) -> Command {
     Command { kind, a, b, reserved: 0, f }
@@ -30,6 +37,10 @@ const CENTRE: [Real; 3] = [0.0, 100.0, 0.0];
 const YIELD: Real = 2.0;
 const MASS: Real = 50.0;
 const RADIUS: Real = 0.1;
+
+fn centre() -> Vec3 {
+    Vec3::new(CENTRE[0], CENTRE[1], CENTRE[2])
+}
 
 /// Kingery-Bulmash positive-phase scaled impulse, hemispherical surface burst, in Swisdak's
 /// (1994) metric pieces: `ln i_s = A + B L + C L² + D L³ + E L⁴`, `L = ln Z`, Pa·s/kg^(1/3). The
@@ -62,7 +73,7 @@ fn spots() -> Vec<Vec3> {
             let r = (lo + (hi - lo) * k as f64 / 29.0).exp();
             let (a, b) = (0.7 * k as f64, 0.3 + 0.11 * k as f64);
             let d = Vec3::new(a.cos() * b.sin(), b.cos(), a.sin() * b.sin());
-            Vec3::new(CENTRE[0], CENTRE[1], CENTRE[2]) + d * r
+            centre() + d * r
         })
         .collect()
 }
@@ -72,6 +83,37 @@ fn free_nodes(spots: &[Vec3]) -> World {
     let cmds: Vec<Command> = spots.iter().map(|p| rec(CMD_ADD_NODE, 0, 0, [p.x, p.y, p.z, 1.0 / MASS, RADIUS, 0.0])).collect();
     assert!(!apply(&mut w, &cmds).contains(&REJECTED));
     w
+}
+
+/// What a run of `w` beside `calm` (the same world, no blast) until every front has passed shows.
+struct Run {
+    /// Per node, the step (`step_count` after it) it first moved apart from the calm world, and
+    /// where it was just before that step: where the front reached it.
+    first: Vec<Option<(u64, Vec3)>>,
+    /// Every row of every step, in order, and the explosion events.
+    rows: Vec<Vec<Real>>,
+    explosions: Vec<Event>,
+}
+
+fn run_until_passed(w: &mut World, calm: &mut World) -> Run {
+    let n = w.pos.len();
+    let mut out = Run { first: vec![None; n], rows: Vec::new(), explosions: Vec::new() };
+    loop {
+        let before = w.pos.clone();
+        step(w);
+        step(calm);
+        for i in 0..n {
+            if out.first[i].is_none() && w.vel[i] != calm.vel[i] {
+                out.first[i] = Some((w.step_count, before[i]));
+            }
+        }
+        out.explosions.extend(w.events.iter().filter(|e| e.kind == EVENT_EXPLOSION).copied());
+        out.rows.push(w.blast.last.clone());
+        if w.blast.fronts.is_empty() {
+            return out;
+        }
+        assert!(w.step_count < 2000, "the front passes");
+    }
 }
 
 #[test]
@@ -88,26 +130,61 @@ fn the_frozen_law_is_within_two_percent_of_its_source() {
     assert_eq!(scaled_impulse(0.1), scaled_impulse(Z_FLOOR));
 }
 
-/// Each node's momentum change over the step (against the same world stepped with no blast)
-/// is the frozen law times its footprint, along the line from the centre; the sum is the row's.
+/// The front's times (phase 22.2b): the arrival time rises from zero at the centre, joins its
+/// straight start without a step, and far out runs at about the speed of sound; the scene numbers
+/// of the plan; and the share of a falling pressure.
+#[test]
+fn the_front_arrives_and_pushes_by_the_source_tables() {
+    assert_eq!(scaled_arrival(0.0), 0.0);
+    let mut last = 0.0;
+    for k in 1..=4000 {
+        let z = Z_MAX * k as Real / 4000.0;
+        let t = scaled_arrival(z);
+        assert!(t > last, "rises at Z {z}");
+        last = t;
+    }
+    let below = scaled_arrival(Z_ARRIVAL_FLOOR * (1.0 - 1e-12));
+    assert!((below / scaled_arrival(Z_ARRIVAL_FLOOR) - 1.0).abs() < 1e-9, "the straight start joins the table");
+    // Far out the front slows to sound, 1 / 340 m/s = 2.94 ms per m/kg^(1/3).
+    let slope = (scaled_arrival(30.5) - scaled_arrival(29.5)) / 1.0;
+    assert!((slope / 2.94 - 1.0).abs() < 0.03, "far slope {slope} ms per m/kg^(1/3)");
+    // The plan's scenes, as `scripts/fit-blast-times.mjs` prints them from the source tables.
+    let near = |a: Real, b: Real| (a / b - 1.0).abs() < 1e-3;
+    assert!(near(arrival_time(6.0, 100.0), 0.003475), "100 kg at 6 m: {}", arrival_time(6.0, 100.0));
+    assert!(near(positive_duration(6.0, 100.0), 0.010340), "100 kg at 6 m lasts {}", positive_duration(6.0, 100.0));
+    assert!(near(arrival_time(60.0, 100.0), 0.138317), "100 kg at 60 m: {}", arrival_time(60.0, 100.0));
+    assert!(near(positive_duration(60.0, 100.0), 0.024129), "100 kg at 60 m lasts {}", positive_duration(60.0, 100.0));
+    assert!(near(arrival_time(1000.0, 500e3), 2.292417), "500 t at 1 km: {}", arrival_time(1000.0, 500e3));
+    assert!(near(positive_duration(1000.0, 500e3), 0.409168), "500 t at 1 km lasts {}", positive_duration(1000.0, 500e3));
+    // A linearly falling pressure: three quarters by half its duration.
+    assert_eq!(share_by(1.0, 1.0, 0.5), 0.0);
+    assert!((share_by(1.25, 1.0, 0.5) - 0.75).abs() < 1e-15);
+    assert_eq!(share_by(1.5, 1.0, 0.5), 1.0);
+    assert_eq!(share_by(9.0, 1.0, 0.5), 1.0);
+}
+
+/// Each node's momentum change over the front's passing (against the same world stepped with no
+/// blast) is the frozen law times its footprint, along the line from the centre, at where the
+/// front reached it; it starts moving in the step its arrival time falls in; the sum is the last
+/// row's.
 #[test]
 fn free_nodes_at_thirty_distances_take_the_law_and_the_row_adds_up() {
     let spots = spots();
     let mut w = free_nodes(&spots);
     let mut calm = free_nodes(&spots);
     let r = apply(&mut w, &[blast(CENTRE, YIELD, 1000.0)]);
-    assert_eq!(r, vec![30], "every node reached");
+    assert_eq!(r, vec![30], "every node within reach");
     w.events.clear();
-    step(&mut w);
-    step(&mut calm);
-    let c = Vec3::new(CENTRE[0], CENTRE[1], CENTRE[2]);
+    let run = run_until_passed(&mut w, &mut calm);
+    let c = centre();
     let w3 = YIELD.cbrt();
     let area = std::f64::consts::PI * RADIUS * RADIUS;
     let mut sum = Vec3::ZERO;
     let mut worst: f64 = 0.0;
-    for (i, p) in spots.iter().enumerate() {
+    for i in 0..spots.len() {
+        let (s, at) = run.first[i].expect("every node reached");
         let dp = (w.vel[i] - calm.vel[i]) * MASS;
-        let d = *p - c;
+        let d = at - c;
         let rr = d.length();
         let want = d * (w3 * law_f64(rr / w3) * area / rr);
         worst = worst.max((dp - want).length() / want.length());
@@ -115,21 +192,95 @@ fn free_nodes_at_thirty_distances_take_the_law_and_the_row_adds_up() {
         let z = (rr / w3).max(Z_FLOOR);
         let src = w3 * source(z) * area;
         assert!((dp.length() / src - 1.0).abs() < 0.02, "node {i} at Z {z}: {} vs source {src}", dp.length());
+        // It moves in the step its arrival falls in (gravity moved it a little before).
+        let t = arrival_time(rr, YIELD);
+        assert!(t < s as Real * STEP_SECONDS && t > (s - 1) as Real * STEP_SECONDS - 1e-3, "node {i}: arrives {t} s, first moves in step {s}");
         sum = sum + dp;
     }
     assert!(worst < 1e-8, "against the frozen law: worst {worst:e}");
-    let row = &w.blast.last;
+    assert!(run.rows.len() > 5, "the front takes {} steps to pass", run.rows.len());
+    let row = run.rows.last().unwrap();
     assert_eq!(row.len(), BLAST_ROW);
     assert_eq!(&row[0..6], &[CENTRE[0], CENTRE[1], CENTRE[2], YIELD, 1000.0, u32::MAX as Real]);
     assert_eq!((row[6], row[7]), (30.0, 0.0));
     let given = Vec3::new(row[8], row[9], row[10]);
     assert!((given - sum).length() <= 1e-9 * row[11], "row {given:?} vs nodes {sum:?}");
-    let ev: Vec<_> = w.events.iter().filter(|e| e.kind == EVENT_EXPLOSION).collect();
-    assert_eq!(ev.len(), 1);
-    assert_eq!((ev[0].index, ev[0].value, ev[0].step), (0, YIELD, 1));
-    // The row lasts one step.
+    assert!((row[12] / (Z_MAX * w3) - 1.0).abs() < 1e-12, "the front ends at its reach: {}", row[12]);
+    assert!((row[13] - run.rows.len() as Real * STEP_SECONDS).abs() < 1e-12);
+    assert_eq!(run.explosions.len(), 1, "one event a blast");
+    let ev = run.explosions[0];
+    assert_eq!((ev.index, ev.value, ev.step), (0, YIELD, 1));
+    // The row lasts while the front does.
     step(&mut w);
     assert!(w.blast.last.is_empty());
+}
+
+/// The phase's observable: a node at 60 m from 100 kg takes its impulse about a tenth of a second
+/// later than one at 6 m, within one step of the curve.
+#[test]
+fn a_node_at_sixty_metres_is_hit_a_tenth_of_a_second_after_one_at_six() {
+    let c = centre();
+    let spots = [c + Vec3::new(6.0, 0.0, 0.0), c + Vec3::new(0.0, 0.0, -60.0)];
+    let mut w = free_nodes(&spots);
+    let mut calm = free_nodes(&spots);
+    assert_eq!(apply(&mut w, &[blast(CENTRE, 100.0, 1000.0)]), vec![2]);
+    let run = run_until_passed(&mut w, &mut calm);
+    let (s6, s60) = (run.first[0].unwrap().0, run.first[1].unwrap().0);
+    let (t6, t60) = (arrival_time(6.0, 100.0), arrival_time(60.0, 100.0));
+    assert!(t60 - t6 > 0.12 && t60 - t6 < 0.15, "the source: {} s apart", t60 - t6);
+    let seen = (s60 - s6) as Real * STEP_SECONDS;
+    assert!((seen - (t60 - t6)).abs() < STEP_SECONDS, "{} steps apart, {seen} s, against {} s", s60 - s6, t60 - t6);
+    assert_eq!(s6, 1, "the near node in the front's first step");
+    // The front's radius grows each step and is reported to the host.
+    let radii: Vec<Real> = run.rows.iter().map(|r| r[12]).collect();
+    let reach = Z_MAX * 100.0_f64.cbrt();
+    assert!(radii.windows(2).all(|p| p[1] > p[0] || p[1] == p[0] && (p[1] / reach - 1.0).abs() < 1e-12), "the front grows to its reach: {radii:?}");
+    assert!((radii[radii.len() - 1] / reach - 1.0).abs() < 1e-12);
+    assert!(radii[0] > 6.0 && radii[0] < 60.0, "after one step the front is between the nodes: {}", radii[0]);
+}
+
+/// 500 t at a kilometre: the front gets there in 2.3 s and pushes for 0.4 s, over many steps; the
+/// whole impulse adds up to the source's within 2%; a save in the middle of the push carries on to
+/// the same hashes and rows; and the front's radius grows to its reach and stops there.
+#[test]
+fn five_hundred_tonnes_at_a_kilometre_push_over_many_steps_through_a_save() {
+    const BIG: Real = 500e3;
+    let c = centre();
+    let spots = [c + Vec3::new(1000.0, 0.0, 0.0), c + Vec3::new(0.0, 0.0, 400.0)];
+    let mut w = free_nodes(&spots);
+    let mut calm = free_nodes(&spots);
+    assert_eq!(apply(&mut w, &[blast(CENTRE, BIG, 1100.0)]), vec![2]);
+    // To the middle of the far node's push.
+    let mid = (arrival_time(1000.0, BIG) / STEP_SECONDS) as u64 + 10;
+    let mut pushed = 0;
+    let mut dv = Vec3::ZERO;
+    while w.step_count < mid {
+        step(&mut w);
+        step(&mut calm);
+        let now = w.vel[0] - calm.vel[0];
+        if now != dv {
+            pushed += 1;
+            dv = now;
+        }
+    }
+    assert!(!w.blast.fronts.is_empty() && pushed >= 5, "mid-push after {pushed} steps of push");
+    let mut back = World::load(&w.save()).expect("load");
+    let mut calm_back = World::load(&calm.save()).expect("load");
+    assert_eq!(state_hash(&w), state_hash(&back));
+    let run = run_until_passed(&mut w, &mut calm);
+    let again = run_until_passed(&mut back, &mut calm_back);
+    assert_eq!(state_hash(&w), state_hash(&back), "a save mid-front steps on to one hash");
+    assert_eq!(run.rows, again.rows);
+    let w3 = BIG.cbrt();
+    let area = std::f64::consts::PI * RADIUS * RADIUS;
+    let dp = ((w.vel[0] - calm.vel[0]) * MASS).length();
+    let src = w3 * source(1000.0 / w3) * area;
+    assert!((dp / src - 1.0).abs() < 0.02, "1 km: {dp} N·s against the source's {src}");
+    let pushes = (positive_duration(1000.0, BIG) / STEP_SECONDS) as usize;
+    assert!(pushes > 20, "a push of {pushes} steps");
+    let row = run.rows.last().unwrap();
+    assert_eq!(row[12], 1100.0, "the front stops at its cut-off radius");
+    assert_eq!(row[6], 2.0);
 }
 
 #[test]
@@ -155,7 +306,7 @@ fn a_clip_a_pin_the_cut_off_and_bad_records() {
     ] {
         assert_eq!(apply(&mut w, &[bad]), vec![REJECTED]);
     }
-    assert!(w.blast.rows.is_empty() && w.blast.pending.is_empty(), "a refused record changes nothing");
+    assert!(w.blast.fronts.is_empty() && w.blast.last.is_empty(), "a refused record changes nothing");
     assert_eq!(apply(&mut w, &[blast(CENTRE, 1.0, 3.0)]), vec![1]);
     step(&mut w);
     assert_eq!(w.vel[1], Vec3::ZERO, "pinned");
@@ -163,10 +314,11 @@ fn a_clip_a_pin_the_cut_off_and_bad_records() {
     let v = w.vel[0];
     assert!((v.x - 50.0).abs() < 0.01 && v.z == 0.0, "clipped to the max speed along +x (gravity aside): {v:?}");
     assert!(w.vel[2].x == 0.0 && w.vel[2].z == 0.0, "beyond the cut-off");
+    assert!(w.blast.fronts.is_empty(), "a 3 m front from 1 kg has passed within its first step");
 }
 
-/// A save between the command and its step carries the pending blast: both step to one hash and
-/// one event list.
+/// A save between the command and its step carries the blast: both step to one hash and one
+/// event list, and on until the front has passed.
 #[test]
 fn a_save_between_the_command_and_its_step_keeps_the_blast() {
     let spots = spots();
@@ -176,22 +328,40 @@ fn a_save_between_the_command_and_its_step_keeps_the_blast() {
     step(&mut w);
     step(&mut back);
     assert_eq!(state_hash(&w), state_hash(&back));
-    assert_eq!(w.events.len(), back.events.len());
+    assert_eq!(w.events, back.events);
     assert_eq!(w.blast.last, back.blast.last);
+    while !w.blast.fronts.is_empty() {
+        step(&mut w);
+        step(&mut back);
+        assert_eq!(state_hash(&w), state_hash(&back));
+        assert_eq!(w.blast.last, back.blast.last);
+    }
+    assert!(back.blast.fronts.is_empty());
 }
 
-/// A blast that reaches no node leaves the motion as it was: same hash as a world with none.
+/// A blast that reaches no node leaves the motion as it was: while its front travels it is state
+/// (hashed), and once it has passed the world hashes as one with no blast.
 #[test]
-fn a_blast_that_reaches_nothing_hashes_as_no_blast() {
+fn a_blast_that_reaches_nothing_hashes_as_no_blast_once_passed() {
     let spots = spots();
     let mut w = free_nodes(&spots);
     let mut calm = free_nodes(&spots);
-    assert_eq!(apply(&mut w, &[blast([0.0, -500.0, 0.0], YIELD, 1.0)]), vec![0]);
-    for _ in 0..5 {
+    // 500 kg reaches 317 m; the nodes are 600 m away.
+    assert_eq!(apply(&mut w, &[blast([0.0, -500.0, 0.0], 500.0, 1000.0)]), vec![0]);
+    let mut live = 0;
+    loop {
         step(&mut w);
         step(&mut calm);
+        if w.blast.fronts.is_empty() {
+            break;
+        }
+        live += 1;
+        assert_ne!(state_hash(&w), state_hash(&calm), "a live front is state");
+        assert_eq!(w.blast.last[6], 0.0);
     }
+    assert!(live > 10, "the front travelled for {live} steps");
     assert_eq!(state_hash(&w), state_hash(&calm));
+    assert_eq!(w.pos, calm.pos);
 }
 
 /// The sleep scene of `tests/sleep.rs` (a cube and a tetrahedron, one craft, a thruster on the

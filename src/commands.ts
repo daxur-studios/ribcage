@@ -657,14 +657,18 @@ export class CommandBatch {
   }
 
   /**
-   * A blast of `yieldKg` kilograms of TNT at `(x, y, z)` (plan 022, phase 22.1, ABI 55). Every free node
-   * within `radius` metres (and within 40 m per cube root of a kilogram) takes the impulse of the
-   * stated law, Kingery-Bulmash scaled impulse times its footprint `π·max(r, 0.05 m)²`, away from
-   * the centre, as a force over the coming step; its speed change is clipped to the max speed.
-   * Pinned nodes take nothing, there is no shielding. The craft it reaches wake. The core sends
-   * `EVENT_EXPLOSION` at the start of that step and its row in `Core.blasts`. `vessel` is kept in
-   * the row (0xFFFFFFFF for none). Result: the number of nodes reached. Rejected for a centre
-   * that is not finite or a yield or radius not finite and above zero.
+   * A blast of `yieldKg` kilograms of TNT at `(x, y, z)` (plan 022, phases 22.1 and 22.2b, ABI 56).
+   * Every free node within `radius` metres (and within 40 m per cube root of a kilogram) takes the
+   * impulse of the stated law, Kingery-Bulmash scaled impulse times its footprint
+   * `π·max(r, 0.05 m)²` (and walls and wings their facing area), away from the centre; its speed
+   * change is clipped to the max speed. The impulse travels as a shock front: a node takes it from
+   * when the front reaches it (the source's arrival time), over the positive phase that follows,
+   * so 100 kg reaches 60 m about 0.13 s after 6 m. Pinned nodes take nothing, there is no
+   * shielding. The craft it reaches wake. The core sends `EVENT_EXPLOSION` at the start of the
+   * coming step, and the front has a row in `Core.blasts` each step until it has passed. `vessel`
+   * is kept in the row (0xFFFFFFFF for none). Result: the number of nodes within reach at the
+   * command. Rejected for a centre that is not finite or a yield or radius not finite and above
+   * zero.
    */
   blast(x: number, y: number, z: number, yieldKg: number, radius: number, vessel: number = 0xffffffff): number {
     return this.#push(CMD_BLAST, vessel, 0, [x, y, z, yieldKg, radius]);

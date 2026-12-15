@@ -1145,6 +1145,43 @@ fn physics_hash_state(world: &World) -> u64 {
             mix_real(&mut h, el.weight[k]);
         }
     }
+    // Live blast fronts (plan 022, phase 22.2b), only while one is live: what each has reached,
+    // frozen, and what it has given. A world with none hashes as before, and one whose fronts
+    // have passed as the same motion with no blast would.
+    if !world.blast.fronts.is_empty() {
+        mix(&mut h, world.blast.fronts.len() as u64);
+        for f in &world.blast.fronts {
+            mix_vec(&mut h, f.centre);
+            mix_real(&mut h, f.yield_kg);
+            mix_real(&mut h, f.radius);
+            mix_real(&mut h, f.reach);
+            mix(&mut h, f.vessel as u64);
+            mix(&mut h, f.start);
+            for hits in [&f.nodes, &f.surfaces] {
+                mix(&mut h, hits.len() as u64);
+                for x in hits.iter() {
+                    mix(&mut h, x.id as u64);
+                    mix_real(&mut h, x.arrive);
+                    mix_real(&mut h, x.duration);
+                    mix_real(&mut h, x.taken);
+                    mix(&mut h, x.first as u64);
+                    mix(&mut h, x.count as u64);
+                }
+            }
+            mix(&mut h, f.gives.len() as u64);
+            for &(i, j) in &f.gives {
+                mix(&mut h, i as u64);
+                mix_vec(&mut h, j);
+            }
+            mix(&mut h, f.reached.len() as u64);
+            for &i in &f.reached {
+                mix(&mut h, i as u64);
+            }
+            mix(&mut h, f.clipped as u64);
+            mix_vec(&mut h, f.total);
+            mix_real(&mut h, f.size);
+        }
+    }
     h
 }
 

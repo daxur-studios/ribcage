@@ -11,6 +11,7 @@
 import {
   type Core,
   type HostPtr,
+  BLAST_REALS,
   EVENT_BREAK,
   EVENT_COMPARTMENT_BREACHED,
   EVENT_CONTACT_BEGAN,
@@ -32,7 +33,7 @@ import {
 } from './core.ts';
 import type { World } from './world.ts';
 
-/** The highest event kind this layer knows (ABI 55). Records of a later kind are kept with no extras. */
+/** The highest event kind this layer knows (ABI 56). Records of a later kind are kept with no extras. */
 export const EVENT_KIND_MAX = 29;
 
 /** No node on this event (`GameEvent.node`). */
@@ -389,8 +390,8 @@ export class EventStream {
           break;
         }
         case EVENT_EXPLOSION: {
-          // The blast row (ABI 55): centre, yield, radius, vessel, nodes, clipped, impulse.
-          const r = index * 96;
+          // The blast row (ABI 56): centre, yield, radius, vessel, nodes, clipped, impulse, front.
+          const r = index * BLAST_REALS * 8;
           size = value;
           va = idOf(blasts.getFloat64(r + 40, true));
           x = blasts.getFloat64(r, true);

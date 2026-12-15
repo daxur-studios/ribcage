@@ -191,7 +191,13 @@ use crate::world::{BeamSpec, World};
 /// 55 adds blasts (plan 022, phases 22.0 and 22.1): `CMD_BLAST` (81), wake reason 14
 /// (`WAKE_BLAST`), `EVENT_EXPLOSION` (18) now sent, and `rc_blast_count` / `rc_blast_ptr`. A save
 /// carries pending blasts. A world with no blast hashes and steps as before.
-pub const ABI_VERSION: u32 = 55;
+///
+/// 56 sends a blast as a travelling shock front (plan 022, phase 22.2b): each node and surface
+/// takes its impulse from when the front reaches it, over its positive phase, so a blast lasts
+/// as many steps as its front takes to pass. The blast list has a row for every front live in the
+/// step (14 numbers: the running totals, the front's radius and the time since the blast), not
+/// only for the step a blast starts. Live fronts are in the save and the state hash.
+pub const ABI_VERSION: u32 = 56;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -442,10 +448,12 @@ pub unsafe extern "C" fn rc_events_ptr(h: *const Host) -> *const Event {
     (*h).world.events.as_ptr()
 }
 
-/// The blasts the last step started with (ABI 51): `rc_blast_count` rows of
+/// The blast fronts live in the last step (ABI 56): `rc_blast_count` rows of
 /// [`crate::blast::BLAST_ROW`] `f64`s (centre x, y, z; yield kg TNT; cut-off radius m; vessel,
-/// `u32::MAX` for none; nodes reached; nodes clipped; impulse given x, y, z N·s; sum of impulse
-/// sizes N·s). An [`crate::event::EVENT_EXPLOSION`] names its row. Valid until the next step.
+/// `u32::MAX` for none; nodes reached so far; impulses clipped so far; impulse given so far x, y,
+/// z N·s; the sum of its sizes N·s; the front's radius at the step's end m; the time since the
+/// blast at the step's end s). An [`crate::event::EVENT_EXPLOSION`] names its front's row in the
+/// step it starts. Valid until the next step.
 ///
 /// # Safety
 /// `h` is a live host pointer.

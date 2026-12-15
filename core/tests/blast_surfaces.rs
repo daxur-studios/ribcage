@@ -2,7 +2,7 @@
 //! `I · A` along its normal away from the centre, one at 60° half that, one edge on nothing; a
 //! one-sided plate takes nothing from behind; a plate that is not deployed takes nothing; the
 //! impulse is split over the plate's nodes by weight; and the blast row's total is the momentum
-//! the nodes gained.
+//! the nodes gained. Each case runs until the blast's front has passed (phase 22.2b).
 
 use beam_core::aero::{AERO_PLATE, BLAST_ONE_SIDED};
 use beam_core::blast::scaled_impulse;
@@ -28,11 +28,13 @@ const DIST: Real = 5.0;
 
 /// Four free nodes on a 2 m square in the `z = 0` plane around the origin, and, with `plate`, a
 /// plate on them with node weights `weights`, frame normal `+z`, deployed `deploy`, one-sided or
-/// not.
+/// not. In a vacuum: the front takes several steps to pass, and the plate's drag in those steps
+/// is not the blast's.
 fn square(plate: bool, weights: [Real; 4], deploy: Real, one_sided: bool) -> World {
     let mut w = World::new();
     let corners = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
-    let mut cmds: Vec<Command> = corners.iter().map(|c| rec(CMD_ADD_NODE, 0, 0, [c[0], c[1], 0.0, 1.0 / MASS, 0.1, 0.0])).collect();
+    let mut cmds = vec![rec(CMD_SET_AIR, 0, 0, [0.0, 0.0, 0.0, 0.0, 0.0, 340.0])];
+    cmds.extend(corners.iter().map(|c| rec(CMD_ADD_NODE, 0, 0, [c[0], c[1], 0.0, 1.0 / MASS, 0.1, 0.0])));
     if plate {
         let side = if one_sided { BLAST_ONE_SIDED } else { 0.0 };
         cmds.push(rec(CMD_ADD_AERO_ELEMENT, AERO_PLATE, 0, [AREA, 0.0, side, 0.0, 0.0, 0.0]));
@@ -48,7 +50,8 @@ fn square(plate: bool, weights: [Real; 4], deploy: Real, one_sided: bool) -> Wor
 }
 
 /// The momentum each node gains from a blast at `centre`, the plate's share alone: the same blast
-/// on the same nodes without the plate is taken away. Also the blast row's total.
+/// on the same nodes without the plate is taken away. Also the blast row's total, from the front's
+/// last step.
 fn plate_share(weights: [Real; 4], deploy: Real, one_sided: bool, centre: Vec3) -> ([Vec3; 4], Vec3, Vec3) {
     let mut with = square(true, weights, deploy, one_sided);
     let mut bare = square(false, weights, deploy, one_sided);
@@ -56,16 +59,21 @@ fn plate_share(weights: [Real; 4], deploy: Real, one_sided: bool, centre: Vec3) 
     let b = rec(CMD_BLAST, u32::MAX, 0, [centre.x, centre.y, centre.z, YIELD, 100.0, 0.0]);
     apply(&mut with, &[b]);
     apply(&mut bare, &[b]);
-    step(&mut with);
-    step(&mut bare);
-    step(&mut calm);
+    let mut row = Vec::new();
+    while row.is_empty() || !with.blast.fronts.is_empty() {
+        step(&mut with);
+        step(&mut bare);
+        step(&mut calm);
+        row = with.blast.last.clone();
+        assert!(with.step_count < 1000, "the front passes");
+    }
+    assert!(bare.blast.fronts.is_empty());
     let mut out = [Vec3::ZERO; 4];
     let mut gained = Vec3::ZERO;
     for i in 0..4 {
         out[i] = (with.vel[i] - bare.vel[i]) * MASS;
         gained = gained + (with.vel[i] - calm.vel[i]) * MASS;
     }
-    let row = &with.blast.last;
     (out, gained, Vec3::new(row[8], row[9], row[10]))
 }
 
