@@ -630,6 +630,33 @@ impl PlanetGround {
         Some(surface_load::Frame { gi: (u - patch.u0) / patch.du, gj: (v - patch.v0) / patch.du, eu: qu * patch.du, ev: qv * patch.du, normal: n })
     }
 
+    /// The crater a blast of `yield_kg` kg of TNT centred at `c` leaves in the patch of a planet
+    /// centred at `centre` with radius `radius` (plan 022, phase 22.3b; see [`crate::crater`]),
+    /// sized by the material and height of the ground under its centre; `None` with no patch,
+    /// under a mesh window, on a hard cell, above the cut-off or on ground that does not crater.
+    pub(crate) fn crater_plan(&self, centre: Vec3, radius: Real, c: Vec3, yield_kg: Real, craters: &crate::crater::Craters) -> Option<crate::crater::Plan> {
+        let patch = self.patch.as_ref()?;
+        let fr = self.load_frame(patch, centre, radius, c)?;
+        let d = c - centre;
+        let m = self.base_at(d).1;
+        if self.table().hard(m) {
+            return None;
+        }
+        let (r, depth) = crate::crater::size(craters, m, yield_kg, d.length() - (radius + self.height_along(d)))?;
+        Some(crate::crater::Plan { fr, radius: r, depth })
+    }
+
+    /// Cuts crater `p` into the patch of a planet centred at `centre` with radius `radius`
+    /// ([`crate::crater::cut`]); returns the mass cut, kg.
+    pub(crate) fn crater_cut(&mut self, p: &crate::crater::Plan, loads: &mut SurfaceLoads, centre: Vec3, radius: Real) -> Real {
+        let Some(mut patch) = self.patch.take() else { return 0.0 };
+        let view = PatchView { g: self, face: patch.face as usize, u0: patch.u0, v0: patch.v0, du: patch.du, centre, radius };
+        let PlanetPatch { heights, removed, compaction, pending, .. } = &mut patch;
+        let mass = crate::crater::cut(&view, surface_load::Cols { heights, removed, compaction, pending }, p, loads, PATCH_N);
+        self.patch = Some(patch);
+        mass
+    }
+
     /// How many patch vertices a surface load reaches now (the command's result); 0 with no patch.
     pub fn load_reach(&self, centre: Vec3, radius: Real, c: Vec3, radius_mm: u32) -> u32 {
         let Some(patch) = &self.patch else { return 0 };

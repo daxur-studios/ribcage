@@ -80,3 +80,42 @@ export const EROSION_PRESETS: Readonly<Record<'regolith' | 'sand' | 'soil' | 'gr
 export function setErosionRow(batch: CommandBatch, row: number, material: ErosionMaterial): number {
   return batch.setErosion(row, material.looseDepth, material.density, material.scourThreshold, material.erosionRate, material.pressureShare);
 }
+
+/**
+ * A material's crater law (plan 022, phase 22.3b), written with `CommandBatch.setCrater` into the
+ * same row as its `setSurface`.
+ */
+export interface CraterMaterial {
+  name: string;
+  /** Crater radius per kg^0.3 of TNT for a surface burst, m; 0 never craters. */
+  radiusK: number;
+  /** Crater depth as a share of its radius. */
+  depthRatio: number;
+  /** The deepest a crater cuts any point, m. */
+  digDepth: number;
+  /** Bulk density as it lies, kg/m³ (the erosion presets' values). */
+  density: number;
+}
+
+/**
+ * Crater values per ground (plan 022, phase 22.3b). Dry ground follows Glasstone and Dolan (1977)
+ * §6.09: a 1 kt surface burst (5e5 kg of TNT, as the blasts count a nuclear yield) leaves a
+ * crater about 18.3 m in radius and half that deep, scaling as W^0.3, so radiusK = 18.288 /
+ * (5e5)^0.3. Mud and snow are given 1.5 times the radius, an assumption for wet and loose ground.
+ * A pad never craters; rock (row 0) has no row. The dig depth (100 m) is an assumption that only
+ * bounds the largest yields.
+ */
+export const CRATER_PRESETS: Readonly<Record<'regolith' | 'sand' | 'soil' | 'gravel' | 'snow' | 'mud' | 'pad', CraterMaterial>> = {
+  regolith: { name: 'regolith', radiusK: 0.3568, depthRatio: 0.5, digDepth: 100, density: 1500 },
+  sand: { name: 'sand', radiusK: 0.3568, depthRatio: 0.5, digDepth: 100, density: 1600 },
+  soil: { name: 'soil', radiusK: 0.3568, depthRatio: 0.5, digDepth: 100, density: 1300 },
+  gravel: { name: 'gravel', radiusK: 0.3568, depthRatio: 0.5, digDepth: 100, density: 1800 },
+  snow: { name: 'snow', radiusK: 0.5353, depthRatio: 0.5, digDepth: 100, density: 300 },
+  mud: { name: 'mud', radiusK: 0.5353, depthRatio: 0.5, digDepth: 100, density: 1700 },
+  pad: { name: 'pad', radiusK: 0, depthRatio: 0, digDepth: 0, density: 2400 },
+};
+
+/** Writes `material`'s crater law as row `row`. */
+export function setCraterRow(batch: CommandBatch, row: number, material: CraterMaterial): number {
+  return batch.setCrater(row, material.radiusK, material.depthRatio, material.digDepth, material.density);
+}

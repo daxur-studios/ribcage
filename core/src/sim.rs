@@ -693,6 +693,18 @@ fn physics_hash_state(world: &World) -> u64 {
             }
         }
     }
+    // Craters (plan 022, phase 22.3b), only once a row craters: a world without them hashes as
+    // before. The craters cut are in the patch's depths above.
+    if world.loads.craters.any() {
+        mix(&mut h, 0x2203);
+        let k = &world.loads.craters;
+        for m in 0..crate::terrain::MAX_MATERIALS {
+            mix_real(&mut h, k.radius[m]);
+            mix_real(&mut h, k.depth[m]);
+            mix_real(&mut h, k.dig[m]);
+            mix_real(&mut h, k.density[m]);
+        }
+    }
     // Tanks and feeds (plan 021, phase 21.1), only once one exists: a world without them hashes
     // as before. The node generations are left out, as the thrusters' are.
     if world.fuel.any() {

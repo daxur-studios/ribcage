@@ -13,6 +13,7 @@ pub mod character;
 pub mod chute;
 pub mod collide;
 pub mod command;
+pub mod crater;
 pub mod contact;
 pub mod debug;
 pub mod energy_monitor;

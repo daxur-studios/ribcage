@@ -34,6 +34,7 @@ use crate::blast::{Blast, Front, Hit};
 use crate::explode::Explosives;
 use crate::body::SpinForm;
 use crate::collide::{Collide, CraftPair, SearchStats};
+use crate::crater::Craters;
 use crate::estimate::Estimate;
 use crate::fuel::Fuel;
 use crate::chute::Chutes;
@@ -289,7 +290,10 @@ codec!(Terrain {
 });
 codec!(Hit { id, arrive, duration, taken, first, count });
 codec!(Front { centre, yield_kg, radius, reach, vessel, start, nodes, surfaces, beams, gives, reached, clipped, total, size });
-codec!(Blast { fronts, last, wake });
+codec!(Blast { fronts, last, wake } skip {
+    // The fronts starting this step, for the ground pass: empty between steps.
+    craters = Vec::new(),
+});
 codec!(Explosives { ever, tagged, tnt, rupture_speed, mix_lo, mix_hi, skin, rupture_share, gone, pending_tank, pending_speed, pending_mix } skip {
     // The node-to-tank lookup: rebuilt on first use.
     node_tank = Vec::new(),
@@ -300,8 +304,9 @@ codec!(Fuel { capacity, fuel, nodes, node_gen, share, base, feed_thruster, feed_
 codec!(Chutes { plate, first, canopy, lines, packed, tie, open, target, per_step, deploys, pending });
 codec!(SurfaceLoad { centre, force, radius_mm });
 codec!(Erosion { loose, density, scour, rate, kappa });
+codec!(Craters { radius, depth, dig, density });
 codec!(ErosionRow { tile_i, tile_j, material, vertices, mass, volume, point, throw });
-codec!(SurfaceLoads { ever, list, changed, erosion, rows } skip {
+codec!(SurfaceLoads { ever, list, changed, erosion, craters, rows } skip {
     // Per-vertex sums, all zero between steps.
     sum_p = Vec::new(),
     sum_pr = Vec::new(),

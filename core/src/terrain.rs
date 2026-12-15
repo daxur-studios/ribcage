@@ -665,6 +665,30 @@ impl Terrain {
         }
     }
 
+    /// The crater a blast of `yield_kg` kg of TNT centred at `c` leaves in the grid (plan 022,
+    /// phase 22.3b; see [`crate::crater`]), sized by the material and height of the ground under
+    /// its centre; `None` with no grid, on a hard cell, above the cut-off or on ground that does
+    /// not crater.
+    pub(crate) fn crater_plan(&self, c: Vec3, yield_kg: Real, craters: &crate::crater::Craters) -> Option<crate::crater::Plan> {
+        let grid = self.grid.as_ref()?;
+        let m = self.material_at(c.x, c.z);
+        if self.table().hard(m) {
+            return None;
+        }
+        let (radius, depth) = crate::crater::size(craters, m, yield_kg, c.y - self.height_at(c.x, c.z))?;
+        Some(crate::crater::Plan { fr: self.load_frame(grid, c), radius, depth })
+    }
+
+    /// Cuts crater `p` into the grid ([`crate::crater::cut`]); returns the mass cut, kg.
+    pub(crate) fn crater_cut(&mut self, p: &crate::crater::Plan, loads: &mut SurfaceLoads) -> Real {
+        let Some(mut grid) = self.grid.take() else { return 0.0 };
+        let view = FlatView { t: self, x0: grid.x0, z0: grid.z0 };
+        let DeformGrid { heights, removed, compaction, pending, .. } = &mut grid;
+        let mass = crate::crater::cut(&view, surface_load::Cols { heights, removed, compaction, pending }, p, loads, GRID_N);
+        self.grid = Some(grid);
+        mass
+    }
+
     /// The index of the cell under `(x, z)`, as [`Terrain::locate`] gives it, without the height.
     fn cell_index(&self, x: Real, z: Real) -> usize {
         let ax = axis(x, self.x0, self.cell, self.nx);

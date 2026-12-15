@@ -208,7 +208,14 @@ use crate::world::{BeamSpec, World};
 /// tank ruptures from a hard contact, a blast or its own torn beams, and blasts or bursts by its
 /// mixing curve. The tags, the tanks gone and the ruptures waiting are in the save, and in the
 /// state hash once a tank has been tagged; a world with no tag hashes and steps as before.
-pub const ABI_VERSION: u32 = 58;
+///
+/// 59 lets blasts leave craters (plan 022, phase 22.3b): `CMD_SET_CRATER` (89) gives a ground
+/// material row its crater law, and a blast whose front starts low enough over such ground cuts a
+/// bowl into the patch in that step, its material in the erosion table's rows after erosion's and
+/// in `EVENT_GROUND_CHANGED`'s mass. `CMD_PATCH_REMOVED` takes depths to the row's dig depth. The
+/// crater columns are in the save, and in the state hash once a row craters; a world with none
+/// hashes and steps as before.
+pub const ABI_VERSION: u32 = 59;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

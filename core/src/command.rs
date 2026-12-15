@@ -482,7 +482,8 @@ pub const CMD_SET_EROSION: u32 = 83;
 /// for bit. Rejected with no patch, a run past it, a `b` out of range, or a depth not finite, below
 /// zero or past the vertex material's max depth (0 for a vertex touching a hard cell). Result: 1.
 pub const CMD_PATCH_COMPACTION: u32 = 84;
-/// As `CMD_PATCH_COMPACTION`, for the eroded depth; the limit is the material's loose depth.
+/// As `CMD_PATCH_COMPACTION`, for the eroded depth; the limit is the material's loose depth, or
+/// its crater dig depth (ABI 59) where that is deeper.
 pub const CMD_PATCH_REMOVED: u32 = 85;
 /// Most depths one `CMD_PATCH_COMPACTION` or `CMD_PATCH_REMOVED` record carries.
 pub const DEPTHS_PER_RECORD: u32 = 6;
@@ -511,6 +512,14 @@ pub const CMD_SET_TANK_EXPLOSIVE: u32 = 87;
 /// step's cap of ruptures. Rejected for a tank that is not tagged or has ruptured, or a share
 /// outside 0..=1. Result: 1.
 pub const CMD_EXPLODE: u32 = 88;
+/// Crater columns of material row `a`, 1 to 7, with `b` = 0 (ABI 59, plan 022, phase 22.3b; see
+/// [`crate::crater`]): `f[0]` = `K` in the crater radius `K · W^0.3` (m per kg^0.3 of TNT; 0 never
+/// craters), `f[1]` = depth as a share of the radius, `f[2]` = the deepest a vertex can be cut in
+/// all (m), `f[3]` = bulk density (kg/m³). One table for the world's ground, flat or planet. A
+/// blast whose front starts while a row craters cuts its crater into the patch that step.
+/// Rejected for row 0 or past the table, `b` not 0, a number not finite or below zero, or no
+/// ground. Result: 1.
+pub const CMD_SET_CRATER: u32 = 89;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -620,7 +629,8 @@ fn patch_depths(w: &mut World, c: &Command, removed: bool) -> u32 {
         let Some(m) = material(w, first + k) else { return REJECTED };
         let limit = match m {
             None => 0.0,
-            Some(m) if removed => w.loads.erosion.loose[m as usize],
+            // A crater cuts past the loose layer, to its row's dig depth (phase 22.3b).
+            Some(m) if removed => w.loads.erosion.loose[m as usize].max(w.loads.craters.dig[m as usize]),
             Some(m) => match (w.terrain.as_ref(), w.planet_ground.as_ref()) {
                 (Some(t), _) => t.surf_max_depth[m as usize],
                 (None, Some(g)) => g.surf_max_depth[m as usize],
@@ -882,6 +892,21 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             1
         }
         CMD_PATCH_COMPACTION | CMD_PATCH_REMOVED => patch_depths(w, c, c.kind == CMD_PATCH_REMOVED),
+        CMD_SET_CRATER => {
+            let row = c.a as usize;
+            if row == 0 || row >= MAX_MATERIALS || c.b != 0 || !finite(&c.f[0..4]) || c.f[0..4].iter().any(|&x| x < 0.0) {
+                return REJECTED;
+            }
+            if w.terrain.is_none() && w.planet_ground.is_none() {
+                return REJECTED;
+            }
+            let k = &mut w.loads.craters;
+            k.radius[row] = c.f[0];
+            k.depth[row] = c.f[1];
+            k.dig[row] = c.f[2];
+            k.density[row] = c.f[3];
+            1
+        }
         CMD_DEPLOY_CHUTE => {
             if w.deploy_chute(c.a, c.f[0], c.f[1]) {
                 1

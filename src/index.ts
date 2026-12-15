@@ -18,6 +18,8 @@ export { renderOriginFor, sameOrigin, relativeTo, RenderOrigin, RENDER_ORIGIN_SN
 
 // Ground erosion rows (Plan 030): starting presets and the helper that writes one into the table.
 export { EROSION_PRESETS, setErosionRow, type ErosionMaterial } from './surface.ts';
+// Ground crater rows (plan 022, phase 22.3b): starting presets and their writer.
+export { CRATER_PRESETS, setCraterRow, type CraterMaterial } from './surface.ts';
 
 // Record and replay (the same bytes replay to the same hash).
 export * from './recording.ts';

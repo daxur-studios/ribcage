@@ -275,6 +275,10 @@ pub struct Blast {
     /// Segments to wake with [`WAKE_BLAST`] in this step, ascending, once each: filled at the
     /// step's start and taken by the sleep pass the same step.
     pub wake: Vec<u32>,
+    /// The centres and yields of the fronts that start this step, in front order, while a ground
+    /// row craters (plan 022, phase 22.3b): filled at the step's start and taken by the ground
+    /// pass the same step, so empty between steps (not saved).
+    pub craters: Vec<(Vec3, Real)>,
 }
 
 impl World {
@@ -606,6 +610,9 @@ impl World {
             let t1 = (k + 1) as Real * STEP_SECONDS;
             if k == 0 {
                 self.events.push(Event { kind: EVENT_EXPLOSION, index: row as u32, step: now, value: f.yield_kg });
+                if self.loads.craters.any() {
+                    self.blast.craters.push((f.centre, f.yield_kg));
+                }
             }
             let w3 = cbrt(f.yield_kg);
             let mut took = Vec::new();

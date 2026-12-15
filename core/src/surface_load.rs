@@ -139,6 +139,8 @@ pub struct SurfaceLoads {
     pub changed: [u32; 4],
     /// The erosion columns (phase 30.2).
     pub erosion: Erosion,
+    /// The crater columns (plan 022, phase 22.3b).
+    pub craters: crate::crater::Craters,
     /// The last step's erosion table (module docs). In no hash: it follows from the state.
     pub rows: Vec<ErosionRow>,
     /// Scratch: per-vertex pressure in millipascals, pressure times radius (mPa·mm), the
@@ -180,6 +182,7 @@ impl Default for SurfaceLoads {
             list: Vec::new(),
             changed: NO_CHANGE,
             erosion: Erosion::default(),
+            craters: crate::crater::Craters::default(),
             rows: Vec::new(),
             sum_p: Vec::new(),
             sum_pr: Vec::new(),
@@ -692,24 +695,38 @@ pub(crate) fn begin(world: &mut crate::world::World) {
 }
 
 /// The step's ground pass, after the island events, the impacts and the splashes: the contact
-/// stamps and the surface loads into the grid or the patch, erosion and its table, then
-/// [`EVENT_GROUND_CHANGED`] (on a world that ever sent a load: `index` the table's rows, `value`
-/// the mass removed, kg) and the parked islands' wakes. Empties the load list.
+/// stamps and the surface loads into the grid or the patch, erosion and its table, the step's
+/// craters (plan 022, phase 22.3b, measured on the ground as the step began) and their rows, then
+/// [`EVENT_GROUND_CHANGED`] (on a world that ever sent a load or cut a crater: `index` the table's
+/// rows, `value` the mass removed, kg) and the parked islands' wakes. Empties the load list and
+/// the step's craters.
 ///
 /// [`EVENT_GROUND_CHANGED`]: crate::event::EVENT_GROUND_CHANGED
 pub(crate) fn ground_pass(world: &mut crate::world::World, stamps: &[crate::terrain::Stamp], step: u64) {
     world.loads.changed = NO_CHANGE;
     world.loads.rows.clear();
     let any_loads = !world.loads.list.is_empty();
-    if stamps.is_empty() && !any_loads {
+    let blasts = core::mem::take(&mut world.blast.craters);
+    if stamps.is_empty() && !any_loads && blasts.is_empty() {
         return;
+    }
+    let plans = crater_plans(world, &blasts);
+    if !plans.is_empty() {
+        // The first crater: from here the patch keeps its depths, as after a surface load.
+        begin(world);
     }
     let mut on_patch = None;
     let mut mass = 0.0;
     if let Some(t) = world.terrain.as_mut() {
         mass = t.apply_ground(stamps, &mut world.loads);
+        for c in &plans {
+            mass += t.crater_cut(c, &mut world.loads);
+        }
     } else if let (Some(g), Some(p)) = (world.planet_ground.as_mut(), world.planet.as_ref()) {
         mass = g.apply_ground(stamps, &mut world.loads, p.centre, p.radius);
+        for c in &plans {
+            mass += g.crater_cut(c, &mut world.loads, p.centre, p.radius);
+        }
         on_patch = Some((p.centre, p.radius));
     }
     world.loads.list.clear();
@@ -721,9 +738,27 @@ pub(crate) fn ground_pass(world: &mut crate::world::World, stamps: &[crate::terr
         let rows = world.loads.rows.len() as u32;
         world.events.push(crate::event::Event { kind: crate::event::EVENT_GROUND_CHANGED, index: rows, step, value: mass });
     }
-    if any_loads && world.park.ever {
+    if (any_loads || !plans.is_empty()) && world.park.ever {
         wake_ground(world, changed, on_patch);
     }
+}
+
+/// The craters the step's blasts (centre, kg of TNT) leave, in blast order, measured on the
+/// ground as the step began: none past the patch, above the cut-off or on ground that does not
+/// crater.
+fn crater_plans(world: &crate::world::World, blasts: &[(Vec3, Real)]) -> Vec<crate::crater::Plan> {
+    let mut plans = Vec::new();
+    for &(c, w) in blasts {
+        let plan = if let Some(t) = world.terrain.as_ref() {
+            t.crater_plan(c, w, &world.loads.craters)
+        } else if let (Some(g), Some(p)) = (world.planet_ground.as_ref(), world.planet.as_ref()) {
+            g.crater_plan(p.centre, p.radius, c, w, &world.loads.craters)
+        } else {
+            None
+        };
+        plans.extend(plan);
+    }
+    plans
 }
 
 /// Queues a [`WAKE_GROUND`] for every parked node over the changed rectangle, widened by the

@@ -49,7 +49,7 @@ Roadmap milestone 16. Weight 7. It comes after milestone 15, because yield follo
   - The mixing share runs from 0 to 1 and rises with impact speed by a stated curve.
   - A deterministic spread, hashed from the step and the part (no random state), decides between a burst and a blast. A burst breaks the tank and loses the fuel, with no blast or a small one.
   - So a replay is the same, but two different crashes of one craft can end differently.
-- **Craters (22.3b).** A blast near the ground cuts a crater by a cube-root crater law for a surface burst, from a stated public source with constants per ground type.
+- **Craters (22.3b).** A blast near the ground cuts a crater by a crater law for a surface burst (radius as the yield to the power 0.3, not the cube root), from a stated public source with constants per ground type.
   - It writes removed material and a raised rim into the ground patch in one step. It does not go through the erosion rate limit.
 - **Destruction together (with Plan 032).** The rules below are written once here, so the blast and fracture work agree.
   1. **One law for every target.** Nodes and surfaces (22.2), breakable solids (32.2) and the structures of the fracture experiment all take `I(r) · A · facing` from the same front, in their arrival step.
@@ -104,11 +104,18 @@ Roadmap milestone 16. Weight 7. It comes after milestone 15, because yield follo
     - "Tank chain": the set-off tank blasts at step 121 and the other two at 122.
     - "Plane crash": the engine's 150 kg jet-fuel tank blasts 13.8 kg on impact at step 18.
     - ABI 58, package 0.23.0. Details in the engineering record.
-- [ ] **22.3b Craters** (weight 7, **Opus**). Needs Plan 030's patch tables; uses Plan 032.3's `deposited` channel if it is there. *Observable:*
+- [x] **22.3b Craters** (weight 7, **Opus**). Needs Plan 030's patch tables; uses Plan 032.3's `deposited` channel if it is there. *Observable:*
   - The crater law and its source in the engineering record. A 100 kg surface blast on soft ground leaves a crater within a stated tolerance of the law's radius and depth. A blast above the stated height leaves none.
   - The crater is removed material plus a rim. It saves, loads and hashes with the patch. A world with no blast hashes as before.
   - A crater larger than the deform patch (32 m) is cut only inside the patch. The page names this limit.
   - A craft resting on the ground next to the blast settles into the crater; it does not hang in the air.
+  - Done 2026-12-15 (`core/src/crater.rs`, `core/tests/crater.rs`, `test/crater.test.ts`):
+    - Law: Glasstone and Dolan, radius `K·W^0.3` with 1 kt (5e5 kg of TNT) at 18.3 m in dry ground, depth half the radius; none above `137 m·(W/1 Mt)^0.4`, measured from the charge's underside. 100 kg: radius 1.42 m, depth 0.710 m; the cut matches the depth exactly and the paraboloid's volume within 0.2 %.
+    - `CMD_SET_CRATER` gives a ground row a law; presets in `src/surface.ts`. Hard rows (the pad) never crater. The dug soil comes out as erosion rows and a `ground-changed` event, like Plan 030's erosion.
+    - **No rim yet:** it waits for Plan 032.3's `deposited` channel, which does not exist.
+    - 1 kt on the 32 m patch is cut only inside it. No page shows a crater yet, so the page note waits for 22.6.
+    - A ball resting where the crater opens drops 0.57 m into it; a parked ball beside it wakes with `WAKE_GROUND` and one far off stays parked.
+    - ABI 59, package 0.24.0. Details in the engineering record.
 - [ ] **22.4 Determinism** (weight 3, **Sonnet**; **Opus** if a hash differs). *Observable:* every blast scene, including the chain, the crater and the big yield, gives one hash on 1, 2 and 8 threads and in WebAssembly.
 - [ ] **22.5 Effects** (weight 7, **Sonnet**). *Observable:*
   - Flash, fireball, a shock ring at the front's radius (22.2b), smoke column and thrown debris, driven by `EVENT_EXPLOSION`, from bounded pools seeded by step and vessel. The size scales with yield, up to a mushroom-shaped column for the nuclear case.

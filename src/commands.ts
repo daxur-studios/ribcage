@@ -175,6 +175,8 @@ export const CMD_SET_BEAM_BLAST_WIDTH = 86;
 export const CMD_SET_TANK_EXPLOSIVE = 87;
 /** Sets off a tagged tank (plan 022, phase 22.3). See `CommandBatch.explode`. */
 export const CMD_EXPLODE = 88;
+/** A ground material row's crater law (plan 022, phase 22.3b). See `CommandBatch.setCrater`. */
+export const CMD_SET_CRATER = 89;
 /**
  * Self-collision modes: off (the core's default), on with activation (16.3: damaged, folded and
  * driven parts collide with the rest of their craft; the assembler's default), or every tagged
@@ -659,6 +661,20 @@ export class CommandBatch {
    */
   setErosion(row: number, looseDepth: number, density: number, scourThreshold: number, erosionRate: number, pressureShare: number): number {
     return this.#push(CMD_SET_EROSION, row, 0, [looseDepth, density, scourThreshold, erosionRate, pressureShare]);
+  }
+
+  /**
+   * Sets material row `row`'s crater law (plan 022, phase 22.3b; `CRATER_PRESETS` in `surface.ts`
+   * holds a starting set): a blast of W kg of TNT at the surface cuts a bowl of radius
+   * `radiusK · W^0.3` metres (0: never craters) and depth `depthRatio` times that, shrinking as the
+   * blast is raised and gone above a cut-off height; no vertex is cut more than `digDepth` metres in
+   * all, and `density` kg/m³ turns the volume into the mass the erosion table and the ground event
+   * report. One table for the world's ground, flat or planet; the rows match `setSurface`'s. A
+   * blast whose front starts while any row craters cuts its crater the same step. Result: 1, or
+   * rejected for row 0 or past 7, a number not finite or below zero, or no ground.
+   */
+  setCrater(row: number, radiusK: number, depthRatio: number, digDepth: number, density: number): number {
+    return this.#push(CMD_SET_CRATER, row, 0, [radiusK, depthRatio, digDepth, density]);
   }
 
   /**
