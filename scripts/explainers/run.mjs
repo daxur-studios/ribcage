@@ -2,7 +2,7 @@
 // page is built into dist/, then record and render with stop-motion-ui.
 // Value: an explainer of headless work is re-runnable from the repo like any other scenario, while
 // the clip itself stays local in artifacts/.
-// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|blast|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes> [--no-voice] [--skip-build]
+// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|blast|blastbare|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes> [--no-voice] [--skip-build]
 // Env: STOP_MOTION_CLI (the stop-motion-ui bin) and STOP_MOTION_LIB (its lib/index.mjs) when the
 // package is not installed in this repo; local paths stay in the environment, never in the repo.
 import { spawnSync } from 'node:child_process';
@@ -68,9 +68,20 @@ const SHORTS = {
       ['intro', 'Blasts now travel. Until this phase, a blast pushed everything in range in a single step. Now it is a front, from a one kilogram charge up to a one kiloton nuclear bomb. Each node is touched when the front arrives, and pushed over the time the shock lasts. The total push is unchanged.'],
       ['tower', 'A four hundred kilogram charge between two clad towers, in slow motion. Every structure is built from live beams that can bend and break. The near tower, six metres away, is touched at once, and three of its six blast facing walls are torn off, with no frame beam broken. The front reaches the far tower, eighty metres away, a fifth of a second later. Nothing breaks there, and the roof moves eight centimetres.'],
       ['timing', 'The timing comes from published tables. For one hundred kilograms, the front reaches six metres in three and a half milliseconds, and the push lasts ten. At sixty metres it arrives after a hundred and thirty eight milliseconds. That node is pushed eight steps after the near one.'],
-      // PROVISIONAL: the fate of the two towers (second and third sentence of the second half) until the dump is read.
       ['nuclear', 'Now a one kiloton nuclear bomb, taken as five hundred tonnes of T N T, an assumption. The front reaches one kilometre after two point three seconds, then pushes for four tenths of a second. It reaches three point two kilometres and lives eight and a half seconds. At one kilometre, two walls are torn off and four frame beams break, and the roof moves half a metre. At two point two kilometres, the front arrives after five point eight seconds. Nothing breaks, and the roof moves thirteen centimetres.'],
       ['close', 'Next in plan twenty two: fuelled tanks that burst or explode and set each other off, craters in the ground, and the Explosions page. Every number here is the engine, replayed.'],
+    ],
+  },
+  // Plan 022, phase 22.2c: the bare tower, phases 5-7 of the same page (the recipe picks them by SHORT). Numbers are
+  // the dump's (scripts/explainers/blast-frames.ts), read 2026-12-15.
+  blastbare: {
+    audio: 'blast-bare',
+    recipe: 'blast',
+    page: 'explainers/blast.html',
+    segments: [
+      ['bareintro', 'Beams now catch the blast. Until this phase only nodes did, so a tower of bare beams caught about two square metres, and four hundred kilograms of T N T barely moved it. Now a member can be given a width. It takes the blast\'s push times its width, its length, and how squarely it faces the blast, half to each end. The width is zero by default, so every older scene is unchanged. This tower\'s members are thirty centimetres wide, and together they catch about a hundred and thirteen square metres.'],
+      ['bare', 'The same four hundred kilogram blast, six metres from a bare tower. The front reaches it at once. Within two steps, a thirtieth of a second, nineteen members snap, and the frame is torn off its pinned feet. It is thrown clear, its middle rising about twenty metres, and lands about a hundred metres away four seconds later, where twenty five more members break. The far tower, eighty metres off, only sways twenty three centimetres.'],
+      ['bareclose', 'So a bare frame now comes down. At a quarter of the charge, six members break and the tower folds over. Without widths, the same tower broke nothing. The limits: no member shields another yet, so this tower catches more than its outline, and it is a light test frame with pinned feet. Next: fuelled tanks that burst or explode, a wood and stone villa once the fracture work lands, then craters.'],
     ],
   },
   catch: {

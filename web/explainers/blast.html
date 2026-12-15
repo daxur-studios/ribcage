@@ -11,7 +11,9 @@
      motion, a 1 kt nuclear blast (500 t of TNT, an assumption labelled on screen) over towers at 1 km and
      2.2 km, the front lifetimes by yield, and the single-node timing probes. Every number drawn is read
      from that file; beams are coloured by yield state (thick red yielded, gone broken), and wall panels
-     torn off the frame are drawn as orange blocks. */
+     torn off the frame are drawn as orange blocks. Phase 22.2c adds three phases (5 to 7, recorded as the
+     "blastbare" short): why a bare frame caught almost nothing, "Blast near a bare tower" (the same blast and
+     towers with no walls, every member 0.3 m wide to the blast) in slow motion, and what it shows. */
   :root { color-scheme: dark; }
   html, body { margin: 0; height: 100%; background: #0b0e14; overflow: hidden; }
   canvas { display: block; width: 720px; height: 1280px; }
@@ -27,6 +29,8 @@ const W = 720;
 const T = (s, x, y, size = 24, color = C.fg, align = 'left') => { g.font = `600 ${size}px ui-monospace, Consolas, monospace`; g.textAlign = align; g.fillStyle = color; g.fillText(s, x, y); };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const fmtLen = (m) => (Math.abs(m) < 1 ? `${(m * 100).toFixed(1)} cm` : `${m.toFixed(2)} m`);
+/** A short length for tight rows: cm below 1 m, whole metres from 10 m. */
+const fmtS = (m) => { const a = Math.abs(m); return a < 0.1 ? `${(m * 100).toFixed(1)} cm` : a < 1 ? `${(m * 100).toFixed(0)} cm` : a < 10 ? `${m.toFixed(1)} m` : `${m.toFixed(0)} m`; };
 const fmtT = (s) => (s < 1 ? `${(s * 1000).toFixed(0)} ms` : `${s.toFixed(2)} s`);
 const fmtKm = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m.toFixed(0)} m`);
 
@@ -39,7 +43,9 @@ function prepare(scn) {
   scn.stats = scn.towers.map((tw, k) => {
     const rest = scn.frames.pos[0][k];
     const roofX = (P) => { let s = 0; for (let c = 0; c < 4; c++) s += P[2 * (4 * tw.storeys + c)]; return s / 4 / 100; };
-    const r0 = roofX(rest);
+    const roofY = (P) => { let s = 0; for (let c = 0; c < 4; c++) s += P[2 * (4 * tw.storeys + c) + 1]; return s / 4 / 100; };
+    const r0 = roofX(rest), y0 = roofY(rest);
+    let maxDrop = 0;
     const out = [];
     let mx = 0;
     for (let f = 0; f < n; f++) {
@@ -53,7 +59,9 @@ function prepare(scn) {
       }
       const sway = roofX(scn.frames.pos[f][k]) - r0;
       mx = Math.max(mx, Math.abs(sway));
-      out.push({ frameBroken, walls, faceWalls, sway, maxSway: mx });
+      const drop = y0 - roofY(scn.frames.pos[f][k]);
+      maxDrop = Math.max(maxDrop, drop);
+      out.push({ frameBroken, walls, faceWalls, sway, maxSway: mx, drop, maxDrop });
     }
     return out;
   });
@@ -61,6 +69,13 @@ function prepare(scn) {
 }
 prepare(data.tower);
 prepare(data.nuclear);
+prepare(data.bareTower);
+// The four feet are pinned (the first four nodes); the following camera and the trail use the free nodes' centroid.
+data.bareTower.cent = data.bareTower.towers.map((tw, k) => data.bareTower.frames.pos.map((P) => {
+  let x = 0, y = 0;
+  for (let i = 4; i < tw.nodes; i++) { x += P[k][2 * i] / 100; y += P[k][2 * i + 1] / 100; }
+  return [x / (tw.nodes - 4), y / (tw.nodes - 4)];
+}));
 
 // Piecewise time map: [fraction of the narration, sim step offset]. The fractions come from each sentence's share of the
 // segment text's characters (the voice is about 1.2 s shorter than the segment), so the front crosses each tower while the
@@ -68,6 +83,8 @@ prepare(data.nuclear);
 const MAPS = {
   tower: [[0, -1], [0.33, -1], [0.36, 0], [0.44, 3], [0.62, 8], [0.66, 8], [0.72, 15], [0.78, 40], [0.97, 534]],
   nuclear: [[0, 0], [0.17, 0], [0.28, 137], [0.34, 165], [0.72, 330], [0.78, 350], [0.97, 1190]],
+  // 22.2c: held until the front sentence, one frame a step through the snap, then the flight and landing near real time.
+  bare: [[0, -1], [0.16, -1], [0.23, 0], [0.49, 12], [0.68, 250], [0.83, 330], [0.97, 596]],
 };
 const stepAt = (key, el) => {
   const u = clamp(el / Math.max(1, play - 1.2), 0, 1), m = MAPS[key];
@@ -117,9 +134,9 @@ function drawTower(scn, k, f, toPx, mag, scale) {
       g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
     }
   }
-  // Walls on the two faces seen edge-on (+x and -x): a bar a storey tall while held, a block once torn off.
+  // Walls on the two faces seen edge-on (+x and -x): a bar a storey tall while held, a block once torn off. A bare tower has none.
   const half = Math.max(2, 1.5 * scale);
-  for (let p = 0; p < 4 * tw.storeys; p++) {
+  for (let p = 0; p < (tw.panelNode0 >= 0 ? 4 * tw.storeys : 0); p++) {
     const face = p & 3;
     if (face !== 1 && face !== 3) continue;
     let torn = true;
@@ -137,23 +154,47 @@ function panel(x, y, w, h) {
 }
 
 /** One tower's close-up: a clipped panel, the tower at 21 px a metre, its counters under it. */
-function closeUp(scn, k, f, x, y, w, h, xmin, name, color, rowsY) {
+function closeUp(scn, k, f, x, y, w, h, xmin, name, color, rowsY, follow) {
   const tw = scn.towers[k], st = scn.stats[k][f], res = scn.result[k];
   panel(x, y, w, h);
   g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
-  const s = Math.min(w / 16.5, (h - 40) / 21);
-  const gy = y + h - 24;
-  g.strokeStyle = C.line; g.lineWidth = 2; g.beginPath(); g.moveTo(x, gy); g.lineTo(x + w, gy); g.stroke();
-  const pts = drawTower(scn, k, f, (px, py) => [x + (px - xmin) * s, gy - py * s], tw.mag, s);
+  let s = Math.min(w / 16.5, (h - 40) / 21), toPx;
+  if (follow) {
+    // Follow the free nodes' centroid, never left of the tower's start and never showing below the ground's margin.
+    s = follow;
+    const c = scn.cent[k][f], cx = Math.max(0, c[0]), cy = Math.max((h / 2 - 24) / s, c[1] + 3);
+    toPx = (px, py) => [x + w / 2 + (px - cx) * s, y + h / 2 - (py - cy) * s];
+    const gy = toPx(0, 0)[1];
+    g.strokeStyle = C.line; g.lineWidth = 2; g.beginPath(); g.moveTo(x, gy); g.lineTo(x + w, gy); g.stroke();
+    // Ground ticks every 5 m (labels every 20 m), so the camera's travel shows.
+    const lo = Math.floor((cx - w / 2 / s) / 5) * 5, hi = cx + w / 2 / s;
+    for (let m = lo; m <= hi; m += 5) {
+      const p = toPx(m, 0);
+      g.strokeStyle = C.dim; g.lineWidth = 1; g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(p[0], p[1] + (m % 20 === 0 ? 12 : 6)); g.stroke();
+      if (m % 20 === 0 && m > 0) T(`${m} m`, p[0], p[1] + 22, 12, C.dim, 'center');
+    }
+  } else {
+    const gy = y + h - 24;
+    g.strokeStyle = C.line; g.lineWidth = 2; g.beginPath(); g.moveTo(x, gy); g.lineTo(x + w, gy); g.stroke();
+    toPx = (px, py) => [x + (px - xmin) * s, gy - py * s];
+  }
+  const pts = drawTower(scn, k, f, toPx, tw.mag, s);
   g.restore();
   let out = 0;
   for (const p of pts) if (p[0] < x || p[0] > x + w || p[1] < y || p[1] > y + h) out++;
   T(name, x + 10, y + 26, 20, color);
   if (tw.mag > 1) T(`sway drawn x${tw.mag}`, x + w - 10, y + 26, 16, C.warn, 'right');
-  if (out > 0) T(`${out} of ${tw.nodes} nodes out of frame`, x + 10, y + h - 6, 14, C.dim);
+  if (follow) T(`camera follows it; feet pinned ${Math.max(0, scn.cent[k][f][0]).toFixed(0)} m back`, x + 10, y + 50, 14, C.dim);
+  else if (out > 0) T(`${out} of ${tw.nodes} nodes out of frame`, x + 10, y + h - 6, 14, C.dim);
   const touched = res.touchStep !== null && scn.frames.step[f] >= res.touchStep;
   const row = (i, a, b, col) => { T(a, x + 6, rowsY + i * 30, 17, C.dim); T(b, x + w - 6, rowsY + i * 30, 19, col || C.fg, 'right'); };
   row(0, 'first moved', touched ? `${fmtT(res.touchTime)} (step ${res.touchStep})` : 'front on its way', touched ? C.warn : C.dim);
+  if (scn.bare) {
+    row(1, 'members broken', `${st.frameBroken} / ${tw.tie0}`, st.frameBroken ? C.bad : C.good);
+    row(2, 'roof drop', `${fmtS(Math.max(0, st.drop))} (max ${fmtS(Math.max(0, st.maxDrop))})`, st.maxDrop > 1 ? C.bad : C.fg);
+    row(3, 'roof moved', `${fmtS(st.sway)} (max ${fmtS(st.maxSway)})`, C.fg);
+    return;
+  }
   row(1, 'blast-face walls off', `${st.faceWalls} / ${scn.faceWallsTotal}`, st.faceWalls ? C.bad : C.good);
   row(2, 'frame beams broken', `${st.frameBroken}`, st.frameBroken ? C.bad : C.good);
   row(3, 'roof sway (max)', `${fmtLen(st.sway)} (${fmtLen(st.maxSway)})`, C.fg);
@@ -316,6 +357,139 @@ function drawClose() {
   ['A nuclear yield is taken as half its energy in TNT (1 kt = 500 t); Glasstone and Dolan 1977, 1.24; it changes with height and design.', 'Blast 1 m above flat ground; towers: clad braced frame, pinned feet, 50 kg/m2 walls on ties (a test bed, not a real building).', 'First moved = a node differs 1 mm from a no-blast run.', 'Every number here is the engine\'s, replayed.'].forEach((s) => { y += 22 * wrap(s, 40, y, 16, C.dim, 640, 22) + 8; });
 }
 
+// ---- phase 22.2c: the bare tower --------------------------------------------------------------------
+
+/** The bare near tower at rest, `k` = 0, drawn into a box: thin members, and either node dots or thick members. */
+function restTower(x, y, w, h, members, grow) {
+  const scn = data.bareTower, tw = scn.towers[0], R = scn.frames.pos[0][0];
+  const s = Math.min(w / 8, (h - 20) / 19.5);
+  const gy = y + h - 10, cx = x + w / 2;
+  const at = (i) => [cx + (R[2 * i] / 100) * s, gy - (R[2 * i + 1] / 100) * s];
+  g.strokeStyle = C.line; g.lineWidth = 2; g.beginPath(); g.moveTo(x, gy); g.lineTo(x + w, gy); g.stroke();
+  for (let i = 0; i < tw.tie0; i++) {
+    const a = at(tw.ends[2 * i]), b = at(tw.ends[2 * i + 1]);
+    g.strokeStyle = members ? C.front : C.frame; g.lineWidth = members ? Math.max(1, 0.3 * s * grow) : 1;
+    g.globalAlpha = members ? 0.85 : 0.6;
+    g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+  }
+  g.globalAlpha = 1;
+  if (!members) {
+    g.fillStyle = C.front;
+    const seen = new Set();
+    for (let i = 0; i < tw.nodes; i++) {
+      const p = at(i), key = Math.round(p[0]) + ',' + Math.round(p[1]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      g.beginPath(); g.arc(p[0], p[1], Math.max(2, 0.15 * s * grow), 0, 2 * Math.PI); g.fill();
+    }
+  }
+}
+
+function drawBareIntro(el) {
+  const A = data.bareArea;
+  const grow = clamp(el / Math.max(1, play * 0.35), 0, 1);
+  T('Beams now catch the blast', 360, 70, 36, C.fg, 'center');
+  T('Plan 022, phase 22.2c: a tower made of beams only', 360, 106, 19, C.dim, 'center');
+  panel(8, 130, 346, 560); panel(366, 130, 346, 560);
+  T('before: nodes only', 20, 162, 22, C.fg);
+  T('now: members 0.3 m wide', 378, 162, 22, C.fg);
+  restTower(20, 180, 322, 360, false, grow);
+  restTower(378, 180, 322, 360, true, grow);
+  T(`${A.nodes} nodes, each its own`, 20, 580, 18, C.dim);
+  T(`footprint of ${A.footprint.toFixed(2)} m2`, 20, 606, 18, C.dim);
+  T(`= ${A.nodeArea.toFixed(1)} m2`, 20, 656, 30, C.bad);
+  T(`${A.members} members, by facing`, 378, 580, 18, C.dim);
+  T(`(outline ${A.outline.toFixed(1)} m2)`, 378, 606, 18, C.dim);
+  T(`= ${A.memberArea.toFixed(1)} m2`, 378, 656, 30, C.good);
+  // The law: three beams at the same distance, square on, at 30 degrees and end on.
+  panel(8, 710, 704, 400);
+  T('each member with a width takes', 360, 746, 20, C.dim, 'center');
+  T('I(r) x width x length x facing', 360, 782, 26, C.fg, 'center');
+  const rows = [[90, 1, 'square on: facing 1'], [30, 0.5, 'at 30 degrees: 0.5'], [0, 0, 'end on: facing 0']];
+  rows.forEach(([deg, facing, label], i) => {
+    const y = 850 + i * 80, bx = 70, mx = 330, L = 64;
+    g.fillStyle = C.warn; g.beginPath(); g.arc(bx, y, 7, 0, 2 * Math.PI); g.fill();
+    g.strokeStyle = C.dim; g.lineWidth = 1; g.setLineDash([5, 6]); g.beginPath(); g.moveTo(bx + 10, y); g.lineTo(mx, y); g.stroke(); g.setLineDash([]);
+    const a = (deg * Math.PI) / 180, dx = Math.cos(a) * L / 2, dy = Math.sin(a) * L / 2;
+    g.strokeStyle = C.front; g.lineWidth = 7; g.beginPath(); g.moveTo(mx - dx, y + dy); g.lineTo(mx + dx, y - dy); g.stroke();
+    if (facing > 0 && grow > 0) {
+      // The push is square to the beam, away from the blast (canvas y is down): (sin a, cos a).
+      const nx = Math.sin(a), ny = Math.cos(a), len = 90 * facing * grow;
+      const ex = mx + nx * (8 + len), ey = y + ny * (8 + len);
+      g.strokeStyle = C.good; g.fillStyle = C.good; g.lineWidth = 4;
+      g.beginPath(); g.moveTo(mx + nx * 8, y + ny * 8); g.lineTo(ex, ey); g.stroke();
+      g.beginPath(); g.moveTo(ex + nx * 10, ey + ny * 10); g.lineTo(ex - ny * 7, ey + nx * 7); g.lineTo(ex + ny * 7, ey - nx * 7); g.fill();
+    }
+    T(label, 480, y + 7, 19, facing > 0 ? C.fg : C.dim);
+  });
+  T('pushed square to the beam, half to each end;', 360, 1074, 17, C.dim, 'center');
+  T('a pinned end\'s half goes into the ground', 360, 1096, 17, C.dim, 'center');
+  T('Opt in: a width of 0 (the default) catches nothing,', 360, 1150, 19, C.fg, 'center');
+  T('so every older scene steps and hashes as before.', 360, 1178, 19, C.fg, 'center');
+  T('no member shields another yet: this tower catches more than its outline', 360, 1222, 14, C.warn, 'center');
+}
+
+function drawBareScene() {
+  const scn = data.bareTower;
+  const el = Math.max(0, (performance.now() - t0) / 1000);
+  const f = frameAt(scn, el, 'bare');
+  const step = scn.frames.step[f];
+  T('Blast near a bare tower: 400 kg at 1 m height', 360, 50, 27, C.fg, 'center');
+  T(step < 0 ? 't = 0 ms: the blast is about to go' : `t = ${(clockOf(step) * 1000).toFixed(0)} ms after the blast (step ${step})`, 360, 88, 20, C.warn, 'center');
+  // The strip: the whole scene at 3.15 px a metre, wide enough for the near tower's whole flight.
+  const SY = 120, SH = 290, s = 3.15, x0 = 88 * s;
+  panel(0, SY, W, SH);
+  g.save(); g.beginPath(); g.rect(0, SY, W, SH); g.clip();
+  const gy = SY + SH - 40;
+  g.strokeStyle = C.line; g.lineWidth = 2; g.beginPath(); g.moveTo(0, gy); g.lineTo(W, gy); g.stroke();
+  const fr = scn.frames.front[f];
+  if (fr > 0) {
+    g.strokeStyle = C.front; g.lineWidth = 3; g.fillStyle = 'rgba(89,210,255,0.08)';
+    g.beginPath(); g.arc(x0, gy - scn.blastHeight * s, fr * s, Math.PI, 2 * Math.PI); g.stroke();
+    g.beginPath(); g.arc(x0, gy - scn.blastHeight * s, fr * s, Math.PI, 2 * Math.PI); g.fill();
+  }
+  g.fillStyle = C.warn; g.beginPath(); g.arc(x0, gy - scn.blastHeight * s, 5, 0, 2 * Math.PI); g.fill();
+  // The near tower's path so far: its free nodes' centroid.
+  const near = scn.towers[0];
+  g.strokeStyle = C.bad; g.lineWidth = 1; g.setLineDash([3, 5]); g.beginPath();
+  for (let i = 0; i <= f; i++) { const c = scn.cent[0][i], p = [x0 + (c[0] + near.x) * s, gy - c[1] * s]; if (i) g.lineTo(p[0], p[1]); else g.moveTo(p[0], p[1]); }
+  g.stroke(); g.setLineDash([]);
+  scn.towers.forEach((tw, k) => drawTower(scn, k, f, (px, py) => [x0 + (px + tw.x) * s, gy - py * s], 1, s * 2));
+  g.restore();
+  T(fr > 0 ? `front ${fr.toFixed(1)} m` : step < 0 ? 'front: not yet' : `front passed (reach ${scn.frontReach.toFixed(0)} m)`, 12, SY + 26, 18, C.front);
+  T(`far tower ${Math.abs(scn.towers[1].x)} m`, 12, SY + SH - 12, 16, C.dim);
+  T(`blast; near tower ${near.x} m`, x0 - 6, SY + SH - 12, 16, C.dim);
+  T('dotted: the near tower\'s path', W - 12, SY + 26, 15, C.bad, 'right');
+  // Close-ups: the near one follows the tower at 14 px a metre; the far one is fixed, sway drawn x10.
+  closeUp(scn, 0, f, 8, 440, 346, 480, 0, 'near tower', C.warn, 950, 14);
+  closeUp(scn, 1, f, 366, 440, 346, 480, -8.25, 'far tower', C.front, 950);
+  T(`bare braced frame: ${near.tie0} members, each 0.3 m wide; no walls; feet pinned`, 360, 1100, 14, C.dim, 'center');
+  T('red = yielded member; a broken member is gone', 360, 1126, 14, C.dim, 'center');
+  T('slow motion through the snap (one frame a step), then near real time', 360, 1152, 14, C.dim, 'center');
+  T(`sim step ${step}, ${data.stepHz} Hz; hash ${scn.hash.slice(0, 12)}`, 360, 1196, 13, C.dim, 'center');
+}
+
+function drawBareClose() {
+  const a = data.bareTower, n = data.bareNoWidth, c = data.tower;
+  T('What it shows', 360, 76, 36, C.fg, 'center');
+  const line = (y, head, text, col) => { T(head, 40, y, 22, C.fg); wrap(text, 40, y + 28, 17, col || C.dim, 640, 22); };
+  const near = a.result[0], far = a.result[1];
+  const st = a.stats[0][a.stats[0].length - 1];
+  const q = data.bare100.result[0];
+  line(130, `400 kg, bare near tower (${a.towers[0].x} m)`, `${near.frameBroken} of ${a.towers[0].tie0} members broken; torn off its feet, roof ends ${fmtS(near.finalRoofX)} away and ${fmtS(-near.finalRoofY)} down`, C.bad);
+  line(230, `400 kg, bare far tower (${Math.abs(a.towers[1].x)} m)`, `${far.frameBroken} members broken, sway ${fmtLen(far.maxSway)}`, C.good);
+  line(330, '100 kg, bare near tower', `${q.frameBroken} members broken, folds over: roof ${fmtS(q.finalRoofX)} sideways, ${fmtS(-q.finalRoofY)} down`, C.warn);
+  line(430, 'same bare towers, no width (as before 22.2c)', `near ${n.result[0].frameBroken} broken, sway ${fmtLen(n.result[0].maxSway)}; far ${n.result[1].frameBroken} broken`, C.dim);
+  line(530, `the clad towers (22.2b), 400 kg`, `near: ${c.result[0].faceWallsOff} of ${c.faceWallsTotal} blast-face walls off, ${c.result[0].frameBroken} frame beams broken`, C.dim);
+  T('Next in Plan 022', 40, 650, 26, C.warn);
+  let y = 688;
+  ['22.3 fuelled tanks that burst, or explode and set each other off', 'a wood and stone villa, once the fracture work lands', '22.3b craters, then 22.6 the Explosions page'].forEach((t) => { y += 24 * wrap(t, 40, y, 18, C.fg, 640, 24) + 6; });
+  T('Assumptions and limits', 40, 850, 24, C.warn);
+  y = 886;
+  [`No member shields another: this tower's members catch ${data.bareArea.memberArea.toFixed(0)} m2 against its ${data.bareArea.outline.toFixed(0)} m2 outline, too much for a dense lattice.`, `Width = the member's own diameter, 0.3 m; a light ${(data.bareArea.freeMass / 1000).toFixed(1)} t frame, feet pinned: a test bed, not a real building.`, 'Blast 1 m above flat ground; the same 400 kg of TNT as the clad scene.', 'Every number here is the engine\'s, replayed.'].forEach((t) => { y += 22 * wrap(t, 40, y, 16, C.dim, 640, 22) + 8; });
+  T(`hash ${a.hash.slice(0, 12)}`, 360, 1212, 13, C.dim, 'center');
+}
+
 function frame() {
   g.fillStyle = C.bg; g.fillRect(0, 0, W, 1280);
   const el = Math.max(0, (performance.now() - t0) / 1000);
@@ -323,7 +497,10 @@ function frame() {
   else if (phase === 1) drawTowerScene();
   else if (phase === 2) drawTiming();
   else if (phase === 3) drawNuclear();
-  else drawClose();
+  else if (phase === 4) drawClose();
+  else if (phase === 5) drawBareIntro(el);
+  else if (phase === 6) drawBareScene();
+  else drawBareClose();
   requestAnimationFrame(frame);
 }
 window.__explainerReady = true;

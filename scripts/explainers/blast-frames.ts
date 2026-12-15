@@ -4,7 +4,9 @@
  * clad towers), the same towers at about 1 km and 2.2 km from a 1 kt nuclear blast (taken as 500 t of
  * TNT, the ER's assumption), and a small timing study (front lifetimes by yield, and when single free
  * nodes are first pushed and for how long). Every drawn number comes from this file's output or from
- * the engineering record's 22.2b section (copied into `er`, labelled).
+ * the engineering record's 22.2b section (copied into `er`, labelled). Phase 22.2c adds "Blast near a bare tower"
+ * (`buildBareBlastTowers`: the same 400 kg blast and towers with no walls, every member 0.3 m wide to the blast),
+ * and the same bare towers with no width for comparison.
  * Value: the explainer is the simulation, replayed; no hand-made animation, and nothing is tuned: the
  * towers' fates are reported as the engine gives them.
  * Usage: node --experimental-strip-types scripts/explainers/blast-frames.ts   (writes dist/web/explainers/blast-frames.json)
@@ -13,8 +15,8 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { CommandBatch } from '../../src/commands.ts';
 import { BEAM_BROKEN, BEAM_YIELDED, Core, EVENT_BREAK } from '../../src/core.ts';
-import { BLAST_HEIGHT, BLAST_RADIUS, BLAST_YIELD_KG, FAR_TOWER_X, NEAR_TOWER_X, buildBlastTowers, type BlastTower } from '../../src/blast-scenes.ts';
-import { ACTION_START_STEP, STANDARD_TOWER } from '../../src/scenes3d.ts';
+import { BLAST_HEIGHT, BLAST_RADIUS, BLAST_YIELD_KG, FAR_TOWER_X, MEMBER_BLAST_WIDTH, NEAR_TOWER_X, buildBareBlastTowers, buildBlastTowers, type BlastSceneOptions, type BlastTower } from '../../src/blast-scenes.ts';
+import { ACTION_START_STEP, MEMBER, STANDARD_TOWER, towerStruct } from '../../src/scenes3d.ts';
 import { World } from '../../src/world.ts';
 
 const core = await Core.load(new Uint8Array(readFileSync(new URL('../../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url))));
@@ -43,16 +45,17 @@ interface TowerRun {
   finalRoofY: number;
 }
 
-/** One tower scene: two clad towers and one blast at the origin, frames chosen by `record(offset)`. */
-function runTowers(label: string, yieldKg: number, radius: number, nearX: number, farX: number, steps: number, record: (offset: number) => boolean) {
+/** One tower scene: two towers (clad, or bare with `bare`) and one blast at the origin, frames chosen by `record(offset)`. */
+function runTowers(label: string, yieldKg: number, radius: number, nearX: number, farX: number, steps: number, record: (offset: number) => boolean, bare?: Partial<BlastSceneOptions>) {
+  const build = (b: CommandBatch) => (bare ? buildBareBlastTowers(b, { nearX, farX, ...bare }) : buildBlastTowers(b, { nearX, farX }));
   const w = new World(core);
   const ctl = new World(core);
   try {
     const b = new CommandBatch();
-    const lay = buildBlastTowers(b, { nearX, farX });
+    const lay = build(b);
     if (w.apply(b).rejected !== 0) throw new Error('the scene builds with rejected commands');
     const b2 = new CommandBatch();
-    buildBlastTowers(b2, { nearX, farX });
+    build(b2);
     ctl.apply(b2);
     const storeys = STANDARD_TOWER.storeys;
     const towers: BlastTower[] = [lay.near, lay.far];
@@ -140,9 +143,9 @@ function runTowers(label: string, yieldKg: number, radius: number, nearX: number
     // The drawing magnification of a close-up: 10 when the tower sways under a metre (labelled on the page), else 1.
     const mag = runs.map((r) => (r.maxSway < 1 && r.frameBroken === 0 && r.wallsOff === 0 ? 10 : 1));
     return {
-      label, yieldKg, radius, blastHeight: BLAST_HEIGHT, steps, storey: STANDARD_TOWER.storey, width: STANDARD_TOWER.width,
+      label, yieldKg, radius, blastHeight: BLAST_HEIGHT, steps, bare: !!bare, blastWidth: bare ? (bare.beamWidth ?? MEMBER_BLAST_WIDTH) : 0, storey: STANDARD_TOWER.storey, width: STANDARD_TOWER.width,
       towers: towers.map((t, k) => ({
-        x: t.x, nodes: t.nodeCount, panelNode0: t.panel(0, 0) - t.node0, tie0: t.tie0 - t.beam0, blastFace: t.blastFace, storeys, mag: mag[k]!,
+        x: t.x, nodes: t.nodeCount, panelNode0: bare ? -1 : t.panel(0, 0) - t.node0, tie0: t.tie0 - t.beam0, blastFace: t.blastFace, storeys, mag: mag[k]!,
         ends: ends![k]!,
       })),
       frames: out,
@@ -213,10 +216,34 @@ function probe(yieldKg: number, distances: number[], steps: number) {
   }
 }
 
+/**
+ * What the bare standard tower catches, seen from a blast far off along `x` (square on to one face): its nodes' own
+ * footprints (all a bare frame caught before 22.2c), its members at the given width weighted by facing (no member
+ * shields another), and the outline of the tower as one solid wall.
+ */
+function catchArea(width: number) {
+  const { struct } = towerStruct(STANDARD_TOWER);
+  let members = 0;
+  for (const b of struct.beams) {
+    const p = struct.nodes[b.a]!, q = struct.nodes[b.b]!;
+    const d = [q.x - p.x, q.y - p.y, q.z - p.z];
+    const len = Math.hypot(d[0]!, d[1]!, d[2]!);
+    members += width * len * Math.sqrt(Math.max(0, 1 - (d[0]! / len) ** 2));
+  }
+  const r = Math.max(MEMBER.radius, 0.05);
+  return {
+    nodes: struct.nodes.length, nodeArea: r3(struct.nodes.length * Math.PI * r * r), footprint: r3(Math.PI * r * r),
+    members: struct.beams.length, width, memberArea: r3(members),
+    outline: r3(STANDARD_TOWER.width * (STANDARD_TOWER.storeys * STANDARD_TOWER.storey + 2 * MEMBER.radius)),
+    // The four feet are pinned; every other node is one member node.
+    freeMass: (struct.nodes.length - 4) * MEMBER.nodeMass,
+  };
+}
+
 const NUKE_KG = 500_000;
 const NUKE_NEAR_X = 1000;
 const NUKE_FAR_X = -2200;
-const TOTAL = 4;
+const TOTAL = 7;
 
 progress(0, TOTAL, 'blast near a tower (400 kg)');
 // One drawn frame per step through the first push (0.7 s), every second step after that, every sixth for the long sway.
@@ -225,17 +252,31 @@ const tower = runTowers('Blast near a tower', BLAST_YIELD_KG, BLAST_RADIUS, NEAR
 progress(1, TOTAL, '1 kt nuclear (500 t of TNT) at 1 km and 2.2 km');
 const nuclear = runTowers('1 kt nuclear', NUKE_KG, 4000, NUKE_NEAR_X, NUKE_FAR_X, 1200, (o) => (o >= -1 && o < 300 && o % 2 === 0) || (o >= 300 && o < 600 && o % 4 === 0) || (o >= 600 && o % 10 === 0));
 
-progress(2, TOTAL, 'front lifetimes');
+progress(2, TOTAL, 'blast near a bare tower (400 kg, members 0.3 m wide)');
+// The bare near tower is torn off its feet and thrown: one frame per step through the first push, then every second, every fourth.
+const bareTower = runTowers('Blast near a bare tower', BLAST_YIELD_KG, BLAST_RADIUS, NEAR_TOWER_X, FAR_TOWER_X, 600, (o) => (o >= -1 && o < 40) || (o >= 40 && o < 240 && o % 2 === 0) || (o >= 240 && o % 4 === 0), {});
+
+progress(3, TOTAL, 'the same bare towers with no blast width');
+const bareNoWidth = runTowers('Bare tower, no blast width', BLAST_YIELD_KG, BLAST_RADIUS, NEAR_TOWER_X, FAR_TOWER_X, 600, (o) => o === -1 || o === 599, { beamWidth: 0 });
+
+progress(4, TOTAL, 'the bare towers at 100 kg');
+const bare100 = runTowers('Bare tower, 100 kg', 100, BLAST_RADIUS, NEAR_TOWER_X, FAR_TOWER_X, 600, (o) => o === -1 || o === 599, {});
+
+progress(5, TOTAL, 'front lifetimes');
 const lifetimes = [1, 10, 100, 400, NUKE_KG].map(lifetime);
 
-progress(3, TOTAL, 'single node probes');
+progress(6, TOTAL, 'single node probes');
 const probes = [probe(100, [6, 60], 80), probe(NUKE_KG, [1000, 2200], 700)];
-progress(4, TOTAL, 'done');
+progress(7, TOTAL, 'done');
 
 const out = {
   stepHz: 60,
   tower,
   nuclear,
+  bareTower,
+  bareNoWidth: { result: bareNoWidth.result, hash: bareNoWidth.hash },
+  bare100: { yieldKg: 100, result: bare100.result, hash: bare100.hash },
+  bareArea: catchArea(MEMBER_BLAST_WIDTH),
   lifetimes,
   probes,
   // Copied from docs/engineering-records/022_explosions.md, 2026-12-14: 22.2b (the source's own curves, Swisdak 1994 / Kingery-Bulmash).
@@ -249,7 +290,7 @@ const out = {
 };
 mkdirSync(new URL('../../dist/web/explainers/', import.meta.url), { recursive: true });
 writeFileSync(new URL('../../dist/web/explainers/blast-frames.json', import.meta.url), JSON.stringify(out));
-for (const s of [tower, nuclear]) {
+for (const s of [tower, nuclear, bareTower, bareNoWidth, bare100]) {
   console.log(s.label, 'frames', s.frames.step.length, 'hash', s.hash, 'front rows', s.frontRows, 'reach', s.frontReach, 'life', s.frontLife, 'nodes', s.nodesReached, 'clipped', s.clipped);
   s.result.forEach((r, k) => console.log(`  tower ${k} x=${r.x}`, JSON.stringify(r)));
 }
