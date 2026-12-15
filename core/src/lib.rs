@@ -18,6 +18,7 @@ pub mod debug;
 pub mod energy_monitor;
 pub mod estimate;
 pub mod event;
+pub mod explode;
 pub mod failure;
 pub mod fuel;
 pub mod hooks;

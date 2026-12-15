@@ -86,13 +86,24 @@ Roadmap milestone 16. Weight 7. It comes after milestone 15, because yield follo
   - "Blast near a bare tower": a tower of beams only, each as wide as the member, loses members or folds near the blast, and one farther away stands. The thresholds are stated. One hash on two runs.
   - ABI bump. The widths go into the hash and the save once one is set.
   - *Done 2026-12-15:* `CMD_SET_BEAM_BLAST_WIDTH` (86), `setBeamBlastWidth` on the host, `buildBareBlastTowers` in `src/blast-scenes.ts`. With the same 400 kg blast the near bare tower loses 44 of 114 members and comes down; the one at 80 m breaks nothing. ABI 57, package 0.22.0. Details in the engineering record.
-- [ ] **22.3 Exploding parts** (weight 12, **Opus**). *Observable:*
+- [x] **22.3 Exploding parts** (weight 12, **Opus**). *Observable:*
   - The explosive tag on tanks and engines, with a propellant kind (TNT equivalence) and a mixing curve.
   - "Rocket crash": a full tank hitting the ground at the stated speed explodes, and one at half that speed bursts without a blast. Among a stated set of crash speeds, some blast and some burst, the same on every replay.
   - A tank inside another tank's blast, hit past its rupture impulse, explodes from the next step (a chain). At most a stated number explode per step, in part order.
   - A tank whose own beams break past a stated share in flight (for example torn at max dynamic pressure) ruptures. It blasts only if its mixing rule says so.
   - "Plane crash": the plane flown into terrain explodes at its engine.
   - `CMD_EXPLODE` works on a resting rocket.
+  - *Design (2026-12-15):*
+    - `CMD_SET_TANK_EXPLOSIVE` (87) tags a tank with its propellant's TNT equivalence, rupture speed, mixing curve, skin and tear share. An engine is tagged by giving it a tank on its own nodes, as the plane's is. A world with no tag steps and hashes as before.
+    - A tagged tank ruptures on one of three triggers: a contact closing at its rupture speed or faster; a blast front whose impulse over the skin, `I / skin`, reaches that speed; or its own beams torn past the share. `CMD_EXPLODE` (88) sets a tank off with a stated mixing share.
+    - The mixing share rises in a straight line from 0 at 20 m/s to 1 at 40 m/s. A spread hashed from the step and the tank decides burst or blast, with no random state. The yield is fuel times TNT equivalence times the share.
+    - A rupture acts at the start of the next step, at most 4 a step in tank order. Either way the tank's beams break and its fuel is lost, and `EVENT_TANK_RUPTURED` (30) gives the yield, 0 for a burst. A blast is an ordinary front at the tank's centre, and it throws the tank's own nodes outward at `I / skin`.
+    - Defaults, in `src/propellants.ts`: rupture at 10 m/s; tear share 0.3; skin 20 kg/m², so a blast ruptures a tank at 200 Pa·s (about 70 m from a full rocket tank's 300 kg) and blasts it fully at 800 Pa·s. TNT equivalence: kerolox 0.20 (FAA, 14 CFR 420 Appendix E), hydrolox 0.60 (DoD 6055.9, from the Project PYRO tests), jet fuel 0.10 (**[assumption]**). The speeds, skin and share are **[assumption]**s for a game.
+  - *Done 2026-12-15:* the scenes are in `src/tank-scenes.ts`, each with one hash on two runs.
+    - "Rocket crash", full 1500 kg kerolox tanks: 5 m/s holds; 20, 25 and 30 burst; 35 blasts 227 kg; 40 blasts the full 300 kg.
+    - "Tank chain": the set-off tank blasts at step 121 and the other two at 122.
+    - "Plane crash": the engine's 150 kg jet-fuel tank blasts 13.8 kg on impact at step 18.
+    - ABI 58, package 0.23.0. Details in the engineering record.
 - [ ] **22.3b Craters** (weight 7, **Opus**). Needs Plan 030's patch tables; uses Plan 032.3's `deposited` channel if it is there. *Observable:*
   - The crater law and its source in the engineering record. A 100 kg surface blast on soft ground leaves a crater within a stated tolerance of the law's radius and depth. A blast above the stated height leaves none.
   - The crater is removed material plus a rim. It saves, loads and hashes with the patch. A world with no blast hashes as before.

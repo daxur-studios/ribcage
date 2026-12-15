@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 57;
+export const ABI_VERSION = 58;
 
 /** 32-bit floats per debug-view primitive (`RECORD_F32` in core/src/debug.rs): kind, category, a (3), b (3), radius, value, index, sub. */
 export const DEBUG_RECORD_F32 = 12;
@@ -416,6 +416,11 @@ export const EVENT_CHUTE_DEPLOYED = 28;
  * both 0 when nothing eroded). `World.groundChanged()` gives the vertices, `World.erosion()` the rows.
  */
 export const EVENT_GROUND_CHANGED = 29;
+/**
+ * A tagged tank ruptured (ABI 58, plan 022, phase 22.3): once per tank. `index` the tank, `value`
+ * its yield in kg of TNT, 0 for a burst. A blast's `EVENT_EXPLOSION` follows in the same step.
+ */
+export const EVENT_TANK_RUPTURED = 30;
 /** Vertices along a side of the ground patch (the flat deform grid or the planet patch). */
 export const PATCH_SIDE = 128;
 /** Patch vertices along a side of an erosion tile (1 m on the flat grid). */

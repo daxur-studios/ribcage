@@ -146,6 +146,9 @@ impl World {
             // A blast width moves nothing until a blast comes, and that blast wakes what it
             // reaches (plan 022, phase 22.2c).
             CMD_SET_BEAM_BLAST_WIDTH => {}
+            // A tag moves nothing; a tank that bursts or blasts wakes its own nodes when it acts
+            // (plan 022, phase 22.3).
+            CMD_SET_TANK_EXPLOSIVE | CMD_EXPLODE => {}
             CMD_SET_JOINT_TARGET | CMD_SET_JOINT_LOCK | CMD_SET_JOINT_PIN_BREAK | CMD_SET_JOINT_HURT => {
                 if let Some(ns) = self.joint_nodes.get(c.a as usize) {
                     self.park.pending.push((ns[0], WAKE_JOINT));

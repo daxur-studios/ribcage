@@ -499,6 +499,18 @@ pub const CMD_BLAST: u32 = 81;
 /// blast's front, half on each end node; 0, the default, catches none. Rejected, and nothing
 /// changed, for a beam out of range or dead, or a width not finite or below 0. Result: 1.
 pub const CMD_SET_BEAM_BLAST_WIDTH: u32 = 86;
+/// Tags tank `a` explosive (ABI 58, plan 022, phase 22.3; see [`crate::explode`]) with `b` = 1:
+/// `f[0]` = TNT equivalence (kg of TNT per kg of fuel at full mixing), `f[1]` = rupture speed
+/// (m/s), `f[2]`, `f[3]` = the mixing curve's low and high speeds (m/s), `f[4]` = skin (kg/m²),
+/// `f[5]` = the share of its own beams that tears it. `b` = 0 clears the tag and any rupture it
+/// has waiting. Rejected, and nothing changed, for a tank out of range or already ruptured, `b`
+/// above 1, or a tag outside the ranges [`World::set_tank_explosive`] takes. Result: 1.
+pub const CMD_SET_TANK_EXPLOSIVE: u32 = 87;
+/// Tank `a` fails at the start of the coming step with mixing share `f[0]` in 0..=1 (ABI 58,
+/// plan 022, phase 22.3): 0 bursts, above 0 blasts with `fuel · tnt · f[0]` kg of TNT, within the
+/// step's cap of ruptures. Rejected for a tank that is not tagged or has ruptured, or a share
+/// outside 0..=1. Result: 1.
+pub const CMD_EXPLODE: u32 = 88;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -898,6 +910,17 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 w.beam_blast_on = true;
             }
             1
+        }
+        CMD_SET_TANK_EXPLOSIVE => {
+            let ok = match c.b {
+                1 => w.set_tank_explosive(c.a, c.f[0], c.f[1], c.f[2], c.f[3], c.f[4], c.f[5]),
+                0 => w.clear_tank_explosive(c.a),
+                _ => false,
+            };
+            if ok { 1 } else { REJECTED }
+        }
+        CMD_EXPLODE => {
+            if w.explode_tank(c.a, c.f[0]) { 1 } else { REJECTED }
         }
         CMD_SET_GIMBAL => {
             let t = c.a as usize;

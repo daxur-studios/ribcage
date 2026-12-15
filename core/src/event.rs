@@ -141,6 +141,12 @@ pub const EVENT_CHUTE_DEPLOYED: u32 = 28;
 /// vertices' rectangle.
 pub const EVENT_GROUND_CHANGED: u32 = 29;
 
+/// An explosive tank ruptured (ABI 58, plan 022, phase 22.3; see [`crate::explode`]): it lost its
+/// fuel and every one of its own beams, each with its own [`EVENT_BREAK`]. `index` is the tank,
+/// `value` the yield of the blast it made, kg of TNT, or 0 for a burst. Sent at the start of the
+/// step it acts in, before that step's [`EVENT_EXPLOSION`] for its front.
+pub const EVENT_TANK_RUPTURED: u32 = 30;
+
 /// One event. `index` is a world index (a beam for yield and break, a node for freeze), never a
 /// packed one.
 /// `step` is the world's step count after the step that produced the event. `value` is the

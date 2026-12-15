@@ -338,6 +338,9 @@ pub struct World {
     /// Blasts (plan 022, phase 22.1; see [`crate::blast`]): their pending events and wakes and
     /// the last step's blast list. Saved; in no hash.
     pub blast: crate::blast::Blast,
+    /// Explosive tanks (plan 022, phase 22.3; see [`crate::explode`]): the tags, the tanks gone and
+    /// the ruptures waiting. Saved; in the step and the state hash once a tank has been tagged.
+    pub explode: crate::explode::Explosives,
     /// The debug view asked for forces (plan 026, see [`crate::debug`]): each step copies every
     /// node's force and environment force here just before clearing them. In no hash and read by
     /// nothing in the step.
@@ -496,6 +499,7 @@ impl Default for World {
             chutes: crate::chute::Chutes::default(),
             loads: crate::surface_load::SurfaceLoads::default(),
             blast: crate::blast::Blast::default(),
+            explode: crate::explode::Explosives::default(),
             aero_force: Vec::new(),
             aero_flow: Vec::new(),
             water_wet: Vec::new(),

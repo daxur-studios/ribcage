@@ -202,7 +202,13 @@ use crate::world::{BeamSpec, World};
 /// beam a width, and a beam with one takes `I · width · length · facing` from a front, half on
 /// each end. The widths and the beams a front has reached are in the save, and in the state hash
 /// once a width has been set; a world with none hashes and steps as before.
-pub const ABI_VERSION: u32 = 57;
+///
+/// 58 lets fuelled tanks burst or blast (plan 022, phase 22.3): `CMD_SET_TANK_EXPLOSIVE` (87) tags
+/// a tank, `CMD_EXPLODE` (88) sets one off, and `EVENT_TANK_RUPTURED` (30) reports each. A tagged
+/// tank ruptures from a hard contact, a blast or its own torn beams, and blasts or bursts by its
+/// mixing curve. The tags, the tanks gone and the ruptures waiting are in the save, and in the
+/// state hash once a tank has been tagged; a world with no tag hashes and steps as before.
+pub const ABI_VERSION: u32 = 58;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

@@ -25,6 +25,7 @@ import {
   EVENT_SLEEP,
   EVENT_SPLASH,
   EVENT_SPLIT,
+  EVENT_TANK_RUPTURED,
   EVENT_UNPARK,
   EVENT_VESSEL_SEGMENT,
   EVENT_WAKE,
@@ -33,8 +34,8 @@ import {
 } from './core.ts';
 import type { World } from './world.ts';
 
-/** The highest event kind this layer knows (ABI 56). Records of a later kind are kept with no extras. */
-export const EVENT_KIND_MAX = 29;
+/** The highest event kind this layer knows (ABI 58). Records of a later kind are kept with no extras. */
+export const EVENT_KIND_MAX = 30;
 
 /** No node on this event (`GameEvent.node`). */
 export const NO_NODE = 0xffff_ffff;
@@ -71,6 +72,7 @@ export const EVENT_NAMES: readonly string[] = [
   'ejected',
   'chute-deployed',
   'ground-changed',
+  'tank-ruptured',
 ];
 
 /**
@@ -371,6 +373,10 @@ export class EventStream {
         case EVENT_JOINT_BROKEN:
         case EVENT_GROUND_CHANGED:
           size = Math.abs(value);
+          break;
+        case EVENT_TANK_RUPTURED:
+          // The yield, kg of TNT; 0 for a burst.
+          size = value;
           break;
         case EVENT_CONTACT_BEGAN:
         case EVENT_CONTACT_ENDED:

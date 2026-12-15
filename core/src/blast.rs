@@ -500,6 +500,10 @@ impl World {
             if !(0.001 * w3 * scaled_arrival(z) < t1) {
                 continue;
             }
+            // A tagged tank's node met first may rupture it (phase 22.3), from the next step.
+            if self.explode.ever {
+                self.explode_blast_hit(i as u32, w3 * scaled_impulse(z));
+            }
             let first = f.gives.len();
             self.front_freeze(f, i, j, dir);
             let mut h = Self::front_hit(f, i as u32, z, w3, first);
@@ -663,7 +667,7 @@ impl World {
 }
 
 /// Two ascending lists as one, ascending, once each.
-fn merge(a: &[u32], b: &[u32]) -> Vec<u32> {
+pub(crate) fn merge(a: &[u32], b: &[u32]) -> Vec<u32> {
     let mut out = Vec::with_capacity(a.len() + b.len());
     let (mut i, mut j) = (0, 0);
     while i < a.len() || j < b.len() {

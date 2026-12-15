@@ -171,6 +171,10 @@ export const DEPTHS_PER_RECORD = 6;
 export const CMD_BLAST = 81;
 /** A beam's blast width (plan 022, phase 22.2c). See `CommandBatch.setBeamBlastWidth`. */
 export const CMD_SET_BEAM_BLAST_WIDTH = 86;
+/** Tags a tank as explosive, or clears its tag (plan 022, phase 22.3). See `CommandBatch.setTankExplosive`. */
+export const CMD_SET_TANK_EXPLOSIVE = 87;
+/** Sets off a tagged tank (plan 022, phase 22.3). See `CommandBatch.explode`. */
+export const CMD_EXPLODE = 88;
 /**
  * Self-collision modes: off (the core's default), on with activation (16.3: damaged, folded and
  * driven parts collide with the rest of their craft; the assembler's default), or every tagged
@@ -235,6 +239,22 @@ export interface BeamSpec {
   damping: number;
   yieldStrain: number;
   breakStrain: number;
+}
+
+/** An explosive tank's numbers (plan 022, phase 22.3); see `CommandBatch.setTankExplosive`. */
+export interface TankExplosive {
+  /** kg of TNT per kg of fuel fully mixed. */
+  tnt: number;
+  /** Contact or wall speed that ruptures the tank, m/s. */
+  ruptureSpeed: number;
+  /** The mixing share is 0 at or below this speed, m/s. */
+  mixLo: number;
+  /** The mixing share is 1 at or above this speed, m/s. */
+  mixHi: number;
+  /** Wall mass per area, kg/m²: a blast's impulse over it is the wall's speed. */
+  skin: number;
+  /** Share of its own beams that, broken, rupture the tank. */
+  share: number;
 }
 
 /** Indexed terrain relative to a double precision, planet-centred anchor in metres. */
@@ -686,6 +706,36 @@ export class CommandBatch {
    */
   setBeamBlastWidth(beam: number, width: number): number {
     return this.#push(CMD_SET_BEAM_BLAST_WIDTH, beam, 0, [width]);
+  }
+
+  /**
+   * Tags `tank` as explosive (plan 022, phase 22.3, ABI 58); `src/propellants.ts` has the table
+   * of kinds. A tagged tank ruptures when one of its nodes meets anything at `ruptureSpeed` m/s or
+   * more, when a blast gives its wall `impulse / skin` m/s or more, or when `share` of its own
+   * beams have broken; it acts in the coming step, at most four a step, in tank order. On rupture
+   * its beams break and its fuel is gone. It blasts with `fuel · tnt · mix` kg of TNT if a spread
+   * hashed from the step and the tank falls under `mix`, the mixing share, which rises from 0 at
+   * `mixLo` to 1 at `mixHi` m/s of the speed that ruptured it; otherwise it bursts with no blast.
+   * `EVENT_TANK_RUPTURED` says which. Result 1. Rejected for a tank out of range or ruptured, a
+   * value not finite, `tnt` below 0, a speed or `skin` not above 0, `mixHi` not above `mixLo`, or
+   * `share` outside (0, 1].
+   */
+  setTankExplosive(tank: number, p: TankExplosive): number {
+    return this.#push(CMD_SET_TANK_EXPLOSIVE, tank, 1, [p.tnt, p.ruptureSpeed, p.mixLo, p.mixHi, p.skin, p.share]);
+  }
+
+  /** Clears a tank's explosive tag (ABI 58), with any rupture it was waiting on. Result 1. */
+  clearTankExplosive(tank: number): number {
+    return this.#push(CMD_SET_TANK_EXPLOSIVE, tank, 0, []);
+  }
+
+  /**
+   * Sets off a tagged tank in the coming step with mixing share `mix`, 0 to 1 (ABI 58): 1 always
+   * blasts with all its fuel, 0 always bursts. Result 1. Rejected for a tank not tagged or already
+   * ruptured, or a share outside 0 to 1.
+   */
+  explode(tank: number, mix: number): number {
+    return this.#push(CMD_EXPLODE, tank, 0, [mix]);
   }
 
   /**

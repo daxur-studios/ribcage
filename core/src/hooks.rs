@@ -131,10 +131,10 @@ struct Row {
 /// One island's contact closing speeds at the step's start, read from the world's velocities
 /// before the island is copied back: node contacts, beam contacts, wheel contacts, craft contacts.
 pub struct Closing {
-    node: Vec<Real>,
-    beam: Vec<Real>,
-    wheel: Vec<Real>,
-    craft: Vec<Real>,
+    pub(crate) node: Vec<Real>,
+    pub(crate) beam: Vec<Real>,
+    pub(crate) wheel: Vec<Real>,
+    pub(crate) craft: Vec<Real>,
 }
 
 /// The velocity of craft side `(n0, n1, t)` (packed nodes) from the world's velocities.

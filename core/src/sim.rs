@@ -147,6 +147,9 @@ pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
     world.events.clear();
     // Events a teleport's forced vessel check raised at command time (phase 15.7).
     world.events.append(&mut world.teleport.events);
+    // Tanks that ruptured last step burst or blast (plan 022, phase 22.3), before the step's blasts
+    // move so a new front starts now. No-op with no explosive tank.
+    world.explode_begin_step();
     // Decouplers fired by command since the last step (phase 21.3).
     world.blast_begin_step();
     world.events.append(&mut world.fuel.staged);
@@ -256,6 +259,8 @@ pub fn finish_step(world: &mut World, begun: Begun, outs: Vec<crate::task::Islan
         let closing = crate::hooks::closing_speeds(world, isl);
         copy_back(world, isl);
         crate::hooks::island_impacts(world, isl, &closing, &mut impacts);
+        // Explosive tanks hit hard enough rupture (plan 022, phase 22.3). No-op with none.
+        crate::explode::island_contacts(world, isl, &closing);
         world.clamped_nodes += out.clamped;
         world.self_impulse = world.self_impulse + out.self_impulse;
         if out.frozen {
@@ -302,6 +307,9 @@ pub fn finish_step(world: &mut World, begun: Begun, outs: Vec<crate::task::Islan
     // Break groups (phase 13.5b): a group that has lost its share breaks the rest, before the
     // breaches, flooding and vessels read this step's breaks. No-op without groups.
     crate::break_group::group_break_pass(world, done);
+    // Explosive tanks torn past their share rupture (plan 022, phase 22.3), from this step's
+    // breaks. No-op with none.
+    crate::explode::after_breaks(world);
     // Breaches (plan 007, phase 7.8): after the break pass has copied its flags back, one event per
     // compartment that opened, in ascending order. No-op without edge beams.
     world.breach_pass(done);
@@ -1189,6 +1197,24 @@ fn physics_hash_state(world: &World) -> u64 {
             mix(&mut h, f.clipped as u64);
             mix_vec(&mut h, f.total);
             mix_real(&mut h, f.size);
+        }
+    }
+    // Explosive tanks (plan 022, phase 22.3), only once one has been tagged: the tags, the tanks
+    // gone and the ruptures waiting. A world with no tag hashes as before.
+    if world.explode.ever {
+        let e = &world.explode;
+        mix(&mut h, e.tagged.len() as u64);
+        for t in 0..e.tagged.len() {
+            mix(&mut h, e.tagged[t] as u64 | (e.gone[t] as u64) << 1);
+            for x in [e.tnt[t], e.rupture_speed[t], e.mix_lo[t], e.mix_hi[t], e.skin[t], e.rupture_share[t]] {
+                mix_real(&mut h, x);
+            }
+        }
+        mix(&mut h, e.pending_tank.len() as u64);
+        for k in 0..e.pending_tank.len() {
+            mix(&mut h, e.pending_tank[k] as u64);
+            mix_real(&mut h, e.pending_speed[k]);
+            mix_real(&mut h, e.pending_mix[k]);
         }
     }
     h

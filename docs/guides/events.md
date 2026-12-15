@@ -108,6 +108,7 @@ The vessels follow the core's numbering. Before the first split every node is ve
 | 14 splash | splash row | speed, m/s | the vessel | fastest crossing node | mean of crossing nodes |
 | 15 contact ended | lower vessel | 0 | lower, higher | none | none |
 | 18 explosion | its front's row (`Core.blasts`, in the step it starts) | yield, kg TNT | the vessel it came from, if any | none | the blast centre |
+| 30 tank ruptured | tank | yield, kg TNT; 0 for a burst, so a positive `minSize` keeps only blasts | none | none | none |
 
 Two gaps are known. A breach and a broken joint have no vessel and no place yet, because the core does not yet expose which nodes a compartment or a joint holds. An impact names its vessels as the step began, before any split in that step; the other kinds name them as it ended.
 
