@@ -2,7 +2,7 @@
 // page is built into dist/, then record and render with stop-motion-ui.
 // Value: an explainer of headless work is re-runnable from the repo like any other scenario, while
 // the clip itself stays local in artifacts/.
-// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes> [--no-voice] [--skip-build]
+// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|blast|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes> [--no-voice] [--skip-build]
 // Env: STOP_MOTION_CLI (the stop-motion-ui bin) and STOP_MOTION_LIB (its lib/index.mjs) when the
 // package is not installed in this repo; local paths stay in the environment, never in the repo.
 import { spawnSync } from 'node:child_process';
@@ -59,6 +59,18 @@ const SHORTS = {
       ['caught', 'The same hit, with a second two hundred tonne booster already caught on the arms. The tower yields thirty one members, each arm five. The caught booster yields thirty, breaks sixteen, and ends on the ground. Reported, not tuned.'],
       ['fall', 'Sixty metres a second, full scale, tower alone. Fifty four tower members yield, sixteen break, and the tower falls. Its head comes down more than fifteen metres.'],
       ['close', 'Slow is a bounce. Fast crushes a stock rammer first. At full scale the tower gives before the rammer. Not shown: a real flight, since the launch is an impulse, and anything beyond the seconds after impact.'],
+    ],
+  },
+  // Plan 022, phase 22.2b. Tower and nuclear numbers are the dump's (scripts/explainers/blast-frames.ts), read 2026-12-14.
+  blast: {
+    audio: 'blast',
+    segments: [
+      ['intro', 'Blasts now travel. Until this phase, a blast pushed everything in range in a single step. Now it is a front, from a one kilogram charge up to a one kiloton nuclear bomb. Each node is touched when the front arrives, and pushed over the time the shock lasts. The total push is unchanged.'],
+      ['tower', 'A four hundred kilogram charge between two clad towers, in slow motion. Every structure is built from live beams that can bend and break. The near tower, six metres away, is touched at once, and three of its six blast facing walls are torn off, with no frame beam broken. The front reaches the far tower, eighty metres away, a fifth of a second later. Nothing breaks there, and the roof moves eight centimetres.'],
+      ['timing', 'The timing comes from published tables. For one hundred kilograms, the front reaches six metres in three and a half milliseconds, and the push lasts ten. At sixty metres it arrives after a hundred and thirty eight milliseconds. That node is pushed eight steps after the near one.'],
+      // PROVISIONAL: the fate of the two towers (second and third sentence of the second half) until the dump is read.
+      ['nuclear', 'Now a one kiloton nuclear bomb, taken as five hundred tonnes of T N T, an assumption. The front reaches one kilometre after two point three seconds, then pushes for four tenths of a second. It reaches three point two kilometres and lives eight and a half seconds. At one kilometre, two walls are torn off and four frame beams break, and the roof moves half a metre. At two point two kilometres, the front arrives after five point eight seconds. Nothing breaks, and the roof moves thirteen centimetres.'],
+      ['close', 'Next in plan twenty two: fuelled tanks that burst or explode and set each other off, craters in the ground, and the Explosions page. Every number here is the engine, replayed.'],
     ],
   },
   catch: {

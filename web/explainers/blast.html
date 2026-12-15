@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ribcage explainer: a blast that travels</title>
+<style>
+  /* Purpose: a 720x1280 (portrait) explainer page for plan 022's phase 22.2b, recorded by
+     scripts/explainers/blast.demo.mjs. It replays the engine's own frames from blast-frames.json,
+     written by scripts/explainers/blast-frames.ts: the 400 kg "Blast near a tower" scene in slow
+     motion, a 1 kt nuclear blast (500 t of TNT, an assumption labelled on screen) over towers at 1 km and
+     2.2 km, the front lifetimes by yield, and the single-node timing probes. Every number drawn is read
+     from that file; beams are coloured by yield state (thick red yielded, gone broken), and wall panels
+     torn off the frame are drawn as orange blocks. */
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #0b0e14; overflow: hidden; }
+  canvas { display: block; width: 720px; height: 1280px; }
+</style>
+</head>
+<body>
+<canvas id="c" width="720" height="1280"></canvas>
+<script type="module">
+const g = document.getElementById('c').getContext('2d');
+const C = { bg: '#0b0e14', panel: '#121722', line: '#232c3c', fg: '#e8ecf3', dim: '#8b95a7', good: '#5fe08a', bad: '#ff6b6b', warn: '#ffb454', frame: '#7d8bab', tie: '#3d4b66', wall: '#ffb454', torn: '#ff7a3d', front: '#59d2ff' };
+const data = await (await fetch('./blast-frames.json')).json();
+const W = 720;
+const T = (s, x, y, size = 24, color = C.fg, align = 'left') => { g.font = `600 ${size}px ui-monospace, Consolas, monospace`; g.textAlign = align; g.fillStyle = color; g.fillText(s, x, y); };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const fmtLen = (m) => (Math.abs(m) < 1 ? `${(m * 100).toFixed(1)} cm` : `${m.toFixed(2)} m`);
+const fmtT = (s) => (s < 1 ? `${(s * 1000).toFixed(0)} ms` : `${s.toFixed(2)} s`);
+const fmtKm = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m.toFixed(0)} m`);
+
+let phase = 0, t0 = performance.now(), play = 10;
+window.showPhase = (i, seconds) => { phase = i; play = seconds; t0 = performance.now(); };
+
+// Per scene, per tower: how many frame beams are broken, walls off, and the roof's sway so far, at every frame.
+function prepare(scn) {
+  const n = scn.frames.step.length;
+  scn.stats = scn.towers.map((tw, k) => {
+    const rest = scn.frames.pos[0][k];
+    const roofX = (P) => { let s = 0; for (let c = 0; c < 4; c++) s += P[2 * (4 * tw.storeys + c)]; return s / 4 / 100; };
+    const r0 = roofX(rest);
+    const out = [];
+    let mx = 0;
+    for (let f = 0; f < n; f++) {
+      const F = scn.frames.flag[f][k];
+      let frameBroken = 0, walls = 0, faceWalls = 0;
+      for (let i = 0; i < tw.tie0; i++) if (F[i] === '2') frameBroken++;
+      for (let p = 0; p < 4 * tw.storeys; p++) {
+        let all = true;
+        for (let j = 0; j < 4; j++) if (F[tw.tie0 + 4 * p + j] !== '2') all = false;
+        if (all) { walls++; if ((p & 3) === tw.blastFace) faceWalls++; }
+      }
+      const sway = roofX(scn.frames.pos[f][k]) - r0;
+      mx = Math.max(mx, Math.abs(sway));
+      out.push({ frameBroken, walls, faceWalls, sway, maxSway: mx });
+    }
+    return out;
+  });
+  scn.faceWallsTotal = scn.towers[0].storeys;
+}
+prepare(data.tower);
+prepare(data.nuclear);
+
+// Piecewise time map: [fraction of the narration, sim step offset]. The fractions come from each sentence's share of the
+// segment text's characters (the voice is about 1.2 s shorter than the segment), so the front crosses each tower while the
+// words about it are spoken. Held at the first step during the opening sentences, then the long aftermath is compressed.
+const MAPS = {
+  tower: [[0, -1], [0.33, -1], [0.36, 0], [0.44, 3], [0.62, 8], [0.66, 8], [0.72, 15], [0.78, 40], [0.97, 534]],
+  nuclear: [[0, 0], [0.17, 0], [0.28, 137], [0.34, 165], [0.72, 330], [0.78, 350], [0.97, 1190]],
+};
+const stepAt = (key, el) => {
+  const u = clamp(el / Math.max(1, play - 1.2), 0, 1), m = MAPS[key];
+  for (let i = 1; i < m.length; i++) if (u <= m[i][0]) { const [u0, s0] = m[i - 1], [u1, s1] = m[i]; return s0 + (s1 - s0) * (u - u0) / (u1 - u0); }
+  return m[m.length - 1][1];
+};
+const frameAt = (scn, el, key) => {
+  const want = stepAt(key, el), st = scn.frames.step;
+  let f = 0;
+  for (let i = 0; i < st.length; i++) if (st[i] <= want) f = i; else break;
+  return f;
+};
+/** Seconds since the blast, from the step itself (the blast's own row is gone once the front retires). */
+const clockOf = (step) => (step < 0 ? 0 : (step + 1) / data.stepHz);
+const wrap = (s, x, y, size, color, maxW, lh) => {
+  g.font = `600 ${size}px ui-monospace, Consolas, monospace`;
+  const words = s.split(' '); let line = '', n = 0;
+  for (const w of words) {
+    const t = line ? line + ' ' + w : w;
+    if (line && g.measureText(t).width > maxW) { T(line, x, y + n * lh, size, color); n++; line = w; g.font = `600 ${size}px ui-monospace, Consolas, monospace`; } else line = t;
+  }
+  if (line) { T(line, x, y + n * lh, size, color); n++; }
+  return n;
+};
+
+/** Draws tower `k` of `scn` at frame `f`; `toPx(xRel, y)` maps metres (x relative to the tower's centre) to pixels. */
+function drawTower(scn, k, f, toPx, mag, scale) {
+  const tw = scn.towers[k], fr = scn.frames;
+  const P = fr.pos[f][k], R = fr.pos[0][k], F = fr.flag[f][k];
+  const at = (i) => {
+    const rx = R[2 * i] / 100, ry = R[2 * i + 1] / 100;
+    const x = rx + mag * (P[2 * i] / 100 - rx), y = ry + mag * (P[2 * i + 1] / 100 - ry);
+    return toPx(x, y);
+  };
+  const pts = [];
+  for (let i = 0; i < tw.nodes; i++) pts.push(at(i));
+  const nb = F.length;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < nb; i++) {
+      const fl = F[i];
+      if (fl === '2') continue;
+      const tie = i >= tw.tie0;
+      if ((pass === 0) !== tie) continue;
+      const a = pts[tw.ends[2 * i]], b = pts[tw.ends[2 * i + 1]];
+      g.strokeStyle = fl === '1' ? C.bad : tie ? C.tie : C.frame;
+      g.lineWidth = fl === '1' ? Math.max(2, scale * 0.14) : Math.max(1, scale * (tie ? 0.04 : 0.07));
+      g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+    }
+  }
+  // Walls on the two faces seen edge-on (+x and -x): a bar a storey tall while held, a block once torn off.
+  const half = Math.max(2, 1.5 * scale);
+  for (let p = 0; p < 4 * tw.storeys; p++) {
+    const face = p & 3;
+    if (face !== 1 && face !== 3) continue;
+    let torn = true;
+    for (let j = 0; j < 4; j++) if (F[tw.tie0 + 4 * p + j] !== '2') torn = false;
+    const q = pts[tw.panelNode0 + p];
+    if (torn) { g.fillStyle = C.torn; const s = Math.max(4, 0.7 * scale); g.fillRect(q[0] - s / 2, q[1] - s / 2, s, s); }
+    else { g.strokeStyle = face === tw.blastFace ? C.wall : C.dim; g.lineWidth = Math.max(2, scale * 0.12); g.beginPath(); g.moveTo(q[0], q[1] - half); g.lineTo(q[0], q[1] + half); g.stroke(); }
+  }
+  return pts;
+}
+
+function panel(x, y, w, h) {
+  g.fillStyle = C.panel; g.fillRect(x, y, w, h);
+  g.strokeStyle = C.line; g.lineWidth = 1; g.strokeRect(x, y, w, h);
+}
+
+/** One tower's close-up: a clipped panel, the tower at 21 px a metre, its counters under it. */
+function closeUp(scn, k, f, x, y, w, h, xmin, name, color, rowsY) {
+  const tw = scn.towers[k], st = scn.stats[k][f], res = scn.result[k];
+  panel(x, y, w, h);
+  g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+  const s = Math.min(w / 16.5, (h - 40) / 21);
+  const gy = y + h - 24;
+  g.strokeStyle = C.line; g.lineWidth = 2; g.beginPath(); g.moveTo(x, gy); g.lineTo(x + w, gy); g.stroke();
+  const pts = drawTower(scn, k, f, (px, py) => [x + (px - xmin) * s, gy - py * s], tw.mag, s);
+  g.restore();
+  let out = 0;
+  for (const p of pts) if (p[0] < x || p[0] > x + w || p[1] < y || p[1] > y + h) out++;
+  T(name, x + 10, y + 26, 20, color);
+  if (tw.mag > 1) T(`sway drawn x${tw.mag}`, x + w - 10, y + 26, 16, C.warn, 'right');
+  if (out > 0) T(`${out} of ${tw.nodes} nodes out of frame`, x + 10, y + h - 6, 14, C.dim);
+  const touched = res.touchStep !== null && scn.frames.step[f] >= res.touchStep;
+  const row = (i, a, b, col) => { T(a, x + 6, rowsY + i * 30, 17, C.dim); T(b, x + w - 6, rowsY + i * 30, 19, col || C.fg, 'right'); };
+  row(0, 'first moved', touched ? `${fmtT(res.touchTime)} (step ${res.touchStep})` : 'front on its way', touched ? C.warn : C.dim);
+  row(1, 'blast-face walls off', `${st.faceWalls} / ${scn.faceWallsTotal}`, st.faceWalls ? C.bad : C.good);
+  row(2, 'frame beams broken', `${st.frameBroken}`, st.frameBroken ? C.bad : C.good);
+  row(3, 'roof sway (max)', `${fmtLen(st.sway)} (${fmtLen(st.maxSway)})`, C.fg);
+}
+
+// ---- phases --------------------------------------------------------------------------------------
+
+function drawIntro(el) {
+  T('A blast now travels', 360, 76, 36, C.fg, 'center');
+  T('Plan 022, phase 22.2b: the front, in an empty world', 360, 114, 19, C.dim, 'center');
+  const rows = data.lifetimes;
+  const grow = clamp(el / (play * 0.5), 0, 1);
+  const names = { 1: '1 kg', 10: '10 kg', 100: '100 kg', 400: '400 kg', 500000: '500 t of TNT  (1 kt nuclear)' };
+  rows.forEach((r, i) => {
+    const y = 210 + i * 150;
+    T(names[r.kg] || `${r.kg} kg`, 40, y, 28, r.kg >= 500000 ? C.warn : C.fg);
+    const full = 640 * Math.log(1 + r.steps) / Math.log(1 + 600);
+    g.fillStyle = C.line; g.fillRect(40, y + 20, 640, 22);
+    g.fillStyle = r.kg >= 500000 ? C.warn : C.front; g.fillRect(40, y + 20, full * grow, 22);
+    T(`front reaches ${fmtKm(r.reach)}, lives ${r.steps} steps (${r.seconds.toFixed(2)} s)`, 40, y + 76, 21, C.dim);
+  });
+  T('bars: front lifetime in steps, log scale; 60 steps = 1 s', 360, 1000, 17, C.dim, 'center');
+  T('Each node is first touched when the front arrives,', 360, 1090, 22, C.fg, 'center');
+  T('then pushed over the shock\'s positive phase.', 360, 1124, 22, C.fg, 'center');
+  T('Total impulse is unchanged from phase 22.0.', 360, 1158, 22, C.fg, 'center');
+  T('assumption: 1 kt nuclear is taken as 500 t of TNT (about half the yield goes', 360, 1190, 14, C.dim, 'center');
+  T('into blast; Glasstone and Dolan 1977, section 1.24)', 360, 1210, 14, C.dim, 'center');
+}
+
+function drawTowerScene() {
+  const scn = data.tower;
+  const el = Math.max(0, (performance.now() - t0) / 1000);
+  const f = frameAt(scn, el, 'tower');
+  const step = scn.frames.step[f];
+  T('Blast near a tower: 400 kg at 1 m height', 360, 50, 28, C.fg, 'center');
+  T(step < 0 ? 't = 0 ms: the blast is about to go' : `t = ${(clockOf(step) * 1000).toFixed(0)} ms after the blast (step ${step})`, 360, 88, 20, C.warn, 'center');
+  // The strip: the whole scene, front and both towers, at 6.8 px a metre.
+  const SY = 120, SH = 290, s = 6.7, x0 = 720 * 90 / 106;
+  panel(0, SY, W, SH);
+  g.save(); g.beginPath(); g.rect(0, SY, W, SH); g.clip();
+  const gy = SY + SH - 40;
+  g.strokeStyle = C.line; g.lineWidth = 2; g.beginPath(); g.moveTo(0, gy); g.lineTo(W, gy); g.stroke();
+  const fr = scn.frames.front[f];
+  if (fr > 0) {
+    g.strokeStyle = C.front; g.lineWidth = 3; g.fillStyle = 'rgba(89,210,255,0.08)';
+    g.beginPath(); g.arc(x0, gy - scn.blastHeight * s, fr * s, Math.PI, 2 * Math.PI); g.stroke();
+    g.beginPath(); g.arc(x0, gy - scn.blastHeight * s, fr * s, Math.PI, 2 * Math.PI); g.fill();
+  }
+  g.fillStyle = C.warn; g.beginPath(); g.arc(x0, gy - scn.blastHeight * s, 6, 0, 2 * Math.PI); g.fill();
+  scn.towers.forEach((tw, k) => drawTower(scn, k, f, (px, py) => [x0 + (px + tw.x) * s, gy - py * s], 1, s));
+  g.restore();
+  T(fr > 0 ? `front ${fr.toFixed(1)} m` : step < 0 ? 'front: not yet' : `front passed (reach ${scn.frontReach.toFixed(0)} m)`, 12, SY + 26, 18, C.front);
+  T(`far tower ${Math.abs(scn.towers[1].x)} m`, 12, SY + SH - 12, 16, C.dim);
+  T(`near tower ${scn.towers[0].x} m`, W - 12, SY + SH - 12, 16, C.dim, 'right');
+  T('blast', x0, SY + SH - 62, 16, C.warn, 'center');
+  // Close-ups.
+  closeUp(scn, 0, f, 8, 440, 346, 480, -4.5, 'near tower', C.warn, 950);
+  closeUp(scn, 1, f, 366, 440, 346, 480, -12, 'far tower', C.front, 950);
+  T('50 kg/m2 clad walls on ties, feet pinned, standard braced frame: test-bed assumptions', 360, 1100, 14, C.dim, 'center');
+  T('amber bar = wall on a side face; orange block = wall torn off; red = yielded beam', 360, 1126, 14, C.dim, 'center');
+  T(`slow motion: one frame per step at first (60 steps = 1 s)`, 360, 1152, 14, C.dim, 'center');
+  T(`sim step ${step}, ${data.stepHz} Hz; hash ${scn.hash.slice(0, 12)}`, 360, 1196, 13, C.dim, 'center');
+}
+
+function bar(x, y, w, a, b, max, col, label) {
+  const sc = w / max;
+  g.fillStyle = C.line; g.fillRect(x, y, w, 30);
+  g.fillStyle = col; g.fillRect(x + a * sc, y, Math.max(3, (b - a) * sc), 30);
+  T(label, x, y - 8, 18, C.fg);
+}
+
+function drawTiming() {
+  const el = Math.max(0, (performance.now() - t0) / 1000);
+  const prog = clamp(el / (play * 0.8), 0, 1);
+  T('Same blast, later arrival', 360, 70, 34, C.fg, 'center');
+  T('100 kg of TNT: single free nodes at 6 m and at 60 m', 360, 108, 19, C.dim, 'center');
+  const p1 = data.probes[0];
+  const max1 = Math.max(...p1.nodes.map((n) => n.firstStep + n.pushSteps)) + 2;
+  const x = 60, w = 600;
+  g.fillStyle = C.panel; g.fillRect(30, 140, 660, 430); g.strokeStyle = C.line; g.strokeRect(30, 140, 660, 430);
+  p1.nodes.forEach((n, i) => bar(x, 250 + i * 120, w, n.firstStep, n.firstStep + n.pushSteps, max1, C.front, `${n.r} m: first pushed at step ${n.firstStep}, pushed over ${n.pushSteps} step${n.pushSteps === 1 ? '' : 's'}`));
+  const cur = prog * max1;
+  g.strokeStyle = C.warn; g.lineWidth = 2; g.beginPath(); g.moveTo(x + cur / max1 * w, 200); g.lineTo(x + cur / max1 * w, 520); g.stroke();
+  T(`step ${Math.floor(cur)}`, x + cur / max1 * w, 190, 18, C.warn, 'center');
+  const gap = p1.nodes[1].firstStep - p1.nodes[0].firstStep;
+  T(`measured: the 60 m node is pushed ${gap} steps after the 6 m one`, 360, 550, 20, C.good, 'center');
+  const e = data.er.hundredKg;
+  T('published tables (ER 22.2b):', 40, 620, 19, C.dim);
+  T(`6 m: arrives ${fmtT(e.near.arrival)}, push ${fmtT(e.near.push)}`, 40, 654, 22, C.fg);
+  T(`60 m: arrives ${fmtT(e.far.arrival)}, push ${fmtT(e.far.push)}`, 40, 688, 22, C.fg);
+  T(`about ${e.stepsApart} steps apart`, 40, 722, 22, C.fg);
+  const p2 = data.probes[1];
+  const max2 = Math.max(...p2.nodes.map((n) => n.firstStep + n.pushSteps)) + 20;
+  g.fillStyle = C.panel; g.fillRect(30, 770, 660, 330); g.strokeStyle = C.line; g.strokeRect(30, 770, 660, 330);
+  T('500 t of TNT (1 kt nuclear, assumption), steps after the blast', 40, 800, 18, C.dim);
+  p2.nodes.forEach((n, i) => bar(x, 860 + i * 100, w, n.firstStep, n.firstStep + n.pushSteps, max2, C.warn, `${fmtKm(n.r)}: first pushed at step ${n.firstStep}, over ${n.pushSteps} steps`));
+  const c2 = prog * max2;
+  g.strokeStyle = C.warn; g.lineWidth = 2; g.beginPath(); g.moveTo(x + c2 / max2 * w, 830); g.lineTo(x + c2 / max2 * w, 1070); g.stroke();
+  const n = data.er.nuclear;
+  T(`ER: at 1 km arrival ${n.arrival} s, push ${n.push} s (about ${n.pushSteps} steps)`, 40, 1140, 19, C.fg);
+  T(`front reaches ${fmtKm(n.reach)} and lives ${n.life} s (${n.lifeSteps} steps)`, 40, 1172, 19, C.fg);
+  T('step = 1/60 s; "pushed" = steps where the free node gained speed along x', 360, 1206, 13, C.dim, 'center');
+}
+
+function drawNuclear() {
+  const scn = data.nuclear;
+  const el = Math.max(0, (performance.now() - t0) / 1000);
+  const f = frameAt(scn, el, 'nuclear');
+  const step = scn.frames.step[f];
+  T('1 kt nuclear: 500 t of TNT at 1 m height', 360, 50, 28, C.fg, 'center');
+  T(`t = ${clockOf(step).toFixed(2)} s after the blast (step ${step})`, 360, 88, 20, C.warn, 'center');
+  // The map strip: -2.4 km to +1.2 km at 0.2 px a metre. Towers are 18 m tall, so they are markers here.
+  const SY = 120, SH = 330, s = 0.2, x0 = 480;
+  panel(0, SY, W, SH);
+  g.save(); g.beginPath(); g.rect(0, SY, W, SH); g.clip();
+  const gy = SY + SH - 60;
+  g.strokeStyle = C.line; g.lineWidth = 2; g.beginPath(); g.moveTo(0, gy); g.lineTo(W, gy); g.stroke();
+  for (let km = -2; km <= 1; km++) { const px = x0 + km * 1000 * s; g.beginPath(); g.moveTo(px, gy); g.lineTo(px, gy + 8); g.stroke(); T(`${km} km`, px, gy + 28, 14, C.dim, 'center'); }
+  const fr = scn.frames.front[f];
+  if (fr > 0) {
+    g.strokeStyle = C.front; g.lineWidth = 3; g.fillStyle = 'rgba(89,210,255,0.07)';
+    g.beginPath(); g.arc(x0, gy, fr * s, Math.PI, 2 * Math.PI); g.stroke();
+    g.beginPath(); g.arc(x0, gy, fr * s, Math.PI, 2 * Math.PI); g.fill();
+  }
+  g.fillStyle = C.warn; g.beginPath(); g.arc(x0, gy, 6, 0, 2 * Math.PI); g.fill();
+  scn.towers.forEach((tw, k) => {
+    const st = scn.stats[k][f];
+    const col = st.frameBroken > 0 ? C.bad : st.walls > 0 ? C.warn : C.good;
+    const px = x0 + tw.x * s;
+    g.fillStyle = col; g.fillRect(px - 3, gy - 30, 6, 30);
+    T(`${fmtKm(Math.abs(tw.x))}`, px, gy - 40, 16, col, 'center');
+  });
+  g.restore();
+  T(fr > 0 ? `front ${fmtKm(fr)}` : `front passed (reach ${fmtKm(scn.frontReach)})`, 12, SY + 26, 18, C.front);
+  T('marker: green held, amber walls off, red frame broken (towers are 18 m tall)', 360, SY + SH - 8, 13, C.dim, 'center');
+  closeUp(scn, 0, f, 8, 480, 346, 460, -4.5, 'tower at 1.0 km', C.warn, 970);
+  closeUp(scn, 1, f, 366, 480, 346, 460, -12, 'tower at 2.2 km', C.front, 970);
+  T('same clad towers, ground flat, no shielding; yield split is the ER\'s assumption (half blast)', 360, 1112, 14, C.dim, 'center');
+  T(`front reach ${fmtKm(scn.frontReach)}, lived ${scn.frontLife} s (${scn.frontRows} steps)`, 360, 1140, 16, C.dim, 'center');
+  T(`nodes reached ${scn.nodesReached}, clipped to max speed ${scn.clipped}`, 360, 1166, 16, C.dim, 'center');
+  T(`sim step ${step}, hash ${scn.hash.slice(0, 12)}`, 360, 1212, 13, C.dim, 'center');
+}
+
+function drawClose() {
+  const a = data.tower, b = data.nuclear;
+  T('What it shows', 360, 76, 36, C.fg, 'center');
+  const line = (y, head, text, col) => { T(head, 40, y, 22, C.fg); wrap(text, 40, y + 28, 17, col || C.dim, 640, 22); };
+  const tr = (r, n) => `${r.faceWallsOff} of ${n} blast-face walls off, ${r.frameBroken} frame beams broken, sway ${fmtLen(r.maxSway)}`;
+  line(130, `400 kg, near tower (${a.towers[0].x} m)`, tr(a.result[0], a.faceWallsTotal), a.result[0].frameBroken ? C.bad : C.warn);
+  line(240, `400 kg, far tower (${Math.abs(a.towers[1].x)} m)`, tr(a.result[1], a.faceWallsTotal) + `, first moved at ${fmtT(a.result[1].touchTime ?? 0)}`, C.warn);
+  line(350, `1 kt, tower at 1.0 km`, tr(b.result[0], b.faceWallsTotal) + `, first moved at ${fmtT(b.result[0].touchTime ?? 0)}`, b.result[0].frameBroken ? C.bad : C.warn);
+  line(460, `1 kt, tower at 2.2 km`, tr(b.result[1], b.faceWallsTotal) + `, first moved at ${fmtT(b.result[1].touchTime ?? 0)}`, b.result[1].frameBroken ? C.bad : C.warn);
+  const p = data.probes[0];
+  line(570, '100 kg: 60 m node vs 6 m node', `pushed ${p.nodes[1].firstStep - p.nodes[0].firstStep} steps later (the ER says about ${data.er.hundredKg.stepsApart})`, C.good);
+  T('Next in Plan 022', 40, 700, 26, C.warn);
+  let y = 738;
+  ['22.3 fuelled tanks that burst, or explode and set each other off', '22.3b craters in the ground', '22.6 the Explosions page, with a narrated video'].forEach((s) => { y += 24 * wrap(s, 40, y, 18, C.fg, 640, 24) + 6; });
+  T('Assumptions', 40, 890, 24, C.warn);
+  y = 926;
+  ['A nuclear yield is taken as half its energy in TNT (1 kt = 500 t); Glasstone and Dolan 1977, 1.24; it changes with height and design.', 'Blast 1 m above flat ground; towers: clad braced frame, pinned feet, 50 kg/m2 walls on ties (a test bed, not a real building).', 'First moved = a node differs 1 mm from a no-blast run.', 'Every number here is the engine\'s, replayed.'].forEach((s) => { y += 22 * wrap(s, 40, y, 16, C.dim, 640, 22) + 8; });
+}
+
+function frame() {
+  g.fillStyle = C.bg; g.fillRect(0, 0, W, 1280);
+  const el = Math.max(0, (performance.now() - t0) / 1000);
+  if (phase === 0) drawIntro(el);
+  else if (phase === 1) drawTowerScene();
+  else if (phase === 2) drawTiming();
+  else if (phase === 3) drawNuclear();
+  else drawClose();
+  requestAnimationFrame(frame);
+}
+window.__explainerReady = true;
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
