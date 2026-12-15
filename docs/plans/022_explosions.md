@@ -79,25 +79,32 @@ Roadmap milestone 16. Weight 7. It comes after milestone 15, because yield follo
   - Pending fronts go into the hash and the save, with an ABI bump. A world with no blast hashes as before.
   - `EVENT_EXPLOSION` also gives the front's radius each step while it travels, so 22.5 can draw the shock ring from it.
   - *Done 2026-12-14:* the radius comes in the blast's row of `Core.blasts` each step (`[12]` radius, `[13]` time since the blast), and `EVENT_EXPLOSION` comes once per blast, so a listener counts each blast once. ABI 56, package 0.21.0. Details in the engineering record.
-- [ ] **22.3 Exploding parts** (weight 14, **Opus**). *Observable:*
+- [x] **22.2c Beams catch the blast** (weight 6, **Opus**; added 2026-12-15 at Bruno's request). A bare frame catches almost nothing today: each node takes only its own footprint, about 0.07 m² at the members' 0.15 m radius. So in the 22.2b explainer the walls tear off and the frames only sway. *Observable:*
+  - A beam can be given a blast width by a new command. The default width is 0, which catches nothing, so every older world steps and hashes as before.
+  - A beam with a width takes `I · width · length · facing` from the same front, at its midpoint. The facing is the sine of the angle between the beam and the line to the centre. The push is square to the beam, away from the centre, half to each end node.
+  - A free beam square on to the blast takes `I · width · length` within 1e-9 of the law. One end on takes only its nodes' footprints; one at 30° takes half.
+  - "Blast near a bare tower": a tower of beams only, each as wide as the member, loses members or folds near the blast, and one farther away stands. The thresholds are stated. One hash on two runs.
+  - ABI bump. The widths go into the hash and the save once one is set.
+  - *Done 2026-12-15:* `CMD_SET_BEAM_BLAST_WIDTH` (86), `setBeamBlastWidth` on the host, `buildBareBlastTowers` in `src/blast-scenes.ts`. With the same 400 kg blast the near bare tower loses 44 of 114 members and comes down; the one at 80 m breaks nothing. ABI 57, package 0.22.0. Details in the engineering record.
+- [ ] **22.3 Exploding parts** (weight 12, **Opus**). *Observable:*
   - The explosive tag on tanks and engines, with a propellant kind (TNT equivalence) and a mixing curve.
   - "Rocket crash": a full tank hitting the ground at the stated speed explodes, and one at half that speed bursts without a blast. Among a stated set of crash speeds, some blast and some burst, the same on every replay.
   - A tank inside another tank's blast, hit past its rupture impulse, explodes from the next step (a chain). At most a stated number explode per step, in part order.
   - A tank whose own beams break past a stated share in flight (for example torn at max dynamic pressure) ruptures. It blasts only if its mixing rule says so.
   - "Plane crash": the plane flown into terrain explodes at its engine.
   - `CMD_EXPLODE` works on a resting rocket.
-- [ ] **22.3b Craters** (weight 8, **Opus**). Needs Plan 030's patch tables; uses Plan 032.3's `deposited` channel if it is there. *Observable:*
+- [ ] **22.3b Craters** (weight 7, **Opus**). Needs Plan 030's patch tables; uses Plan 032.3's `deposited` channel if it is there. *Observable:*
   - The crater law and its source in the engineering record. A 100 kg surface blast on soft ground leaves a crater within a stated tolerance of the law's radius and depth. A blast above the stated height leaves none.
   - The crater is removed material plus a rim. It saves, loads and hashes with the patch. A world with no blast hashes as before.
   - A crater larger than the deform patch (32 m) is cut only inside the patch. The page names this limit.
   - A craft resting on the ground next to the blast settles into the crater; it does not hang in the air.
-- [ ] **22.4 Determinism** (weight 4, **Sonnet**; **Opus** if a hash differs). *Observable:* every blast scene, including the chain, the crater and the big yield, gives one hash on 1, 2 and 8 threads and in WebAssembly.
-- [ ] **22.5 Effects** (weight 8, **Sonnet**). *Observable:*
+- [ ] **22.4 Determinism** (weight 3, **Sonnet**; **Opus** if a hash differs). *Observable:* every blast scene, including the chain, the crater and the big yield, gives one hash on 1, 2 and 8 threads and in WebAssembly.
+- [ ] **22.5 Effects** (weight 7, **Sonnet**). *Observable:*
   - Flash, fireball, a shock ring at the front's radius (22.2b), smoke column and thrown debris, driven by `EVENT_EXPLOSION`, from bounded pools seeded by step and vessel. The size scales with yield, up to a mushroom-shaped column for the nuclear case.
   - The hash is unchanged with effects on and off.
   - The effects stay inside the milestone 9 effects budget.
   - The CPU twin agrees with the shader within 1e-3 m.
-- [ ] **22.6 Explosions page and video** (weight 9, **Sonnet**; ticks **Haiku**). *Observable:*
+- [ ] **22.6 Explosions page and video** (weight 8, **Sonnet**; ticks **Haiku**). *Observable:*
   - A new page, "Explosions": blast near a tower, a yield slider from 1 kg to 1 kt, a crater, and effects on and off.
   - The craft page's Crashes group has "Rocket crash" (blast and burst) and "Plane crash".
   - A narrated video kept local, with audio checked.

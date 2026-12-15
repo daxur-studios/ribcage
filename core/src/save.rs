@@ -287,7 +287,7 @@ codec!(Terrain {
     surf_friction, surf_bearing, surf_max_depth, surface_ever, grid,
 });
 codec!(Hit { id, arrive, duration, taken, first, count });
-codec!(Front { centre, yield_kg, radius, reach, vessel, start, nodes, surfaces, gives, reached, clipped, total, size });
+codec!(Front { centre, yield_kg, radius, reach, vessel, start, nodes, surfaces, beams, gives, reached, clipped, total, size });
 codec!(Blast { fronts, last, wake });
 codec!(Fuel { capacity, fuel, nodes, node_gen, share, base, feed_thruster, feed_flow, feed_tanks, body_refreshes, staged });
 codec!(Chutes { plate, first, canopy, lines, packed, tie, open, target, per_step, deploys, pending });
@@ -315,7 +315,8 @@ codec!(SurfaceLoads { ever, list, changed, erosion, rows } skip {
 codec!(World {
     pos, vel, inv_mass, radius, force, env_force, node_flags, node_gen,
     beam_a, beam_b, rest, rest0, compliance, damping, yield_strain, break_strain, beam_flags,
-    last_lambda, beam_group, group_share, group_beams, beam_gen, free_nodes, free_beams,
+    last_lambda, beam_group, group_share, group_beams, beam_gen, beam_blast_width, beam_blast_on,
+    free_nodes, free_beams,
     events, step_count, max_speed, threads,
     clamped_nodes, self_impulse, aero_mach_clamped, water_drag_capped, buoyancy_lead, terrain,
     thr_tail, thr_head, thr_tail_gen, thr_head_gen, thr_max, thr_throttle,

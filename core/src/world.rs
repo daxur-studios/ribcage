@@ -86,6 +86,13 @@ pub struct World {
     /// reused) no longer has this group in `beam_group` and is skipped.
     pub group_beams: Vec<Vec<u32>>,
     pub beam_gen: Vec<u32>,
+    /// Per beam: the width that catches a blast, metres (plan 022, phase 22.2c;
+    /// `CMD_SET_BEAM_BLAST_WIDTH`, [`crate::blast`]). 0, the default, catches none: the beam's end
+    /// nodes take only their footprints. A new or reused slot starts at 0.
+    pub beam_blast_width: Vec<Real>,
+    /// Set once any beam has had a blast width above 0 (sticky: the hash section stays once it
+    /// exists, and fronts look at beams only from then on).
+    pub beam_blast_on: bool,
     // Dead slots, handed out lowest index first (deterministic; no hash order).
     pub(crate) free_nodes: BinaryHeap<Reverse<u32>>,
     pub(crate) free_beams: BinaryHeap<Reverse<u32>>,
@@ -367,6 +374,8 @@ impl Default for World {
             group_share: Vec::new(),
             group_beams: Vec::new(),
             beam_gen: Vec::new(),
+            beam_blast_width: Vec::new(),
+            beam_blast_on: false,
             free_nodes: BinaryHeap::new(),
             free_beams: BinaryHeap::new(),
             events: Vec::new(),
@@ -614,6 +623,7 @@ impl World {
             self.beam_flags[u] = BEAM_ALIVE;
             self.last_lambda[u] = 0.0;
             self.beam_group[u] = NO_GROUP;
+            self.beam_blast_width[u] = 0.0;
             Handle {
                 index: i,
                 generation: self.beam_gen[u],
@@ -631,6 +641,7 @@ impl World {
             self.last_lambda.push(0.0);
             self.beam_group.push(NO_GROUP);
             self.beam_gen.push(0);
+            self.beam_blast_width.push(0.0);
             Handle {
                 index: self.beam_count() - 1,
                 generation: 0,

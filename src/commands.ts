@@ -169,6 +169,8 @@ export const CMD_PATCH_REMOVED = 85;
 export const DEPTHS_PER_RECORD = 6;
 /** A blast (plan 022, phase 22.1). See `CommandBatch.blast`. */
 export const CMD_BLAST = 81;
+/** A beam's blast width (plan 022, phase 22.2c). See `CommandBatch.setBeamBlastWidth`. */
+export const CMD_SET_BEAM_BLAST_WIDTH = 86;
 /**
  * Self-collision modes: off (the core's default), on with activation (16.3: damaged, folded and
  * driven parts collide with the rest of their craft; the assembler's default), or every tagged
@@ -672,6 +674,18 @@ export class CommandBatch {
    */
   blast(x: number, y: number, z: number, yieldKg: number, radius: number, vessel: number = 0xffffffff): number {
     return this.#push(CMD_BLAST, vessel, 0, [x, y, z, yieldKg, radius]);
+  }
+
+  /**
+   * Gives `beam` a blast width, metres (plan 022, phase 22.2c, ABI 57). A beam with a width above
+   * 0 catches a blast along its length: `I · width · length · facing`, the facing the sine of the
+   * angle between the beam and the line to the centre, pushed square to the beam and away from
+   * the centre, half on each end. 0, the default, catches nothing; leave it 0 on a member that
+   * already carries walls, or their area is caught twice. Result 1. Rejected for a beam out of
+   * range or dead, or a width that is not finite or is below 0.
+   */
+  setBeamBlastWidth(beam: number, width: number): number {
+    return this.#push(CMD_SET_BEAM_BLAST_WIDTH, beam, 0, [width]);
   }
 
   /**

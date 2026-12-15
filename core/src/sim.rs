@@ -1122,6 +1122,12 @@ fn physics_hash_state(world: &World) -> u64 {
             mix_real(&mut h, r);
         }
     }
+    // Beam blast widths (plan 022, phase 22.2c), only once one has been above 0.
+    if world.beam_blast_on {
+        for &w in &world.beam_blast_width {
+            mix_real(&mut h, w);
+        }
+    }
     // Aero elements (phase 6.2), only once one exists.
     let el = &world.aero_el;
     if !el.kind.is_empty() {
@@ -1147,7 +1153,8 @@ fn physics_hash_state(world: &World) -> u64 {
     }
     // Live blast fronts (plan 022, phase 22.2b), only while one is live: what each has reached,
     // frozen, and what it has given. A world with none hashes as before, and one whose fronts
-    // have passed as the same motion with no blast would.
+    // have passed as the same motion with no blast would. The beams a front has reached
+    // (phase 22.2c) come in only once a beam has had a blast width.
     if !world.blast.fronts.is_empty() {
         mix(&mut h, world.blast.fronts.len() as u64);
         for f in &world.blast.fronts {
@@ -1157,7 +1164,9 @@ fn physics_hash_state(world: &World) -> u64 {
             mix_real(&mut h, f.reach);
             mix(&mut h, f.vessel as u64);
             mix(&mut h, f.start);
-            for hits in [&f.nodes, &f.surfaces] {
+            let lists: &[&[crate::blast::Hit]] =
+                if world.beam_blast_on { &[&f.nodes, &f.surfaces, &f.beams] } else { &[&f.nodes, &f.surfaces] };
+            for hits in lists {
                 mix(&mut h, hits.len() as u64);
                 for x in hits.iter() {
                     mix(&mut h, x.id as u64);

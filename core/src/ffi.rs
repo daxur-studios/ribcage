@@ -197,7 +197,12 @@ use crate::world::{BeamSpec, World};
 /// as many steps as its front takes to pass. The blast list has a row for every front live in the
 /// step (14 numbers: the running totals, the front's radius and the time since the blast), not
 /// only for the step a blast starts. Live fronts are in the save and the state hash.
-pub const ABI_VERSION: u32 = 56;
+///
+/// 57 lets beams catch a blast (plan 022, phase 22.2c): `CMD_SET_BEAM_BLAST_WIDTH` (86) gives a
+/// beam a width, and a beam with one takes `I · width · length · facing` from a front, half on
+/// each end. The widths and the beams a front has reached are in the save, and in the state hash
+/// once a width has been set; a world with none hashes and steps as before.
+pub const ABI_VERSION: u32 = 57;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

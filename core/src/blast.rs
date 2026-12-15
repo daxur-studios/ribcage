@@ -1,4 +1,4 @@
-//! Blasts (plan 022, phases 22.0 to 22.2b): one command, a centre, a yield and a cut-off radius,
+//! Blasts (plan 022, phases 22.0 to 22.2c): one command, a centre, a yield and a cut-off radius,
 //! that sends a shock front out from the centre and gives every node it reaches an impulse by a
 //! stated law, over the time the front takes to pass.
 //!
@@ -41,6 +41,18 @@
 //! the side its normal points to, the outer face of a closed wall. A node's own footprint share
 //! is given as well; it is small beside a wall's. The row's node count counts each node once.
 //!
+//! **A beam's share** (phase 22.2c). A beam given a blast width `w` (`CMD_SET_BEAM_BLAST_WIDTH`)
+//! takes `J = I · w · L · s` at its midpoint, with `L` its length when the front reaches it and
+//! `s = |r̂ × a|` its facing, `a` its unit axis: a beam square on to the line from the centre
+//! catches its whole `w · L`, one end on nothing, one at 30° half. The push is `r̂` less its part
+//! along the beam, made unit (square to the beam, away from the centre), half on each end node that
+//! can take it; a pinned end's half goes into its support, as a node's own share does. A frame
+//! with no clad walls catches the blast this way; its nodes' own footprints are given as well.
+//! A beam end on when the front meets it takes nothing then and nothing later, however it turns.
+//! The width is 0 by default, so a beam catches nothing unless told; a member that already has
+//! walls on it should keep 0, or the walls' area is caught twice. A dead or broken beam takes
+//! nothing new; one that breaks after the front reached it still gives its ends the rest.
+//!
 //! **Frozen at first touch.** In each step a front checks, by its distance then, every node and
 //! surface it has not reached; one whose arrival time falls before the step's end is reached, and
 //! its impulse (size, direction, the times, and for a surface its split over its nodes) is frozen
@@ -74,7 +86,7 @@ use crate::pack::NODE_PACKED;
 use crate::real::{Real, Vec3};
 use crate::terrain::MIN_FOOTPRINT_RADIUS;
 use crate::vessel::NO_VESSEL;
-use crate::world::{World, NODE_ALIVE, NODE_FROZEN};
+use crate::world::{World, BEAM_ALIVE, BEAM_BROKEN, NODE_ALIVE, NODE_FROZEN};
 use crate::STEP_SECONDS;
 
 /// Wake reason: a blast reached one of the segment's nodes (plan 022, phase 22.1).
@@ -207,10 +219,10 @@ pub fn share_by(t: Real, arrive: Real, duration: Real) -> Real {
     }
 }
 
-/// One node or surface a front has reached, frozen when it reached it.
+/// One node, surface or beam a front has reached, frozen when it reached it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Hit {
-    /// The node, or the surface's aero element.
+    /// The node, the surface's aero element or the beam.
     pub id: u32,
     /// When the front reached it and how long it pushes, seconds after the blast.
     pub arrive: Real,
@@ -237,9 +249,11 @@ pub struct Front {
     /// The step the front starts in, its `EVENT_EXPLOSION`'s: step `start + k` gives what arrives
     /// between `k Δt` and `(k + 1) Δt` after the blast.
     pub start: u64,
-    /// The nodes it has reached, by index ascending, and the surfaces, by element ascending.
+    /// The nodes it has reached, by index ascending, the surfaces, by element ascending, and the
+    /// beams, by beam ascending (phase 22.2c).
     pub nodes: Vec<Hit>,
     pub surfaces: Vec<Hit>,
+    pub beams: Vec<Hit>,
     /// Every hit's impulses: the node and its whole impulse (N·s), clipped when frozen.
     pub gives: Vec<(u32, Vec3)>,
     /// Every node that has taken a share, ascending, once each.
@@ -268,7 +282,7 @@ impl World {
     /// metres (and within the law's [`Z_MAX`]). Refused, and nothing changed, for a centre that
     /// is not finite or a yield or radius that is not finite and above zero. Starts its front at
     /// the coming step and returns the number of nodes within its reach now (a node's own or
-    /// through a surface), each once.
+    /// through a surface or a beam), each once.
     pub fn blast(&mut self, centre: Vec3, yield_kg: Real, radius: Real, vessel: u32) -> Option<u32> {
         let ok = |x: Real| x.is_finite() && x > 0.0;
         if !(centre.x.is_finite() && centre.y.is_finite() && centre.z.is_finite() && ok(yield_kg) && ok(radius)) {
@@ -287,6 +301,17 @@ impl World {
                     let i = self.aero_el.node[k] as usize;
                     if self.blast_takes(i) {
                         near[i] = true;
+                    }
+                }
+            }
+        }
+        if self.beam_blast_on {
+            for k in 0..self.rest.len() {
+                if self.blast_beam_impulse(k, centre, w3, reach).is_some_and(|(j, _, _)| j > 0.0) {
+                    for i in [self.beam_a[k] as usize, self.beam_b[k] as usize] {
+                        if self.blast_takes(i) {
+                            near[i] = true;
+                        }
                     }
                 }
             }
@@ -339,6 +364,43 @@ impl World {
             return None;
         }
         Some((j, if c < 0.0 { normal * -1.0 } else { normal }, r, st.wsum))
+    }
+
+    /// Beam `k`'s impulse from a blast at `centre` now (phase 22.2c): `I · width · L · s` at its
+    /// midpoint, its unit direction (square to the beam, away from the centre) and the distance.
+    /// A beam end on is met with nothing, size 0 and no direction, so the front passes it once
+    /// and does not hit it later if it turns. `None` for a beam with no width, dead or broken, of
+    /// no length, at the centre or out of `reach`, or neither of whose end nodes can take it.
+    fn blast_beam_impulse(&self, k: usize, centre: Vec3, w3: Real, reach: Real) -> Option<(Real, Vec3, Real)> {
+        let width = self.beam_blast_width[k];
+        if !(width > 0.0) {
+            return None;
+        }
+        let flags = self.beam_flags[k];
+        if flags & BEAM_ALIVE == 0 || flags & BEAM_BROKEN != 0 {
+            return None;
+        }
+        let (a, b) = (self.beam_a[k] as usize, self.beam_b[k] as usize);
+        if !self.blast_takes(a) && !self.blast_takes(b) {
+            return None;
+        }
+        let axis = self.pos[b] - self.pos[a];
+        let len = axis.dot(axis).sqrt();
+        if !(len > 0.0) || !len.is_finite() {
+            return None;
+        }
+        let ax = axis * (1.0 / len);
+        let d = (self.pos[a] + self.pos[b]) * 0.5 - centre;
+        let r = d.dot(d).sqrt();
+        if !(r <= reach) || r == 0.0 {
+            return None;
+        }
+        let rh = d * (1.0 / r);
+        // r̂ less its part along the beam: its length is the facing |r̂ × a|.
+        let across = rh - ax * rh.dot(ax);
+        let facing = across.dot(across).sqrt();
+        let j = w3 * scaled_impulse(r / w3) * width * len * facing;
+        if j > 0.0 { Some((j, across * (1.0 / facing), r)) } else { Some((0.0, Vec3::ZERO, r)) }
     }
 
     /// A plate's or wing strip's catching area (a plate's scaled by its deploy fraction), unit
@@ -484,6 +546,43 @@ impl World {
         f.surfaces = hits;
     }
 
+    /// The same for front `f`'s beams (phase 22.2c), once any beam has had a blast width: a beam
+    /// reached now freezes its impulse, half on each end node that can take it; one end on is
+    /// reached with nothing to give.
+    fn front_beams(&mut self, f: &mut Front, w3: Real, t1: Real, took: &mut Vec<u32>) {
+        if !self.beam_blast_on {
+            return;
+        }
+        let old = core::mem::take(&mut f.beams);
+        let mut hits = Vec::with_capacity(old.len());
+        let mut c = 0;
+        for k in 0..self.rest.len() {
+            if c < old.len() && old[c].id as usize == k {
+                let mut h = old[c];
+                c += 1;
+                self.front_give(f, &mut h, t1, took);
+                hits.push(h);
+                continue;
+            }
+            let Some((j, dir, r)) = self.blast_beam_impulse(k, f.centre, w3, f.reach) else { continue };
+            let z = r / w3;
+            if !(0.001 * w3 * scaled_arrival(z) < t1) {
+                continue;
+            }
+            let first = f.gives.len();
+            for i in [self.beam_a[k] as usize, self.beam_b[k] as usize] {
+                if j > 0.0 && self.blast_takes(i) {
+                    self.front_freeze(f, i, 0.5 * j, dir);
+                }
+            }
+            let mut h = Self::front_hit(f, k as u32, z, w3, first);
+            self.front_give(f, &mut h, t1, took);
+            hits.push(h);
+        }
+        hits.extend_from_slice(&old[c..]);
+        f.beams = hits;
+    }
+
     /// The start of a step: every live front moves on by a step and gives its shares, a new one
     /// sends its event, the fronts' rows become the readable list, the nodes that took a share
     /// queue their wakes, and the fronts that have passed are dropped.
@@ -508,6 +607,7 @@ impl World {
             let mut took = Vec::new();
             self.front_nodes(f, w3, t1, &mut took);
             self.front_surfaces(f, w3, t1, &mut took);
+            self.front_beams(f, w3, t1, &mut took);
             took.sort_unstable();
             took.dedup();
             f.reached = merge(&f.reached, &took);
@@ -534,7 +634,7 @@ impl World {
                 t1,
             ]);
             // Passed: no node within reach is left for it, and every target has its whole share.
-            keep[row] = !(t1 >= t_reach && f.nodes.iter().chain(f.surfaces.iter()).all(|h| !(h.taken < 1.0)));
+            keep[row] = !(t1 >= t_reach && f.nodes.iter().chain(f.surfaces.iter()).chain(f.beams.iter()).all(|h| !(h.taken < 1.0)));
         }
         let mut k = 0;
         fronts.retain(|_| {

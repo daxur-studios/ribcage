@@ -14,6 +14,12 @@
  * and a face edge on takes nothing. A wall pushed in hard tears its ties and leaves the frame; a
  * light push only bends the frame. The plates are also drag in wind, as any wall is.
  *
+ * **The bare tower** (phase 22.2c, "Blast near a bare tower"): the same frame with no walls,
+ * each member given a blast width as wide as the member, `MEMBER_BLAST_WIDTH`. The core gives a
+ * beam `I · width · length · facing` square to it, half on each end node, so the frame itself
+ * catches the blast. `buildBareBlastTowers` builds it; `walls: false` and `beamWidth` are the
+ * options underneath.
+ *
  * Numbers are **[assumption]**s of a test bed: the frame is `scenes3d.ts`'s standard tower and
  * member (`EA` 2e8 N, 100 kg a node, break strain 1%), the walls a light curtain wall hung on the
  * frame by its four corners.
@@ -32,6 +38,9 @@ const ONE_SIDED = 1;
 
 /** Kilograms a square metre of wall weighs, all of it on its panel node (**[assumption]**). */
 export const CLAD_KG_PER_M2 = 50;
+
+/** How wide a bare member is to a blast (phase 22.2c): the member's own diameter. */
+export const MEMBER_BLAST_WIDTH = 2 * MEMBER.radius;
 
 /** The tower's frame member: the standard tower's. */
 export const BLAST_MEMBER: Material = { ...MEMBER };
@@ -56,9 +65,9 @@ export interface BlastTower {
   x: number;
   /** World node index of corner `c` (0 to 3) at level `l`. */
   node: (level: number, corner: number) => number;
-  /** World node index of the wall panel of storey `s` on face `c` (corner `c` to corner `c + 1`). */
+  /** World node index of the wall panel of storey `s` on face `c` (corner `c` to corner `c + 1`); a bare tower has none. */
   panel: (storey: number, face: number) => number;
-  /** First tie beam: panel `4s + c` owns the four ties from `tie0 + 4(4s + c)`. */
+  /** First tie beam: panel `4s + c` owns the four ties from `tie0 + 4(4s + c)`; a bare tower's is `beam0 + beamCount`. */
   tie0: number;
   /** The face whose outer side looks at the blast centre (`x = 0`). */
   blastFace: number;
@@ -82,17 +91,30 @@ export interface BlastSceneOptions {
   tie: Material;
   /** The feet are pinned (a foundation); without it the towers rest on the ground by friction. */
   pinFeet: boolean;
+  /** Clad walls on every face (the default); `false` builds the bare frame (phase 22.2c). */
+  walls: boolean;
+  /** Blast width given to every frame member, metres; 0 (the default) catches nothing. */
+  beamWidth: number;
 }
 
 /** Appends the flat ground and the two clad towers to `batch` (an empty world). */
 export function buildBlastTowers(batch: CommandBatch, options: Partial<BlastSceneOptions> = {}): BlastLayout {
-  const { spec = STANDARD_TOWER, nearX = NEAR_TOWER_X, farX = FAR_TOWER_X, member = BLAST_MEMBER, tie = BLAST_TIE, pinFeet = true } = options;
+  const {
+    spec = STANDARD_TOWER,
+    nearX = NEAR_TOWER_X,
+    farX = FAR_TOWER_X,
+    member = BLAST_MEMBER,
+    tie = BLAST_TIE,
+    pinFeet = true,
+    walls = true,
+    beamWidth = 0,
+  } = options;
   // Two points a side: the edge heights continue flat past the grid, so this is flat everywhere.
   const terrain = flatTerrain(2, 2, -60, -30, 60);
   compileTerrain(batch, terrain);
   const { struct } = towerStruct(spec);
   const frameNodes = struct.nodes.length;
-  const panels = 4 * spec.storeys;
+  const panels = walls ? 4 * spec.storeys : 0;
   const nodeCount = frameNodes + panels;
   const beamCount = struct.beams.length + 4 * panels;
   const make = (x: number, k: number): BlastTower => {
@@ -123,7 +145,7 @@ export function buildBlastTowers(batch: CommandBatch, options: Partial<BlastScen
   // All nodes first, then all beams, so each tower's nodes and beams are one run each.
   for (const t of towers) {
     struct.nodes.forEach((p, i) => batch.addNode(p.x + t.x, p.y, p.z, pinFeet && i < 4 ? 0 : 1 / member.nodeMass, member.radius));
-    for (let s = 0; s < spec.storeys; s++) {
+    for (let s = 0; s < (walls ? spec.storeys : 0); s++) {
       for (let c = 0; c < 4; c++) {
         const m = mid(s, c);
         batch.addNode(m.x + t.x, m.y, m.z, 1 / panelMass(spec), member.radius);
@@ -133,7 +155,7 @@ export function buildBlastTowers(batch: CommandBatch, options: Partial<BlastScen
   for (const t of towers) {
     addBeams(batch, struct.beams.map((b) => [struct.nodes[b.a]!, struct.nodes[b.b]!, b.a + t.node0, b.b + t.node0] as const), member);
     const ties: (readonly [Point3, Point3, number, number])[] = [];
-    for (let s = 0; s < spec.storeys; s++) {
+    for (let s = 0; s < (walls ? spec.storeys : 0); s++) {
       for (let c = 0; c < 4; c++) {
         for (const n of [t.node(s, c), t.node(s, c + 1), t.node(s + 1, c + 1), t.node(s + 1, c)]) {
           ties.push([mid(s, c), struct.nodes[n - t.node0]!, t.panel(s, c), n]);
@@ -143,8 +165,18 @@ export function buildBlastTowers(batch: CommandBatch, options: Partial<BlastScen
     addBeams(batch, ties, tie);
   }
   batch.setStructDamp(0, 2 * nodeCount, STRUCT_DAMP_DEFAULT);
-  clad(batch, spec, far, clad(batch, spec, near, 0));
+  if (walls) clad(batch, spec, far, clad(batch, spec, near, 0));
+  if (beamWidth > 0) {
+    for (const t of towers) {
+      for (let k = 0; k < struct.beams.length; k++) batch.setBeamBlastWidth(t.beam0 + k, beamWidth);
+    }
+  }
   return { spec, terrain, near, far, nodeCount: 2 * nodeCount, beamCount: 2 * beamCount };
+}
+
+/** The bare towers of "Blast near a bare tower" (phase 22.2c): no walls, every member as wide as itself to the blast. */
+export function buildBareBlastTowers(batch: CommandBatch, options: Partial<BlastSceneOptions> = {}): BlastLayout {
+  return buildBlastTowers(batch, { walls: false, beamWidth: MEMBER_BLAST_WIDTH, ...options });
 }
 
 /** A wall panel's mass: its area times the wall's mass a square metre. */

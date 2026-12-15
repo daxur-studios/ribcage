@@ -490,10 +490,15 @@ pub const DEPTHS_PER_RECORD: u32 = 6;
 /// (m), `f[3]` = yield (kg of TNT), `f[4]` = cut-off radius (m), `a` = the vessel it came from,
 /// kept in its blast row (`u32::MAX` for none). Starts a shock front at the coming step: every
 /// free node within the radius (and the law's reach) takes its impulse as forces from when the
-/// front reaches it, over its positive phase (ABI 56); `EVENT_EXPLOSION` at the front's first
-/// step. Rejected for a centre that is not finite or a yield or radius not finite and above zero.
+/// front reaches it, over its positive phase (ABI 56), and so does every beam given a blast width
+/// (ABI 57); `EVENT_EXPLOSION` at the front's first step. Rejected for a centre that is not finite or a yield or radius not finite and above zero.
 /// Result: the number of nodes within reach at the command.
 pub const CMD_BLAST: u32 = 81;
+/// Sets beam `a`'s blast width, `f[0]` metres (ABI 57, plan 022, phase 22.2c; see
+/// [`crate::blast`]): a beam with a width above 0 takes `I · width · length · facing` from a
+/// blast's front, half on each end node; 0, the default, catches none. Rejected, and nothing
+/// changed, for a beam out of range or dead, or a width not finite or below 0. Result: 1.
+pub const CMD_SET_BEAM_BLAST_WIDTH: u32 = 86;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -881,6 +886,16 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 w.beam_flags[k] |= crate::world::BEAM_ROPE;
             } else {
                 w.beam_flags[k] &= !crate::world::BEAM_ROPE;
+            }
+            1
+        }
+        CMD_SET_BEAM_BLAST_WIDTH => {
+            if c.a >= w.beam_count() || !w.beam_alive(c.a) || !c.f[0].is_finite() || c.f[0] < 0.0 {
+                return REJECTED;
+            }
+            w.beam_blast_width[c.a as usize] = c.f[0];
+            if c.f[0] > 0.0 {
+                w.beam_blast_on = true;
             }
             1
         }
