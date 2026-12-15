@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fracture town · ribcage</title>
+<link rel="icon" href="./logo.png">
+<link rel="stylesheet" href="./site.css">
+<style>
+body{background:#112328;color:#f9f4df;font:15px/1.45 system-ui,sans-serif}
+nav[data-site-nav]{font:13px var(--font);z-index:3}
+#stage{min-height:300px;background:#b9d6de}
+header{position:absolute;inset:0 0 auto;display:flex;align-items:start;justify-content:space-between;padding:clamp(12px,3vw,28px);pointer-events:none;background:linear-gradient(#102026b8,transparent);color:white}
+h1{margin:1px 0 36px;font: bold clamp(25px,4vw,42px)/1.16 Georgia,serif}
+small{font: bold 11px var(--font);text-transform:uppercase;color:#ffdb96;letter-spacing:.15em}
+#counts{background:#102026eb;padding:10px 16px;border-radius:9px;font-size:14px}
+b{color:#ffd694;font-variant-numeric:tabular-nums}
+#stats{position:absolute;bottom:14px;left:18px;background:#102026ee;padding:8px 14px;border-radius:8px;font-size:14px;pointer-events:none}
+footer{width:min(920px,100%);margin:auto;padding:14px 18px 18px}
+.row{display:flex;gap:8px;align-items:center}
+#load{margin:10px 0 0;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px}
+#load[hidden]{display:none}
+#fortTools{margin-top:10px}
+#fortTools[hidden]{display:none}
+#fortTools button{font-size:14px;padding:5px 2px}
+@media(max-width:590px){.row[aria-label=View],#fortTools{display:grid;grid-template-columns:repeat(3,1fr)}#fortTools button{font-size:12px}}
+#section{flex:none;font-size:14px;padding:5px 12px}
+#load select,#rockTools select{color:#ffda91;padding:4px 7px;background:#20373c}
+#rate{font:13px var(--font);color:#ffda91;text-align:right}
+button{flex:1;font:600 15px system-ui;border:1px solid #466066;background:#20373c;padding:10px 6px;border-radius:7px}
+button[aria-pressed=true]{background:#396057;border-color:#85c3a9}
+button:hover:enabled{border-color:#ffd694}
+#fire{color:#321d10;background:#ffa963;border-color:#ffbc80}
+#rock{color:#2e2519;background:#f0d8a1;border-color:#ffde9a}
+#rockTools{margin-top:8px;font-size:14px}
+#rockTools select{margin-left:6px}
+#plain{font-size:14px;min-height:2.7em;padding:8px 0;color:#cbdbd8;white-space:normal}
+#fire:disabled,#rock:disabled{opacity:.45}
+@media(max-width:590px){footer{padding:10px}button{font-size:13px;padding:10px 2px}.row{gap:5px}#counts{padding:7px;font-size:12px}#stats{left:10px;font-size:13px;bottom:8px}#plain{font-size:13px;min-height:4em}h1{max-width:48vw}}
+</style>
+<script type="importmap">
+{"imports":{"three":"./vendor/three.webgpu.js","three/webgpu":"./vendor/three.webgpu.js","three/addons/":"./vendor/addons/"}}
+</script>
+</head>
+<body>
+<main id="stage">
+<canvas aria-label="Orbit the selected building or choose a structure on the town map"></canvas>
+<header><div><small>Fracture town</small><h1 id="title">Hillside villa</h1></div>
+<div id="counts"><b id="total">1,156</b> structures<br><b id="active">0</b> active sites<br><b id="debris">0</b> live pieces</div></header>
+<div id="stats">Loading…</div>
+</main>
+<footer>
+<div class="row" aria-label="View">
+<button id="fort">City walls</button><button id="villa">Villa</button><button id="hall">Market hall</button><button id="stone">Stone wall</button><button id="timber">Timber wall</button><button id="map">Town map</button>
+</div>
+<div class="row" id="fortTools" hidden><button id="overview">Overview</button><button id="curtain">Wall</button><button id="bastion">Bastion</button><button id="gatehouse">Gatehouse</button><button id="cutaway" aria-pressed="false">Look inside</button><button id="gate">Open gate</button></div>
+<div id="load"><label>Stress test <select id="quantity"><option value="0">Off</option></select></label><button hidden id="section" aria-pressed="false">Look inside</button><output id="rate"></output></div>
+<div id="rockTools" hidden><label>Rock diameter <select id="size"><option value=".32">Small · 64 cm</option><option value=".46" selected>Medium · 92 cm</option><option value=".61">Large · 122 cm</option></select></label></div>
+<div id="plain" role="status">Preparing the town…</div>
+<div class="row">
+<button id="rock" disabled>Rock impact</button><button id="fire" disabled>Ignite</button><button id="slow" aria-pressed="false">Slow break</button><button id="pause" disabled>Pause</button><button id="reset">Restore</button>
+</div>
+</footer>
+<script type="module" src="./fracture.js"></script>
+</body></html>

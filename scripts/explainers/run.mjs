@@ -5,18 +5,12 @@
 // Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes> [--no-voice] [--skip-build]
 // Env: STOP_MOTION_CLI (the stop-motion-ui bin) and STOP_MOTION_LIB (its lib/index.mjs) when the
 // package is not installed in this repo; local paths stay in the environment, never in the repo.
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { runExplainer } from './stages.mjs';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const [name, ...flags] = process.argv.slice(2);
-const noVoice = flags.includes('--no-voice');
-const skipBuild = flags.includes('--skip-build');
 
 /** The words spoken in each phase; the recipe holds the same beat order and the pages hold the art. */
-const SHORTS = {
+export const SHORTS = {
   selfcollision: {
     audio: 'self-collision',
     page: 'craft.html',
@@ -267,57 +261,10 @@ for (const [name, segments] of Object.entries({
   SHORTS[name] = { audio: name, recipe: 'characters', page: 'characters.html', out: ['artifacts', 'videos', 'characters', name.slice('characters-'.length)], segments };
 }
 
-const short = SHORTS[name];
-if (!short) {
-  console.error(`usage: node scripts/explainers/run.mjs <${Object.keys(SHORTS).join('|')}> [--no-voice] [--skip-build]`);
-  process.exit(2);
-}
-
-const outDir = short.out ? join(root, ...short.out) : join(root, 'artifacts', 'videos', 'explainers', short.audio);
-const audioDir = join(outDir, 'audio');
-mkdirSync(audioDir, { recursive: true });
-
-if (!noVoice) {
-  // Windows resolves `daxur` through a .cmd shim, which Node only runs with a shell; quote each
-  // argument ourselves so narration text with spaces survives.
-  const win = process.platform === 'win32';
-  const daxur = win ? 'daxur.cmd' : 'daxur';
-  const q = s => `"${String(s).replace(/"/g, '""')}"`;
-  for (const [id, text] of short.segments) {
-    const wav = join(audioDir, `${id}.wav`);
-    if (existsSync(wav) && statSync(wav).size > 20_000) { console.log(`voice: ${id}.wav (kept)`); continue; }
-    const args = ['tts', '--engine', 'kokoro', '--voice', 'af_heart', '--out', wav, text];
-    const r = spawnSync(daxur, win ? args.map(q) : args, { stdio: 'inherit', shell: win });
-    if (r.error) throw r.error;
-    if (r.status !== 0) throw new Error(`daxur tts failed for ${id} (status ${r.status})`);
-    if (!existsSync(wav) || statSync(wav).size <= 20_000) throw new Error(`narration ${id} is empty or too short: ${wav}`);
-    console.log(`voice: ${id}.wav`);
+if (import.meta.main) {
+  if (!Object.hasOwn(SHORTS, name)) {
+    console.error('usage: node scripts/explainers/run.mjs <' + Object.keys(SHORTS).join('|') + '> [--no-voice] [--skip-build]');
+    process.exit(2);
   }
+  await runExplainer(name, SHORTS[name], flags);
 }
-
-const page = short.page ? join(root, 'dist', 'web', short.page) : join(root, 'dist', 'web', 'explainers', `${short.audio}.html`);
-if (!existsSync(page) && !skipBuild) {
-  if (!existsSync(join(root, 'target', 'wasm32-unknown-unknown', 'release', 'beam_core.wasm'))) {
-    throw new Error('beam_core.wasm is missing: run `pnpm build:wasm` (or `pnpm build:web`) first');
-  }
-  const r = spawnSync(process.execPath, [join(root, 'scripts', 'build-web.mjs')], { cwd: root, stdio: 'inherit' });
-  if (r.status !== 0) throw new Error('build-web failed');
-}
-if (!existsSync(page)) throw new Error(`${page} is missing: run \`node scripts/build-web.mjs\` first`);
-
-const recipe = join(root, 'scripts', 'explainers', `${short.recipe ?? short.audio}.demo.mjs`);
-const cli = process.env.STOP_MOTION_CLI;
-const cmd = cli ? [process.execPath, resolve(cli)] : ['npx', '--no-install', 'stop-motion-ui'];
-if (!cli) console.log('STOP_MOTION_CLI is not set; trying `npx --no-install stop-motion-ui`');
-
-const args = [...cmd.slice(1), 'run', recipe, '--out', outDir, '--fps', '30', '--timeout-ms', '900000', '--json'];
-const r = spawnSync(cmd[0], args, { cwd: root, stdio: 'inherit', env: { ...process.env, SHORT: name } });
-if (r.error) throw r.error;
-if (r.status !== 0) throw new Error(`stop-motion-ui failed (status ${r.status})`);
-// The newest run is the one just recorded: check no segment shows an empty scene before anyone watches it.
-const runs = readdirSync(outDir).filter((d) => d.startsWith('run-')).map((d) => join(outDir, d)).filter((d) => existsSync(join(d, 'demo.mp4')));
-const latest = runs.sort((a, b) => statSync(join(b, 'demo.mp4')).mtimeMs - statSync(join(a, 'demo.mp4')).mtimeMs)[0];
-if (!latest) throw new Error(`no demo.mp4 under ${outDir}`);
-console.log(`clip: ${join(latest, 'demo.mp4')}`);
-const frames = spawnSync(process.execPath, [join(root, 'scripts', 'check-video-frames.mjs'), latest], { cwd: root, stdio: 'inherit' });
-if (frames.status !== 0) throw new Error(`the clip has an empty segment (scripts/check-video-frames.mjs ${latest})`);

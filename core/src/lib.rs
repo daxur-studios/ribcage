@@ -19,6 +19,7 @@ pub mod energy_monitor;
 pub mod estimate;
 pub mod event;
 pub mod failure;
+pub mod fracture;
 pub mod fuel;
 pub mod hooks;
 pub mod hull;

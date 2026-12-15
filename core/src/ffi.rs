@@ -202,6 +202,8 @@ pub extern "C" fn rc_command_bytes() -> u32 {
 /// One world plus the buffers handed out to the host.
 pub struct Host {
     world: World,
+    /// Optional local destruction demo geometry, including shared debris.
+    ruin: Option<Box<crate::fracture::contacts::Scene>>,
     /// Node positions as `f32`, three per node, filled by [`rc_write_render`].
     render: Vec<f32>,
     /// Command records the host writes into, applied by [`rc_apply_commands`].
@@ -239,6 +241,7 @@ impl Host {
     fn with(world: World, load_nodes: Vec<u32>) -> Host {
         Host {
             world,
+            ruin: None,
             render: Vec::new(),
             commands: Vec::new(),
             results: Vec::new(),
@@ -356,6 +359,104 @@ pub unsafe extern "C" fn rc_add_force(h: *mut Host, node: u32, fx: Real, fy: Rea
 #[no_mangle]
 pub unsafe extern "C" fn rc_step(h: *mut Host) -> u32 {
     step(&mut (*h).world)
+}
+
+/// Install the convex boundaries in the inbox after a failure wave.
+/// # Safety
+/// A live host dedicated to one ruin, between steps.
+#[no_mangle]
+pub unsafe extern "C" fn rc_ruin_geometry(h: *mut Host) -> u32 {
+    let host = &mut *h;
+    assert!(host.begun.is_none());
+    let mut scene = crate::fracture::contacts::Scene::read(&host.world, &host.inbox);
+    if let (Some(fresh), Some(old)) = (&mut scene, &mut host.ruin) {
+        fresh.retain_ground(old);
+    }
+    host.ruin = scene.map(Box::new);
+    host.ruin.is_some() as u32
+}
+
+use crate::fracture::contacts::debris::Debris;
+
+/// One city tick. No world pointers are stored in the scratch buffer.
+#[no_mangle]
+pub extern "C" fn rc_debris_new() -> *mut Debris {
+    Box::into_raw(Box::default())
+}
+
+/// # Safety
+/// Live scratch and ruin, between local steps with current geometry.
+#[no_mangle]
+pub unsafe extern "C" fn rc_debris_gather(d: *mut Debris, h: *const Host, x: Real, z: Real, turn: u32) {
+    let host = &*h;
+    (*d).gather(host.ruin.as_ref().unwrap(), &host.world, Vec3::new(x, 0.0, z), turn != 0);
+}
+
+/// # Safety
+/// Live scratch after all plots have been gathered.
+#[no_mangle]
+pub unsafe extern "C" fn rc_debris_solve(d: *mut Debris) {
+    (*d).solve();
+}
+
+/// # Safety
+/// Live solved scratch and the unchanged ruin at this gather ordinal.
+#[no_mangle]
+pub unsafe extern "C" fn rc_debris_apply(d: *const Debris, h: *mut Host, plot: u32) {
+    let host = &mut *h;
+    (*d).apply_shared(plot as usize, &mut host.world, host.ruin.as_mut().unwrap());
+}
+
+/// Sleeping rigid bodies still participate in shared contact detection.
+/// # Safety
+/// A live ruin host between steps.
+#[no_mangle]
+pub unsafe extern "C" fn rc_ruin_sleeping(h: *const Host) -> u32 {
+    (*h).ruin.as_ref().map_or(0, |scene| scene.sleeping() as u32)
+}
+
+/// # Safety
+/// A live allocation from rc_debris_new, freed exactly once.
+#[no_mangle]
+pub unsafe extern "C" fn rc_debris_free(d: *mut Debris) {
+    drop(Box::from_raw(d));
+}
+
+/// Normal local step with additional fixed planes before the island solves.
+/// # Safety
+/// A live ruin host after rc_ruin_geometry, with the same node topology.
+#[no_mangle]
+pub unsafe extern "C" fn rc_ruin_step(h: *mut Host) -> u32 {
+    let count = rc_step_begin(h);
+    (*h).packet.bytes.clear();
+    for i in 0..count {
+        let host = &mut *h;
+        let scene = host.ruin.as_mut().expect("missing ruin geometry");
+        let isl = &mut host.begun.as_mut().unwrap().islands[i as usize];
+        if scene.skip_resting(isl) {
+            isl.skipped = true;
+            host.outs[i as usize] = Some(crate::task::IslandOut::default());
+            continue;
+        }
+        let ground_contacts = isl.contact_node.len();
+        let patch = scene.prepare(isl);
+        rc_island_solve_local(h, i);
+        let host = &mut *h;
+        let isl = &mut host.begun.as_mut().unwrap().islands[i as usize];
+        if !isl.skipped && !host.outs[i as usize].as_ref().unwrap().frozen {
+            patch.write(isl, &mut host.packet.bytes);
+            host.ruin.as_mut().unwrap().settle(isl, ground_contacts);
+        }
+    }
+    rc_step_finish(h)
+}
+
+/// Bytes of landing records at rc_packet_ptr, valid until the next pack.
+/// # Safety
+/// A live ruin host immediately after rc_ruin_step.
+#[no_mangle]
+pub unsafe extern "C" fn rc_ruin_hits_len(h: *const Host) -> u32 {
+    (*h).packet.bytes.len() as u32
 }
 
 /// The benchmark scene's gust, then one step. Same as `rc_step` for a host with no load nodes.
@@ -1654,6 +1755,7 @@ pub unsafe extern "C" fn rc_load(h: *mut Host) -> u32 {
         Ok(mut w) => {
             w.threads = h.world.threads;
             h.world = w;
+            h.ruin = None;
             0
         }
         Err(e) => {

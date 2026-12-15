@@ -4,8 +4,20 @@
     {
       "name": "editor",
       "runtimeExecutable": "node",
-      "runtimeArgs": ["scripts/serve.mjs", "5173"],
+      "runtimeArgs": [
+        "scripts/serve.mjs",
+        "5173"
+      ],
       "port": 5173
+    },
+    {
+      "name": "editor-5174",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "scripts/serve.mjs",
+        "5174"
+      ],
+      "port": 5174
     }
   ]
 }

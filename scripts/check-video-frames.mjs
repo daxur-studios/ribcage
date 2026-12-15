@@ -7,6 +7,7 @@
 // run instead of costing a watch-through.
 // Usage: node scripts/check-video-frames.mjs <run-dir or demo.mp4> [--min 0.03] [--top 0.30] [--bottom 0.82] [--left 0.22] [--right 0.78]
 // Exit: 0 when every segment has a drawn frame at each sample, 1 when any sample is empty, 2 on bad input.
+// Pass --threads-grid only for the Threads diagram. Its intro has four narrow columns of falling hoppers.
 // Needs: ffmpeg on PATH.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -44,9 +45,10 @@ function duration(file) {
   return Number.parseFloat(r.stdout);
 }
 
-/** The scene area of the frame at `t` seconds as 8-bit grey, `W` pixels wide. */
-function grab(t) {
-  const crop = `crop=iw*${(RIGHT - LEFT).toFixed(3)}:ih*${(BOTTOM - TOP).toFixed(3)}:iw*${LEFT.toFixed(3)}:ih*${TOP.toFixed(3)},scale=${W}:-2,format=gray`;
+/** The scene area of the frame at `t` seconds as 8-bit grey. */
+function grab(t, grid) {
+  const crop = grid ? 'scale=720:1280,crop=720:660:0:280,format=gray'
+    : `crop=iw*${(RIGHT - LEFT).toFixed(3)}:ih*${(BOTTOM - TOP).toFixed(3)}:iw*${LEFT.toFixed(3)}:ih*${TOP.toFixed(3)},scale=${W}:-2,format=gray`;
   const r = spawnSync('ffmpeg', ['-v', 'error', '-ss', t.toFixed(3), '-i', mp4, '-frames:v', '1', '-vf', crop, '-f', 'rawvideo', '-'], { maxBuffer: 1 << 24 });
   if (r.status !== 0 || r.stdout.length === 0) throw new Error(`ffmpeg could not read a frame at ${t.toFixed(2)} s of ${mp4}`);
   return r.stdout;
@@ -63,9 +65,27 @@ function drawn(px) {
   return off / px.length;
 }
 
+// web/explainers/threads.html draws each hopper at cell.x + 61. During the fall the
+// ordinary scene crop misses both outside columns. Require the same contrast in EACH
+// flight path, excluding the title, counter, cell numbers and vertical borders.
+function sparsestColumn(frame) {
+  const width = 28;
+  if (frame.length !== 720 * 660) throw new Error('Incomplete Threads frame');
+  return Math.min(...[121, 273, 425, 577].map(x => {
+    const strip = Buffer.alloc(width * 660);
+    for (let y = 0; y < 660; y++) {
+      const start = y * 720 + x - width / 2;
+      frame.copy(strip, y * width, start, start + width);
+    }
+    return drawn(strip);
+  }));
+}
+
 let empty = 0;
 for (const s of segments) {
-  const shares = [0.1, 0.25, 0.5, 0.75, 0.9].map((f) => drawn(grab(s.start + s.length * f)));
+  const grid = argv.includes('--threads-grid') && s.id === 'intro';
+  const measure = grid ? sparsestColumn : drawn;
+  const shares = [0.1, 0.25, 0.5, 0.75, 0.9].map((f) => measure(grab(s.start + s.length * f, grid)));
   const bad = shares.some((x) => x < MIN);
   if (bad) empty++;
   console.log(`frames ${s.id}: ${shares.map((x) => `${(100 * x).toFixed(1)}%`).join(' ')} ${bad ? 'EMPTY' : 'ok'}`);
