@@ -151,19 +151,7 @@ function pose(g:T.Object3D, p:Float64Array, first:number, foot=false) {
 }
 
 /** The suit follows the existing walker's rigid segments and actual hinge nodes. */
-export function stationModel() {
-  const {ring,cutaway} = structure();
-  const deck = new T.Group();
-  deck.position.y = -RADIUS;
-  ring.add(deck);
-  const crates = Array.from({length:6},()=>cargo(deck));
-  // A short trail through the measured centre of the tossed crate, in deck
-  // coordinates. Sample on physics ticks so the path is independent of FPS.
-  const trail = new T.InstancedMesh(ball,new T.MeshBasicMaterial({color:0xffbd68}),48);
-  trail.count = 0;
-  trail.frustumCulled = false;
-  deck.add(trail);
-  let launch = -Infinity;
+export function walkerModel(deck: T.Object3D) {
   const suit = new T.Group();
   deck.add(suit);
   part(suit,0,0,0,0.44,0.61,0.33,orange);
@@ -192,6 +180,38 @@ export function stationModel() {
     x.crossVectors(y,z);
     m.quaternion.setFromRotationMatrix(basis.makeBasis(x,y,z));
   }
+  return {limbs, update(p: Float64Array, w: Station['walker']) {
+    pose(suit,p,w.torso[0]);
+    const joint = (i:number) => at(p,i).lerp(at(p,i+1),0.5);
+    for(let i=0;i<2;i++) {
+      const h = w.torso[0]+16+18*i;
+      const arm = w.armHinges[i];
+      const points = [joint(h+3),joint(h+6),joint(h+15),joint(arm.shoulder+3),joint(arm.elbow),at(p,w.hands[i])];
+      points.forEach((v,j)=>joints[i*6+j].position.copy(v));
+      limb(i*2,points[0],points[1],p,h+3);
+      // The knee is built with the opposite pin order to hip and elbow.
+      limb(i*2+1,joint(h+9),joint(h+12),p,h+9,true);
+      limb(4+i*2,points[3],points[4],p,arm.shoulder+3);
+      limb(5+i*2,joint(arm.elbow+3),points[5],p,arm.elbow+3);
+      pose(boots[i],p,w.feet[4*i],true);
+    }
+  }};
+}
+
+export function stationModel() {
+  const {ring,cutaway} = structure();
+  const deck = new T.Group();
+  deck.position.y = -RADIUS;
+  ring.add(deck);
+  const crates = Array.from({length:6},()=>cargo(deck));
+  // A short trail through the measured centre of the tossed crate, in deck
+  // coordinates. Sample on physics ticks so the path is independent of FPS.
+  const trail = new T.InstancedMesh(ball,new T.MeshBasicMaterial({color:0xffbd68}),48);
+  trail.count = 0;
+  trail.frustumCulled = false;
+  deck.add(trail);
+  let launch = -Infinity;
+  const {limbs, update} = walkerModel(deck);
   return {ring,cutaway,limbs,
     trace(tick:number) {
       launch = tick;
@@ -215,19 +235,6 @@ export function stationModel() {
       pose(g,p,sim.cargo[i]);
       strip.color.setHex(sim.parked[i]?0x46ffe2:0xff9d37);
     });
-    pose(suit,p,w.torso[0]);
-    const joint = (i:number) => at(p,i).lerp(at(p,i+1),0.5);
-    for(let i=0;i<2;i++) {
-      const h = w.torso[0]+16+18*i;
-      const arm = w.armHinges[i];
-      const points = [joint(h+3),joint(h+6),joint(h+15),joint(arm.shoulder+3),joint(arm.elbow),at(p,w.hands[i])];
-      points.forEach((v,j)=>joints[i*6+j].position.copy(v));
-      limb(i*2,points[0],points[1],p,h+3);
-      // The knee is built with the opposite pin order to hip and elbow.
-      limb(i*2+1,joint(h+9),joint(h+12),p,h+9,true);
-      limb(4+i*2,points[3],points[4],p,arm.shoulder+3);
-      limb(5+i*2,joint(arm.elbow+3),points[5],p,arm.elbow+3);
-      pose(boots[i],p,w.feet[4*i],true);
-    }
+    update(p, w);
   }};
 }

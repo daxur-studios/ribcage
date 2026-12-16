@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Decompression · Ribcage</title>
+<link rel="icon" href="./logo.png">
+<script type="importmap">
+{"imports":{"three":"./vendor/three.webgpu.js","three/webgpu":"./vendor/three.webgpu.js","three/addons/":"./vendor/addons/"}}
+</script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#ecf4ff;background:#060e1b;font:15px/1.4 system-ui,sans-serif;color-scheme:dark;--aqua:#79f2e3;--line:#334458}
+main{min-height:100svh;height:100dvh;display:grid;grid-template-rows:auto minmax(290px,1fr) auto;max-width:1920px;margin:auto}
+header,footer,.row,.stats,.tools,.brand{display:flex;align-items:center;gap:16px}
+header,footer{padding:20px clamp(16px,3vw,64px);justify-content:space-between}
+header{border-bottom:1px solid var(--line);background:#0b1524}
+a{color:inherit;text-decoration:none}
+a:hover{color:var(--aqua)}
+.brand{gap:9px;color:#abbed0}
+h1{letter-spacing:-.045em;line-height:1;margin:0;font-size:clamp(22px,2.1vw,34px)}
+.stats{gap:clamp(10px,3vw,42px);font-variant-numeric:tabular-nums}
+.stats div{min-width:112px}
+.stats b{font-size:23px;font-weight:600;letter-spacing:-.04em}
+small,label,.brand,#clock{color:#abc1d6;font:600 11px/1.4 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.1em}
+.stats small,label{display:block}
+.stats div:first-child b{color:var(--aqua)}
+.stats span{color:#a2b5ce;font-size:13px}
+section{position:relative;overflow:hidden;background:radial-gradient(ellipse at 74% 105%,#184171,#0c1b32 52%,#030915)}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+aside,.caption{position:absolute;left:3vw;pointer-events:none}
+aside{top:5%;border-left:3px solid var(--aqua);padding:4px 13px;background:linear-gradient(90deg,#061122e6,transparent)}
+strong{display:block;font-size:18px;letter-spacing:-.025em}
+.caption{bottom:4%;font-size:13px;color:#b6c9de;background:#091525db;padding:5px 10px;border-radius:6px}
+.tools{position:absolute;bottom:4%;right:3vw;gap:8px}
+footer{flex-direction:column;align-items:stretch;gap:18px;background:#0b1524;border-top:1px solid var(--line)}
+.run{display:flex;align-items:center;gap:12px}
+#clock{color:var(--aqua);font-size:14px;letter-spacing:0;white-space:nowrap;text-transform:none}
+input{min-width:50px;flex:1;accent-color:var(--aqua);cursor:ew-resize;margin:0}
+button,select{font:600 14px system-ui,sans-serif;color:inherit;border:1px solid #425269;background:#132236;border-radius:8px;min-height:40px;padding:0 14px;cursor:pointer}
+button:hover,select:hover,button[aria-pressed=true]{border-color:var(--aqua);color:var(--aqua)}
+button:focus-visible,select:focus-visible{outline:2px solid var(--aqua)}
+#play{background:var(--aqua);color:#062128;border:0;min-width:162px;font-size:15px}
+#play:hover{background:#a5fff1}
+button:disabled{opacity:.6}
+.settings{display:grid;grid-template-columns:repeat(4,1fr) auto;align-items:end;gap:16px}
+label select{display:block;width:100%;margin-top:6px}
+.note{font-size:13px;color:#aec2da;padding-bottom:3px}
+@media(max-width:1000px){.note{display:none}.settings{grid-template-columns:repeat(4,1fr);gap:10px}select,button{padding:0 8px}.stats div{min-width:90px}}
+@media(max-width:760px){
+  header{align-items:stretch;flex-direction:column;gap:13px;padding:14px 16px}
+  .row,.stats{justify-content:space-between}.stats b{font-size:19px}.stats div{min-width:0}
+  small,label{font-size:10px;letter-spacing:.04em}
+  .settings{grid-template-columns:repeat(2,1fr)}footer{gap:10px;padding:12px 14px}
+  .caption{display:none}.run{flex-wrap:wrap;gap:8px}.run input{order:-1;flex-basis:100%}
+  #clock{margin-left:auto;font-size:12px}#play{min-width:128px;font-size:14px}
+  button,select{font-size:13px;min-height:36px}aside{top:3%}strong{font-size:15px}
+  .tools{bottom:2%}.tools button{font-size:12px;min-height:32px}
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="row"><a class="brand" href="./home.html">← <img src="./logo.png" alt="" width="26" height="26"> Ribcage</a><h1>Decompression</h1></div>
+    <div class="stats">
+      <div><small>Cabin</small><b id="pressure">100.0</b> <span>kPa</span></div>
+      <div><small>Outflow</small><b id="flow">0.0</b> <span>kg/s</span></div>
+      <div><small>Torso speed</small><b id="velocity">0.00</b> <span>m/s</span></div>
+    </div>
+  </header>
+  <section>
+    <canvas aria-label="Cutaway of a weightless pressure cabin with an articulated astronaut. Drag to orbit and scroll to zoom."></canvas>
+    <aside><small id="mode">Pressure lab · Zero g</small><strong role="status" id="result">Starting physics…</strong></aside>
+    <div class="caption">Drag to orbit · Scroll to zoom · Air streaks show flow direction</div>
+    <div class="tools"><button id="follow" aria-pressed="true">Follow suit</button><button id="view">Reset view</button></div>
+  </section>
+  <footer>
+    <div class="run">
+      <button id="play" disabled>Open hatch</button><button id="reset" aria-label="Reset experiment" title="Reset experiment">↺</button>
+      <input id="time" type="range" aria-label="Simulation time in ticks" min="0" max="180" value="0">
+      <span id="clock">0.00 s</span>
+      <select id="rate" aria-label="Playback speed"><option value="0.1">0.1×</option><option value="0.25" selected>0.25×</option><option value="0.5">0.5×</option><option value="1">1×</option></select>
+    </div>
+    <div class="settings">
+      <label>Opening<select id="opening"><option value="hatch">Hatch · 80 × 200 cm</option><option value="window">Window · 40 × 40 cm</option></select></label>
+      <label>Torso distance<select id="distance"><option value=".25">25 cm</option><option value=".35" selected>35 cm</option><option value=".75">75 cm</option><option value="3">3 m</option></select></label>
+      <label>Restraint<select id="restraint"><option value="free">Free floating</option><option value="seat">Strapped in</option></select></label>
+      <label>Outside pressure<select id="outside"><option value="0">Vacuum · 0 kPa</option><option value="25000" selected>Low · 25 kPa</option><option value="100000">Equal · 100 kPa</option></select></label>
+      <div class="note">Fixed cabin · 24 m³<br>Settings reset the run.</div>
+    </div>
+  </footer>
+</main>
+<script type="module" src="./decompression.js"></script>
+</body>
+</html>
