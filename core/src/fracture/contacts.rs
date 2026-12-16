@@ -9,9 +9,13 @@ use crate::STEP_SECONDS;
 pub mod debris;
 mod rest;
 
+const GROUP: usize = 8;
+
 #[derive(Default)]
 pub struct Scene {
     fixed: Vec<Solid>,
+    groups: Vec<Bounds>,
+    pub(crate) scratch: Vec<Island>,
     moving: Vec<Option<Shape>>, // keyed by first world node of a rigid piece
     // Only shared city plots participate. Contacts supported by a
     // building are invalidated when its boundary changes.
@@ -36,6 +40,7 @@ struct Axes {
     edges: Vec<Vec3>,
 }
 
+#[derive(Clone, Copy)]
 struct Bounds(Vec3, Vec3);
 
 impl Bounds {
@@ -67,10 +72,11 @@ impl Bounds {
 
     #[inline]
     fn near(&self, other: &Bounds, margin: Real) -> bool {
-        self.0.x - other.1.x <= margin
-            && other.0.x - self.1.x <= margin
-            && self.0.z - other.1.z <= margin
+        // The loose-piece sweep already rejected most misses along x.
+        self.0.z - other.1.z <= margin
             && other.0.z - self.1.z <= margin
+            && self.0.x - other.1.x <= margin
+            && other.0.x - self.1.x <= margin
             && self.0.y - other.1.y <= margin
             && other.0.y - self.1.y <= margin
     }
@@ -78,7 +84,14 @@ impl Bounds {
     fn gap(&self, other: &Bounds) -> Real {
         let a = self.0 - other.1;
         let b = other.0 - self.1;
-        a.x.max(a.y).max(a.z).max(b.x).max(b.y).max(b.z)
+        // Same finite-coordinate assumption as span().
+        let mut gap = a.x;
+        for d in [a.y, a.z, b.x, b.y, b.z] {
+            if d > gap {
+                gap = d;
+            }
+        }
+        gap
     }
 }
 
@@ -306,7 +319,27 @@ impl Scene {
                 scene.moving[first] = Some(Shape { count, axes, loose });
             }
         }
+        // Adjacent records usually belong to the same building or street.
+        // Cull whole runs but visit the survivors in original contact order.
+        for chunk in scene.fixed.chunks(GROUP) {
+            let mut endpoints = [Vec3::ZERO; 2 * GROUP];
+            for (i, solid) in chunk.iter().enumerate() {
+                endpoints[2 * i] = solid.bounds.0;
+                endpoints[2 * i + 1] = solid.bounds.1;
+            }
+            scene.groups.push(Bounds::of(&endpoints[..2 * chunk.len()]));
+        }
         Some(scene)
+    }
+
+    fn nearby(&self, bounds: Bounds, margin: Real) -> impl Iterator<Item = (usize, &Solid)> {
+        self.groups.iter().enumerate()
+            .filter(move |(_, group)| bounds.near(group, margin))
+            .flat_map(|(g, _)| {
+                let start = g * GROUP;
+                self.fixed[start..].iter().take(GROUP).enumerate()
+                    .map(move |(i, solid)| (start + i, solid))
+            })
     }
 
     pub fn prepare(&self, isl: &mut Island) -> Landings {
@@ -347,10 +380,6 @@ impl Scene {
             let rot = isl.body_rot[body];
             axes.faces.clear();
             axes.edges.clear();
-            axes.faces
-                .extend(shape.axes.faces.iter().map(|&v| rot.rotate(v)));
-            axes.edges
-                .extend(shape.axes.edges.iter().map(|&v| rot.rotate(v)));
             let points = &isl.pos[start..end];
             let bounds = Bounds::of(points);
             let speed = isl.vel[start..end]
@@ -362,9 +391,13 @@ impl Scene {
             // velocity is still zero, even across a narrow fracture gap.
             let launch = isl.body_force[body].length() * isl.body_inv_mass[body] * STEP_SECONDS;
             let margin = 0.012 + (speed + launch) * STEP_SECONDS;
-            for (fixed, solid) in self.fixed.iter().enumerate() {
+            for (fixed, solid) in self.nearby(bounds, margin) {
                 if !bounds.near(&solid.bounds, margin) {
                     continue;
+                }
+                if axes.faces.is_empty() {
+                    axes.faces.extend(shape.axes.faces.iter().map(|&v| rot.rotate(v)));
+                    axes.edges.extend(shape.axes.edges.iter().map(|&v| rot.rotate(v)));
                 }
                 let Some(plane) = solid.contact(points, &axes, margin) else {
                     continue;

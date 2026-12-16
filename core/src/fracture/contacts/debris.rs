@@ -234,15 +234,22 @@ impl Debris {
 
     pub fn solve(&mut self) {
         // Sweep on X, with stable ties in plot and first-node order.
-        let left = |p: &Piece| p.solid.bounds.0.x - p.reach;
-        self.pieces.sort_by(|a, b| left(a).total_cmp(&left(b)));
+        // Sort small keys instead of moving the complete hulls. The gather
+        // index breaks ties exactly as the original stable sort did.
+        let mut sweep: Vec<_> = self.pieces.iter().enumerate()
+            .map(|(i, p)| (p.solid.bounds.0.x - p.reach, i))
+            .collect();
+        sweep.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let mut contacts = Vec::new();
         let mut patch: Vec<(Vec3, Real)> = Vec::new();
-        for (i, a) in self.pieces.iter().enumerate() {
-            for b in &self.pieces[i + 1..] {
-                if left(b) > a.solid.bounds.1.x + a.reach {
+        for (i, &(_, ia)) in sweep.iter().enumerate() {
+            let a = &self.pieces[ia];
+            let right = a.solid.bounds.1.x + a.reach;
+            for &(left, ib) in &sweep[i + 1..] {
+                if left > right {
                     break;
                 }
+                let b = &self.pieces[ib];
                 let margin = a.reach + b.reach;
                 if (a.asleep && b.asleep)
                     || a.body == b.body
@@ -359,6 +366,9 @@ impl Debris {
         for _ in 0..6 {
             for c in &mut contacts {
                 let v = (self.motions[c.b].at(c.rb) - self.motions[c.a].at(c.ra)).dot(c.n);
+                if c.impulse == 0.0 && v >= c.target {
+                    continue;
+                }
                 let j = ((c.target - v) * c.mass).max(-c.impulse);
                 if j == 0.0 {
                     continue;

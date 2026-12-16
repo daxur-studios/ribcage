@@ -471,8 +471,15 @@ pub unsafe extern "C" fn rc_debris_free(d: *mut Debris) {
 /// A live ruin host after rc_ruin_geometry, with the same node topology.
 #[no_mangle]
 pub unsafe extern "C" fn rc_ruin_step(h: *mut Host) -> u32 {
-    let count = rc_step_begin(h);
-    (*h).packet.bytes.clear();
+    let host = &mut *h;
+    assert!(host.begun.is_none(), "a step is already begun");
+    let scene = host.ruin.as_mut().expect("missing ruin geometry");
+    let b = crate::sim::begin_with_environment(
+        &mut host.world, crate::task::Substeps::Rule(crate::solver::SubstepRule::DEFAULT),
+        None, Some(&mut scene.scratch),
+    );
+    let count = prepare_step(host, b);
+    host.packet.bytes.clear();
     for i in 0..count {
         let host = &mut *h;
         let scene = host.ruin.as_mut().expect("missing ruin geometry");
@@ -492,7 +499,10 @@ pub unsafe extern "C" fn rc_ruin_step(h: *mut Host) -> u32 {
             host.ruin.as_mut().unwrap().settle(isl, ground_contacts);
         }
     }
-    rc_step_finish(h)
+    let host = &mut *h;
+    let (stats, buffers) = finish_local(host);
+    host.ruin.as_mut().unwrap().scratch = buffers;
+    stats.max_substeps
 }
 
 /// Bytes of landing records at rc_packet_ptr, valid until the next pack.
@@ -1673,7 +1683,11 @@ fn begun(h: &mut Host) -> &mut crate::sim::Begun {
 pub unsafe extern "C" fn rc_step_begin(h: *mut Host) -> u32 {
     let h = &mut *h;
     assert!(h.begun.is_none(), "a step is already begun");
-    let mut b = crate::sim::begin_step(&mut h.world, crate::task::Substeps::Rule(crate::solver::SubstepRule::DEFAULT));
+    let b = crate::sim::begin_step(&mut h.world, crate::task::Substeps::Rule(crate::solver::SubstepRule::DEFAULT));
+    prepare_step(h, b)
+}
+
+fn prepare_step(h: &mut Host, mut b: crate::sim::Begun) -> u32 {
     let shared = crate::task::Shared {
         ground: crate::terrain::ground_of(&h.world.terrain, &h.world.planet, &h.world.planet_ground),
         max_speed: h.world.max_speed,
@@ -1866,7 +1880,10 @@ pub unsafe extern "C" fn rc_island_unpack(h: *mut Host, i: u32) -> u32 {
 /// `h` is a live host pointer with a step begun.
 #[no_mangle]
 pub unsafe extern "C" fn rc_step_finish(h: *mut Host) -> u32 {
-    let h = &mut *h;
+    finish_local(&mut *h).0.max_substeps
+}
+
+fn finish_local(h: &mut Host) -> (crate::sim::StepStats, Vec<crate::island::Island>) {
     let b = h.begun.take().expect("no step begun (rc_step_begin)");
     let mut outs: Vec<crate::task::IslandOut> = std::mem::take(&mut h.outs)
         .into_iter()
@@ -1879,7 +1896,7 @@ pub unsafe extern "C" fn rc_step_finish(h: *mut Host) -> u32 {
             }
         }
     }
-    crate::sim::finish_step(&mut h.world, b, outs).max_substeps
+    crate::sim::finish_with_buffers(&mut h.world, b, outs)
 }
 
 /// Abandons a begun step (after a pool worker failed). The world is left as `rc_step_begin`

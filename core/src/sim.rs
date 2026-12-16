@@ -115,7 +115,7 @@ pub(crate) fn step_in_frame(world: &mut World, frame: &crate::frame::Frame) -> u
 
 fn step_with_environment(world: &mut World, substeps: Substeps, frame: Option<&crate::frame::Frame>) -> StepStats {
     crate::clock::DAMP_NANOS.store(0, std::sync::atomic::Ordering::Relaxed);
-    let mut begun = begin_with_environment(world, substeps, frame);
+    let mut begun = begin_with_environment(world, substeps, frame, None);
     let outs = {
         let shared = Shared {
             ground: crate::terrain::ground_of(&world.terrain, &world.planet, &world.planet_ground),
@@ -139,6 +139,7 @@ fn step_with_environment(world: &mut World, substeps: Substeps, frame: Option<&c
 /// ([`crate::ffi`]) sends them to workers as copies ([`crate::wire`]) and merges what comes back.
 pub struct Begun {
     pub islands: Vec<crate::island::Island>,
+    loose_bodies: bool,
     /// How each island's substep count is chosen this step.
     pub substeps: Substeps,
     done: u64,
@@ -150,10 +151,13 @@ pub struct Begun {
 /// Everything of a step before the solve phase: forces, the contact search, the islands built and
 /// frozen ones marked. Nothing here reads a task's output.
 pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
-    begin_with_environment(world, substeps, None)
+    begin_with_environment(world, substeps, None, None)
 }
 
-fn begin_with_environment(world: &mut World, substeps: Substeps, frame: Option<&crate::frame::Frame>) -> Begun {
+pub(crate) fn begin_with_environment(
+    world: &mut World, substeps: Substeps, frame: Option<&crate::frame::Frame>,
+    scratch: Option<&mut Vec<crate::island::Island>>,
+) -> Begun {
     let mut sw = crate::clock::Stopwatch::start();
     let mut profile = Profile::default();
     world.events.clear();
@@ -233,7 +237,9 @@ fn begin_with_environment(world: &mut World, substeps: Substeps, frame: Option<&
     // Packing is shared over the step's pool (B3 follow-up); taken out so the world stays readable.
     let mut pool = std::mem::take(&mut world.pool);
     let workers = pool.ready(world.threads, usize::MAX);
-    let mut islands = build_islands_on(world, &pool, workers);
+    let loose = scratch.and_then(|s| crate::island::pack_loose_bodies(world, s));
+    let loose_bodies = loose.is_some();
+    let mut islands = loose.unwrap_or_else(|| build_islands_on(world, &pool, workers));
     world.pool = pool;
     // An island holding a frozen node is not solved and reports nothing; its nodes keep their
     // position and zero velocity. Its buffer is dropped without a copy back. Marked before any
@@ -248,13 +254,19 @@ fn begin_with_environment(world: &mut World, substeps: Substeps, frame: Option<&
     // Parked islands are skipped too; islands at rest on the ground park (phase 20.3).
     world.park_islands(&mut islands, done);
     profile.build = sw.lap();
-    Begun { islands, substeps, done, craft_pairs, search_nanos, profile }
+    Begun { islands, loose_bodies, substeps, done, craft_pairs, search_nanos, profile }
 }
 
 /// Everything of a step after the solve phase: the merge in island order, stamps, breaches,
 /// flooding, vessels, the estimate and sleeping. `outs` are the tasks' outputs by island index.
 pub fn finish_step(world: &mut World, begun: Begun, outs: Vec<crate::task::IslandOut>) -> StepStats {
-    let Begun { islands, done, craft_pairs, search_nanos, mut profile, .. } = begun;
+    finish_with_buffers(world, begun, outs).0
+}
+
+pub(crate) fn finish_with_buffers(
+    world: &mut World, begun: Begun, outs: Vec<crate::task::IslandOut>,
+) -> (StepStats, Vec<crate::island::Island>) {
+    let Begun { islands, loose_bodies, done, craft_pairs, search_nanos, mut profile, .. } = begun;
     let mut sw = crate::clock::Stopwatch::start();
     // The merge (phase 8.2): one thread, island order, whatever order the tasks finished in. Per
     // island: copy back, events, contact impulses into the estimate, its stamp requests queued.
@@ -360,7 +372,7 @@ pub fn finish_step(world: &mut World, begun: Begun, outs: Vec<crate::task::Islan
     if let Some(tape) = world.tape.as_mut() {
         tape.push(Vec::new());
     }
-    stats
+    (stats, if loose_bodies { islands } else { Vec::new() })
 }
 
 /// Debug builds only: the requests the tasks made (phase 8.2) are bit for bit the ones phase 7.2

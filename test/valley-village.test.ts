@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {Core} from '../src/core.ts';
@@ -25,15 +26,21 @@ test('10× village fits the same valley and replays the flood with a crowded deb
     }
   }
   const total=scene.run.volume();
+  // Pin the entire pre-optimisation flood, including collisions that
+  // change a trajectory without changing the final destruction counts.
+  const trajectory=createHash('sha256');
   for(let i=0;i<30*HZ;i++) {
     scene.tick();
+    trajectory.update(scene.positions);
+    trajectory.update(scene.run.depth);
+    trajectory.update(JSON.stringify(scene.impact));
     if(i%HZ===HZ-1) {
       assert.ok(scene.positions.every(n=>Number.isFinite(n)&&Math.abs(n)<150));
       assert.ok(Math.abs(scene.run.volume()-total)<.1);
     }
   }
-  const {houses,trees,cars}=scene.impact;
-  assert.ok(houses>6 && trees>12 && cars>4);
+  assert.equal(trajectory.digest('hex'),'6c1bea9f0e0d2ce40bce63df5f8cfd332a1bd2e37d706dc08451e98f25b409e5');
+  assert.deepEqual(scene.impact,{houses:48,trees:93,cars:38});
   const hash=scene.world.physicsHash, depth=scene.run.depth.slice();
   scene.seekBack(28*HZ);
   while(scene.frame<30*HZ) scene.tick();

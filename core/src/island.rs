@@ -525,25 +525,85 @@ fn local(nodes: &[u32], i: u32) -> u32 {
     nodes.binary_search(&i).map_or(u32::MAX, |p| p as u32)
 }
 
-/// Copies the listed nodes and beams (both ascending), and the bodies the nodes ride
-/// (ascending slot), into one packed island.
-fn pack(world: &World, nodes: &[u32], beams: &[u32], root: u32) -> Island {
-    let mut island = Island {
-        root,
-        spin_form: world.spin_form,
-        max_angular_speed: world.max_angular_speed,
-        planet: world.planet,
-        hold: world.park.on,
-        ..Island::default()
-    };
-    let mut slots: Vec<u32> = nodes
-        .iter()
-        .map(|&i| world.node_body[i as usize])
-        .filter(|&s| s != NO_BODY)
-        .collect();
-    slots.sort_unstable();
-    slots.dedup();
-    for &s in &slots {
+// Loose fragments generally arrive as one contiguous run of riders per body.
+// Check the topology every tick. Even one joining constraint, a free node,
+// or a repeated out-of-order body needs the ordinary component builder.
+pub(crate) fn pack_loose_bodies(world: &World, scratch: &mut Vec<Island>) -> Option<Vec<Island>> {
+    if world.beam_count() != 0 || world.joint_count() != 0 || world.wheel_count() != 0
+        || !world.chars.is_empty() || !world.collide.pairs.is_empty() || world.struct_damp_on
+        || world.node_flags.iter().any(|f| f & NODE_ALIVE == 0)
+        || world.node_body.contains(&NO_BODY) || !world.node_body.is_sorted()
+    {
+        return None;
+    }
+    let mut islands = std::mem::take(scratch);
+    let mut first = 0u32;
+    let mut count = 0;
+    for group in world.node_body.chunk_by(|a, b| a == b) {
+        if count == islands.len() {
+            islands.push(Island::default());
+        }
+        let isl = &mut islands[count];
+        // Transfer only empty allocations. The previous solve can have had
+        // a completely different topology, materials, contacts and forces.
+        macro_rules! recycle {
+            ($($field:ident),*) => {
+                *isl = Island {
+                    root: first,
+                    spin_form: world.spin_form,
+                    max_angular_speed: world.max_angular_speed,
+                    planet: world.planet,
+                    hold: world.park.on,
+                    $($field: {
+                        isl.$field.clear();
+                        std::mem::take(&mut isl.$field)
+                    },)*
+                    ..Island::default()
+                };
+            };
+        }
+        recycle!(
+            node_world, pos, vel, force, radius, inv_mass, node_body, offset,
+            body_world, body_centre, body_rot, body_vel, body_omega, body_mass,
+            body_inv_mass, body_inertia, body_inv_inertia, body_force, body_torque,
+            body_pred_centre, body_pred_rot, contact_node, contact_normal,
+            contact_offset, contact_material, contact_jn
+        );
+        let end = first + group.len() as u32;
+        pack_nodes(world, isl, first..end, &group[..1]);
+        pack_crafts(world, isl, &[], &[]);
+        first = end;
+        count += 1;
+    }
+    islands.truncate(count);
+    Some(islands)
+}
+
+#[test]
+fn loose_body_scratch_matches_normal_packing_across_releases() {
+    let mut w = World::new();
+    let mut scratch = Vec::new();
+    for x in [0.0, 4.0] {
+        let segment = w.add_segment(u32::MAX, 0, 0.01, 1e-5).unwrap();
+        for k in 0..8 {
+            let p = Vec3::new(x + (k & 1) as Real, (k & 2) as Real, (k & 4) as Real);
+            let n = w.add_node(p, 1.0, 0.1).index;
+            assert!(w.assign_node_segment(n, segment));
+        }
+        w.make_rigid(&[segment]).unwrap();
+        w.force[1] = Vec3::new(2.0, x, -1.0);
+        scratch = pack_loose_bodies(&w, &mut scratch).unwrap();
+        assert_eq!(scratch, build_islands(&w));
+        scratch[0].contact_node.push(3);
+        scratch[0].contact_jn.push(7.0);
+        scratch[0].skipped = true;
+    }
+    w.add_node(Vec3::ZERO, 1.0, 0.1);
+    assert!(pack_loose_bodies(&w, &mut scratch).is_none());
+}
+
+fn pack_nodes(world: &World, island: &mut Island, nodes: impl Iterator<Item = u32>, slots: &[u32]) {
+    for &s in slots {
         let u = s as usize;
         island.body_world.push(s);
         island.body_centre.push(world.body_centre[u]);
@@ -559,7 +619,7 @@ fn pack(world: &World, nodes: &[u32], beams: &[u32], root: u32) -> Island {
         island.body_pred_centre.push(world.body_prev_centre[u]);
         island.body_pred_rot.push(world.body_prev_rot[u]);
     }
-    for &i in nodes {
+    for i in nodes {
         let u = i as usize;
         island.node_world.push(i);
         island.pos.push(world.pos[u]);
@@ -589,6 +649,27 @@ fn pack(world: &World, nodes: &[u32], beams: &[u32], root: u32) -> Island {
                 island.body_torque[b] + (world.pos[u] - island.body_centre[b]).cross(f);
         }
     }
+}
+
+/// Copies the listed nodes and beams (both ascending), and the bodies the nodes ride
+/// (ascending slot), into one packed island.
+fn pack(world: &World, nodes: &[u32], beams: &[u32], root: u32) -> Island {
+    let mut island = Island {
+        root,
+        spin_form: world.spin_form,
+        max_angular_speed: world.max_angular_speed,
+        planet: world.planet,
+        hold: world.park.on,
+        ..Island::default()
+    };
+    let mut slots: Vec<u32> = nodes
+        .iter()
+        .map(|&i| world.node_body[i as usize])
+        .filter(|&s| s != NO_BODY)
+        .collect();
+    slots.sort_unstable();
+    slots.dedup();
+    pack_nodes(world, &mut island, nodes.iter().copied(), &slots);
     let boost = world.sleep.on && world.sleep.boosting();
     for &b in beams {
         let u = b as usize;

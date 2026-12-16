@@ -20,6 +20,7 @@ impl Scene {
     // one shard flies across town. The terrain stays put. Only carry over
     // independent bodies still seated on it, never a load on a roof.
     pub fn retain_ground(&mut self, previous: &mut Scene) {
+        self.scratch = std::mem::take(&mut previous.scratch);
         self.rest = std::mem::take(&mut previous.rest);
         for r in &mut self.rest {
             if !r.ground_only {

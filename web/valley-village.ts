@@ -22,6 +22,18 @@ interface House {
 }
 const cell = (x:number,z:number)=>x+(z+N/2)*N;
 const interval=2*HZ;
+const faces=Uint32Array.of(4,0,2,3,1, 4,4,5,7,6, 4,0,1,5,4, 4,2,6,7,3, 4,0,4,6,2, 4,1,3,7,5);
+
+// Standing geometry is immutable across releases, resets and rewinds.
+function corners(p:Piece) {
+  const xyz=new Float64Array(24);
+  for(let c=0;c<8;c++) {
+    xyz[3*c]=p.x+(c&1 ? .5 : -.5)*p.w;
+    xyz[3*c+1]=p.y+(c&2 ? .5 : -.5)*p.h;
+    xyz[3*c+2]=p.z+(c&4 ? .5 : -.5)*p.d;
+  }
+  return new Uint32Array(xyz.buffer);
+}
 
 function footprint(p:Piece, solid:Uint8Array, closed:boolean) {
   const left=p.x-.5;
@@ -117,6 +129,12 @@ export class Village {
   private previous:Float64Array=new Float64Array(0);
   private snapshots:Checkpoint[]=[];
   private batch=new CommandBatch();
+  private readonly standing:Uint32Array[];
+  private readonly geometry:Uint32Array;
+  // Many neighbours sample the same wet cell across both rigid steps.
+  private readonly sampled=new Uint8Array(N*N);
+  private readonly flowX=new Float64Array(N*N);
+  private readonly flowZ=new Float64Array(N*N);
   frame=0;
 
   constructor(module:WebAssembly.Module,core:Core,mode:Mode='live') {
@@ -129,6 +147,8 @@ export class Village {
     this.apply();
     const site=mode==='empty'?{pieces:[],houses:[]}:layout(run,mode==='dense');
     this.pieces=site.pieces;
+    this.standing=this.live?this.pieces.map(corners):[];
+    this.geometry=new Uint32Array(this.standing.length*(3+48+faces.length));
     this.houses=site.houses;
     this.counts={houses:this.houses.length,trees:this.pieces.filter(p=>p.kind==='pine').length,
       cars:this.pieces.filter(p=>p.kind==='car').length};
@@ -194,19 +214,21 @@ export class Village {
   // and moving corners addressed by their first riding node. Rebuild only
   // on release or restore. Corner bits 0, 1, 2 select positive x, y, z.
   private contacts() {
-    const records:number[]=[];
-    for(const p of this.pieces) {
-      records.push(p.first,8,6);
-      if(p.first<0) {
-        const xyz=new Float64Array(24);
-        for(let c=0;c<8;c++) {
-          xyz.set([p.x+(c&1 ? .5 : -.5)*p.w,p.y+(c&2 ? .5 : -.5)*p.h,p.z+(c&4 ? .5 : -.5)*p.d],3*c);
-        }
-        records.push(...new Uint32Array(xyz.buffer));
+    const records=this.geometry;
+    let n=0;
+    for(let i=0;i<this.pieces.length;i++) {
+      const first=this.pieces[i].first;
+      records[n++]=first;
+      records[n++]=8;
+      records[n++]=6;
+      if(first<0) {
+        records.set(this.standing[i],n);
+        n+=this.standing[i].length;
       }
-      records.push(4,0,2,3,1, 4,4,5,7,6, 4,0,1,5,4, 4,2,6,7,3, 4,0,4,6,2, 4,1,3,7,5);
+      records.set(faces,n);
+      n+=faces.length;
     }
-    this.world.core.ruinGeometry(this.world.host,Uint32Array.from(records));
+    this.world.core.ruinGeometry(this.world.host,records.subarray(0,n));
   }
 
   private damage() {
@@ -275,16 +297,23 @@ export class Village {
           const immersed=Math.min(1,(v.bed[i]+h-y+.25)/.55);
           if(immersed<=0) continue;
           const weight=immersed*(j&1?x-ix:1-x+ix)*(j&2?z-iz:1-z+iz);
-          const flow=v.current(i);
+          if(!this.sampled[i]) {
+            const flow=v.current(i);
+            this.flowX[i]=flow[0];
+            this.flowZ[i]=flow[1];
+            this.sampled[i]=1;
+          }
           wet+=weight;
-          u+=weight*flow[0];
-          w+=weight*flow[1];
+          u+=weight*this.flowX[i];
+          w+=weight*this.flowZ[i];
         }
         if(wet<=0) continue;
         const vx=(x-prev[k])*60, vy=(y-prev[k+1])*60, vz=(z-prev[k+2])*60;
         // Bounded relative drag avoids a launch on a thin advancing front.
         const dx=u/wet-vx, dz=w/wet-vz;
-        const drag=Math.min(4,24/Math.max(.01,Math.hypot(dx,dz)));
+        // Below 6 m/s the cap always wins. Keep the original calculation
+        // near the threshold so rounding cannot change a trajectory.
+        const drag=dx*dx+dz*dz<35 ? 4 : Math.min(4,24/Math.hypot(dx,dz));
         const mass=p.kg*wet/8;
         this.batch.addForce(c,mass*dx*drag,mass*(9.81*p.lift-6*vy),mass*dz*drag);
       }
@@ -310,7 +339,11 @@ export class Village {
         prev.set(this.previous);
         this.previous=prev;
       }
-      if(this.positions.length) {this.step();this.step();}
+      if(this.positions.length) {
+        this.sampled.fill(0);
+        this.step();
+        this.step();
+      }
     }
     const end=performance.now();
     this.costs[0][this.frame]=mid-start;
