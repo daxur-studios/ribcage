@@ -22,7 +22,7 @@ async function start() {
   if (!response.ok) throw new Error('Missing valley solver');
   const module=await WebAssembly.compile(await response.arrayBuffer());
   const params=new URLSearchParams(location.search), mode=params.get('village');
-  const village=mode==='live'||mode==='dense'||mode==='fixed'||mode==='empty'
+  const village=mode==='live'||mode==='dense'||mode==='compact'||mode==='town'||mode==='fixed'||mode==='empty'
     ? new Village(module,await Core.load(new Uint8Array(await (await fetch('./beam_core.wasm')).arrayBuffer())),mode)
     : undefined;
   const lab=village??new Comparison(module);
@@ -33,11 +33,13 @@ async function start() {
     if(Array.from(select.options).some(o=>o.value===params.get(id))) select.value=params.get(id)!;
   }
   if(village) {
-    el('intro').textContent=mode==='dense'?'Flood 60 houses, 120 trees and 40 cars. Watch the cost climb as debris fills the streets.':
+    el('intro').textContent=mode==='town'?'300 houses, 600 trees and 200 cars at half size. Compare with 10× small on the same streets.':
+      mode==='compact'?'60 houses, 120 trees and 40 cars at half size. This fills every fifth lot of the 50× town.':
+      mode==='dense'?'Flood 60 houses, 120 trees and 40 cars. Watch the cost climb as debris fills the streets.':
       mode==='live'?'Breach the dam. Watch the first cottage split and the cars drift around the island.':
       mode==='fixed'?'Houses stay sealed under load. Compare the water behind them with the live village.':
       'Water alone on the same terrain. Compare its cost with the live village.';
-    el('active').textContent='Virtual pipes · '+({live:'Village',dense:'10× village',fixed:'Fixed',empty:'Empty'})[village.mode];
+    el('active').textContent='Virtual pipes · '+({live:'Village',dense:'10× village',compact:'10× small',town:'50× small',fixed:'Fixed',empty:'Empty'})[village.mode];
     el('impact').hidden=!village.live;
     el('street').hidden=false;
     el('street').onclick=view.street;

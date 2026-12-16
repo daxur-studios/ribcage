@@ -5,10 +5,62 @@ import test from 'node:test';
 import {Core} from '../src/core.ts';
 import {HZ,N,WALL} from '../web/valley-sim.ts';
 import {Village} from '../web/valley-village.ts';
+import {heartbeat,checkpoint} from './progress.ts';
 
 const module=new WebAssembly.Module(readFileSync(new URL('../dist/web/valley.wasm',import.meta.url)));
 const core=await Core.load(readFileSync(new URL('../dist/web/beam_core.wasm',import.meta.url)));
 const firstWall=59+(N/2+4)*N;
+
+function checkLots(scene:Village) {
+  for(const [i,p] of scene.pieces.entries()) {
+    assert.ok(p.x-p.w/2>WALL+.5 && p.x+p.w/2<N-1 && p.z-p.d/2>-53 && p.z+p.d/2<33);
+    if(p.kind==='roof') continue;
+    for(let j=0;j<i;j++) {
+      const q=scene.pieces[j];
+      if(q.kind==='roof') continue;
+      assert.ok(Math.abs(p.x-q.x)>=(p.w+q.w)/2 || Math.abs(p.z-q.z)>=(p.d+q.d)/2);
+    }
+  }
+}
+
+test('50× town and its matched 10× control fit the original valley and replay the breach',t=>{
+  const town=new Village(module,core,'town'), control=new Village(module,core,'compact');
+  const original=new Village(module,core,'dense');
+  for(const scene of [town,control,original]) t.after(()=>scene.world.free());
+  assert.deepEqual(town.counts,{houses:300,trees:600,cars:200});
+  assert.deepEqual(control.counts,original.counts);
+  for(const scene of [town,control]) {
+    assert.deepEqual(scene.run.bed,original.run.bed);
+    assert.deepEqual(scene.run.depth,original.run.depth);
+    assert.equal(scene.run.solid.reduce((a,b)=>a+b,0),scene.counts.houses*6);
+    checkLots(scene);
+  }
+  assert.deepEqual(control.houses,town.houses.filter((_,i)=>i%5===0));
+  const pieces=new Set(town.pieces.map(p=>JSON.stringify(p)));
+  for(const p of control.pieces) assert.ok(pieces.has(JSON.stringify(p)));
+  checkpoint(1,3,'Town lots and matched control');
+  const total=town.run.volume();
+  for(let i=0;i<30*HZ;i++) {
+    town.tick();
+    if(i%HZ===HZ-1) {
+      heartbeat(town.frame/HZ);
+      assert.ok(town.positions.every(n=>Number.isFinite(n)&&Math.abs(n)<150));
+      assert.ok(Math.abs(town.run.volume()-total)<.1);
+    }
+  }
+  checkpoint(2,3,'Town flood');
+  const {houses,trees,cars}=town.impact;
+  assert.ok(houses>48 && trees>93 && cars>38);
+  const hash=town.world.physicsHash, depth=town.run.depth.slice();
+  town.seekBack(28*HZ);
+  while(town.frame<30*HZ) town.tick();
+  assert.deepEqual(town.run.depth,depth);
+  assert.equal(town.world.physicsHash,hash);
+  town.reset({width:0,offset:0});
+  assert.equal(town.world.nodeCount,0);
+  assert.equal(town.run.solid.reduce((a,b)=>a+b,0),1800);
+  checkpoint(3,3,'Town rewind and reset');
+});
 
 test('10× village fits the same valley and replays the flood with a crowded debris field',t=>{
   const small=new Village(module,core), scene=new Village(module,core,'dense');
@@ -18,13 +70,7 @@ test('10× village fits the same valley and replays the flood with a crowded deb
   assert.deepEqual(scene.counts,{houses:60,trees:120,cars:40});
   assert.equal(scene.pieces.length,10*small.pieces.length);
   assert.equal(scene.run.solid.reduce((a,b)=>a+b,0),60*4*5);
-  for(const [i,p] of scene.pieces.entries()) {
-    if(p.kind==='roof') continue;
-    for(const q of scene.pieces.slice(0,i)) {
-      if(q.kind==='roof') continue;
-      assert.ok(Math.abs(p.x-q.x)>=(p.w+q.w)/2 || Math.abs(p.z-q.z)>=(p.d+q.d)/2);
-    }
-  }
+  checkLots(scene);
   const total=scene.run.volume();
   // Pin the entire pre-optimisation flood, including collisions that
   // change a trajectory without changing the final destruction counts.

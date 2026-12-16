@@ -1,5 +1,5 @@
-// After build:web, compare three scenes together in one exclusive slot.
-// scale compares both live densities with water alone.
+// After build:web, compare scenes together in one exclusive slot.
+// town adds a matched half-size 10× control and the 50× stress case to scale.
 import {readFileSync} from 'node:fs';
 import {cpus} from 'node:os';
 import {Core} from '../src/core.ts';
@@ -9,7 +9,8 @@ import {Village} from '../web/valley-village.ts';
 const wasm=name=>readFileSync(new URL('../dist/web/'+name+'.wasm',import.meta.url));
 const module=new WebAssembly.Module(wasm('valley'));
 const core=await Core.load(wasm('beam_core'));
-const modes=process.argv.includes('scale')?['empty','live','dense']:['empty','fixed','live'];
+const modes=process.argv.includes('town')?['empty','live','dense','compact','town']:
+  process.argv.includes('scale')?['empty','live','dense']:['empty','fixed','live'];
 const trials=modes.map(mode=>({
   scene:new Village(module,core,mode), water:[], objects:[], total:[], late:[], playback:[],
 }));
@@ -57,9 +58,9 @@ function report(name,times) {
 let before;
 for(let round=0;round<4;round++) {
   if(round===1) before=cpu();
-  for(let j=0;j<3;j++) {
-    const trial=trials[(round+j)%3];
-    console.log(JSON.stringify({type:'progress',done:round*3+j,total:12,unit:'steps',
+  for(let j=0;j<trials.length;j++) {
+    const trial=trials[(round+j)%trials.length];
+    console.log(JSON.stringify({type:'progress',done:round*trials.length+j,total:4*trials.length,unit:'steps',
       message:(round?'Run '+round:'Warm up')+' '+trial.scene.mode}));
     pass(trial,round>0);
   }

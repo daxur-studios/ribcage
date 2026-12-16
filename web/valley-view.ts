@@ -11,7 +11,7 @@ const common = {vertexColors:true,flatShading:true,side:T.DoubleSide};
 // Cut away the near ridge to give a clear view into the valley from the front.
 const back = -53, front = 33;
 
-function landscape(scene:T.Scene, bed:Float32Array) {
+function landscape(scene:T.Scene, bed:Float32Array, town:boolean) {
   const points:number[] = [], indices:number[] = [], colors:number[] = [];
   const grass = new T.Color(0x89ac65), sand = new T.Color(0xcfb481);
   const stone = new T.Color(0x88918b), snow = new T.Color(0xe9eee9);
@@ -63,6 +63,7 @@ function landscape(scene:T.Scene, bed:Float32Array) {
   for (let j=0;j<1900;j++) {
     const x=Math.floor(2+random()*124), z=Math.floor(back+2+random()*(front-back-4));
     const y=bed[cell(x,z)];
+    if (town && x>=40 && x<=118 && Math.abs(z)<=32) continue;
     if (x<=WALL && y<15.2 || Math.abs(x-WALL)<3 || x>69 && x<90 && Math.abs(z)<7) continue;
     const bank = x<WALL ? y>15 : y>Math.max(3.2,11.4-(x-39)*0.13);
     if (!bank) continue;
@@ -222,8 +223,9 @@ export async function valleyView(stage:HTMLElement,bed:Float32Array,village?:Vil
   sun.shadow.normalBias=.09;
   sun.shadow.bias=-.00035;
   scene.add(sun,sun.target,new T.HemisphereLight(0xe0f5ff,0xf6daba,1.8));
-  landscape(scene,bed);
-  const houses=village?.pieces.length ? villageView(scene,village.pieces) : null;
+  const town=village?.scale===.5;
+  landscape(scene,bed,town);
+  const houses=village?.pieces.length ? villageView(scene,village.pieces,village.scale) : null;
   const gate=dam(scene),water=surface(scene);
   const orbit=new OrbitControls(camera,renderer.domElement);
   orbit.maxPolarAngle=1.44;
@@ -238,7 +240,8 @@ export async function valleyView(stage:HTMLElement,bed:Float32Array,village?:Vil
     orbit.update();
   }
   function street() {
-    const r=village?.mode==='dense'?Math.max(85,136/camera.aspect):Math.max(54,94/camera.aspect);
+    const r=town?Math.max(110,155/camera.aspect):
+      village?.mode==='dense'?Math.max(85,136/camera.aspect):Math.max(54,94/camera.aspect);
     mist.near=r+45;
     mist.far=r+180;
     orbit.target.set(80,4.5,3);

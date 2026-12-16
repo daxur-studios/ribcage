@@ -3,16 +3,16 @@ import type {Piece, Village} from './valley-village.ts';
 
 // All the trim rides with its own section. Batch by geometry, including
 // wheels and branches, so the village adds just three visible draw calls.
-export function villageView(scene:T.Scene, pieces:Piece[]) {
+export function villageView(scene:T.Scene, pieces:Piece[], scale:number) {
   const trim:{piece:Piece; shape:number; local:T.Matrix4; color:number}[]=[];
   const pose=new T.Object3D();
   for(const [index,piece] of pieces.entries()) {
-    const {kind,color,h}=piece;
+    const {kind,color}=piece, h=piece.h/scale;
     function add(x:number,y:number,z:number,w:number,height:number,d:number,
                  paint:number,shape=0,rz=0,rx=0) {
-      pose.position.set(x,y,z);
+      pose.position.set(x*scale,y*scale,z*scale);
       pose.rotation.set(rx,0,rz);
-      pose.scale.set(w,height,d);
+      pose.scale.set(w*scale,height*scale,d*scale);
       pose.updateMatrix();
       trim.push({piece,shape,local:pose.matrix.clone(),color:paint});
     }

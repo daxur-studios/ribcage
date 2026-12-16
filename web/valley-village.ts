@@ -5,7 +5,7 @@ import type {Core} from '../src/core.ts';
 import {World} from '../src/world.ts';
 import {HZ, N, Valley, valleyBed, type Opening} from './valley-sim.ts';
 
-export type Mode = 'live' | 'dense' | 'fixed' | 'empty';
+export type Mode = 'live' | 'dense' | 'compact' | 'town' | 'fixed' | 'empty';
 type Kind = 'wall' | 'roof' | 'pine' | 'car';
 export interface Piece {
   kind:Kind;
@@ -36,11 +36,9 @@ function corners(p:Piece) {
 }
 
 function footprint(p:Piece, solid:Uint8Array, closed:boolean) {
-  const left=p.x-.5;
-  for(let z=p.z-2;z<=p.z+2;z++) {
-    const i=cell(left,z);
-    solid[i]=solid[i+1]=Number(closed);
-  }
+  const halfZ=Math.floor(p.d/2);
+  for(let z=p.z-halfZ;z<=p.z+halfZ;z++)
+    solid.fill(Number(closed),cell(p.x-(p.w-1)/2,z),cell(p.x+(p.w-1)/2,z)+1);
 }
 
 // Cross streets from the dam to the lower lake. Each row lists the z
@@ -60,15 +58,33 @@ const streets = [
   [[-18,-10,-2,6,14],[-14,-6,2,10,18]],
 ];
 
-function layout(run:Valley,dense:boolean) {
+// One metre lanes between two-cell cottages, with parking on the cross streets.
+// Prefer low, gentle sites along each reach. Keep the ranger station clear.
+function townSites(run:Valley) {
+  const sites=[];
+  for(let x=43.5;x<=115.5;x+=3) {
+    const floor=run.bed[cell(x-.5,0)];
+    for(let z=-28;z<=28;z+=4) {
+      if(Math.abs(x-80)<6 && Math.abs(z-1)<7) continue;
+      const heights=[];
+      for(const dx of [-.5,.5]) for(const dz of [-1,0,1])
+        heights.push(run.bed[cell(x+dx,z+dz)]);
+      const high=Math.max(...heights), low=Math.min(...heights);
+      sites.push({x,z,score:high-floor+(high-low)});
+    }
+  }
+  return sites.sort((a,b)=>a.score-b.score).slice(0,300).sort((a,b)=>a.x-b.x||a.z-b.z);
+}
+
+function layout(run:Valley,mode:Mode,scale:number) {
   const pieces:Piece[]=[], houses:House[]=[];
   function part(kind:Kind,x:number,y:number,z:number,w:number,h:number,d:number,
                 kg:number,lift:number,color:number) {
-    const p:Piece={kind,x,y,z,w,h,d,kg,lift,color,first:-1};
+    const p:Piece={kind,x,y,z,w:w*scale,h:h*scale,d:d*scale,kg:kg*scale**3,lift,color,first:-1};
     pieces.push(p);
     return p;
   }
-  // Each side of a cottage occupies two columns of five cells. The roof
+  // Each side occupies 2 × 5 cells at full scale or 1 × 3 at half scale. The roof
   // needs both supports. A stone cottage on the far bank resists a larger head.
   const cottages=[
     [60.5,4,0xf3be71,8],[68.5,-7,0xc76a45,15],[73.5,12,0xf0dbc2,13],
@@ -78,8 +94,19 @@ function layout(run:Valley,dense:boolean) {
     [77,-9,5],[81,11,6],[86,14,5],[89,-10,6],[95,-2,5],[99,14,6],[106,5,5]];
   const cars=[[57,-4,0xffb51d],[66,5,0xe4382e],[78,16,0x3189ed],[92,-7,0xfff1cc]];
   // Repeat the same mix of strengths, tree heights and car models.
-  const lots=dense?[]:cottages, pines=dense?[]:trees, parking=dense?[]:cars;
-  if(dense) {
+  const many=mode==='dense'||scale<1;
+  const lots=many?[]:cottages, pines=many?[]:trees, parking=many?[]:cars;
+  if(scale<1) {
+    townSites(run).forEach(({x,z},i)=>{
+      // The matched 10× control occupies every fifth lot, with the same
+      // strength and parking on each retained lot as in the 50× town.
+      if(mode==='compact' && i%5!==0) return;
+      const [,,color,strength]=cottages[i%cottages.length];
+      lots.push([x,z,color,strength]);
+      for(const j of [0,1]) pines.push([x-1.5,z+2*j-1,trees[(2*i+j)%trees.length][2]]);
+      if(i%3!==2) parking.push([x-.5,z+2,cars[Math.round(i*2/3)%cars.length][2]]);
+    });
+  } else if(mode==='dense') {
     streets.forEach(([homes,spaces],i)=>{
       const x=44.5+i*6;
       for(const z of homes) {
@@ -91,19 +118,19 @@ function layout(run:Valley,dense:boolean) {
     });
   }
   for(const [x,z,color,resistance] of lots) {
-    const y=run.bed[cell(x-1.5,z)]+.06;
-    const parts=[-1,1].map(s=>part('wall',x+s,y+1.5,z,2,3,5,2400,1.38,color));
-    parts.push(part('roof',x,y+3.68,z,4.3,1.36,5.5,1050,2.65,0xa13e32));
+    const y=run.bed[cell(x-2*scale+.5,z)]+.06*scale;
+    const parts=[-1,1].map(s=>part('wall',x+s*scale,y+1.5*scale,z,2,3,5,2400,1.38,color));
+    parts.push(part('roof',x,y+3.68*scale,z,4.3,1.36,5.5,1050,2.65,0xa13e32));
     for(const p of parts.slice(0,2)) footprint(p,run.solid,true);
     const rows=new Uint32Array([20,100,0,0,0,0,0,0, 20,100,0,0,0,0,0,0,
       12,50,2,1,2,0,0,0]);
     houses.push({parts,rows,damage:[0,0],resistance});
   }
   for(const [x,z,h] of pines) {
-    part('pine',x,run.bed[cell(x,z)]+h/2,z,.65,h,.65,440,2.7,0x267052);
+    part('pine',x,run.bed[cell(x,z)]+h*scale/2,z,.65,h,.65,440,2.7,0x267052);
   }
   for(const [x,z,color] of parking) {
-    part('car',x,run.bed[cell(x,z)]+.91,z,3.9,1.55,1.95,1210,2.55,color);
+    part('car',x,run.bed[cell(x,z)]+.91*scale,z,3.9,1.55,1.95,1210,2.55,color);
   }
   return {pieces,houses};
 }
@@ -123,7 +150,8 @@ export class Village {
   readonly houses:House[];
   readonly mode:Mode;
   readonly counts:{houses:number; trees:number; cars:number};
-  get live() {return this.mode==='live'||this.mode==='dense';}
+  readonly scale:number;
+  get live() {return this.mode!=='empty' && this.mode!=='fixed';}
   readonly costs:number[][]=[[],[],[]];
   positions:Float64Array=new Float64Array(0);
   private previous:Float64Array=new Float64Array(0);
@@ -140,12 +168,13 @@ export class Village {
   constructor(module:WebAssembly.Module,core:Core,mode:Mode='live') {
     const run=this.run=new Valley(module,1,valleyBed());
     this.mode=mode;
+    this.scale=(mode==='town'||mode==='compact') ? .5 : 1;
     this.world=new World(core);
     this.batch.setTerrain(N,N,0,-N/2,1,.48);
     this.batch.allTerrainHeights(run.bed);
     this.batch.setContact(.55,2);
     this.apply();
-    const site=mode==='empty'?{pieces:[],houses:[]}:layout(run,mode==='dense');
+    const site=mode==='empty'?{pieces:[],houses:[]}:layout(run,mode,this.scale);
     this.pieces=site.pieces;
     this.standing=this.live?this.pieces.map(corners):[];
     this.geometry=new Uint32Array(this.standing.length*(3+48+faces.length));
@@ -198,7 +227,7 @@ export class Village {
   // chunk becomes one rigid segment, shared with all other debris on this bed.
   private release(p:Piece) {
     const b=this.batch, first=p.first=this.world.nodeCount, segment=first/8;
-    const r=Math.min(.29,p.w*.27);
+    const r=Math.min(.29*this.scale,p.w*.27);
     b.addSegment(NO_SEGMENT,SEG_NEVER_LIVE,0,0);
     for(let c=0;c<8;c++) {
       b.addNode(p.x+(c&1?1:-1)*(p.w/2-r),p.y+(c&2?1:-1)*(p.h/2-r),
@@ -241,24 +270,25 @@ export class Village {
         if(p.first>=0) continue;
         // Mean hydrostatic and incident dynamic load per metre on each
         // exposed side, in kN/m. An adjacent sealed cell contributes zero.
+        const halfZ=Math.floor(p.d/2), halfX=(p.w-1)/2;
         let load=0;
         for(const sign of [-1,1]) {
           let face=0;
-          for(let z=p.z-2;z<=p.z+2;z++) {
-            const i=cell(p.x+sign*1.5,z), h=v.depth[i];
+          for(let z=p.z-halfZ;z<=p.z+halfZ;z++) {
+            const i=cell(p.x+sign*(halfX+1),z), h=v.depth[i];
             if(h<.02) continue;
             const u=Math.max(0,-sign*v.current(i)[0]);
             face+=.5*h*(9.81*h+u*u);
           }
-          load=Math.max(load,face/5);
+          load=Math.max(load,face/(2*halfZ+1));
           let side=0;
-          for(const x of [p.x-.5,p.x+.5]) {
-            const i=cell(x,p.z+3*sign), h=v.depth[i];
+          for(let x=p.x-halfX;x<=p.x+halfX;x++) {
+            const i=cell(x,p.z+(halfZ+1)*sign), h=v.depth[i];
             if(h<.02) continue;
             const u=Math.max(0,-sign*v.current(i)[1]);
             side+=.5*h*(9.81*h+u*u);
           }
-          load=Math.max(load,side/2);
+          load=Math.max(load,side/p.w);
         }
         // Only overload accumulates. Keep fractions across ticks so weak
         // sustained loads and short, strong surges can both break a wall.
@@ -294,7 +324,7 @@ export class Village {
         for(let j=0;j<4;j++) {
           const i=cell(ix+(j&1),iz+(j>>1)), h=v.depth[i];
           if(h<.02) continue;
-          const immersed=Math.min(1,(v.bed[i]+h-y+.25)/.55);
+          const immersed=Math.min(1,(v.bed[i]+h-y+.25*this.scale)/(.55*this.scale));
           if(immersed<=0) continue;
           const weight=immersed*(j&1?x-ix:1-x+ix)*(j&2?z-iz:1-z+iz);
           if(!this.sampled[i]) {
