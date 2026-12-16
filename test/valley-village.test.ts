@@ -108,6 +108,31 @@ test('sealed gate does not activate the village or release water',t=>{
   assert.equal(scene.run.solid.reduce((a,b)=>a+b,0),120);
 });
 
+test('adaptive samples leave the flood and releases unchanged and replay slow drift',t=>{
+  const scene=new Village(module,core,'live',true), full=new Village(module,core);
+  for(const v of [scene,full]) t.after(()=>v.world.free());
+  let reduced=0, bodySteps=0;
+  for(let i=0;i<20*HZ;i++) {
+    const existing=scene.positions.length/24;
+    scene.tick();
+    full.tick();
+    assert.ok(scene.reduced<=2*existing);
+    reduced+=scene.reduced;
+    bodySteps+=2*existing;
+    assert.equal(scene.world.nodeCount,full.world.nodeCount);
+  }
+  assert.ok(reduced>0 && reduced<bodySteps);
+  assert.deepEqual(scene.run.depth,full.run.depth);
+  assert.equal(scene.impact.houses,full.impact.houses);
+  assert.equal(scene.impact.trees,full.impact.trees);
+  assert.ok(scene.impact.cars>0);
+  const hash=scene.world.physicsHash, positions=scene.positions.slice();
+  scene.seekBack(16*HZ);
+  while(scene.frame<20*HZ) scene.tick();
+  assert.equal(scene.world.physicsHash,hash);
+  assert.deepEqual(scene.positions,positions);
+});
+
 test('sealed houses shelter their footprint, breaking a support opens it and drops the roof',t=>{
   const live=new Village(module,core), fixed=new Village(module,core,'fixed'), empty=new Village(module,core,'empty');
   const start=live.run.volume();

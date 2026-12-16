@@ -11,7 +11,7 @@ const common = {vertexColors:true,flatShading:true,side:T.DoubleSide};
 // Cut away the near ridge to give a clear view into the valley from the front.
 const back = -53, front = 33;
 
-function landscape(scene:T.Scene, bed:Float32Array, town:boolean) {
+function landscape(scene:T.Scene, bed:Float32Array, town:boolean, river:boolean) {
   const points:number[] = [], indices:number[] = [], colors:number[] = [];
   const grass = new T.Color(0x89ac65), sand = new T.Color(0xcfb481);
   const stone = new T.Color(0x88918b), snow = new T.Color(0xe9eee9);
@@ -25,7 +25,7 @@ function landscape(scene:T.Scene, bed:Float32Array, town:boolean) {
     const k = points.length/3;
     const y = bed[cell(x,z)];
     points.push(x,y,z);
-    const wetBed = x<=WALL ? 15-y : 8.6-0.12*(x-WALL)-y;
+    const wetBed = river ? bed[cell(x,0)]+2-y : x<=WALL ? 15-y : 8.6-0.12*(x-WALL)-y;
     c.copy(grass).lerp(sand, T.MathUtils.clamp(0.55+wetBed*0.85,0,1))
       .lerp(stone,T.MathUtils.clamp((y-15)/6,0,1))
       .lerp(snow,T.MathUtils.clamp((y-29)/4,0,1))
@@ -63,6 +63,7 @@ function landscape(scene:T.Scene, bed:Float32Array, town:boolean) {
   for (let j=0;j<1900;j++) {
     const x=Math.floor(2+random()*124), z=Math.floor(back+2+random()*(front-back-4));
     const y=bed[cell(x,z)];
+    if (river && z>=-6 && z<=20) continue;
     if (town && x>=40 && x<=118 && Math.abs(z)<=32) continue;
     if (x<=WALL && y<15.2 || Math.abs(x-WALL)<3 || x>69 && x<90 && Math.abs(z)<7) continue;
     const bank = x<WALL ? y>15 : y>Math.max(3.2,11.4-(x-39)*0.13);
@@ -93,6 +94,13 @@ function landscape(scene:T.Scene, bed:Float32Array, town:boolean) {
   trunk.count=trees;
   rocks.count=stones;
   for (const group of [pine,trunk,rocks]) { group.castShadow=true; scene.add(group); }
+
+  if(river) return (next:Float32Array)=>{
+    const pos=terrain.getAttribute('position');
+    for(let i=0;i<pos.count;i++) pos.setY(i,next[cell(0,back)+i]);
+    pos.needsUpdate=true;
+    terrain.computeBoundingSphere();
+  };
 
   // A ranger station is a fixed landmark on the high, dry island.
   const top = bed[cell(80,1)];
@@ -205,7 +213,7 @@ function surface(scene:T.Scene) {
   };
 }
 
-export async function valleyView(stage:HTMLElement,bed:Float32Array,village?:Village) {
+export async function valleyView(stage:HTMLElement,bed:Float32Array,village?:Village,river=false) {
   const renderer=new T.WebGPURenderer({canvas:stage.querySelector('canvas')!,forceWebGL:true,antialias:true});
   await renderer.init();
   renderer.shadowMap.enabled=true;
@@ -224,9 +232,9 @@ export async function valleyView(stage:HTMLElement,bed:Float32Array,village?:Vil
   sun.shadow.bias=-.00035;
   scene.add(sun,sun.target,new T.HemisphereLight(0xe0f5ff,0xf6daba,1.8));
   const town=village?.scale===.5;
-  landscape(scene,bed,town);
+  const updateBed=landscape(scene,bed,town,river);
   const houses=village?.pieces.length ? villageView(scene,village.pieces,village.scale) : null;
-  const gate=dam(scene),water=surface(scene);
+  const gate=river?null:dam(scene),water=surface(scene);
   const orbit=new OrbitControls(camera,renderer.domElement);
   orbit.maxPolarAngle=1.44;
   orbit.minDistance=12;
@@ -261,9 +269,9 @@ export async function valleyView(stage:HTMLElement,bed:Float32Array,village?:Vil
   }
   new ResizeObserver(resize).observe(stage);
   resize();
-  return {home,street, update(run:Valley,open:boolean,show:boolean) {
+  return {home,street,updateBed, update(run:Valley,open:boolean,show:boolean) {
     if(village && houses) houses(village);
-    gate(run,open);
+    gate?.(run,open);
     water(run,show);
     dirty=true;
   }, draw() {

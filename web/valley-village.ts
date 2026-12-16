@@ -22,6 +22,19 @@ interface House {
 }
 const cell = (x:number,z:number)=>x+(z+N/2)*N;
 const interval=2*HZ;
+const allCorners=[0,1,2,3,4,5,6,7];
+// Two interleaved tetrahedra. Each set has the box's centre and the same
+// second moments as the full set. Both sets contribute over one water tick.
+const halfCorners=[[0,3,5,6],[1,2,4,7]];
+
+function drifting(first:number,a:Float64Array,prev:Float64Array) {
+  // A corner moving over 2 m/s (including spin) gets full sampling.
+  for(let k=3*first;k<3*first+24;k+=3) {
+    const x=a[k]-prev[k], y=a[k+1]-prev[k+1], z=a[k+2]-prev[k+2];
+    if(x*x+y*y+z*z>1/900) return false;
+  }
+  return true;
+}
 const faces=Uint32Array.of(4,0,2,3,1, 4,4,5,7,6, 4,0,1,5,4, 4,2,6,7,3, 4,0,4,6,2, 4,1,3,7,5);
 
 // Standing geometry is immutable across releases, resets and rewinds.
@@ -136,6 +149,7 @@ function layout(run:Valley,mode:Mode,scale:number) {
 }
 
 interface Checkpoint {
+  reduced:number;
   water:Float32Array[];
   world:Uint8Array;
   previous:Float64Array;
@@ -151,6 +165,8 @@ export class Village {
   readonly mode:Mode;
   readonly counts:{houses:number; trees:number; cars:number};
   readonly scale:number;
+  readonly adaptive:boolean;
+  reduced=0;
   get live() {return this.mode!=='empty' && this.mode!=='fixed';}
   readonly costs:number[][]=[[],[],[]];
   positions:Float64Array=new Float64Array(0);
@@ -165,9 +181,10 @@ export class Village {
   private readonly flowZ=new Float64Array(N*N);
   frame=0;
 
-  constructor(module:WebAssembly.Module,core:Core,mode:Mode='live') {
+  constructor(module:WebAssembly.Module,core:Core,mode:Mode='live',adaptive=false) {
     const run=this.run=new Valley(module,1,valleyBed());
     this.mode=mode;
+    this.adaptive=adaptive;
     this.scale=(mode==='town'||mode==='compact') ? .5 : 1;
     this.world=new World(core);
     this.batch.setTerrain(N,N,0,-N/2,1,.48);
@@ -192,7 +209,7 @@ export class Village {
 
   private capture():Checkpoint {
     const v=this.run;
-    return {water:[v.depth.slice(),v.x.slice(),v.z.slice()],world:this.world.save(),
+    return {reduced:this.reduced,water:[v.depth.slice(),v.x.slice(),v.z.slice()],world:this.world.save(),
       previous:this.previous.slice(),first:this.pieces.map(p=>p.first),
       supports:this.houses.map(h=>({rows:h.rows.slice(),damage:h.damage.slice()}))};
   }
@@ -213,6 +230,7 @@ export class Village {
       h.damage=s.supports[i].damage.slice();
     });
     this.frame=index*interval;
+    this.reduced=s.reduced;
     this.costs.forEach(t=>t.length=this.frame);
   }
 
@@ -312,10 +330,14 @@ export class Village {
     }
   }
 
-  private step() {
+  private step(phase:number,existing:number) {
     const v=this.run, a=this.positions, prev=this.previous;
     for(const p of this.pieces) if(p.first>=0) {
-      for(let c=p.first;c<p.first+8;c++) {
+      const light=this.adaptive && p.first<existing && drifting(p.first,a,prev);
+      const samples=light?halfCorners[phase^(p.first/8&1)]:allCorners;
+      if(light) this.reduced++;
+      for(let j=0;j<samples.length;j++) {
+        const c=p.first+samples[j];
         const k=c*3, x=a[k], y=a[k+1], z=a[k+2];
         const ix=Math.floor(x), iz=Math.floor(z);
         if(ix<0 || ix>=N-1 || iz< -N/2 || iz>=N/2-1) continue;
@@ -344,7 +366,7 @@ export class Village {
         // Below 6 m/s the cap always wins. Keep the original calculation
         // near the threshold so rounding cannot change a trajectory.
         const drag=dx*dx+dz*dz<35 ? 4 : Math.min(4,24/Math.hypot(dx,dz));
-        const mass=p.kg*wet/8;
+        const mass=p.kg*wet/samples.length;
         this.batch.addForce(c,mass*dx*drag,mass*(9.81*p.lift-6*vy),mass*dz*drag);
       }
     }
@@ -360,7 +382,9 @@ export class Village {
     const start=performance.now();
     this.run.tick();
     const mid=performance.now();
+    this.reduced=0;
     if(this.live) {
+      const existing=this.positions.length/3;
       this.damage();
       if(this.world.nodeCount!==this.positions.length/3) {
         this.contacts();
@@ -371,8 +395,8 @@ export class Village {
       }
       if(this.positions.length) {
         this.sampled.fill(0);
-        this.step();
-        this.step();
+        this.step(0,existing);
+        this.step(1,existing);
       }
     }
     const end=performance.now();

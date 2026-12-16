@@ -19,6 +19,7 @@ button,select { background:#1b3037; color:#f3f9f6; border:1px solid #36535a; bor
 button:hover:not(:disabled),select:hover { border-color:#8ddbc9; }
 button:focus-visible,select:focus-visible,input:focus-visible { outline:3px solid #e6ac55; }
 section { display:grid; gap:8px; }
+[hidden], #seek[hidden] { display:none; }
 .metrics,.model { display:grid; grid-template-columns:1fr 53px 53px; text-align:right; align-items:center; padding:0 10px; }
 .metrics { color:#abc2c5; font:12px var(--font); }
 .metrics span:first-child,.model b { text-align:left; }
@@ -100,10 +101,21 @@ input { accent-color:#59cbb6; }
   <div class="modes" aria-label="Scene">
     <a href="?village=live">Village</a><a href="?village=dense" aria-label="10× village">10×</a>
     <a href="?village=compact" title="Half-size models on every fifth lot">10× small</a><a href="?village=town" title="Half-size models on every lot">50× small</a>
+    <a href="?village=town&amp;adaptive" title="Half as many water samples on slower debris">50× adaptive</a>
     <a href="?village=fixed">Fixed</a><a href="?village=empty">Empty</a><a href="?">3 models</a>
+    <a href="?river" id="river-link">River</a>
   </div>
   <p id="impact" hidden></p>
-  <section aria-label="Water model and cost">
+  <section id="river-actions" hidden>
+    <small>Change the river</small>
+    <button id="cut">Cut a side channel</button>
+    <button id="surge">Send a 6 s flood</button>
+    <p id="flow"></p>
+    <p id="solve"></p>
+    <button id="reload">Unload and restore reach</button>
+    <p id="storage"></p>
+  </section>
+  <section id="comparison" aria-label="Water model and cost">
     <div class="metrics"><span>ms / update</span><span>Mean</span><span>p95</span></div>
     <button class="model" aria-pressed="false"><b>1 &nbsp;Fast spread</b><span>—</span><span>—</span></button>
     <button class="model" aria-pressed="true"><b>2 &nbsp;Virtual pipes</b><span>—</span><span>—</span></button>
@@ -111,7 +123,7 @@ input { accent-color:#59cbb6; }
     <p id="description"></p>
     <p id="note">All three run together at 30 updates per simulated second. Times cover each solver since the breach. 95% of updates finish within p95. FPS includes drawing.</p>
   </section>
-  <section>
+  <section id="opening">
     <small>Dam opening</small>
     <div class="row" id="settings">
       <label>Position<select id="location"><option value="-9">Far bank</option><option value="0" selected>Centre</option><option value="9">Near bank</option></select></label>
