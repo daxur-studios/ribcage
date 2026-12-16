@@ -9,6 +9,24 @@
 import type { AeroView, ApplyResult, BeamView, BodyView, CoreEvent, CraftPairView, ErosionRow, EstimateView, GroundPatch, SelfStats, HostPtr, JointView, PackedVessel, SegmentProps, SegmentView, SleepView, VesselProps, VesselView, WaterSample } from './core.ts';
 import { Core } from './core.ts';
 import { CommandBatch, DEPTHS_PER_RECORD, REJECTED } from './commands.ts';
+import type { Vec3 } from './render-origin.ts';
+
+/** All vectors in local axes. A co-orbiting frame has zero residual gravity. */
+export interface FrameMotion {
+  pivot: Vec3;
+  /** External gravity minus the pivot's acceleration, m/s². */
+  residual: Vec3;
+  /** Angular velocity (rad/s) and angular acceleration (rad/s²). */
+  omega: Vec3;
+  alpha: Vec3;
+}
+
+/** Keep both parts together. The field is the previous tick's input, in
+ * pivot, residual, omega, alpha order, or null outside a moving frame. */
+export interface FrameSave {
+  readonly bytes: Uint8Array;
+  readonly field: readonly number[] | null;
+}
 
 /** Everything a renderer needs for one frame. Copies: safe to keep. */
 export interface Snapshot {
@@ -21,6 +39,7 @@ export interface Snapshot {
 export class World {
   readonly #core: Core;
   #h: HostPtr;
+  #field?: number[];
 
   constructor(core: Core) {
     this.#core = core;
@@ -43,7 +62,26 @@ export class World {
 
   /** One fixed 60 Hz step; returns the largest substep count used. */
   step(): number {
+    if (this.#field) {
+      // Leaving a moving frame also invalidates rests on the old field.
+      const n = this.#core.frameStep(this.#h, true, [0, 0, 0, 0, -9.81, 0, 0, 0, 0, 0, 0, 0]);
+      this.#field = undefined;
+      return n;
+    }
     return this.#core.step(this.#h);
+  }
+
+  /**
+   * Fixed step of a flat local world. Supply motion each tick. A change of
+   * field wakes parked islands, a change of pose alone does not. The host
+   * owns the frame history. Use saveInFrame to preserve sleeping islands.
+   */
+  stepInFrame(motion: FrameMotion): number {
+    const field = [...motion.pivot, ...motion.residual, ...motion.omega, ...motion.alpha];
+    const changed = !this.#field || field.some((v, i) => v !== this.#field![i]);
+    const n = this.#core.frameStep(this.#h, changed, field);
+    this.#field = field;
+    return n;
   }
 
   /** Events of the last step. */
@@ -155,6 +193,23 @@ export class World {
   /** Replaces this world with a save from {@link World.save}; throws with the reason if refused. */
   load(bytes: Uint8Array): void {
     this.#core.loadWorld(this.#h, bytes);
+    this.#field = undefined;
+  }
+
+  /** The unchanged core save plus the motion used to establish current rests. */
+  saveInFrame(): FrameSave {
+    return { bytes: this.save(), field: this.#field?.slice() ?? null };
+  }
+
+  /** Restore the previous field so the next step still detects real changes.
+   * Validate and copy before replacing either part of the running world. */
+  loadInFrame(saved: FrameSave): void {
+    const field = saved.field === null ? undefined : Array.from(saved.field);
+    if (field && (field.length !== 12 || !field.every(Number.isFinite))) {
+      throw new RangeError('Invalid saved frame motion');
+    }
+    this.load(saved.bytes);
+    this.#field = field;
   }
 
   /** Full-precision positions, three numbers per node (tests and the recorder). */

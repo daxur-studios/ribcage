@@ -10,6 +10,7 @@ What a game (or any host) may import from the package entry, `src/index.ts`. Thi
 | Commands | `CommandBatch` and the `CMD_*` constants | The only way to change the world: add nodes and beams, terrain, forces, thrusters, segments, joints |
 | Game events | `EventStream` (`EventStream.of(world)`, `on`, `pull`, `read`), `GameEvent`, `EventFilter`, `EventListener`, `ANY_EVENT`, `EVENT_NAMES`, `EVENT_KIND_MAX`, `NO_NODE`, with the `EVENT_*`, `IMPACT_GROUND` and `NO_VESSEL` constants from `core.ts` | Sound, effects, damage and logs from what each step did; see the [events guide](/docs/guides/events.md) |
 | Time and gravity | `STEP_SECONDS` (1/60), `GRAVITY` | The fixed step; never use frame time |
+| Moving frames | `World.stepInFrame(motion)`, `FrameMotion`, `World.saveInFrame()`, `World.loadInFrame(saved)`, `FrameSave` | Step and resume a [local world](#moving-frames) on a moving deck |
 | Record and replay | `Recorder`, `Player`, `ListRecorder`, `ListPlayer`, `encodeRecording`, `decodeRecording`, `replayRecording` | Same bytes replay to the same hash |
 | World save | `World.save()`, `World.load(bytes)`; `SimClient.saveWorld()`, `SimClient.loadWorld(bytes)` | Save a game mid-flight, wrecks and all, and load it back; see [World save](#world-save) |
 | Parts | `wing`, `tank`, `truss`, `pod`, `engine`, `leg`, `wheel`, `rover` with their `*Params` types, `MATERIALS`, `MaterialId`, `partBudget` with `PartBudget` | Parametric generators; each returns a part (nodes, beams, panels, segments, mount rings) or refuses with numbers. A `wing` takes `thickness` (the wall width) or `thicknessRatio` (share of chord, tapers with it) with `mountThickness` (the wall it stands on; a root adapter of `adapterLength` and `adapterArea` bridges the two), `ribArea`, `sweep`, `dihedral`, `incidence`, and up to three control strips `control`/`control2`/`control3` (each a number: 0 none, 1 aileron, 2 elevator, 3 rudder, 4 flap, with `controlBays`, `controlBays2`, `controlBays3` and `controlTau`, `controlTau2`, `controlTau3`); a flap is a strip, not a moving part. Existing wings and the plane circuit hash are unchanged. Every generator takes an optional `nodeRadius`; left out, it fits the smallest surface radius that closes the skin to a 0.1 m probe, which costs time per new shape and gives large spheres on an open lattice, so pass a small one (0.1 to 0.2 m) for lattices and parts built in bulk. `partBudget(part)` reports the substeps, mass ratio and gap problems the core will see |
@@ -87,6 +88,43 @@ Added in package 0.4.0 (Plan 015). The core computes in 64 bits around the world
 - `renderOriginFor(target)` is zero while the camera target is within `RENDER_ORIGIN_SNAP` (512 m) of the world origin on every axis, else the target rounded to a multiple of it. `new RenderOrigin()` with `update(targetInRenderSpace)` keeps it on the camera and returns the shift to take off the camera, or `null`.
 - Drawn node positions are within 0.1 mm of the core within 2,048 m of the render origin and within 1 mm out to 25 km. Effect records and skinned panels read 0.11 mm at 1 km (where the origin is still zero), so they miss the 0.1 mm line by 0.01 mm.
 - Host-side 32-bit data of your own must be taken relative to the same origin in 64 bits first (`relativeTo`).
+
+## Moving frames
+
+Keep the deck, terrain and vehicles in one flat local world. Call `stepInFrame` once per
+fixed tick in place of `step`. Supply vectors in deck axes at the start of the tick.
+For a steady ring with its hub 24 m above the floor and its axis along −X:
+
+```ts
+import type { FrameMotion, World } from '@daxur-studios/ribcage';
+
+export function tick(world: World) {
+  const motion: FrameMotion = {
+    pivot: [0, 24, 0], residual: [0, 0, 0],
+    omega: [-Math.sqrt(9.81 / 24), 0, 0], alpha: [0, 0, 0],
+  };
+  world.stepInFrame(motion);
+}
+```
+
+`pivot` is a local point in metres. `residual` is external gravity minus the inertial
+acceleration of that point in m/s² (zero in uniform free fall). `omega` and `alpha` are
+angular velocity and acceleration in rad/s and rad/s². The core replaces flat gravity
+and applies centrifugal, Coriolis and angular acceleration terms at each mass point.
+Leave planet gravity disabled and omit manual spin forces. Changing the field wakes
+sleeping islands. Changing the camera or the inertial pose alone leaves them asleep.
+
+Use the matching WASM with `rc_frame_step` and the synchronous `World` API.
+For a checkpoint, keep `const saved = world.saveInFrame()` alongside the deck pose,
+simulation clock and controller state. Call `world.loadInFrame(saved)` before the
+next tick. The checkpoint pairs the usual `Uint8Array` save with a copy of the last
+motion input. Keep the pair together, for example with structured clone. On resume,
+steady spin preserves sleep and a real change of motion wakes the cargo.
+
+Ordinary `save()` bytes, core hashes and command recordings omit the host's motion.
+The first `stepInFrame` after a plain `load(bytes)` wakes sleepers as a precaution.
+A separate inertial world can track free flight. Transfers and tidal gradients are
+up to the host.
 
 ## World save
 

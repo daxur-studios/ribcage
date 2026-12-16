@@ -106,8 +106,16 @@ pub fn step_with_substeps(world: &mut World, substeps: u32) -> u32 {
 }
 
 fn step_inner(world: &mut World, choice: Choice) -> StepStats {
+    step_with_environment(world, choice.substeps(), None)
+}
+
+pub(crate) fn step_in_frame(world: &mut World, frame: &crate::frame::Frame) -> u32 {
+    step_with_environment(world, Substeps::Rule(SubstepRule::DEFAULT), Some(frame)).max_substeps
+}
+
+fn step_with_environment(world: &mut World, substeps: Substeps, frame: Option<&crate::frame::Frame>) -> StepStats {
     crate::clock::DAMP_NANOS.store(0, std::sync::atomic::Ordering::Relaxed);
-    let mut begun = begin_step(world, choice.substeps());
+    let mut begun = begin_with_environment(world, substeps, frame);
     let outs = {
         let shared = Shared {
             ground: crate::terrain::ground_of(&world.terrain, &world.planet, &world.planet_ground),
@@ -142,6 +150,10 @@ pub struct Begun {
 /// Everything of a step before the solve phase: forces, the contact search, the islands built and
 /// frozen ones marked. Nothing here reads a task's output.
 pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
+    begin_with_environment(world, substeps, None)
+}
+
+fn begin_with_environment(world: &mut World, substeps: Substeps, frame: Option<&crate::frame::Frame>) -> Begun {
     let mut sw = crate::clock::Stopwatch::start();
     let mut profile = Profile::default();
     world.events.clear();
@@ -179,6 +191,9 @@ pub fn begin_step(world: &mut World, substeps: Substeps) -> Begun {
     crate::estimate::begin_step(world);
     // Thrust goes in as ordinary external force, from the positions the step starts with.
     apply_thrust(world);
+    if let Some(frame) = frame {
+        frame.apply(world);
+    }
     // A thruster that ran dry this step pushed with the share it got; from the next step it is off.
     for t in flamed {
         world.thr_throttle[t as usize] = 0.0;

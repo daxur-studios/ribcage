@@ -6,7 +6,7 @@ description: Append-only decisions, findings, and verification evidence.
 
 # Engineering Records
 
-<!-- ae-managed:start id="records-index" sha256="518291cdec136a767498a9b0f2baed337866a7245e16c0887de13da4cbe97aa3" -->
+<!-- ae-managed:start id="records-index" sha256="40e8118aa3ba5ccece116e7dc4acede5cb571c60f77697207126ddd3f4c2c4fb" -->
 | Record | Plans | Description |
 | --- | --- | --- |
 | [Bootstrap ribcage](/docs/engineering-records/001_bootstrap.md) | [Plan 001](/docs/plans/001_bootstrap.md) | Initial scaffold provenance and verification log for ribcage. |
@@ -41,4 +41,5 @@ description: Append-only decisions, findings, and verification evidence.
 | [Surface loads and erosion](/docs/engineering-records/030_surface_loads_and_erosion.md) | [Plan 030](/docs/plans/030_surface_loads_and_erosion.md) | Evidence and decisions for Plan 030 - the surface load API asked for by a consuming game, compaction kept apart from removal, the erosion report, site restore and their numbers. |
 | [Rigid solids](/docs/engineering-records/031_rigid_solids.md) | [Plan 031](/docs/plans/031_rigid_solids.md) | Evidence and decisions for Plan 031 - collision shapes on rigid bodies, static and kinematic solids, static meshes, materials, layers, sensors and queries, and their cost against lattice-built parts and a rigid-body engine. |
 | [Brittle ground and fracture](/docs/engineering-records/032_brittle_ground_and_fracture.md) | [Plan 032](/docs/plans/032_brittle_ground_and_fracture.md) | Evidence and decisions for Plan 032 - rock that cracks and craters, chunks and fines through the removed-material table, one deterministic shard cutter in the core, and solid objects that split in the main world. |
+| [Flowing water](/docs/engineering-records/033_flowing_water.md) | — | Exploration - water that flows, pools and surges instead of one analytic sea. Lakes that drain when their wall is blown, floods that push buildings and craft, rivers, tsunamis that run up a beach. Propositions from several agents side by side, then proof-of-concept builds compared by feel. No plan yet. |
 <!-- ae-managed:end -->
