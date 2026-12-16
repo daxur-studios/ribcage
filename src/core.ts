@@ -85,6 +85,7 @@ interface Exports {
   ): number;
   rc_add_force(h: number, node: number, fx: number, fy: number, fz: number): void;
   rc_step(h: number): number;
+  rc_frame_step?(h: number, changed: number, ...components: number[]): number;
   rc_bench_step(h: number): number;
   rc_state_hash(h: number): bigint;
   rc_step_count(h: number): bigint;
@@ -785,6 +786,13 @@ export class Core {
   /** One fixed 60 Hz step; returns the largest substep count any island used. */
   step(h: HostPtr): number {
     return this.#x.rc_step(h);
+  }
+
+  /** Local pivot, residual gravity, angular velocity and angular acceleration, xyz each. */
+  frameStep(h: HostPtr, changed: boolean, field: readonly number[]): number {
+    if (!this.#x.rc_frame_step) throw new Error('Rebuild the core for moving frames');
+    if (field.length !== 12 || !field.every(Number.isFinite)) throw new RangeError('Invalid frame motion');
+    return this.#x.rc_frame_step(h, Number(changed), ...field);
   }
 
   /** The benchmark scene's gust, then one step. */

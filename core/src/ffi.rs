@@ -361,6 +361,26 @@ pub unsafe extern "C" fn rc_step(h: *mut Host) -> u32 {
     step(&mut (*h).world)
 }
 
+/// Optional single-host step in a moving frame. The motion is an input, like
+/// the host's orbital rails, and is outside command recordings and world saves.
+/// # Safety
+/// A live flat-world host between steps.
+#[no_mangle]
+pub unsafe extern "C" fn rc_frame_step(
+    h: *mut Host, changed: u32,
+    px: Real, py: Real, pz: Real, gx: Real, gy: Real, gz: Real,
+    wx: Real, wy: Real, wz: Real, ax: Real, ay: Real, az: Real,
+) -> u32 {
+    let host = &mut *h;
+    assert!(host.begun.is_none());
+    crate::frame::Frame {
+        pivot: Vec3::new(px, py, pz),
+        residual: Vec3::new(gx, gy, gz),
+        omega: Vec3::new(wx, wy, wz),
+        alpha: Vec3::new(ax, ay, az),
+    }.step(&mut host.world, changed != 0)
+}
+
 /// Install the convex boundaries in the inbox after a failure wave.
 /// # Safety
 /// A live host dedicated to one ruin, between steps.

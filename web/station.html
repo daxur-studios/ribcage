@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spin station · Ribcage</title>
+<link rel="icon" href="./logo.png">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#070f20;color:#f5f8ff;font:15px/1.35 system-ui,sans-serif}
+canvas{display:block;width:100%;height:100dvh;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+header,footer{position:absolute;left:0;right:0;display:flex;gap:14px;align-items:flex-start;pointer-events:none}
+header{top:0;justify-content:space-between;padding:26px 32px 48px;background:linear-gradient(#040d1fec,transparent)}
+a,button{color:inherit;pointer-events:auto;text-decoration:none}
+a,small{font:600 11px/1.4 ui-monospace,monospace;letter-spacing:.13em;text-transform:uppercase;color:#a6c8df}
+a:hover{color:#fff}
+h1{font-size:clamp(24px,3.2vw,46px);letter-spacing:-.055em;line-height:1.06;margin:7px 0 12px}
+.stats,.buttons,#view{display:flex;background:#071528ee;border:1px solid #9bc6ec40;border-radius:14px;box-shadow:0 8px 28px #03061133}
+.stats{padding:14px 0;font-variant-numeric:tabular-nums}
+.stats div{padding:0 20px;border-left:1px solid #9bc6ec33}
+.stats div:first-child{border:none}
+b{display:block;font-size:24px;letter-spacing:-.03em}
+#sleep{color:#6df0de}
+#view{padding:4px;width:fit-content}
+button{cursor:pointer;background:#1c3149;border:1px solid transparent;border-radius:9px;font:600 14px system-ui,sans-serif;height:44px;padding:0 17px;white-space:nowrap}
+button:hover:enabled{border-color:#b6fffa}
+button:disabled{opacity:.55;cursor:default}
+#view button{height:34px;background:transparent;padding:0 15px}
+#view button[aria-pressed=true]{color:#081629;background:#cef4ff}
+#toss{background:#ffbc69;color:#23180f}
+#reset{font-size:21px}
+footer{bottom:0;flex-direction:column;align-items:center;padding:52px 12px 24px;background:linear-gradient(transparent,#050c1bf2)}
+.buttons{gap:7px;padding:9px;max-width:100%;flex-wrap:wrap;justify-content:center}
+#hint{padding:7px 14px;border-radius:16px;background:#061327de;text-align:center;font-size:14px}
+#dial{position:absolute;top:177px;left:34px;width:102px;pointer-events:none}
+@media(max-width:720px){
+ header{padding:15px;gap:5px}
+ .stats{padding:9px 0}
+ .stats div{padding:0 9px}
+ small,a{font-size:10px;letter-spacing:.05em}
+ b{font-size:17px}
+ h1{font-size:22px}
+ #view button,button{font-size:12px;padding:0 10px;height:38px}
+ .buttons{gap:5px;padding:6px}
+ .buttons button{flex:auto}
+ #dial{display:none}
+ footer{padding:30px 10px 12px;gap:8px}
+ #hint{font-size:12px}
+}
+@media(max-width:500px){.stats div:last-child{display:none}.buttons button{padding:0 6px}.buttons{width:100%}}
+@media(max-height:540px){#dial,h1{display:none}footer{padding-bottom:6px;gap:4px}header{padding:8px 14px}.stats{padding:4px 0}}
+</style>
+<script type="importmap">
+{"imports":{"three":"./vendor/three.webgpu.js","three/webgpu":"./vendor/three.webgpu.js","three/addons/":"./vendor/addons/"}}
+</script>
+</head>
+<body>
+<canvas aria-label="Rotating space station with a walking astronaut and six cargo crates"></canvas>
+<header>
+  <div><a href="./home.html">← Ribcage</a><h1>Spin station</h1>
+    <div id="view"><button id="deck" aria-pressed="true">Deck</button><button id="outside" aria-pressed="false">Outside</button></div>
+  </div>
+  <div class="stats">
+    <div><small>Asleep</small><b id="sleep">– / 6</b></div>
+    <div><small>Deck gravity</small><b id="gravity">– g</b></div>
+    <div><small>Spin</small><b id="spin">– rpm</b></div>
+  </div>
+</header>
+<svg id="dial" viewBox="-55 -55 110 110" aria-label="Position of the deck on the spinning ring">
+  <circle r="51" fill="#071528bc" stroke="#aac9f044"/>
+  <g id="rotor" fill="none" stroke="#93b5cf">
+    <circle r="40" stroke-width="5" stroke-dasharray="14 1.708"/>
+    <path d="M-40 0H40 M0-40V40" stroke-width="2"/>
+    <circle r="8" fill="#1a3c57" stroke-width="3"/>
+    <path d="M-7.8 39.2 A40 40 0 0 0 7.8 39.2" stroke="#ffb353" stroke-width="9"/>
+  </g>
+</svg>
+<footer>
+  <div id="hint" role="status">Starting the station…</div>
+  <div class="buttons">
+    <button id="toss" disabled>Toss crate</button>
+    <button id="speed">Slow ring</button>
+    <button id="walk">Stop walker</button>
+    <button id="pause">Pause</button>
+    <button id="save" title="Keep one checkpoint in this tab">Save</button>
+    <button id="restore" disabled>Restore</button>
+    <button id="reset" aria-label="Reset station" title="Reset station">↻</button>
+  </div>
+</footer>
+<script type="module" src="./station.js"></script>
+</body>
+</html>

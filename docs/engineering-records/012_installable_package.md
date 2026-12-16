@@ -59,3 +59,11 @@ Entries start with the plan's phases (12.0 onward). The phases and checks P1 to 
 
 - **[decision]** The package is now `@daxur-studios/ribcage` (the unscoped npm name belongs to an unrelated package), `"private": true` is gone and `publishConfig.access` is `public`. Nothing is published yet; there is no LICENSE or README. A consumer that repacks gets the new name and a `daxur-studios-ribcage-<version>.tgz` filename, so its imports and dependency key change with it. `node --test test/package.test.ts` passed against the existing `pkg/` (not rebuilt).
 - **[decision]** README and MIT LICENSE added (owner approved), with `license` and `repository` in `package.json`; the consumer notes' assets path now uses the scoped folder. The README example ran against the existing `pkg/`; `npm pack --dry-run` includes both files. Still unpublished.
+
+## 2026-12-15 — Local moving-frame package check
+
+- **[result]** Built the package with the optional `rc_frame_step` export and documented `World.stepInFrame`. The package, version and station tests passed (6 tests), including the installed entry and WASM, consumer sample type checks, the unchanged circuit replay hash and six sleeping loads over three revolutions. The host supplies motion each tick and keeps frame history outside world saves. This is a local build, with no registry release.
+
+## 2026-12-16 — Moving-frame checkpoints
+
+- **[result]** A plain world load at tick 295 matched the hash until the next tick woke all six crates. `saveInFrame` and `loadInFrame` pair the existing bytes with the last field. The station also saves spin, angle and patrol phase. Chrome restored the Node checkpoint halfway around the 24 m ring and matched both uninterrupted runs on hash and sleeping count for 1,500 ticks through a toss and slowdown (final hash `a7d337bf8b8d13a7`, six asleep). Checked the page controls, typecheck, WASM build, station, world-save, recording, wasm, package and package-version tests (35 passed, optional benchmark skipped). Rebuilt the local package before testing its new entry points. No change to core save format.

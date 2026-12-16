@@ -27,6 +27,7 @@ copyFileSync(join(root, 'web', 'terrain.html'), join(dist, 'web', 'terrain.html'
 copyFileSync(join(root, 'web', 'masonry.html'), join(dist, 'web', 'masonry.html'));
 copyFileSync(join(root, 'web', 'fracture.html'), join(dist, 'web', 'fracture.html'));
 copyFileSync(join(root, 'web', 'impacts.html'), join(dist, 'web', 'impacts.html'));
+copyFileSync(join(root, 'web', 'station.html'), join(dist, 'web', 'station.html'));
 // The home page, where `/` lands (plan 011, phase 11.3).
 copyFileSync(join(root, 'web', 'home.html'), join(dist, 'web', 'home.html'));
 // The shared stylesheet (web/nav.ts is compiled with the other web/*.ts) for every page (plan 011, phase 11.1).
