@@ -19,7 +19,7 @@ test("the entry exports what a host needs", () => {
     "AssemblyError", "loadCraft", "compileCraft", "parseCraft", "saveCraft", "placeBeam", "newPlacement",
     "lerpPositions", "terrainTriangles", "SimClient", "PoolFailure", "STEP_SECONDS",
     "sendAction", "lockJoint", "unitRoverCraftFile", "armCraftFile", "withCompactLegs", "withGear", "renderOriginFor", "RenderOrigin", "MOVE_ROTATE", "MOVE_ZERO", "MOVE_KEEP",
-    "addCapsule", "addHuman", "addRobot", "addCat", "restArms", "addDamage", "HUMAN_DAMAGE", "ROBOT_DAMAGE", "GooglyEyes", "walkerEyes", "catEyes",
+    "addCapsule", "addHuman", "addRobot", "addCat", "CAT_BLAST_AREA", "SEG_BLAST_OWN_RADIUS", "restArms", "addDamage", "HUMAN_DAMAGE", "ROBOT_DAMAGE", "GooglyEyes", "walkerEyes", "catEyes",
   ]) {
     assert.notEqual((ribcage as Record<string, unknown>)[name], undefined, `${name} is exported`);
   }
