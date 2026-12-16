@@ -32,6 +32,7 @@ export function valleyBed() {
 type Solver = {
   memory: WebAssembly.Memory;
   buffer(index: number): number;
+  obstacles(): number;
   advance(model: number, wall: number, start: number, end: number): void;
 };
 
@@ -42,6 +43,7 @@ export class Valley {
   readonly depth: Float32Array;
   readonly x: Float32Array;
   readonly z: Float32Array;
+  readonly solid: Uint8Array;
   start = 0;
   end = 0;
 
@@ -49,6 +51,7 @@ export class Valley {
     this.model = model;
     this.wasm = new WebAssembly.Instance(module).exports as unknown as Solver;
     const pointers = [0,1,2,3].map(i => this.wasm.buffer(i));
+    this.solid = new Uint8Array(this.wasm.memory.buffer,this.wasm.obstacles(),N*N);
     [this.bed,this.depth,this.x,this.z] = pointers.map(offset =>
       new Float32Array(this.wasm.memory.buffer,offset,N*N));
     this.bed.set(bed);
@@ -59,6 +62,7 @@ export class Valley {
     this.start = N/2+offset-width/2;
     this.end = this.start+width;
     this.x.fill(0);
+    this.solid.fill(0);
     this.z.fill(0);
     for (let i=0; i<N*N; i++)
       this.depth[i] = i%N<=WALL ? Math.max(0,LEVEL-this.bed[i]) : 0;

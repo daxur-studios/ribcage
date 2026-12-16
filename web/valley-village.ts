@@ -1,0 +1,302 @@
+/** ER 033. Keep standing scenery out of the stepped world until it fails or floats.
+ * Water advances at 30 Hz. Free pieces take two ordinary 60 Hz Ribcage steps. */
+import {CommandBatch, NO_SEGMENT, SEG_NEVER_LIVE} from '../src/commands.ts';
+import type {Core} from '../src/core.ts';
+import {World} from '../src/world.ts';
+import {HZ, N, Valley, valleyBed, type Opening} from './valley-sim.ts';
+
+export type Mode = 'live' | 'fixed' | 'empty';
+type Kind = 'wall' | 'roof' | 'pine' | 'car';
+export interface Piece {
+  kind:Kind;
+  x:number; y:number; z:number;
+  w:number; h:number; d:number;
+  kg:number; lift:number; color:number;
+  first:number; // first corner in World, -1 while standing
+}
+interface House {
+  parts:Piece[];
+  rows:Uint32Array;
+  damage:number[];
+  resistance:number;
+}
+const cell = (x:number,z:number)=>x+(z+N/2)*N;
+const interval=2*HZ;
+
+function footprint(p:Piece, solid:Uint8Array, closed:boolean) {
+  const left=p.x-.5;
+  for(let z=p.z-2;z<=p.z+2;z++) {
+    const i=cell(left,z);
+    solid[i]=solid[i+1]=Number(closed);
+  }
+}
+
+function layout(run:Valley) {
+  const pieces:Piece[]=[], houses:House[]=[];
+  function part(kind:Kind,x:number,y:number,z:number,w:number,h:number,d:number,
+                kg:number,lift:number,color:number) {
+    const p:Piece={kind,x,y,z,w,h,d,kg,lift,color,first:-1};
+    pieces.push(p);
+    return p;
+  }
+  // Each side of a cottage occupies two columns of five cells. The roof
+  // needs both supports. A stone cottage on the far bank resists a larger head.
+  for(const [x,z,color,resistance] of [
+    [60.5,4,0xf3be71,8],[68.5,-7,0xc76a45,15],[73.5,12,0xf0dbc2,13],
+    [81.5,-14,0x9eacb7,90],[92.5,10,0xf4af63,11],[99.5,-6,0xe0d6b7,22],
+  ]) {
+    const y=run.bed[cell(x-1.5,z)]+.06;
+    const parts=[-1,1].map(s=>part('wall',x+s,y+1.5,z,2,3,5,2400,1.38,color));
+    parts.push(part('roof',x,y+3.68,z,4.3,1.36,5.5,1050,2.65,0xa13e32));
+    for(const p of parts.slice(0,2)) footprint(p,run.solid,true);
+    const rows=new Uint32Array([20,100,0,0,0,0,0,0, 20,100,0,0,0,0,0,0,
+      12,50,2,1,2,0,0,0]);
+    houses.push({parts,rows,damage:[0,0],resistance});
+  }
+  for(const [x,z,h] of [[53,1,5],[56,9,6],[61,-5,5],[65,11,5],[71,-14,6],
+    [77,-9,5],[81,11,6],[86,14,5],[89,-10,6],[95,-2,5],[99,14,6],[106,5,5]]) {
+    part('pine',x,run.bed[cell(x,z)]+h/2,z,.65,h,.65,440,2.7,0x267052);
+  }
+  for(const [x,z,color] of [[57,-4,0xffb51d],[66,5,0xe4382e],[78,16,0x3189ed],[92,-7,0xfff1cc]]) {
+    part('car',x,run.bed[cell(x,z)]+.91,z,3.9,1.55,1.95,1210,2.55,color);
+  }
+  return {pieces,houses};
+}
+
+interface Checkpoint {
+  water:Float32Array[];
+  world:Uint8Array;
+  previous:Float64Array;
+  first:number[];
+  supports:{rows:Uint32Array; damage:number[]}[];
+}
+
+export class Village {
+  readonly run:Valley;
+  readonly world:World;
+  readonly pieces:Piece[];
+  readonly houses:House[];
+  readonly mode:Mode;
+  readonly costs:number[][]=[[],[],[]];
+  positions:Float64Array=new Float64Array(0);
+  private previous:Float64Array=new Float64Array(0);
+  private snapshots:Checkpoint[]=[];
+  private batch=new CommandBatch();
+  frame=0;
+
+  constructor(module:WebAssembly.Module,core:Core,mode:Mode='live') {
+    const run=this.run=new Valley(module,1,valleyBed());
+    this.mode=mode;
+    this.world=new World(core);
+    this.batch.setTerrain(N,N,0,-N/2,1,.48);
+    this.batch.allTerrainHeights(run.bed);
+    this.batch.setContact(.55,2);
+    this.apply();
+    const site=mode==='empty'?{pieces:[],houses:[]}:layout(run);
+    this.pieces=site.pieces;
+    this.houses=site.houses;
+    this.snapshots.push(this.capture());
+  }
+
+  private apply() {
+    if(this.batch.count && this.world.apply(this.batch).rejected)
+      throw Error('Village physics rejected a command');
+    this.batch.clear();
+  }
+
+  private capture():Checkpoint {
+    const v=this.run;
+    return {water:[v.depth.slice(),v.x.slice(),v.z.slice()],world:this.world.save(),
+      previous:this.previous.slice(),first:this.pieces.map(p=>p.first),
+      supports:this.houses.map(h=>({rows:h.rows.slice(),damage:h.damage.slice()}))};
+  }
+
+  seekBack(frame:number) {
+    const index=Math.floor(frame/interval), s=this.snapshots[index], v=this.run;
+    [v.depth,v.x,v.z].forEach((a,i)=>a.set(s.water[i]));
+    this.world.load(s.world);
+    this.positions=this.world.positions();
+    this.previous=s.previous.slice();
+    this.pieces.forEach((p,i)=>{
+      p.first=s.first[i];
+      if(p.kind==='wall') footprint(p,v.solid,p.first<0);
+    });
+    if(this.positions.length) this.contacts();
+    this.houses.forEach((h,i)=>{
+      h.rows.set(s.supports[i].rows);
+      h.damage=s.supports[i].damage.slice();
+    });
+    this.frame=index*interval;
+    this.costs.forEach(t=>t.length=this.frame);
+  }
+
+  reset(opening:Opening) {
+    this.seekBack(0);
+    this.run.reset(opening);
+    for(const p of this.pieces) if(p.kind==='wall') footprint(p,this.run.solid,true);
+    this.snapshots.length=1;
+  }
+
+  // Eight equal mass corner nodes, also used as water samples. Each detached
+  // chunk becomes one rigid segment, shared with all other debris on this bed.
+  private release(p:Piece) {
+    const b=this.batch, first=p.first=this.world.nodeCount, segment=first/8;
+    const r=Math.min(.29,p.w*.27);
+    b.addSegment(NO_SEGMENT,SEG_NEVER_LIVE,0,0);
+    for(let c=0;c<8;c++) {
+      b.addNode(p.x+(c&1?1:-1)*(p.w/2-r),p.y+(c&2?1:-1)*(p.h/2-r),
+        p.z+(c&4?1:-1)*(p.d/2-r),8/p.kg,r);
+      b.setNodeSegment(first+c,segment);
+    }
+    b.makeRigid(segment);
+    this.apply();
+    if(p.kind==='wall') footprint(p,this.run.solid,false);
+  }
+
+  // The fracture solver takes convex faces, with fixed vertices embedded
+  // and moving corners addressed by their first riding node. Rebuild only
+  // on release or restore. Corner bits 0, 1, 2 select positive x, y, z.
+  private contacts() {
+    const records:number[]=[];
+    for(const p of this.pieces) {
+      records.push(p.first,8,6);
+      if(p.first<0) {
+        const xyz=new Float64Array(24);
+        for(let c=0;c<8;c++) {
+          xyz.set([p.x+(c&1 ? .5 : -.5)*p.w,p.y+(c&2 ? .5 : -.5)*p.h,p.z+(c&4 ? .5 : -.5)*p.d],3*c);
+        }
+        records.push(...new Uint32Array(xyz.buffer));
+      }
+      records.push(4,0,2,3,1, 4,4,5,7,6, 4,0,1,5,4, 4,2,6,7,3, 4,0,4,6,2, 4,1,3,7,5);
+    }
+    this.world.core.ruinGeometry(this.world.host,Uint32Array.from(records));
+  }
+
+  private damage() {
+    const v=this.run;
+    for(const house of this.houses) {
+      const {parts,rows,damage,resistance}=house;
+      let changed=false;
+      for(let j=0;j<2;j++) {
+        const p=parts[j];
+        if(p.first>=0) continue;
+        // Mean hydrostatic and incident dynamic load per metre on each
+        // exposed side, in kN/m. An adjacent sealed cell contributes zero.
+        let load=0;
+        for(const sign of [-1,1]) {
+          let face=0;
+          for(let z=p.z-2;z<=p.z+2;z++) {
+            const i=cell(p.x+sign*1.5,z), h=v.depth[i];
+            if(h<.02) continue;
+            const u=Math.max(0,-sign*v.current(i)[0]);
+            face+=.5*h*(9.81*h+u*u);
+          }
+          load=Math.max(load,face/5);
+          let side=0;
+          for(const x of [p.x-.5,p.x+.5]) {
+            const i=cell(x,p.z+3*sign), h=v.depth[i];
+            if(h<.02) continue;
+            const u=Math.max(0,-sign*v.current(i)[1]);
+            side+=.5*h*(9.81*h+u*u);
+          }
+          load=Math.max(load,side/2);
+        }
+        // Only overload accumulates. Keep fractions across ticks so weak
+        // sustained loads and short, strong surges can both break a wall.
+        damage[j]+=Math.max(0,load/resistance-1)*55/HZ;
+        const n=Math.min(100,Math.floor(damage[j]));
+        if(n>rows[8*j+5]) { rows[8*j+5]=n; changed=true; }
+      }
+      if(changed) {
+        this.world.core.resolveSupports(rows);
+        parts.forEach((p,j)=>{if(p.first<0 && rows[8*j+7]) this.release(p);});
+      }
+    }
+    for(const p of this.pieces) {
+      if(p.first>=0 || (p.kind!=='car' && p.kind!=='pine')) continue;
+      const i=cell(p.x,p.z), h=v.depth[i];
+      if(h<.08) continue;
+      const [u,w]=v.current(i);
+      // Root bending depends on wetted height squared. Parked vehicles
+      // wake as water reaches the tyres, even in slowly rising water.
+      if(p.kind==='car' ? h>.22 : h*h*(u*u+w*w)>32) this.release(p);
+    }
+  }
+
+  private step() {
+    const v=this.run, a=this.positions, prev=this.previous;
+    for(const p of this.pieces) if(p.first>=0) {
+      for(let c=p.first;c<p.first+8;c++) {
+        const k=c*3, x=a[k], y=a[k+1], z=a[k+2];
+        const ix=Math.floor(x), iz=Math.floor(z);
+        if(ix<0 || ix>=N-1 || iz< -N/2 || iz>=N/2-1) continue;
+        // Bilinear weights fade each sample to zero on the dry bank.
+        let wet=0, u=0, w=0;
+        for(let j=0;j<4;j++) {
+          const i=cell(ix+(j&1),iz+(j>>1)), h=v.depth[i];
+          if(h<.02) continue;
+          const immersed=Math.min(1,(v.bed[i]+h-y+.25)/.55);
+          if(immersed<=0) continue;
+          const weight=immersed*(j&1?x-ix:1-x+ix)*(j&2?z-iz:1-z+iz);
+          const flow=v.current(i);
+          wet+=weight;
+          u+=weight*flow[0];
+          w+=weight*flow[1];
+        }
+        if(wet<=0) continue;
+        const vx=(x-prev[k])*60, vy=(y-prev[k+1])*60, vz=(z-prev[k+2])*60;
+        // Bounded relative drag avoids a launch on a thin advancing front.
+        const dx=u/wet-vx, dz=w/wet-vz;
+        const drag=Math.min(4,24/Math.max(.01,Math.hypot(dx,dz)));
+        const mass=p.kg*wet/8;
+        this.batch.addForce(c,mass*dx*drag,mass*(9.81*p.lift-6*vy),mass*dz*drag);
+      }
+    }
+    this.apply();
+    const {core,host}=this.world;
+    core.debrisContacts([{host,x:0,z:0,turn:false}]);
+    core.ruinStep(host);
+    this.previous=a;
+    this.positions=this.world.positions();
+  }
+
+  tick() {
+    const start=performance.now();
+    this.run.tick();
+    const mid=performance.now();
+    if(this.mode==='live') {
+      this.damage();
+      if(this.world.nodeCount!==this.positions.length/3) {
+        this.contacts();
+        this.positions=this.world.positions();
+        const prev=this.positions.slice();
+        prev.set(this.previous);
+        this.previous=prev;
+      }
+      if(this.positions.length) {this.step();this.step();}
+    }
+    const end=performance.now();
+    this.costs[0][this.frame]=mid-start;
+    this.costs[1][this.frame]=end-mid;
+    this.costs[2][this.frame]=end-start;
+    this.frame++;
+    if(this.frame%interval===0) {
+      this.snapshots[this.frame/interval]=this.capture();
+      // The ruin contact rest cache lives outside World.save(). Start both
+      // playback and rewind from identical cold contacts at each boundary.
+      if(this.positions.length) this.seekBack(this.frame);
+    }
+  }
+
+  get impact() {
+    let trees=0, cars=0;
+    for(const p of this.pieces) if(p.first>=0) {
+      if(p.kind==='pine') trees++;
+      if(p.kind==='car') {
+        const k=p.first*3, a=this.positions;
+        if(Math.hypot((a[k]+a[k+21])/2-p.x,(a[k+2]+a[k+23])/2-p.z)>1) cars++;
+      }
+    }
+    return {houses:this.houses.filter(h=>h.parts[2].first>=0).length, trees, cars};
+  }
+}

@@ -18,6 +18,8 @@ struct Field {
     dh: Vec<f32>,
     dx: Vec<f32>,
     dz: Vec<f32>,
+    // A standing wall seals all four faces of each occupied dry cell.
+    solid: Vec<u8>,
 }
 
 impl Field {
@@ -31,6 +33,7 @@ impl Field {
             dh: zeros(),
             dx: zeros(),
             dz: zeros(),
+            solid: vec![0; LEN],
         }
     }
 
@@ -42,6 +45,9 @@ impl Field {
         let head = (a - b).clamp(-self.h[j], self.h[i]);
         if !pipes {
             return 0.24 * head / DT;
+        }
+        if self.solid[i] | self.solid[j] != 0 {
+            return 0.;
         }
         let column = (a.max(b) - self.bed[i].max(self.bed[j])).max(0.);
         (old * 0.985 + DT * G * head * column).clamp(-16. * self.h[j], 16. * self.h[i])
@@ -195,6 +201,11 @@ impl Gate {
 thread_local! { static FIELD: RefCell<Field> = RefCell::new(Field::new()); }
 
 // Fixed-length buffers stay allocated throughout the lifetime of this instance.
+#[no_mangle]
+pub extern "C" fn obstacles() -> *mut u8 {
+    FIELD.with_borrow_mut(|f| f.solid.as_mut_ptr())
+}
+
 #[no_mangle]
 pub extern "C" fn buffer(index: u32) -> *mut f32 {
     FIELD.with_borrow_mut(|f| match index {
