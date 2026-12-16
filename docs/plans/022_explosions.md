@@ -116,7 +116,9 @@ Roadmap milestone 16. Weight 7. It comes after milestone 15, because yield follo
     - 1 kt on the 32 m patch is cut only inside it. No page shows a crater yet, so the page note waits for 22.6.
     - A ball resting where the crater opens drops 0.57 m into it; a parked ball beside it wakes with `WAKE_GROUND` and one far off stays parked.
     - ABI 59, package 0.24.0. Details in the engineering record.
-- [ ] **22.4 Determinism** (weight 3, **Sonnet**; **Opus** if a hash differs). *Observable:* every blast scene, including the chain, the crater and the big yield, gives one hash on 1, 2 and 8 threads and in WebAssembly.
+- [x] **22.4 Determinism** (weight 3, **Sonnet**; **Opus** if a hash differs). *Observable:* every blast scene, including the chain, the crater and the big yield, gives one hash on 1, 2 and 8 threads and in WebAssembly.
+  - *Done 2026-12-16:* `test/blast-threads.test.ts` tapes seven scenes in WebAssembly: the clad and the bare towers, a 1 kt nuclear burst (500 t of TNT, its front reaching 1 km) on the towers, the rocket crash, the tank chain, the plane crash, and the crater on sand. `core/tests/planet_threads.rs`'s replay test runs each natively on 1, 2 and 8 threads, and every hash matches. No core change was needed.
+  - The tape code of 21.6 moved into `test/tape-world.ts`, shared by both thread tests. `scripts/run-22-4-checks.sh` runs the phase. The roadmap's determinism check waits for 22.5, which shows the hash unchanged with effects on and off.
 - [ ] **22.5 Effects** (weight 7, **Sonnet**). *Observable:*
   - Flash, fireball, a shock ring at the front's radius (22.2b), smoke column and thrown debris, driven by `EVENT_EXPLOSION`, from bounded pools seeded by step and vessel. The size scales with yield, up to a mushroom-shaped column for the nuclear case.
   - The hash is unchanged with effects on and off.
