@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flood valley · ribcage</title>
+<link rel="icon" href="./logo.png">
+<link rel="stylesheet" href="./site.css">
+<style>
+body { background:#0e1c21; color:#eff7f5; font:15px/1.4 system-ui,sans-serif; }
+nav[data-site-nav] { font:13px/1.4 var(--font); z-index:3; }
+main { flex:1; min-height:540px; display:grid; grid-template-columns:minmax(0,1fr) 324px; }
+#stage { overflow:hidden; background:#bcd6db; }
+aside { display:flex; flex-direction:column; gap:18px; padding:22px; overflow:auto; border-left:1px solid #31464a; }
+h1 { font:600 32px/1.1 Georgia,serif; margin:4px 0 7px; }
+p { margin:0; color:#acc1c3; font-size:14px; }
+small,legend { font:bold 11px/1.4 var(--font); text-transform:uppercase; letter-spacing:.12em; color:#93ddcd; }
+button,select { background:#1b3037; color:#f3f9f6; border:1px solid #36535a; border-radius:7px; padding:9px 12px; font:600 14px system-ui; }
+button:hover:not(:disabled),select:hover { border-color:#8ddbc9; }
+button:focus-visible,select:focus-visible,input:focus-visible { outline:3px solid #e6ac55; }
+section { display:grid; gap:8px; }
+.metrics,.model { display:grid; grid-template-columns:1fr 53px 53px; text-align:right; align-items:center; padding:0 10px; }
+.metrics { color:#abc2c5; font:12px var(--font); }
+.metrics span:first-child,.model b { text-align:left; }
+.model { padding:12px 9px; position:relative; overflow:hidden; gap:0; }
+.model b { font-size:14px; }
+.model span { font:13px var(--font); }
+.model[aria-pressed=true] { background:#153e40; border-color:#72dec8; color:#99f7df; }
+.model::after { content:""; position:absolute; bottom:0; height:3px; width:var(--cost,0%); background:#71b6b2; left:0; }
+#description { min-height:3em; }
+#note { font-size:12px; }
+.row { display:flex; gap:8px; align-items:center; }
+.row>* { flex:1; min-width:0; }
+label { color:#c8dadb; font-size:14px; }
+label select { width:100%; }
+#settings label { display:grid; }
+input { accent-color:#59cbb6; }
+#play { background:#f9bb67; color:#1f2728; border-color:#f9bb67; flex:2; }
+#play:hover:not(:disabled) { background:#ffd290; }
+#transport { position:absolute; bottom:15px; left:50%; transform:translateX(-50%); width:min(580px,96%); background:#0c1c22ed; padding:13px; border-radius:12px; box-shadow:0 3px 15px #17262529; }
+#seek { display:block; width:100%; margin:0 0 11px; }
+#time { font:14px var(--font); text-align:center; }
+#overlay { position:absolute; top:15px; left:16px; display:flex; gap:7px; flex-wrap:wrap; pointer-events:none; }
+#overlay span { background:#10242be8; border-radius:6px; padding:7px 10px; font:13px var(--font); }
+#active { color:#91f1dc; }
+#failure { position:absolute; top:25%; text-align:center; left:5%; width:90%; background:#472211; }
+#view { align-self:stretch; }
+#tips { margin-top:auto; font-size:12px; }
+@media(max-height:725px) { aside { padding:14px; gap:11px; } .model { padding:9px; } }
+@media(max-width:820px) {
+  main { display:block; min-height:auto; }
+  #stage { height:55svh; min-height:355px; }
+  aside { padding:14px 18px; display:grid; gap:12px; }
+  #transport { bottom:8px; padding:10px; }
+  #overlay { top:8px; left:8px; }
+  #overlay span { font-size:11px; padding:6px; }
+  #description { min-height:0; }
+  h1 { font-size:26px; }
+  .model { padding:8px 10px; }
+  #play { flex:1.65; }
+  #time { font-size:12px; }
+  button,select { padding:9px 6px; }
+}
+</style>
+<script type="importmap">
+{"imports":{"three":"./vendor/three.webgpu.js","three/webgpu":"./vendor/three.webgpu.js","three/addons/":"./vendor/addons/"}}
+</script>
+</head>
+<body>
+<main>
+<div id="stage">
+  <canvas aria-label="A mountain reservoir above a forked valley. Drag to orbit and scroll to zoom."></canvas>
+  <div id="overlay"><span id="active">Loading valley…</span><span id="volume"></span><span id="fps"></span></div>
+  <p id="failure" hidden role="alert"></p>
+  <div id="transport">
+    <input type="range" id="seek" value="0" min="0" max="900" aria-label="Flood timeline">
+    <div class="row">
+      <button id="play" disabled>Breach dam</button><button id="reset">Reset</button>
+      <select id="speed" aria-label="Playback speed"><option value=".25">¼×</option><option value=".5">½×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+      <output id="time">0.0 s</output>
+    </div>
+  </div>
+</div>
+<aside>
+  <header><small>Water experiment</small><h1>Flood valley</h1>
+    <p>Breach the dam, then switch models at the same instant. Pause to compare the split around the island.</p>
+  </header>
+  <section aria-label="Water model and cost">
+    <div class="metrics"><span>ms / update</span><span>Mean</span><span>p95</span></div>
+    <button class="model" aria-pressed="false"><b>1 &nbsp;Fast spread</b><span>—</span><span>—</span></button>
+    <button class="model" aria-pressed="true"><b>2 &nbsp;Virtual pipes</b><span>—</span><span>—</span></button>
+    <button class="model" aria-pressed="false"><b>3 &nbsp;Shallow water</b><span>—</span><span>—</span></button>
+    <p id="description"></p>
+    <p id="note">All three run together at 30 updates per simulated second. Times cover each solver since the breach. 95% of updates finish within p95. FPS includes drawing.</p>
+  </section>
+  <section>
+    <small>Dam opening</small>
+    <div class="row" id="settings">
+      <label>Position<select id="location"><option value="-9">Far bank</option><option value="0" selected>Centre</option><option value="9">Near bank</option></select></label>
+      <label>Width<select id="width"><option value="4">4 m</option><option value="10" selected>10 m</option><option value="18">18 m</option></select></label>
+    </div>
+    <p>Changing the opening resets all three.</p>
+  </section>
+  <div class="row">
+    <label><input type="checkbox" id="arrows"> Currents</label>
+    <button id="view">Reset view</button>
+  </div>
+  <p id="tips">Drag to orbit · Scroll to zoom · Space to play or pause · 1–3 to switch · 128 × 128 m</p>
+</aside>
+</main>
+<script type="module" src="./valley.js"></script>
+</body>
+</html>
