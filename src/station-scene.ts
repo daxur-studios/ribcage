@@ -13,6 +13,15 @@ const MASS = 20;
 const DT = 1 / 60;
 const RAMP = 240;
 
+// The original six retain their indices. Further bays extend in both
+// directions along the axle, two crates on each side of the patrol lane.
+function cargoPosition(i: number): [number, number] {
+  if (i < 6) return [i < 3 ? -2.45 : 2.45, [0, -4, 4][i % 3]];
+  const slot = i - 6;
+  const distance = 6 + 2 * Math.floor(slot / 4);
+  return [slot % 2 === 0 ? -2.45 : 2.45, slot % 4 < 2 ? -distance : distance];
+}
+
 export class Station {
   readonly world: World;
   readonly walker: Walker;
@@ -29,10 +38,14 @@ export class Station {
   #turn = 0;
   #stopped = true;
 
-  constructor(core: Core) {
+  constructor(core: Core, cargoCount = 6) {
+    if (!Number.isSafeInteger(cargoCount) || cargoCount < 0) throw new RangeError('Invalid cargo count');
     const w = this.world = new World(core);
     const b = new CommandBatch();
-    b.setTerrain(2, 2, -10, -10, 20, 0.95);
+    // Extend the flat deck along the axle. The extra bays see the same spin
+    // and have the same clearance from the central walking lane.
+    const half = 10 + 2 * Math.ceil(Math.max(0, cargoCount - 6) / 4);
+    b.setTerrain(2, 2, -half, -half, 2 * half, 0.95);
     b.setSleeping('park');
     // A shorter stride keeps the feet under the suit at reduced gravity.
     this.walker = addHuman(b, { node: 0, segment: 0, joint: 0, character: 0 }, { x: 0, y: 0.04, z: -4 },
@@ -40,17 +53,17 @@ export class Station {
     restArms(b, this.walker);
     let node = this.walker.nodeCount;
     let segment = this.walker.segmentCount;
-    for (const x of [-2.45, 2.45]) {
-      for (const z of [0, -4, 4]) {
-        this.cargo.push(node);
-        b.addSegment(NO_SEGMENT, 0, 0.01, 1e-5);
-        for (let k = 0; k < 8; k++) {
-          b.addNode(x + (k & 1 ? 0.32 : -0.32), (k & 2 ? 0.73 : 0.09) + this.cargo.length * 0.075,
-            z + (k & 4 ? 0.32 : -0.32), 8 / MASS, 0.09);
-          b.setNodeSegment(node++, segment);
-        }
-        b.makeRigid(segment++);
+    for (let i = 0; i < cargoCount; i++) {
+      const [x, z] = cargoPosition(i);
+      const drop = (1 + i % 6) * 0.075;
+      this.cargo.push(node);
+      b.addSegment(NO_SEGMENT, 0, 0.01, 1e-5);
+      for (let k = 0; k < 8; k++) {
+        b.addNode(x + (k & 1 ? 0.32 : -0.32), (k & 2 ? 0.73 : 0.09) + drop,
+          z + (k & 4 ? 0.32 : -0.32), 8 / MASS, 0.09);
+        b.setNodeSegment(node++, segment);
       }
+      b.makeRigid(segment++);
     }
     b.setContact(0.8, 2);
     b.allCollide('nodes', Array(node).fill(true));
@@ -67,13 +80,14 @@ export class Station {
   /** The controller's next input depends on its phase as well as the pose. */
   save() {
     return {
-      frame: this.world.saveInFrame(), angle: this.angle,
+      frame: this.world.saveInFrame(), cargoCount: this.cargo.length, angle: this.angle,
       spin: this.spin, targetSpin: this.targetSpin, ramp: this.#ramp,
       walking: this.walking, direction: this.direction, turn: this.#turn, stopped: this.#stopped,
     };
   }
 
   load(saved: ReturnType<Station['save']>): void {
+    if ((saved.cargoCount ?? 6) !== this.cargo.length) throw new Error('Station cargo count mismatch');
     this.world.loadInFrame(saved.frame);
     this.tick = Number(this.world.stepCount);
     this.angle = saved.angle;

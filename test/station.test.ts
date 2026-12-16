@@ -152,6 +152,28 @@ test('resume half a revolution in, during a toss, a turn and a spin change', () 
   } finally { a.dispose(); b.dispose(); }
 });
 
+test('extra cargo bays stay parked across a restore and wake independently', () => {
+  const a = new Station(core, 27), b = new Station(core);
+  try {
+    walk(a, 240);
+    assert.equal(a.asleep, 27);
+    const save = a.save();
+    const before = b.world.stateHash;
+    assert.throws(() => b.load(save), /cargo count/);
+    assert.equal(b.world.stateHash, before);
+    a.toss(26);
+    walk(a, 1);
+    assert.equal(a.asleep, 26);
+    assert.equal(a.parked[26], false);
+    const after = a.world.stateHash;
+    a.load(save);
+    assert.equal(a.asleep, 27);
+    a.toss(26);
+    walk(a, 1);
+    assert.equal(a.world.stateHash, after);
+  } finally { a.dispose(); b.dispose(); }
+});
+
 test('saved motion is independent, refused loads are atomic and leaving the frame wakes cargo', () => {
   const s = new Station(core);
   try {
