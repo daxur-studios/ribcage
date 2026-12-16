@@ -1,6 +1,8 @@
 import * as T from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { N, WALL, type Valley } from './valley-sim.ts';
+import type { Village } from './valley-village.ts';
+import { villageView } from './valley-houses.ts';
 
 const cell = (x:number,z:number) => x + (N/2+z)*N;
 const vertex = (x:number,y:number,z:number) => new T.Vector3(x,y,z);
@@ -202,7 +204,7 @@ function surface(scene:T.Scene) {
   };
 }
 
-export async function valleyView(stage:HTMLElement,bed:Float32Array) {
+export async function valleyView(stage:HTMLElement,bed:Float32Array,village?:Village) {
   const renderer=new T.WebGPURenderer({canvas:stage.querySelector('canvas')!,forceWebGL:true,antialias:true});
   await renderer.init();
   renderer.shadowMap.enabled=true;
@@ -221,6 +223,7 @@ export async function valleyView(stage:HTMLElement,bed:Float32Array) {
   sun.shadow.bias=-.00035;
   scene.add(sun,sun.target,new T.HemisphereLight(0xe0f5ff,0xf6daba,1.8));
   landscape(scene,bed);
+  const houses=village?.pieces.length ? villageView(scene,village.pieces) : null;
   const gate=dam(scene),water=surface(scene);
   const orbit=new OrbitControls(camera,renderer.domElement);
   orbit.maxPolarAngle=1.44;
@@ -234,6 +237,14 @@ export async function valleyView(stage:HTMLElement,bed:Float32Array) {
     camera.position.copy(orbit.target).addScaledVector(vertex(.21,.96,.7).normalize(),r);
     orbit.update();
   }
+  function street() {
+    const r=village?.mode==='dense'?Math.max(85,136/camera.aspect):Math.max(54,94/camera.aspect);
+    mist.near=r+45;
+    mist.far=r+180;
+    orbit.target.set(80,4.5,3);
+    camera.position.copy(orbit.target).addScaledVector(vertex(.36,.74,1).normalize(),r);
+    orbit.update();
+  }
   let dirty=true;
   orbit.addEventListener('change',()=>{dirty=true;});
   function resize() {
@@ -242,12 +253,13 @@ export async function valleyView(stage:HTMLElement,bed:Float32Array) {
     camera.updateProjectionMatrix();
     renderer.setPixelRatio(Math.min(devicePixelRatio,1.65));
     renderer.setSize(w,h,false);
-    home();
+    if(village) street(); else home();
     dirty=true;
   }
   new ResizeObserver(resize).observe(stage);
   resize();
-  return {home, update(run:Valley,open:boolean,show:boolean) {
+  return {home,street, update(run:Valley,open:boolean,show:boolean) {
+    if(village && houses) houses(village);
     gate(run,open);
     water(run,show);
     dirty=true;

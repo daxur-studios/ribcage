@@ -1,6 +1,8 @@
 import { writeNav } from './nav.ts';
 import { Comparison, HZ, models, stats, WALL } from './valley-sim.ts';
 import { valleyView } from './valley-view.ts';
+import { Village } from './valley-village.ts';
+import { Core } from '../src/core.ts';
 
 writeNav();
 const el = (id:string) => document.getElementById(id)!;
@@ -18,14 +20,46 @@ const descriptions = [
 async function start() {
   const response = await fetch('./valley.wasm');
   if (!response.ok) throw new Error('Missing valley solver');
-  const lab = new Comparison(await WebAssembly.compile(await response.arrayBuffer()));
-  const view = await valleyView(el('stage'),lab.runs[0].bed);
+  const module=await WebAssembly.compile(await response.arrayBuffer());
+  const params=new URLSearchParams(location.search), mode=params.get('village');
+  const village=mode==='live'||mode==='dense'||mode==='fixed'||mode==='empty'
+    ? new Village(module,await Core.load(new Uint8Array(await (await fetch('./beam_core.wasm')).arrayBuffer())),mode)
+    : undefined;
+  const lab=village??new Comparison(module);
+  const view = await valleyView(el('stage'),lab instanceof Village ? lab.run.bed : lab.runs[0].bed,village);
+  const links=document.querySelectorAll<HTMLAnchorElement>('.modes a');
+  for(const id of ['location','width']) {
+    const select=el(id) as HTMLSelectElement;
+    if(Array.from(select.options).some(o=>o.value===params.get(id))) select.value=params.get(id)!;
+  }
+  if(village) {
+    el('intro').textContent=mode==='dense'?'Flood 60 houses, 120 trees and 40 cars. Watch the cost climb as debris fills the streets.':
+      mode==='live'?'Breach the dam. Watch the first cottage split and the cars drift around the island.':
+      mode==='fixed'?'Houses stay sealed under load. Compare the water behind them with the live village.':
+      'Water alone on the same terrain. Compare its cost with the live village.';
+    el('active').textContent='Virtual pipes · '+({live:'Village',dense:'10× village',fixed:'Fixed',empty:'Empty'})[village.mode];
+    el('impact').hidden=!village.live;
+    el('street').hidden=false;
+    el('street').onclick=view.street;
+    el('view').textContent='Valley';
+    el('description').hidden=true;
+    el('reset-note').textContent='Changing scenes or the opening restarts the flood.';
+    el('tips').textContent='Drag to orbit · Scroll to zoom · Space to play or pause';
+    el('note').textContent='30 updates per second. '+(village.live?'Object cost includes damage, forces and two physics steps. ':'')+
+      'Times exclude replay snapshots and drawing. FPS covers the whole page.';
+    choices.forEach((button,i)=>{
+      button.classList.add('reading');
+      button.removeAttribute('aria-pressed');
+      button.disabled=true;
+      button.querySelector('b')!.textContent=['Water','Objects','Total'][i];
+    });
+  }
   let model=1, running=false, goal:number|null=null, accumulator=0;
   let redraw=true, last=performance.now(), lastStats=0, frames=0, elapsed=0;
   const end = +seek.max;
 
   function updateStats() {
-    const measured = lab.costs.map(t=>t.length ? stats(t) : null);
+    const measured = lab.costs.map((t,i)=>t.length && !(village && !village.live && i===1) ? stats(t) : null);
     const max = Math.max(.01,...measured.map(m=>m?.mean??0));
     choices.forEach((b,i)=>{
       const m=measured[i], [mean,p95]=b.querySelectorAll('span');
@@ -39,6 +73,7 @@ async function start() {
   }
 
   function select(i:number) {
+    if(village) return;
     model=i;
     choices.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
     el('active').textContent=models[i];
@@ -55,6 +90,13 @@ async function start() {
   }
   function reset() {
     pause();
+    links.forEach(a=>{
+      const url=new URL(a.href);
+      if(url.searchParams.get('village')===mode) a.setAttribute('aria-current','page');
+      url.searchParams.set('location',String(value('location')));
+      url.searchParams.set('width',String(value('width')));
+      a.href=url.href;
+    });
     lab.reset({offset:value('location'),width:value('width')});
   }
   function toggle() {
@@ -113,7 +155,11 @@ async function start() {
       if (lab.frame===end) pause();
     }
     if (redraw) {
-      const run=lab.runs[model];
+      const run=lab instanceof Village ? lab.run : lab.runs[model];
+      if(village?.live) {
+        const {houses,trees,cars}=village.impact, n=village.counts;
+        el('impact').textContent=houses+'/'+n.houses+' broken · '+trees+'/'+n.trees+' uprooted · '+cars+'/'+n.cars+' cars moved over 1 m';
+      }
       view.update(run,lab.frame>0,arrows.checked);
       if (goal===null) seek.value=String(lab.frame);
       el('time').textContent=(lab.frame/HZ).toFixed(1)+' s';
