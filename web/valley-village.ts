@@ -5,7 +5,7 @@ import type {Core} from '../src/core.ts';
 import {World} from '../src/world.ts';
 import {HZ, N, Valley, valleyBed, type Opening} from './valley-sim.ts';
 
-export type Mode = 'live' | 'fixed' | 'empty';
+export type Mode = 'live' | 'dense' | 'fixed' | 'empty';
 type Kind = 'wall' | 'roof' | 'pine' | 'car';
 export interface Piece {
   kind:Kind;
@@ -31,7 +31,24 @@ function footprint(p:Piece, solid:Uint8Array, closed:boolean) {
   }
 }
 
-function layout(run:Valley) {
+// Cross streets from the dam to the lower lake. Each row lists the z
+// coordinates of cottages and parked cars. Leave the island clear.
+const streets = [
+  [[-12,-5,3,11,17],[-1,7]],
+  [[-10,-3,5,13,19],[1,9]],
+  [[-8,-1,7,15,21],[3,11]],
+  [[-7,-1,7,15,21],[3,11]],
+  [[-12,-4,4,12,20],[-8,0,8,16]],
+  [[-17,-9,10,18],[-13,-5,14]],
+  [[-19,-11,11,19],[-15,15]],
+  [[-20,-12,10,18],[-16,-8,14]],
+  [[-23,-15,-7,1,9,17],[-19,-11,-3,5,13]],
+  [[-24,-16,-8,0,8,16],[-20,-12,-4,4,12]],
+  [[-23,-15,-7,1,9,17],[-19,-11,-3,5,13]],
+  [[-18,-10,-2,6,14],[-14,-6,2,10,18]],
+];
+
+function layout(run:Valley,dense:boolean) {
   const pieces:Piece[]=[], houses:House[]=[];
   function part(kind:Kind,x:number,y:number,z:number,w:number,h:number,d:number,
                 kg:number,lift:number,color:number) {
@@ -41,10 +58,27 @@ function layout(run:Valley) {
   }
   // Each side of a cottage occupies two columns of five cells. The roof
   // needs both supports. A stone cottage on the far bank resists a larger head.
-  for(const [x,z,color,resistance] of [
+  const cottages=[
     [60.5,4,0xf3be71,8],[68.5,-7,0xc76a45,15],[73.5,12,0xf0dbc2,13],
     [81.5,-14,0x9eacb7,90],[92.5,10,0xf4af63,11],[99.5,-6,0xe0d6b7,22],
-  ]) {
+  ];
+  const trees=[[53,1,5],[56,9,6],[61,-5,5],[65,11,5],[71,-14,6],
+    [77,-9,5],[81,11,6],[86,14,5],[89,-10,6],[95,-2,5],[99,14,6],[106,5,5]];
+  const cars=[[57,-4,0xffb51d],[66,5,0xe4382e],[78,16,0x3189ed],[92,-7,0xfff1cc]];
+  // Repeat the same mix of strengths, tree heights and car models.
+  const lots=dense?[]:cottages, pines=dense?[]:trees, parking=dense?[]:cars;
+  if(dense) {
+    streets.forEach(([homes,spaces],i)=>{
+      const x=44.5+i*6;
+      for(const z of homes) {
+        const [, ,color,strength]=cottages[lots.length%cottages.length];
+        lots.push([x,z,color,strength]);
+        for(const dz of [-1,2]) pines.push([x-3.5,z+dz,trees[pines.length%trees.length][2]]);
+      }
+      for(const z of spaces) parking.push([x-.5,z,cars[parking.length%cars.length][2]]);
+    });
+  }
+  for(const [x,z,color,resistance] of lots) {
     const y=run.bed[cell(x-1.5,z)]+.06;
     const parts=[-1,1].map(s=>part('wall',x+s,y+1.5,z,2,3,5,2400,1.38,color));
     parts.push(part('roof',x,y+3.68,z,4.3,1.36,5.5,1050,2.65,0xa13e32));
@@ -53,11 +87,10 @@ function layout(run:Valley) {
       12,50,2,1,2,0,0,0]);
     houses.push({parts,rows,damage:[0,0],resistance});
   }
-  for(const [x,z,h] of [[53,1,5],[56,9,6],[61,-5,5],[65,11,5],[71,-14,6],
-    [77,-9,5],[81,11,6],[86,14,5],[89,-10,6],[95,-2,5],[99,14,6],[106,5,5]]) {
+  for(const [x,z,h] of pines) {
     part('pine',x,run.bed[cell(x,z)]+h/2,z,.65,h,.65,440,2.7,0x267052);
   }
-  for(const [x,z,color] of [[57,-4,0xffb51d],[66,5,0xe4382e],[78,16,0x3189ed],[92,-7,0xfff1cc]]) {
+  for(const [x,z,color] of parking) {
     part('car',x,run.bed[cell(x,z)]+.91,z,3.9,1.55,1.95,1210,2.55,color);
   }
   return {pieces,houses};
@@ -77,6 +110,8 @@ export class Village {
   readonly pieces:Piece[];
   readonly houses:House[];
   readonly mode:Mode;
+  readonly counts:{houses:number; trees:number; cars:number};
+  get live() {return this.mode==='live'||this.mode==='dense';}
   readonly costs:number[][]=[[],[],[]];
   positions:Float64Array=new Float64Array(0);
   private previous:Float64Array=new Float64Array(0);
@@ -92,9 +127,11 @@ export class Village {
     this.batch.allTerrainHeights(run.bed);
     this.batch.setContact(.55,2);
     this.apply();
-    const site=mode==='empty'?{pieces:[],houses:[]}:layout(run);
+    const site=mode==='empty'?{pieces:[],houses:[]}:layout(run,mode==='dense');
     this.pieces=site.pieces;
     this.houses=site.houses;
+    this.counts={houses:this.houses.length,trees:this.pieces.filter(p=>p.kind==='pine').length,
+      cars:this.pieces.filter(p=>p.kind==='car').length};
     this.snapshots.push(this.capture());
   }
 
@@ -264,7 +301,7 @@ export class Village {
     const start=performance.now();
     this.run.tick();
     const mid=performance.now();
-    if(this.mode==='live') {
+    if(this.live) {
       this.damage();
       if(this.world.nodeCount!==this.positions.length/3) {
         this.contacts();

@@ -22,7 +22,7 @@ async function start() {
   if (!response.ok) throw new Error('Missing valley solver');
   const module=await WebAssembly.compile(await response.arrayBuffer());
   const params=new URLSearchParams(location.search), mode=params.get('village');
-  const village=mode==='live'||mode==='fixed'||mode==='empty'
+  const village=mode==='live'||mode==='dense'||mode==='fixed'||mode==='empty'
     ? new Village(module,await Core.load(new Uint8Array(await (await fetch('./beam_core.wasm')).arrayBuffer())),mode)
     : undefined;
   const lab=village??new Comparison(module);
@@ -33,18 +33,19 @@ async function start() {
     if(Array.from(select.options).some(o=>o.value===params.get(id))) select.value=params.get(id)!;
   }
   if(village) {
-    el('intro').textContent=mode==='live'?'Breach the dam. Watch the first cottage split and the cars drift around the island.':
+    el('intro').textContent=mode==='dense'?'Flood 60 houses, 120 trees and 40 cars. Watch the cost climb as debris fills the streets.':
+      mode==='live'?'Breach the dam. Watch the first cottage split and the cars drift around the island.':
       mode==='fixed'?'Houses stay sealed under load. Compare the water behind them with the live village.':
       'Water alone on the same terrain. Compare its cost with the live village.';
-    el('active').textContent='Virtual pipes · '+(mode==='live'?'Village':mode==='fixed'?'Fixed':'Empty');
-    el('impact').hidden=mode!=='live';
+    el('active').textContent='Virtual pipes · '+({live:'Village',dense:'10× village',fixed:'Fixed',empty:'Empty'})[village.mode];
+    el('impact').hidden=!village.live;
     el('street').hidden=false;
     el('street').onclick=view.street;
     el('view').textContent='Valley';
     el('description').hidden=true;
     el('reset-note').textContent='Changing scenes or the opening restarts the flood.';
     el('tips').textContent='Drag to orbit · Scroll to zoom · Space to play or pause';
-    el('note').textContent='30 updates per second. '+(mode==='live'?'Object cost includes damage, forces and two physics steps. ':'')+
+    el('note').textContent='30 updates per second. '+(village.live?'Object cost includes damage, forces and two physics steps. ':'')+
       'Times exclude replay snapshots and drawing. FPS covers the whole page.';
     choices.forEach((button,i)=>{
       button.classList.add('reading');
@@ -58,7 +59,7 @@ async function start() {
   const end = +seek.max;
 
   function updateStats() {
-    const measured = lab.costs.map((t,i)=>t.length && !(village && mode!=='live' && i===1) ? stats(t) : null);
+    const measured = lab.costs.map((t,i)=>t.length && !(village && !village.live && i===1) ? stats(t) : null);
     const max = Math.max(.01,...measured.map(m=>m?.mean??0));
     choices.forEach((b,i)=>{
       const m=measured[i], [mean,p95]=b.querySelectorAll('span');
@@ -155,9 +156,9 @@ async function start() {
     }
     if (redraw) {
       const run=lab instanceof Village ? lab.run : lab.runs[model];
-      if(village && mode==='live') {
-        const {houses,trees,cars}=village.impact;
-        el('impact').textContent=houses+'/6 broken · '+trees+'/12 uprooted · '+cars+'/4 cars moved over 1 m';
+      if(village?.live) {
+        const {houses,trees,cars}=village.impact, n=village.counts;
+        el('impact').textContent=houses+'/'+n.houses+' broken · '+trees+'/'+n.trees+' uprooted · '+cars+'/'+n.cars+' cars moved over 1 m';
       }
       view.update(run,lab.frame>0,arrows.checked);
       if (goal===null) seek.value=String(lab.frame);

@@ -9,6 +9,41 @@ const module=new WebAssembly.Module(readFileSync(new URL('../dist/web/valley.was
 const core=await Core.load(readFileSync(new URL('../dist/web/beam_core.wasm',import.meta.url)));
 const firstWall=59+(N/2+4)*N;
 
+test('10× village fits the same valley and replays the flood with a crowded debris field',t=>{
+  const small=new Village(module,core), scene=new Village(module,core,'dense');
+  t.after(()=>{small.world.free();scene.world.free();});
+  assert.deepEqual(scene.run.bed,small.run.bed);
+  assert.deepEqual(scene.run.depth,small.run.depth);
+  assert.deepEqual(scene.counts,{houses:60,trees:120,cars:40});
+  assert.equal(scene.pieces.length,10*small.pieces.length);
+  assert.equal(scene.run.solid.reduce((a,b)=>a+b,0),60*4*5);
+  for(const [i,p] of scene.pieces.entries()) {
+    if(p.kind==='roof') continue;
+    for(const q of scene.pieces.slice(0,i)) {
+      if(q.kind==='roof') continue;
+      assert.ok(Math.abs(p.x-q.x)>=(p.w+q.w)/2 || Math.abs(p.z-q.z)>=(p.d+q.d)/2);
+    }
+  }
+  const total=scene.run.volume();
+  for(let i=0;i<30*HZ;i++) {
+    scene.tick();
+    if(i%HZ===HZ-1) {
+      assert.ok(scene.positions.every(n=>Number.isFinite(n)&&Math.abs(n)<150));
+      assert.ok(Math.abs(scene.run.volume()-total)<.1);
+    }
+  }
+  const {houses,trees,cars}=scene.impact;
+  assert.ok(houses>6 && trees>12 && cars>4);
+  const hash=scene.world.physicsHash, depth=scene.run.depth.slice();
+  scene.seekBack(28*HZ);
+  while(scene.frame<30*HZ) scene.tick();
+  assert.deepEqual(scene.run.depth,depth);
+  assert.equal(scene.world.physicsHash,hash);
+  scene.reset({width:0,offset:0});
+  assert.equal(scene.world.nodeCount,0);
+  assert.equal(scene.run.solid.reduce((a,b)=>a+b,0),1200);
+});
+
 test('sealed gate does not activate the village or release water',t=>{
   const scene=new Village(module,core);
   t.after(()=>scene.world.free());

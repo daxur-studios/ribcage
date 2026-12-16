@@ -1,4 +1,5 @@
-// After build:web, compare all three scenes together in one exclusive slot.
+// After build:web, compare three scenes together in one exclusive slot.
+// scale compares both live densities with water alone.
 import {readFileSync} from 'node:fs';
 import {cpus} from 'node:os';
 import {Core} from '../src/core.ts';
@@ -8,7 +9,8 @@ import {Village} from '../web/valley-village.ts';
 const wasm=name=>readFileSync(new URL('../dist/web/'+name+'.wasm',import.meta.url));
 const module=new WebAssembly.Module(wasm('valley'));
 const core=await Core.load(wasm('beam_core'));
-const trials=['empty','fixed','live'].map(mode=>({
+const modes=process.argv.includes('scale')?['empty','live','dense']:['empty','fixed','live'];
+const trials=modes.map(mode=>({
   scene:new Village(module,core,mode), water:[], objects:[], total:[], late:[], playback:[],
 }));
 
@@ -32,8 +34,12 @@ function pass(trial,measure) {
     if(measure) trial.playback.push(ms);
   }
   if(!(Math.abs(scene.run.volume()-start)<.1)) throw Error('Volume drift');
-  if(scene.mode==='live' && !(scene.impact.houses && scene.impact.trees && scene.impact.cars))
+  if(scene.live && !(scene.impact.houses && scene.impact.trees && scene.impact.cars))
     throw Error('No village damage');
+  if(!scene.positions.every(n=>Number.isFinite(n)&&Math.abs(n)<150)) throw Error('Invalid debris position');
+  const outcome=JSON.stringify([scene.impact,scene.world.nodeCount,String(scene.world.physicsHash)]);
+  if(measure && trial.outcome!==outcome) throw Error('Flood changed between runs');
+  trial.outcome=outcome;
   if(measure) {
     const [water,objects,total]=scene.costs;
     trial.water.push(...water);
@@ -61,11 +67,13 @@ for(let round=0;round<4;round++) {
 const after=cpu();
 console.log('Mean system CPU use',Math.round(100*(1-(after.idle-before.idle)/(after.total-before.total)))+'%');
 for(const {scene,water,objects,total,late,playback} of trials) {
-  console.log(scene.mode,total.length,'updates',scene.impact);
+  console.log(scene.mode,total.length,'updates',scene.impact,scene.world.nodeCount/8,'released bodies');
   report('Water',water);
-  if(scene.mode==='live') report('Objects',objects);
+  if(scene.live) report('Objects',objects);
   report('Simulation',total);
   report('Simulation during final 10 s',late);
   report('With replay checkpoints',playback);
+  console.log('Playback updates over 16.7 ms:',playback.filter(ms=>ms>1000/60).length,
+    'over 33.3 ms:',playback.filter(ms=>ms>1000/HZ).length,'max',Math.max(...playback).toFixed(3),'ms');
   scene.world.free();
 }

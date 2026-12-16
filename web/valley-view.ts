@@ -238,7 +238,7 @@ export async function valleyView(stage:HTMLElement,bed:Float32Array,village?:Vil
     orbit.update();
   }
   function street() {
-    const r=Math.max(54,94/camera.aspect);
+    const r=village?.mode==='dense'?Math.max(85,136/camera.aspect):Math.max(54,94/camera.aspect);
     mist.near=r+45;
     mist.far=r+180;
     orbit.target.set(80,4.5,3);

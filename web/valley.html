@@ -47,7 +47,7 @@ input { accent-color:#59cbb6; }
 #view { align-self:stretch; }
 #tips { margin-top:auto; font-size:12px; }
 .modes { display:flex; gap:5px; flex-wrap:wrap; }
-.modes a { color:#acd5d3; background:#192e35; text-decoration:none; font-size:13px; border-radius:6px; padding:6px 9px; }
+.modes a { color:#acd5d3; background:#192e35; text-decoration:none; font-size:13px; border-radius:6px; padding:6px; }
 .modes a:hover,.modes a[aria-current] { background:#246054; color:white; }
 #impact { font:13px/1.6 var(--font); color:#ffcc83; }
 .model.reading:disabled { cursor:default; opacity:1; }
@@ -98,7 +98,7 @@ input { accent-color:#59cbb6; }
     <p id="intro">Breach the dam, then switch models at the same instant. Pause to compare the split around the island.</p>
   </header>
   <div class="modes" aria-label="Scene">
-    <a href="?village=live">Village</a><a href="?village=fixed">Fixed</a><a href="?village=empty">Empty</a><a href="?">3 models</a>
+    <a href="?village=live">Village</a><a href="?village=dense" aria-label="10× village">10×</a><a href="?village=fixed">Fixed</a><a href="?village=empty">Empty</a><a href="?">3 models</a>
   </div>
   <p id="impact" hidden></p>
   <section aria-label="Water model and cost">
