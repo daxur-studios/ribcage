@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 
 const file=process.argv[2] ?? new URL('../dist/web/wind.wasm',import.meta.url);
-const {fly,rows,sample,memory}=(await WebAssembly.instantiate(readFileSync(file))).instance.exports;
+const {fly,circle,frames,rows,sample,memory}=(await WebAssembly.instantiate(readFileSync(file))).instance.exports;
 const run=(rise,offset,pilot=true)=>{
   const ptr=fly(rise,offset,pilot);
   assert.ok(ptr);
@@ -15,18 +15,22 @@ const run=(rise,offset,pilot=true)=>{
 const calm=run(0,6), thermal=run(7,6), centred=run(7,0), free=run(7,6,false);
 assert.deepEqual(thermal,run(7,6));
 assert.deepEqual(calm[0],thermal[0]);
-const data=new Float64Array(memory.buffer,rows(),16*11);
-let largest=0;
-for(const f of thermal){
-  const [x,y,z,a,b,c,w]=f;
-  for(let i=0;i<16;i++){
-    const s=i-7.5;
-    data.set([x+s*(1-2*b*b-2*c*c),y+s*2*(a*b+w*c),z+s*2*(a*c-w*b)],11*i);
+function checkProbes(flight,circling){
+  const data=new Float64Array(memory.buffer,rows(),16*11);
+  let largest=0;
+  for(const f of flight){
+    const [x,y,z,a,b,c,w]=f;
+    for(let i=0;i<16;i++){
+      const s=i-7.5;
+      data.set([x+s*(1-2*b*b-2*c*c),y+s*2*(a*b+w*c),z+s*2*(a*c-w*b)],11*i);
+    }
+    assert.equal(sample(16,0,0,0,0,0,7,0,0,0,circling),16);
+    for(let i=0;i<16;i++) largest=Math.max(largest,Math.abs(data[11*i+4]-f[12+i]));
   }
-  assert.equal(sample(16,0,0,0,0,0,7,0,0,0),16);
-  for(let i=0;i<16;i++) largest=Math.max(largest,Math.abs(data[11*i+4]-f[12+i]));
+  assert.ok(largest<1e-8,'probe difference '+largest);
+  return largest;
 }
-assert.ok(largest<1e-8,'probe difference '+largest);
+const largest=checkProbes(thermal,false);
 const peak=(flight,measure)=>Math.max(...flight.map(measure));
 const bank=f=>Math.abs(2*(f[3]*f[4]+f[6]*f[5]));
 assert.ok(peak(centred,bank)<1e-8);
@@ -55,3 +59,54 @@ for(const [name,f] of Object.entries({calm,thermal,centred,free})){
     [end[2],end[1],end[10],peak(f,x=>x[1]),peak(f,x=>x[8]),Math.asin(peak(f,bank))*180/Math.PI].map(v=>v.toFixed(2)).join(' '));
 }
 console.log('Largest probe error (m/s)',largest,'peak tip difference (m/s)',peak(thermal,f=>Math.abs(f[12]-f[27])));
+
+// Check actual angular travel around the column, independently of the
+// viewer's turn counter. Compare heights and kinetic energy at like headings.
+function turn(rise){
+  const ptr=circle(rise), length=frames(true);
+  assert.ok(ptr);
+  const trace=new Float64Array(memory.buffer,ptr,44*length).slice();
+  assert.ok(trace.every(Number.isFinite));
+  return Array.from({length},(_,i)=>trace.subarray(44*i,44*i+44));
+}
+function laps(flight){
+  const gates=[];
+  let angle=Math.atan2(flight[0][2],flight[0][0]);
+  for(let i=1;i<flight.length;i++){
+    const [x,y,z]=flight[i], [u,,v]=flight[i-1];
+    assert.ok(y>0,'stayed above the lake');
+    const step=Math.atan2(u*z-v*x,u*x+v*z);
+    assert.ok(step>0 && step<.02,'continuous forward turn at '+i);
+    angle+=step;
+    if(angle>=Math.PI/2+gates.length*2*Math.PI) gates.push(i);
+  }
+  assert.ok(gates.length>=3,'two full turns after entry');
+  for(const f of flight.slice(gates[0],gates[2]+1)){
+    const radius=Math.hypot(f[0],f[2]);
+    assert.ok(radius>40 && radius<70,'bounded orbit '+radius);
+    assert.ok(Math.abs(f[10]-21)<1,'stable airspeed');
+  }
+  return gates.slice(0,3);
+}
+const still=turn(0), soaring=turn(7);
+assert.deepEqual(still[0],soaring[0]);
+assert.deepEqual(soaring,turn(7));
+console.log('Circling probe error (m/s)',checkProbes(soaring,true));
+for(const [name,flight] of Object.entries({still,soaring})){
+  const gates=laps(flight);
+  console.log(name,'time, height, airspeed',gates.map(i=>[i/60,flight[i][1],flight[i][10]].map(v=>v.toFixed(2))));
+  for(let i=1;i<3;i++){
+    const a=flight[gates[i-1]], b=flight[gates[i]];
+    const gain=b[1]-a[1];
+    const kineticHeight=f=>(f[7]**2+f[8]**2+f[9]**2)/(2*9.81);
+    const kinetic=kineticHeight(b)-kineticHeight(a);
+    assert.ok(Math.abs(b[10]-a[10])<.5,'comparable airspeeds');
+    assert.ok(name==='still'?gain<0 && gain+kinetic<0:gain>0 && gain+kinetic>0,'energy per turn');
+  }
+}
+const start=laps(soaring)[0], finish=laps(soaring)[2];
+const meanBank=flight=>flight.slice(start,finish).reduce((sum,f)=>sum+Math.asin(bank(f)),0)*180/Math.PI/(finish-start);
+assert.ok(Math.abs(meanBank(soaring)-meanBank(still))<5,'similar bank in both runs');
+assert.ok(soaring[finish][1]>soaring[0][1]);
+console.log('Mean bank in degrees',meanBank(soaring),meanBank(still));
+for(let i=0;i<=18;i++) laps(turn(i/2));

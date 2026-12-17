@@ -17,6 +17,7 @@ struct Field {
     gust: Real,
     phase: Real,
     rise: Real,
+    extent: Real,
 }
 
 impl Field {
@@ -40,7 +41,7 @@ impl Field {
 
         // A smooth rising core and sinking ring with zero net vertical
         // flux on a flat slice. Integral of (1-t)^2 (1-4t) from 0 to 1 is zero.
-        let t = (fixed.x * fixed.x + fixed.z * fixed.z) / (60. * 60.);
+        let t = (fixed.x * fixed.x + fixed.z * fixed.z) / (self.extent * self.extent);
         let column = if t < 1. && (self.planet.is_none() || fixed.y > 0.) {
             let fade = (h / 10.).clamp(0., 1.) * ((180. - h) / 80.).clamp(0., 1.);
             self.rise * fade * (1. - t) * (1. - t) * (1. - 4. * t)
@@ -65,7 +66,7 @@ pub extern "C" fn rows() -> *mut Real {
 #[no_mangle]
 pub extern "C" fn sample(
     count: usize, tick: u32, seed: u32, bearing: Real, speed: Real, gust: Real,
-    rise: Real, radius: Real, shift: Real, wing: bool,
+    rise: Real, radius: Real, shift: Real, wing: bool, circling: bool,
 ) -> usize {
     if count > LIMIT {
         return 0;
@@ -82,6 +83,7 @@ pub extern "C" fn sample(
         gust,
         phase: TAU * ((tick % 480) as Real / 480. + (seed % 1024) as Real / 1024.),
         rise,
+        extent: sailplane::extent(circling),
     };
     // SAFETY: bounded above, no imports, callbacks or threads during a sample.
     let data = unsafe { std::slice::from_raw_parts_mut(rows(), count * ROW) };
