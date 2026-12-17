@@ -53,6 +53,8 @@ Building fracture and ordinary beam failure have different costs. Games can omit
 
 ### Wind debug view
 
+Open Wind lab on the home page after a web build. The experiment compares a reference wing in 405 places, or slices of 81 or 45 points. Switch to Calm and increase only Thermal core to isolate the effect of rising air. The lab reads the engine's force law directly. It does not yet drive a craft or change the world's wind.
+
 - Put direction, strength in m/s and vertical speed beside the view. The bearing points **towards** the destination. Pause the tick, change height and inspect a single arrow for its exact vector. Use a horizontal slice at the mast, a vertical slice through the ridge or a sparse 3D volume. Cull samples inside terrain and below water.
 - Point arrows along the flow and scale length with speed using a labelled scale. Use warm colours for rising air and cool colours for sinking air. Preserve the tilt and signed vertical readout for colour-independent use. A calm point gets a dot.
 - Keep **ambient wind** over the scene separate from **apparent wind** at a moving sail or wing. Draw measured forces in newtons as a third toggle. Label water flow separately at keel and rudder. A boat drifting with the wind reads zero apparent wind at the mast even while the ambient arrows remain visible.

@@ -178,6 +178,10 @@ async function start() {
   };
   new ResizeObserver(()=>{
     camera.aspect=canvas.clientWidth/canvas.clientHeight;
+    // Reserve space for the readouts, including on a portrait screen.
+    camera.zoom=Math.min(.91,camera.aspect*.98);
+    camera.setViewOffset(canvas.clientWidth,canvas.clientHeight,0,canvas.clientHeight*.035,
+      canvas.clientWidth,canvas.clientHeight);
     camera.updateProjectionMatrix();
     renderer.setSize(canvas.clientWidth,canvas.clientHeight,false);
     controls.update();
