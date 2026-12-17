@@ -10,11 +10,11 @@ tags: [air, wind, soaring, sailing, parachutes, weather, performance]
 
 # Plan 034: Shared air
 
-**Status: proposed 2026-12-17. Nothing built.** Evidence and the longer list of ideas are in [ER 034](/docs/engineering-records/034_shared_air.md). No milestone number or weight until the owner places it.
+**Proposed 2026-12-17.** Isolated sail, keel and wing loads checked in uniform air. Local wind and playable craft remain open. See [ER 034](/docs/engineering-records/034_shared_air.md). No milestone number or weight yet.
 
 **TL;DR.**
 - Today a world has **one wind, the same everywhere**. This plan lets the wind differ by place, height and time, through **one read** that everything shares.
-- **Gliders** (sailplanes) come first: they need rising air and nothing else new.
+- **See the wind first.** Inspect 3D arrows over the water and through the valley. Then fly an unpowered sailplane in the same rising air.
 - **Parachutes** are already built and already feel the wind. They should pick up local wind with no new parachute physics. This plan tests that.
 - **Sail boats** were in no plan until now. Hulls, waves, wing forces in air and in water, and hinges exist. A sail, a keel and a rudder as parts do not.
 - Fun first: simple shapes of wind, not a fluid simulation. Simulating air in 3D is last, and may never be needed.
@@ -33,7 +33,7 @@ tags: [air, wind, soaring, sailing, parachutes, weather, performance]
 | Spawning a craft (`compileAero` in `src/parts/aero.ts`) | Writes still air, which can wipe weather already set | Weather is set by the world, never by a craft |
 | Heat and fire ([Plan 035](/docs/plans/035_heat_and_fire.md)) | Uses today's air | Uses this read once it lands. Neither plan waits for the other |
 | Flowing water ([ER 033](/docs/engineering-records/033_flowing_water.md)) | Experiment only | Separate. River currents would push a boat through the same "water velocity" that waves use |
-| Explosions ([Plan 022](/docs/plans/022_explosions.md)) | Own blast front | Unchanged. A blast is not wind |
+| Explosions ([Plan 022](/docs/plans/022_explosions.md)) | Own blast front | Keep its arrival time and impulse. Share locations and wake checks with weather. Wind carries the smoke afterwards |
 
 ## Design
 
@@ -42,7 +42,15 @@ tags: [air, wind, soaring, sailing, parachutes, weather, performance]
 - **Capped.** Each shape has a size, a maximum speed and a reach. Shapes out of reach are skipped. The number of shapes near any craft has a cap.
 - **Far away is free.** Wind is worked out only where something asks. Empty sky costs nothing, whatever the size of the world.
 - **Sleepers stay asleep.** For each weather shape the core can give the strongest wind it may bring to an area before a given time. Parked groups are checked against that, not one by one.
-- **Planets:** up, height and compass directions follow the local ground, so the same wind works on a round world.
+- **Planets.** Store sources in planet-fixed coordinates. Use radial up and tangent directions, altitude for density and terrain clearance for ridge lift. Index only occupied areas and nearby sources. During time warp check the whole path of a gust through those areas. A drifting craft still needs its position advanced while its structure sleeps. ER 034 covers this separately.
+- **Local streams.** Reserve a way to register short-lived sources such as engine wash in the same coordinates and clock. Preserve the delivered thrust and account for direct plume hits once. Exhaust coupling is a follow-up.
+
+### Wind debug view
+
+- Put direction, strength in m/s and vertical speed beside the view. The bearing points **towards** the destination. Pause the tick, change height and inspect a single arrow for its exact vector. Use a horizontal slice at the mast, a vertical slice through the ridge or a sparse 3D volume. Cull samples inside terrain and below water.
+- Point arrows along the flow and scale length with speed using a labelled scale. Use warm colours for rising air and cool colours for sinking air. Preserve the tilt and signed vertical readout for colour-independent use. A calm point gets a dot.
+- Keep **ambient wind** over the scene separate from **apparent wind** at a moving sail or wing. Draw measured forces in newtons as a third toggle. Label water flow separately at keel and rudder. A boat drifting with the wind reads zero apparent wind at the mast even while the ambient arrows remain visible.
+- Start with a local 9 × 9 × 5 volume (405 points) sampled in one batch every six physics ticks. Reuse one instanced mesh. The selected point and craft readings use the exact selected tick. Stop sampling when hidden. Measure sampling, host transfer and drawing separately. This grid only displays the air. Each wing and sail still samples its own position every physics step.
 
 ### Gliders
 
@@ -60,7 +68,7 @@ A glider gains height where air rises faster than it sinks. It needs rising air,
 - **Sail:** wing strips on a boom that swings on the existing hinge. The strips are symmetric, so the sail works on either side.
 - **Trim:** the boom's motor holds an angle. Auto-trim is the default and the player only steers; manual trim is an option. A real rope control can come later.
 - **Keel and rudder:** wing strips under the hull. The keel stops sideways drift, which is what lets a boat sail across and partly into the wind. A heavy keel brings it upright.
-- **Fun settings:** a help setting limits heel, and a small push stops the boat getting stuck facing the wind. Both can be turned off.
+- **Assists.** Default to automatic sail trim. Offer a steering cue when stuck head to wind. Test manual trim and unaided steering with no extra propulsion or heel correction.
 - **Breaking:** masts, booms and sails are ordinary beams, so too much sail in a storm snaps the mast through the existing failure path.
 - **Sleeping:** a boat at anchor in calm air may sleep, and must wake when the wind rises.
 - Left out: cloth sails, and one sail blocking another's wind.
@@ -80,7 +88,7 @@ The aim is something fun to play in real time, in large open worlds. Where reali
 | The whole physics step in that town | under 8 ms, 95th percentile |
 | Calm weather over 1,000 sleeping craft | no wakes, and no pass over all of them |
 
-- **One shared gate.** Plan 035's phase 35.0a builds one busy scene with craft, explosions, broken pieces and water together. Whichever plan starts first builds it. No phase here lands if it takes that scene over its budget.
+- **One shared gate.** Build one repeatable browser scene with flying craft, a crash, an explosion, a crater, broken pieces and water. Measure feature costs and reserve room for drawing and game code at 60 Hz. Share the result with Plan 035 when its proposed 35.0a is present. Whichever plan starts first builds it. No phase here lands if it takes that scene over its budget.
 - **Keeping open worlds possible:** full physics near the player, parked or packed craft further out, formulas for weather everywhere. A storm wakes only what it can actually move or break.
 - **When over budget,** cut in this order: effects, small gusts, how often shelter is refreshed, how many pieces may break loose. Never make results depend on frame rate or on where the camera is.
 
@@ -98,14 +106,16 @@ The aim is something fun to play in real time, in large open worlds. Where reali
 
 ## Phases
 
-- [ ] **34.0 Busy scene and budget.** Shared with Plan 035's 35.0a, done once. Skip if it exists.
+- [ ] **34.0 Busy scene and budget.** Record the shared baseline once. Reuse it if already available.
 - [ ] **34.1 One wind read** (**Opus**). The shared read, height wind, gusts and rising columns. Forces and flight detection use it. Weather no longer reset by spawning a craft.
   - *Observable:* with local wind off, every committed recording keeps its hash; with it on, one hash on 1, 2 and 8 threads and in WebAssembly, also after save and load; two wing tips in different air get different loads; 1,000 parked craft stay asleep in changing light wind; added cost measured against the table.
+  - *Debug and scale checks:* show the wind view before flight tuning. Match selected probes to the physics samples across an origin shift and a longitude seam. Check local up near a pole. Vary camera, arrow density and visibility without changing hashes or waking sleepers. A gust crossing entirely within a warp interval wakes the exposed group in time.
 - [ ] **34.2 Glider valley** (**Opus** for tuning, **Sonnet** for the page). A glider, rising columns you can see, wind up a slope, a climb instrument, a narrated video.
-  - *Observable:* in still air the glider only comes down; circling in a rising column it gains height over full turns with no engine; along a windward slope it stays up, and with the wind reversed it does not.
+  - *Observable:* measure calm sink at matched speed and bank. With no engine, gain height over two complete turns in a thermal at comparable entry and exit airspeeds. Show one wing entering lift first. Reverse the wind and verify that the lifting slope swaps sides.
 - [ ] **34.3 Parachutes in wind** (**Sonnet**). Needs 34.1. Drift, gusts, rising air, landing in wind, cut lines if needed.
   - *Observable:* the existing parachute recordings keep their hashes; in steady wind the craft settles to the wind's speed within 5% and its fall rate through the air matches the still-air one; rising air slows the fall by its own speed; no energy gain in gusts with slack lines; a landed canopy stops or can be cut.
 - [ ] **34.4 Sail boat** (**Opus** for balance, **Sonnet** for parts, page and video). Needs 34.1 only for gusts and height wind: a first trial can run on today's uniform wind.
+  - *First check:* compare hull and rudder resistance at 3 m/s with the 223 N remaining from [the isolated foil trial](../../scripts/air-foil-check.mjs). Then release the whole boat. Measure sideways drift, heel, steering and distance made towards the upwind mark on both tacks. Compare a furled sail and a missing keel with the same ballast.
   - *Observable:* sails downwind and across the wind; cannot sail straight into it; reaches a mark upwind by zigzagging; without the keel it slides sideways and cannot; heels in a gust and comes back; too much sail in a storm breaks the mast; asleep at anchor in calm and awake when wind rises; stays upright in waves at 60 Hz; added cost in the table's limit.
 - [ ] **34.5 Shelter** (**Opus**). Compare direct checks with a coarse grid, as set out in ER 034, and keep the cheaper one that changes what a player does.
   - *Observable:* a sail loses wind behind a cliff; air is calmer behind a building and returns when the building falls; cost measured for both.
