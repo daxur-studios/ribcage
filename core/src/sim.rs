@@ -113,9 +113,26 @@ pub(crate) fn step_in_frame(world: &mut World, frame: &crate::frame::Frame) -> u
     step_with_environment(world, Substeps::Rule(SubstepRule::DEFAULT), Some(frame)).max_substeps
 }
 
+fn uniform(wind: Vec3) -> impl Fn(Vec3) -> Vec3 {
+    move |_| wind
+}
+
 fn step_with_environment(world: &mut World, substeps: Substeps, frame: Option<&crate::frame::Frame>) -> StepStats {
+    let wind = uniform(world.air.wind);
+    step_in_air(world, substeps, frame, &wind)
+}
+
+/// One fixed step with an externally supplied wind velocity in world axes (m/s).
+/// Supply a pure function of position for this tick, including any base wind.
+/// Like frame motion this input belongs to the caller, outside saves and tapes.
+/// For active craft only. A field update does not wake parked groups.
+pub fn step_with_wind(world: &mut World, wind: impl Fn(Vec3) -> Vec3) -> u32 {
+    step_in_air(world, Substeps::Rule(SubstepRule::DEFAULT), None, &wind).max_substeps
+}
+
+fn step_in_air(world: &mut World, substeps: Substeps, frame: Option<&crate::frame::Frame>, wind: &impl Fn(Vec3) -> Vec3) -> StepStats {
     crate::clock::DAMP_NANOS.store(0, std::sync::atomic::Ordering::Relaxed);
-    let mut begun = begin_with_environment(world, substeps, frame, None);
+    let mut begun = begin_in_air(world, substeps, frame, None, wind);
     let outs = {
         let shared = Shared {
             ground: crate::terrain::ground_of(&world.terrain, &world.planet, &world.planet_ground),
@@ -158,6 +175,14 @@ pub(crate) fn begin_with_environment(
     world: &mut World, substeps: Substeps, frame: Option<&crate::frame::Frame>,
     scratch: Option<&mut Vec<crate::island::Island>>,
 ) -> Begun {
+    let wind = uniform(world.air.wind);
+    begin_in_air(world, substeps, frame, scratch, &wind)
+}
+
+fn begin_in_air(
+    world: &mut World, substeps: Substeps, frame: Option<&crate::frame::Frame>,
+    scratch: Option<&mut Vec<crate::island::Island>>, wind: &impl Fn(Vec3) -> Vec3,
+) -> Begun {
     let mut sw = crate::clock::Stopwatch::start();
     let mut profile = Profile::default();
     world.events.clear();
@@ -191,7 +216,7 @@ pub(crate) fn begin_with_environment(
     // before the air reads them. No-op with no chute.
     crate::chute::ramp(world);
     world.park_before_solve(done);
-    world.sleep_before_solve(done);
+    world.sleep_before_solve(done, wind);
     crate::estimate::begin_step(world);
     // Thrust goes in as ordinary external force, from the positions the step starts with.
     apply_thrust(world);
@@ -202,7 +227,7 @@ pub(crate) fn begin_with_environment(
     for t in flamed {
         world.thr_throttle[t as usize] = 0.0;
     }
-    crate::aero::apply_aero(world);
+    crate::aero::apply_aero_in(world, wind);
     // Water (plan 007): buoyancy (7.5), then drag on the wetted part of each element (7.6), both
     // through the environment door, before the estimate takes the step's forces.
     crate::hull::apply_buoyancy(world);

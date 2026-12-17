@@ -609,7 +609,7 @@ impl World {
     /// wake on entry: nothing can fall asleep after it), and `sleep_after_step` puts none to sleep.
     /// Never-live segments are not asleep, so they stay rigid. An element belongs to the vessel of
     /// its first node. Integer work and `+ - * /` in ascending index order.
-    fn sleep_flight(&mut self, wake: &mut [u32]) {
+    fn sleep_flight(&mut self, wake: &mut [u32], wind: &impl Fn(Vec3) -> Vec3) {
         if self.aero_el.kind.is_empty() && !self.sleep.flight_ever && !self.water.ever && self.planet.is_none() {
             return;
         }
@@ -664,7 +664,7 @@ impl World {
             }
         }
         for e in 0..self.aero_el.kind.len() {
-            if let Some((n, qe)) = self.aero_dynamic_pressure(e) {
+            if let Some((n, qe)) = self.aero_dynamic_pressure(e, wind) {
                 let v = self.node_vessel(n) as usize;
                 if v < nv && qe > q[v] {
                     q[v] = qe;
@@ -723,7 +723,7 @@ impl World {
 
     /// Phase 5.8, at the start of a step: the before-the-solve wakes. No-op unless sleeping was
     /// ever switched on.
-    pub(crate) fn sleep_before_solve(&mut self, step: u64) {
+    pub(crate) fn sleep_before_solve(&mut self, step: u64, wind: &impl Fn(Vec3) -> Vec3) {
         // Segments a blast reached since the last step (plan 022, phase 22.1): taken every step.
         let blasted = core::mem::take(&mut self.blast.wake);
         if !self.sleep.ever {
@@ -791,7 +791,7 @@ impl World {
             }
         }
         self.sleep.primed = true;
-        self.sleep_flight(&mut wake);
+        self.sleep_flight(&mut wake, wind);
         // Thrust changes.
         for t in 0..self.thr_throttle.len() {
             let now = self.thr_throttle[t];

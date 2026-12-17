@@ -401,7 +401,7 @@ impl World {
     /// weighted node height and velocity and the wind (the same inputs as [`apply_aero`]); `None`
     /// for an inert element (a dead node, no weight). Read by the in-flight rule (phase 6.7) at
     /// the start of a step, before the air pass, so it uses `vel` as the step starts with it.
-    pub(crate) fn aero_dynamic_pressure(&self, e: usize) -> Option<(u32, Real)> {
+    pub(crate) fn aero_dynamic_pressure(&self, e: usize, wind: &impl Fn(Vec3) -> Vec3) -> Option<(u32, Real)> {
         let el = &self.aero_el;
         let (s, n) = (el.node_start[e] as usize, el.node_count[e] as usize);
         if n == 0 || self.aero_spans_vessels(e) {
@@ -415,9 +415,7 @@ impl World {
             }
             wsum += w;
             py += w * self.pos[i as usize].y;
-            if self.planet.is_some() {
-                pos = pos + self.pos[i as usize] * w;
-            }
+            pos = pos + self.pos[i as usize] * w;
             vel = vel + self.vel[i as usize] * w;
         }
         if !(wsum > 0.0) {
@@ -426,7 +424,8 @@ impl World {
         // Phase 20.2 (D7): with a planet, density reads the altitude of the weighted position.
         let height = if self.planet.is_some() { crate::planet::altitude(&self.planet, pos / wsum) } else { py / wsum };
         let rho = self.air.density(height);
-        let u = self.air.wind - vel * (1.0 / wsum);
+        // Same weighted point and rounding as element_state, including on flat worlds.
+        let u = wind(pos * (1.0 / wsum)) - vel * (1.0 / wsum);
         let q = 0.5 * rho * u.length_squared();
         if q.is_finite() { Some((el.node[s], q)) } else { None }
     }
@@ -456,6 +455,11 @@ impl World {
 /// solve ends by writing exactly that into `vel` for every rider (`solver.rs`, "Riders follow their
 /// bodies"), so the pass reads `vel` as it is.
 pub fn apply_aero(world: &mut World) {
+    let wind = world.air.wind;
+    apply_aero_in(world, &|_| wind);
+}
+
+pub(crate) fn apply_aero_in(world: &mut World, wind: &impl Fn(Vec3) -> Vec3) {
     let count = world.aero_el.kind.len();
     world.aero_force.clear();
     world.aero_force.resize(count, Vec3::ZERO);
@@ -482,7 +486,7 @@ pub fn apply_aero(world: &mut World) {
         if !(rho > 0.0) {
             continue;
         }
-        let u = air.wind - st.vel;
+        let u = wind(st.pos) - st.vel;
         let base_on = !world.thruster_fires_on(e, &firing);
         let Some((mut f, mach)) = world.element_force(e, u, rho, air.sound_speed, base_on) else { continue };
         if mach {

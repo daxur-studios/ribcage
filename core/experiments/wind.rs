@@ -8,6 +8,8 @@ use beam_core::{
     real::{Real, Vec3},
 };
 
+mod sailplane;
+
 struct Field {
     planet: Option<Planet>,
     east: Real,
@@ -18,8 +20,7 @@ struct Field {
 }
 
 impl Field {
-    fn sample(&self, p: Vec3) -> (Vec3, Real, Real) {
-        let air = Air::default();
+    fn velocity(&self, p: Vec3) -> Vec3 {
         let h = altitude(&self.planet, p);
         let up = up_at(&self.planet, p);
         let axis = Vec3::new(0., 0., -1.);
@@ -46,7 +47,7 @@ impl Field {
         } else {
             0.
         };
-        (horizontal + up * column, air.density(h), air.sound_speed)
+        horizontal + up * column
     }
 }
 
@@ -84,8 +85,11 @@ pub extern "C" fn sample(
     };
     // SAFETY: bounded above, no imports, callbacks or threads during a sample.
     let data = unsafe { std::slice::from_raw_parts_mut(rows(), count * ROW) };
+    let air = Air::default();
     for row in data.chunks_exact_mut(ROW) {
-        let (v, rho, sound) = field.sample(Vec3::new(row[0], row[1], row[2]));
+        let p = Vec3::new(row[0], row[1], row[2]);
+        let v = field.velocity(p);
+        let (rho, sound) = (air.density(altitude(&field.planet, p)), air.sound_speed);
         row[3..8].copy_from_slice(&[v.x, v.y, v.z, rho, sound]);
         if wing {
             // The same 12 m² reference wing as air-foil-check, moving
