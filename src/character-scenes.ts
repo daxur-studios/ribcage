@@ -1,6 +1,6 @@
 /**
  * Purpose: the scripted scenes of the Characters page (plan 028, phase 28.10): shove, drop, crash,
- * rover and crowd. A scene builds its world in one batch and then adds commands by step number and
+ * rover, crowd and blast (phase 28.9). A scene builds its world in one batch and then adds commands by step number and
  * by the events of the step before, so the page and Node run the same bytes and end on one hash.
  * Value: what a person watches on the page is what the tests measure.
  */
@@ -18,7 +18,7 @@ import { ROVER_CAP } from './ground-scenes.ts';
 import { seatWallField, seatWallScene } from './seat-scenes.ts';
 import { flatTerrain, type Terrain } from './terrain.ts';
 
-export const CHARACTER_SCENE_IDS = ['shove', 'drop', 'crash', 'rover', 'crowd'] as const;
+export const CHARACTER_SCENE_IDS = ['shove', 'drop', 'crash', 'rover', 'crowd', 'blast'] as const;
 export type CharacterSceneId = (typeof CHARACTER_SCENE_IDS)[number];
 
 export interface SceneCharacter {
@@ -52,6 +52,14 @@ export const KIND_WEIGHT: Record<CrowdKind, number> = { human: 1, robot: 90 / 46
 const BLOCK_SPEED = 15;
 const BLOCK_PUSH_STEPS = 10;
 const BLOCK_THROWN_AT = 120;
+
+/**
+ * The blast scene (phase 28.9): a 300 kg charge buried 1 m under the middle of a triangle, the human
+ * 3 m one way, the robot 3 m the other and the cat 3 m to the side. Buried, so its push has an upward
+ * part that throws the cat high enough to turn and land on its paws; all three stand in the law's
+ * near field (scaled distance under 0.96), where a body's share is its area alone.
+ */
+export const BLAST_SCENE = { yieldKg: 300, depth: 1, distance: 3, step: 60 } as const;
 
 const flatGround = (batch: CommandBatch): Terrain => {
   batch.setTerrain(2, 2, -200, -200, 400, 0.8);
@@ -121,6 +129,23 @@ export function characterScene(id: CharacterSceneId, batch: CommandBatch): Chara
         const pushed = thrown && step < BLOCK_THROWN_AT + BLOCK_PUSH_STEPS;
         if (thrown && !pushed) return;
         for (const corners of blocks) for (const n of corners) b.addForce(n, pushed ? push : 0, pushed ? 0 : 25 * 9.81, 0);
+      },
+    };
+  }
+  if (id === 'blast') {
+    const terrain = flatGround(batch);
+    const d = BLAST_SCENE.distance;
+    const human = addHuman(batch, { node: 0, segment: 0, joint: 0, character: 0 }, { x: -d, y: 0, z: 0 });
+    const robot = addRobot(batch, { node: human.nodeCount, segment: human.segmentCount, joint: human.jointCount, character: 1 }, { x: d, y: 0, z: 0 });
+    const next = { node: human.nodeCount + robot.nodeCount, segment: human.segmentCount + robot.segmentCount, joint: human.jointCount + robot.jointCount, character: 2 };
+    const cat = addCat(batch, next, { x: 0, y: 0, z: d }, { blastBodySize: true });
+    addDamage(batch, human, HUMAN_DAMAGE);
+    addDamage(batch, robot, ROBOT_DAMAGE);
+    return {
+      ...none, steps: 600, terrain,
+      characters: [{ kind: 'human', walker: human }, { kind: 'robot', walker: robot }, { kind: 'cat', walker: cat }],
+      script(step, b) {
+        if (step === BLAST_SCENE.step) b.blast(0, -BLAST_SCENE.depth, 0, BLAST_SCENE.yieldKg, 30);
       },
     };
   }

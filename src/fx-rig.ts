@@ -6,9 +6,9 @@
  * sits outside `src/effects/` (it builds frame inputs from the page's copies) and never writes to a core.
  */
 
-import type { CoreEvent, CraftPairView, SegmentView, VesselProps, VesselView } from './core.ts';
+import type { CoreBlast, CoreEvent, CraftPairView, SegmentView, VesselProps, VesselView } from './core.ts';
 import { DEFORM_GRID_CELL } from './commands.ts';
-import { DebrisEffect, DebrisSelect, DustBalls, EffectLayer, GapParticles, SeamTracker, TearEffect, TearMesh, TriggerTracker, WaterBalls, buildSeamTable, frameInput, seamDebugLines } from './effects/index.ts';
+import { DebrisEffect, DebrisSelect, DustBalls, EffectLayer, ExplosionEffect, GapParticles, SeamTracker, TearEffect, TearMesh, TriggerTracker, WaterBalls, buildSeamTable, frameInput, seamDebugLines } from './effects/index.ts';
 import type { ContactGroup, FrameInput, GroundReads } from './effects/index.ts';
 import type { TearOptions } from './effects/tear.ts';
 import type { PanelSet } from './panels3d.ts';
@@ -33,6 +33,8 @@ export interface PageReads {
   /** The core's per-beam flags this frame (a copy): which beams have broken. */
   beamFlags?: Uint32Array;
   grid?: { x0: number; z0: number; heights: Float64Array } | null;
+  /** The step's blast rows (plan 022, 22.5), absent or empty with none live. */
+  blasts?: readonly CoreBlast[];
 }
 
 const NO_PAIRS: CraftPairView = { kind: new Uint32Array(0), a: new Uint32Array(0), b: new Uint32Array(0), gap: new Float64Array(0), pa: new Float64Array(0), pb: new Float64Array(0) };
@@ -57,6 +59,7 @@ export class FxRig {
   readonly triggers: TriggerTracker;
   readonly balls: WaterBalls;
   readonly dust: DustBalls;
+  readonly explosion: ExplosionEffect;
   /** The panels as the page draws them: cut at every seam, bindings following the open seams. */
   readonly cutPanels: PanelSet;
   readonly #beamEnds: Uint32Array;
@@ -79,7 +82,8 @@ export class FxRig {
     this.triggers = new TriggerTracker({ groups: craft.groups });
     this.balls = new WaterBalls();
     this.dust = new DustBalls({ groups: craft.groups, engines: craft.engines });
-    this.layer = new EffectLayer([new TearEffect(this.tracker, [this.tear]), this.gap, this.debris, this.triggers, this.balls, this.dust]);
+    this.explosion = new ExplosionEffect();
+    this.layer = new EffectLayer([new TearEffect(this.tracker, [this.tear]), this.gap, this.debris, this.triggers, this.balls, this.dust, this.explosion]);
     // Copies take their source vertex's colour; the page makes the panel mesh from this set.
     const n = this.tear.vertexCount;
     const positions = new Float64Array(n * 3);
@@ -107,6 +111,7 @@ export class FxRig {
       ground.soft = (): boolean => row > 0;
       ground.material = (): number => row;
     }
+    if (r.blasts?.length) ground.blasts = r.blasts;
     return frameInput(r.step, r.positions, r.events as CoreEvent[], r.vessels, r.pairs ?? NO_PAIRS, r.props, ground, r.beamFlags);
   }
 
@@ -127,7 +132,7 @@ export class FxRig {
     return this.tear.attributes();
   }
 
-  /** All debug views as one set of coloured segments (six numbers per segment): seams, gaps, wake, debris, balls, dust. */
+  /** All debug views as one set of coloured segments (six numbers per segment): seams, gaps, wake, debris, balls, dust, blast rings. */
   debugLines(positions: Readonly<Float64Array>): { positions: Float32Array; colours: Float32Array } {
     const step = this.lastStep;
     const parts: { positions: ArrayLike<number>; colours: ArrayLike<number> }[] = [];
@@ -142,6 +147,7 @@ export class FxRig {
     parts.push(this.debris.debug(step).lines);
     parts.push(tint(this.balls.debug(step).lines, [0.3, 0.5, 1]));
     parts.push(tint(this.dust.debug(step).lines, [0.85, 0.7, 0.4]));
+    parts.push(tint(this.explosion.ringLines(), [1, 0.55, 0.15]));
     let n = 0;
     for (const p of parts) n += p.positions.length;
     const out = { positions: new Float32Array(n), colours: new Float32Array(n) };

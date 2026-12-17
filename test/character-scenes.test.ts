@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { CHARACTER_SCENE_IDS, characterScene, type CharacterSceneId } from '../src/character-scenes.ts';
 import { CommandBatch } from '../src/commands.ts';
-import { Core, EVENT_CHARACTER_FELL, EVENT_CHARACTER_STOOD, EVENT_EJECTED, EVENT_HARD_LANDING, EVENT_JOINT_BROKEN, EVENT_JOINT_HURT, type CoreEvent } from '../src/core.ts';
+import { Core, EVENT_CHARACTER_FELL, EVENT_CHARACTER_STOOD, EVENT_EJECTED, EVENT_HARD_LANDING, EVENT_JOINT_BROKEN, EVENT_JOINT_HURT, EVENT_LIMB_LOST, type CoreEvent } from '../src/core.ts';
 import { World } from '../src/world.ts';
 
 const core = await Core.load(new Uint8Array(readFileSync(new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url))));
@@ -59,6 +59,12 @@ const found = {
   },
   crowd: (r: ReturnType<typeof run>) => {
     assert.equal(r.of(EVENT_CHARACTER_FELL).length, 0, 'nobody falls');
+  },
+  // Plan 028, 28.9; test/character-blast.test.ts measures it in full.
+  blast: (r: ReturnType<typeof run>) => {
+    const robot = r.scene.characters[1]!.walker as { shoulders: number[]; elbows: number[] };
+    assert.ok(r.of(EVENT_LIMB_LOST).some((e) => [...robot.shoulders, ...robot.elbows].includes(e.index)), 'the robot loses an arm');
+    assert.ok(!r.of(EVENT_CHARACTER_FELL).some((e) => e.index === 2), 'the cat stays on its feet');
   },
 };
 

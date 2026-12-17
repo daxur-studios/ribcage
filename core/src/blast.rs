@@ -30,7 +30,8 @@
 //! in the step the front arrives, as phase 22.1 did.
 //!
 //! **A node's share.** `J = I · A` along `(p − centre) / r`, where `A = π · max(radius, 0.05 m)²`,
-//! the footprint area ground contact uses ([`crate::terrain::MIN_FOOTPRINT_RADIUS`]). There is no
+//! the footprint area ground contact uses ([`crate::terrain::MIN_FOOTPRINT_RADIUS`]), or `π · radius²`
+//! with no floor for a node of a segment flagged [`SEG_BLAST_OWN_RADIUS`] (plan 028, 28.9). There is no
 //! shielding in version 1: a node behind a wall takes the same impulse as one in the open.
 //!
 //! **A surface's share** (phase 22.2). A live aero plate (scaled by its deploy fraction) or wing
@@ -84,6 +85,7 @@ use crate::event::{Event, EVENT_EXPLOSION};
 use crate::maths::{cbrt, exp, ln, PI};
 use crate::pack::NODE_PACKED;
 use crate::real::{Real, Vec3};
+use crate::segment::{NO_SEGMENT, SEG_BLAST_OWN_RADIUS};
 use crate::terrain::MIN_FOOTPRINT_RADIUS;
 use crate::vessel::NO_VESSEL;
 use crate::world::{World, BEAM_ALIVE, BEAM_BROKEN, NODE_ALIVE, NODE_FROZEN};
@@ -330,6 +332,12 @@ impl World {
         flags & NODE_ALIVE != 0 && flags & (NODE_PACKED | NODE_FROZEN) == 0 && self.inv_mass[i] != 0.0
     }
 
+    /// Whether node `i`'s segment takes a blast by its nodes' own radii ([`SEG_BLAST_OWN_RADIUS`]).
+    fn blast_own_radius(&self, i: usize) -> bool {
+        let s = self.node_segment.get(i).copied().unwrap_or(NO_SEGMENT);
+        s != NO_SEGMENT && self.seg_flags[s as usize] & SEG_BLAST_OWN_RADIUS != 0
+    }
+
     /// Node `i`'s own impulse from a blast at `centre` now: its size, its unit direction and the
     /// distance; `None` for a node that cannot take it, is at the centre or out of `reach`.
     fn blast_node_impulse(&self, i: usize, centre: Vec3, w3: Real, reach: Real) -> Option<(Real, Vec3, Real)> {
@@ -341,7 +349,7 @@ impl World {
         if !(r <= reach) || r == 0.0 {
             return None;
         }
-        let rf = if self.radius[i] > MIN_FOOTPRINT_RADIUS { self.radius[i] } else { MIN_FOOTPRINT_RADIUS };
+        let rf = if self.radius[i] > MIN_FOOTPRINT_RADIUS || self.blast_own_radius(i) { self.radius[i] } else { MIN_FOOTPRINT_RADIUS };
         let j = w3 * scaled_impulse(r / w3) * PI * rf * rf;
         if j > 0.0 { Some((j, d * (1.0 / r), r)) } else { None }
     }

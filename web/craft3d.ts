@@ -17,7 +17,7 @@ import { CommandBatch } from '../src/commands.ts';
 import { atSurface, SEA } from '../src/water-scenes.ts';
 import { packSea } from '../src/water-f32.ts';
 import { COLLIDE_KINDS, COLLIDE_RUN, concatBytes, contactLines, dropSpot, type CollideKind, type ContactLines } from '../src/collision-page.ts';
-import { BEAM_BROKEN, Core, DEBUG, EVENT_BREAK, EVENT_YIELD, type AeroView, type BodyView, type CoreEvent, type CraftPairView, type ErosionRow, type SegmentView, type SleepView, type PackedVessel, type VesselProps, type VesselView } from '../src/core.ts';
+import { BEAM_BROKEN, Core, DEBUG, EVENT_BREAK, EVENT_YIELD, type AeroView, type BodyView, type CoreBlast, type CoreEvent, type CraftPairView, type ErosionRow, type SegmentView, type SleepView, type PackedVessel, type VesselProps, type VesselView } from '../src/core.ts';
 import {
   CIRCUIT_STEPS,
   craftCentre,
@@ -38,7 +38,8 @@ import {
 } from '../src/craft-page.ts';
 import { GROUNDS, ROVER_DRIVE_STEPS, ROVER_REST_STEPS, ROVER_SETTLE_STEPS } from '../src/ground-scenes.ts';
 import { craftPanels } from '../src/craft-panels.ts';
-import { catchUp } from '../src/physics-warp.ts';
+import { airDensity } from '../src/plane-page.ts';
+import { askedRate, catchUp, CostWindow, defaultWarpPolicy, warpLine, warpPace, type Pace, type WarpPolicy } from '../src/physics-warp.ts';
 import { STEP_SECONDS } from '../src/design.ts';
 import { prepareFlight } from '../src/flight.ts';
 import { clearance, HOP_STEPS, PAD, ROUGH_SPOTS, type Spot } from '../src/landing.ts';
@@ -68,6 +69,7 @@ import { createBuilder } from './assemble3d.ts';
 import { Stage } from './stage3d.ts';
 import { createDebugView } from '../src/debug-view.ts';
 import { FxRig } from '../src/fx-rig.ts';
+import { RINGS } from '../src/effects/explosion.ts';
 import { RenderOrigin, WORLD_ORIGIN } from '../src/render-origin.ts';
 import { isScalePageKind, type Jump } from '../src/scale-page.ts';
 import { isStabilityKind } from '../src/stability-scene.ts';
@@ -76,7 +78,10 @@ import { chaseCamera, FLIGHT_KINDS, FlightWatcher, isFlightKind, planeForward } 
 import { gaugeText, isRocketKind, ROCKET_KINDS } from '../src/rocket-page.ts';
 import { CONTROL_KINDS, isControlKind } from '../src/control-page.ts';
 
-let MAX_STEPS_PER_FRAME = 8;
+/** The test hook `?burst=`: a fixed cap on steps per frame, in place of the one measured from the step time (Plan 029, 29.2). */
+let burstCap = 0;
+/** The host's warp policy: the highest rate allowed from what the craft is doing. A consuming game replaces it; `?policy=off` lifts it for the page's own tests. */
+let warpPolicy: WarpPolicy = defaultWarpPolicy;
 /** The rover on mud runs its settle, drive and rest (`runRover`), then stops. */
 const MUD_STEPS = ROVER_SETTLE_STEPS + ROVER_DRIVE_STEPS + ROVER_REST_STEPS;
 /** The raft scene's length when started from its button (`?steps=` overrides; no stop by default from the URL). */
@@ -206,6 +211,15 @@ interface Run {
   slow: number;
   windowSteps: number;
   windowStart: number;
+  /** Warp (Plan 029, 29.2): the step cost of the last second sets the cap on steps per frame. */
+  cost: CostWindow;
+  /** Frames that hit the cap in this second, and whether any did in the last whole second (the status line says "CPU"). */
+  cappedFrames: number;
+  cpuBound: boolean;
+  /** Touching the ground or water now, from the last readout (the policy reads it). */
+  touching: boolean;
+  /** The pace the last frame asked of the clock. */
+  pace: Pace;
   rate: number;
   coreMs: number;
   coreMsMax: number;
@@ -242,6 +256,8 @@ interface Run {
   fx: FxRig | null;
   /** Mass, momentum and spin per vessel id as of the last frame (the plane scenes read it). */
   props: VesselProps[] | undefined;
+  /** The last frame's blast rows (plan 022, 22.5), read only while the effects run. */
+  blasts: CoreBlast[] | undefined;
   /** The Flight scenes (plan 017, 17.5): each joint's angle as of the last frame, and the watcher that words the flight line. */
   joints: Float64Array | null;
   flightWatch: FlightWatcher | null;
@@ -425,6 +441,7 @@ async function buildFx(r: Run): Promise<FxRig | null> {
   stage.makeDebris(rig.debris.pool);
   stage.makeBalls(rig.balls.pool);
   stage.makeDust(rig.dust.pool);
+  stage.makeBlast(rig.explosion.puffPool, rig.explosion.chunkPool, RINGS);
   return rig;
 }
 
@@ -434,7 +451,7 @@ const GROUND_ROW: Record<string, number> = { rock: 0, sand: 1, mud: 2, snow: 3 }
 /** Gives the layer this page frame's reads. The events are all those of the frame's steps. */
 function feedFx(r: Run, events: readonly CoreEvent[]): void {
   if (!r.fx || !r.vessels) return;
-  r.fx.feed({ step: r.step, positions: r.pos, events, vessels: r.vessels, props: r.props, beamFlags: r.snap.beams.flags, grid: r.grid });
+  r.fx.feed({ step: r.step, positions: r.pos, events, vessels: r.vessels, props: r.props, beamFlags: r.snap.beams.flags, grid: r.grid, blasts: r.blasts });
 }
 
 function drawFx(r: Run): void {
@@ -447,6 +464,7 @@ function drawFx(r: Run): void {
   stage.drawDebris(fx.debris, step);
   stage.drawBalls(fx.balls, step);
   stage.drawDust(fx.dust, step);
+  stage.drawBlast(fx.explosion, step);
 }
 
 function drawRun(r: Run): void {
@@ -517,6 +535,7 @@ function wants(r: Run): { specs: ReadSpec[]; keys: string[] } {
   if (r.scenario.erosion) add('erosion', ['erosion']);
   if (r.scenario.collide && contactsBox.checked) add('pairs', ['craftPairs']);
   if (r.scenario.self !== undefined) add('self', ['selfStats']);
+  if (r.fx) add('blasts', ['blasts']);
   if (r.scenario.sea) {
     for (let i = 0; i < (r.craft.compartments?.length ?? 0); i++) add('flood', ['compartmentFlooded', i]);
     add('capped', ['waterDragCapped']);
@@ -562,6 +581,9 @@ function absorb(r: Run, keys: string[], vals: unknown[]): void {
       case 'props':
         d.props = v as VesselProps[];
         r.props = d.props;
+        break;
+      case 'blasts':
+        r.blasts = v as CoreBlast[];
         break;
       case 'aero':
         r.aero = v as AeroView;
@@ -855,6 +877,11 @@ async function openRun(kind: ScenarioKind, scenario: Scenario, recorder: ListRec
       slow: 1,
       windowSteps: 0,
       windowStart: performance.now(),
+      cost: new CostWindow(),
+      cappedFrames: 0,
+      cpuBound: false,
+      touching: false,
+      pace: { rate: 1, limit: 'none', policyMax: Infinity },
       rate: 0,
       coreMs: 0,
       coreMsMax: 0,
@@ -878,6 +905,7 @@ async function openRun(kind: ScenarioKind, scenario: Scenario, recorder: ListRec
       dropped: 0,
       fx: null,
       props: undefined,
+      blasts: undefined,
       joints: null,
       flightWatch: scenario.gear ? new FlightWatcher(scenario.gear) : null,
       fuel: null,
@@ -1095,7 +1123,9 @@ async function sendFrame(r: Run, k: number): Promise<void> {
   if (jump) followJump(r, jump);
   r.read = readout(r.craft, r.field, r.pos, r.before, STEP_SECONDS, r.broken);
   if (r.read.altitude > AIRBORNE_CLEARANCE) r.airborne = true;
-  if (r.airborne && r.touchStep < 0 && clearance(r.craft, r.pos, r.field) < TOUCH_CLEARANCE) r.touchStep = r.step;
+  const clear = clearance(r.craft, r.pos, r.field);
+  r.touching = clear < TOUCH_CLEARANCE;
+  if (r.airborne && r.touchStep < 0 && r.touching) r.touchStep = r.step;
   r.flightWatch?.look({ altitude: r.read.altitude, speed: r.read.speed, climb: r.read.climb }, r.joints);
 }
 
@@ -1122,6 +1152,7 @@ async function advance(r: Run, n: number): Promise<void> {
       r.coreMs += ms;
       r.coreMsMax = Math.max(r.coreMsMax, ms / taken);
       r.coreSteps += taken;
+      r.cost.add(ms, taken);
     }
   } catch (e) {
     r.playing = false;
@@ -1511,6 +1542,7 @@ function updateText(): void {
   }
   if (run.self) waterLine += ` · self-collision ${run.scenario.self ? 'on' : 'off'}: ${run.self.pairs} self pairs, ${run.self.active} active nodes, impulse ${run.self.impulse.toFixed(1)} N·s`;
   const what = builder.building ? 'assembling' : run.kind === 'part' ? `part ${partSel.value}` : run.kind === 'drop' ? `drop ${dropSpeed} m/s at ${currentSpot().name}` : run.kind;
+  const warpText = run.playing ? warpLine(askedRate(rateSel.value), run.pace, run.rate, run.cpuBound, burstCap > 0 ? burstCap : run.cost.cap) : '';
   const plainState = builder.building ? 'assembling' : p ? (p.done ? 'replay finished' : run.playing ? 'replaying' : 'replay paused') : run.playing ? (run.slow < 1 ? 'running in slow motion' : 'running') : 'paused';
   const plainVerdict = p
     ? p.mismatch
@@ -1522,7 +1554,7 @@ function updateText(): void {
           : ' · matching the recording so far'
     : '';
   plainEl.innerHTML =
-    `<b>${plainState}</b>, step ${run.step}${p ? ` of ${run.total}` : ''}${plainVerdict}${simQuiet ? ` · <span class="quiet">${simQuiet}</span>` : ''}` + (message ? `
+    `<b>${plainState}</b>${warpText ? ` (${warpText})` : ''}, step ${run.step}${p ? ` of ${run.total}` : ''}${plainVerdict}${simQuiet ? ` · <span class="quiet">${simQuiet}</span>` : ''}` + (message ? `
 ${esc(message)}` : '');
   if (run.scenario.warp) waterLine += run.scenario.warp.line();
   if (run.scenario.line) waterLine += run.scenario.line();
@@ -1534,7 +1566,7 @@ ${esc(message)}` : '');
     }
   }
   statusEl.innerHTML =
-    `<b>${state}</b> · ${p ? 'replay' : what} · step ${run.step}${of} (${(run.step * STEP_SECONDS).toFixed(2)} s)${planeLine}${run.flightWatch ? ` · ${run.flightWatch.text()}` : ''}${waterLine} · ${run.substeps} substeps · ` +
+    `<b>${state}</b>${warpText ? ` · <span class="warn" id="warp-line">${warpText}</span>` : ''} · ${p ? 'replay' : what} · step ${run.step}${of} (${(run.step * STEP_SECONDS).toFixed(2)} s)${planeLine}${run.flightWatch ? ` · ${run.flightWatch.text()}` : ''}${waterLine} · ${run.substeps} substeps · ` +
     (run.coreSteps > 0 ? `core ${(run.coreMs / run.coreSteps).toFixed(2)} ms/step (worst ${run.coreMsMax.toFixed(2)}) · ` : '') +
     stateText(run) +
     (run.fx && run.fx.frames > 0 ? `effects ${(run.fx.ms / run.fx.frames).toFixed(3)} ms/frame (${run.fx.frames} frames) · ` : '') +
@@ -1565,8 +1597,15 @@ function frame(now: number): void {
   last = now;
   if (run?.playing) {
     run.slow = slowBox.checked && run.scenario.slowMo !== false ? slowFactor(run.read.altitude, -run.read.climb, run.touchStep < 0 ? -1 : run.step - run.touchStep) : 1;
-    const due = catchUp(run.owed, dt * Number(rateSel.value) * run.slow * 60, MAX_STEPS_PER_FRAME, run.pending);
+    const rd = run.read;
+    // Dynamic pressure only where the scene has air (the plane kinds); a rocket flown without aero meets none.
+    const q = run.scenario.plane ? 0.5 * airDensity(rd.altitude) * rd.speed * rd.speed : 0;
+    const policyMax = warpPolicy({ touching: run.touching, q, altitude: rd.altitude, descent: -rd.climb });
+    run.pace = warpPace(askedRate(rateSel.value), run.slow, policyMax);
+    const cap = burstCap > 0 ? burstCap : run.cost.cap;
+    const due = catchUp(run.owed, dt * run.pace.rate * 60, cap, run.pending);
     run.owed = due.owed;
+    if (due.capped && !run.pending) run.cappedFrames++;
     if (!run.pending) {
       let n = due.n;
       const capped = due.capped;
@@ -1579,6 +1618,9 @@ function frame(now: number): void {
       run.rate = (run.windowSteps * 1000) / (now - run.windowStart);
       run.windowSteps = 0;
       run.windowStart = now;
+      run.cost.close();
+      run.cpuBound = run.cappedFrames > 0;
+      run.cappedFrames = 0;
     }
   } else if (run) {
     run.slow = 1;
@@ -1677,7 +1719,7 @@ async function main(): Promise<void> {
   const steps = params.get('steps');
   // Test hook: more steps per frame, so a headless run with slow software rendering reaches its step.
   const burst = Number(params.get('burst'));
-  if (burst > 0) MAX_STEPS_PER_FRAME = burst | 0;
+  if (burst > 0) burstCap = burst | 0;
   const press = /^([a-z]+)@(\d+)$/.exec(params.get('press') ?? '');
   if (press) pressAt = { id: press[1]!, step: Number(press[2]) };
   if (params.get('jitter') === '1') jitterBox.checked = true;
@@ -1687,6 +1729,7 @@ async function main(): Promise<void> {
   if (params.get('panels') === '0') panelsBox.checked = false;
   if (params.get('stress') === '0') stressBox.checked = false;
   if (params.get('slow') === '0') slowBox.checked = false;
+  if (params.get('policy') === 'off') warpPolicy = () => Infinity;
   if (params.get('follow') === '0') followBox.checked = false;
   const pace = params.get('pace');
   if (pace !== null && [...rateSel.options].some((o) => o.value === pace)) rateSel.value = pace;

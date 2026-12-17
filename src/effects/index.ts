@@ -21,3 +21,5 @@ export type { Ball, WaterBallsDebug } from './water-balls.ts';
 export { ballAt, ballAtF32, WaterBalls, POOL as BALL_POOL } from './water-balls.ts';
 export type { Dust, DustDebug, DustOptions } from './dust.ts';
 export { dustAt, dustAtF32, DustBalls, DUST_POOL, WEIGHTS as DUST_WEIGHTS } from './dust.ts';
+export type { BlastLook, BlastSeen, ExplosionDebug, ExplosionOptions, Puff } from './explosion.ts';
+export { blastLook, chunkAt, chunkAtF32, CAP, CHUNK_POOL, ExplosionEffect, FIREBALL, FLASH, puffAt, puffAtF32, PUFF_POOL, ringAt, ringAtF32, RINGS, SMOKE } from './explosion.ts';

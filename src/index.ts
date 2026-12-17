@@ -43,7 +43,7 @@ export { addCapsule, type CapsuleSpec, type Capsule } from './parts/character.ts
 export { addWalker, restArms, type Walker, type WalkerStyle, type WalkerAt } from './parts/walker.ts';
 export { addHuman, HUMAN_WALKER } from './parts/human.ts';
 export { addRobot, ROBOT_WALKER } from './parts/robot.ts';
-export { addCat, type Cat } from './parts/cat.ts';
+export { addCat, CAT_BLAST_AREA, type Cat, type CatOptions } from './parts/cat.ts';
 export { addDamage, HUMAN_DAMAGE, ROBOT_DAMAGE, type DamageProfile } from './parts/damage.ts';
 export { GooglyEyes, walkerEyes, catEyes, type Eye, type EyeMount } from './googly.ts';
 export { sendAction, lockJoint, JOINT_MODES, type CraftAction, type ActionTarget, type JointMode } from './parts/actions.ts';

@@ -259,7 +259,13 @@
   <div class="group"><span>Time</span>
     <button id="pause" disabled title="space">Pause</button>
     <button id="step" disabled title=". : one step (1/60 s)">Step</button>
-    <select id="rate" title="Simulation speed">
+    <select id="rate" title="Simulation speed. Above 1×, more ordinary 1/60 s steps run each frame (the run is the same, only sooner), up to what the frame time allows, and a warp policy caps it near the ground, in water and in fast air">
+      <option value="max">Max</option>
+      <option value="100">100×</option>
+      <option value="50">50×</option>
+      <option value="16">16×</option>
+      <option value="8">8×</option>
+      <option value="4">4×</option>
       <option value="2">2×</option>
       <option value="1" selected>1×</option>
       <option value="0.5">½×</option>

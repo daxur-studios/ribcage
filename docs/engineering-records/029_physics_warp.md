@@ -65,3 +65,17 @@ Append-only. Newest section last.
   - Checks: `pnpm typecheck`, `test/physics-warp.test.ts` and `test/browser.test.ts`. The last loads the craft page, whose frames run the moved catch-up; together 9 pass, 0 fail.
   - There is no core or ABI change, and no recording, fixture or hash moved.
 - **[result]** To reproduce, start `bash scripts/run-29-1-cost.sh` directly. It queues each group, and output stays local in `artifacts/29-1/`. Its scenes are recorded by `scripts/warp-cost-recordings.ts` and its table is written by `scripts/warp-cost-table.ts`.
+
+## 2026-12-16 — 29.2 Warp on the craft page
+
+- **[result]** The craft page's rate menu gains 4×, 8×, 16×, 50×, 100× and Max. The cap on steps per frame is no longer the fixed 8: each second the page sets it from the step time it measured (`CostWindow`, `capFromCost` in `src/physics-warp.ts`, `floor(12 ms / ms per step)`, kept within 2 to 1000, 8 before the first second). `?burst=` still fixes it for headless tests. Warp only changes how many fixed 1/60 s steps run per frame, so no core, ABI, recording or hash moved.
+- **[result]** The status line shows `warp <asked> asked, <real> real` and why it is below the ask: `limited by policy to N×`, `limited by CPU (N steps a frame)` or `limited by slow motion at touchdown`.
+- **[decision]** Host policy `WarpPolicy(read) → max rate`, default `defaultWarpPolicy`, which a consuming game replaces. Thresholds, from the 29.1 table:
+  - 4× while any part is within 0.05 m of ground or water. The rover's ceiling is 16, so this costs it speed on purpose; `?policy=off` lifts it for the page's tests.
+  - 4× above 1 kPa of dynamic pressure (40 m/s at sea level), only where the scene has air (the plane kinds). The craft in air fit 4 to 6 steps a frame, so 4× costs them at most a third.
+  - 4× while falling to the ground in under 10 s (added beyond the plan: at 100× a frame is 1.7 s of flight, which would skip a landing before slow motion could act).
+  - No cap otherwise, so the rocket in vacuum climbs at Max.
+- **[decision]** Slow motion at touchdown wins over warp: while it is on, the pace is the slow factor times at most 1× (a 2× pace used to be slowed to 0.2×, now 0.1×).
+- **[result]** Measured with Max through the simulation host and the page's catch-up (`test/warp-page.test.ts`, exclusive): the cap settles at 20 for the rover (29.1: 16), 4 for the plane (6) and 119 for the rocket in vacuum (41, a host without the browser worker's per-call cost); median frame call 14.1, 11.4 and 4.0 ms, all under the 16.7 ms frame, and each run ends on the hash of the 1× run, with the same checkpoint hashes. The page at Max runs the scripted hop frame by frame to Node's hash; on the rover it says `limited by policy to 4×` by default and `limited by CPU` with the policy off.
+- **[result]** Suites, through the queue (`bash scripts/run-29-2-warp.sh`, local logs in `artifacts/29-2/`): `pnpm build:web`, `pnpm typecheck`, `test/physics-warp.test.ts`, `test/browser.test.ts`, `test/craft-scenes.test.ts`, `test/craft-page.test.ts` (28 pass) and `test/warp-page.test.ts` (9 pass).
+- **[note]** Not checked: the frame rate held on a real GPU page in the three scenes (headless software rendering says nothing about it), so milestone 25's second check stays open for 29.4's narrated page video. The owner does not want rails (29.3): physics warp only.
