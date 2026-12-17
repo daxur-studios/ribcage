@@ -1,7 +1,7 @@
 /**
  * Purpose: plan 028, phase 28.10. The human, the robot and the cat live in the core: a playground to
  * steer, push, knock down and weaken them, and the scripted scenes of `src/character-scenes.ts`
- * (shove, drop, crash, rover, crowd), which end on the same hash as under Node.
+ * (shove, drop, crash, rover, crowd, blast), which end on the same hash as under Node.
  * Value: the gait tests check distance and direction, not how a walk looks; this page is where a
  * person judges it. Everything drawn is placed from the simulated nodes: no pose is invented here.
  */
@@ -496,6 +496,8 @@ const VIEWS: Record<string, [[number, number, number], [number, number, number]]
   crash: [[5, 3, 7], [0, 0.8, 0]],
   rover: [[-24, 4, 10], [-18, 1, 0]],
   crowd: [[-14, 11, -12], [0, 0, 4]],
+  // Behind the blast from the cat's side, high enough to see all three thrown out.
+  blast: [[0, 7, -14], [0, 1, 4]],
 };
 
 function jointsOf(w: Walker | Cat): number[] {

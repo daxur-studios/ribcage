@@ -239,7 +239,7 @@ function killTree(child: ChildProcess): void {
  * mid-start; one launch, no retries. `timeoutMs` is real time, and its message carries the page's
  * last status line so a failure says what the page was still doing.
  */
-export async function pageDom(query: string, opts: { timeoutMs?: number; page?: string } = {}): Promise<string> {
+export async function pageDom(query: string, opts: { timeoutMs?: number; page?: string; until?: string } = {}): Promise<string> {
   if (browserPath === undefined) throw new Error("no browser found for the page tests");
   const timeoutMs = opts.timeoutMs ?? 120_000;
   const server = createServer((req, res) => {
@@ -294,7 +294,9 @@ export async function pageDom(query: string, opts: { timeoutMs?: number; page?: 
       };
       last = res.result?.value ?? last;
       if (last.bad) throw new Error(`the page could not start: "${last.plain.slice(0, 300)}"`);
-      if (last.hash) break;
+      // `until`: a page expression that must also be true (a run that is playing prints a hash from its first frame).
+      const ready = opts.until === undefined || ((await cdp.call("Runtime.evaluate", { expression: opts.until, returnByValue: true })) as { result?: { value?: unknown } }).result?.value === true;
+      if (last.hash && ready) break;
       if (Date.now() > end) {
         throw new Error(`the page did not print a hash or an error within ${timeoutMs / 1000} s; it still says "${last.plain.slice(0, 120)}"`);
       }

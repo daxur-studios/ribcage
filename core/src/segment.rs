@@ -34,8 +34,13 @@ pub const SEG_NEVER_LIVE: u32 = 1;
 /// Segment flag: the sleep module never puts it to sleep (plan 006, phase 6.1; a wing in flight).
 /// It may still be rigid by other means; this only keeps [`crate::sleep`] from choosing it.
 pub const SEG_NEVER_SLEEP: u32 = 2;
+/// Segment flag: a blast takes each of its nodes by the node's own radius, with no
+/// [`crate::terrain::MIN_FOOTPRINT_RADIUS`] floor (plan 028, phase 28.9). For a small body built
+/// of many small nodes, such as the cat, whose floored footprints would add up to many times its
+/// real size. Changes nothing but the blast.
+pub const SEG_BLAST_OWN_RADIUS: u32 = 4;
 /// Every flag bit a record may set. A record with any other bit is rejected.
-pub const SEG_FLAGS_KNOWN: u32 = SEG_NEVER_LIVE | SEG_NEVER_SLEEP;
+pub const SEG_FLAGS_KNOWN: u32 = SEG_NEVER_LIVE | SEG_NEVER_SLEEP | SEG_BLAST_OWN_RADIUS;
 
 /// Mass, centre and inertia of a segment, from the nodes' current positions.
 #[derive(Clone, Copy, Debug, PartialEq)]

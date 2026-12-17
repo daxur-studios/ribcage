@@ -6,6 +6,8 @@
 //! mid-front; the speed clip, pinned and far nodes, refused records, the event, a save between the
 //! command and its step, the wake of a sleeping craft, and a blast that reaches nothing leaving
 //! the world's hash as it was once its front has passed.
+//! Plan 028, phase 28.9: a node of a segment flagged `SEG_BLAST_OWN_RADIUS` takes the blast by its
+//! own radius, under the 5 cm footprint floor; above the floor the flag changes nothing.
 
 use beam_core::blast::{
     arrival_time, impulse_per_area, positive_duration, scaled_arrival, scaled_impulse, share_by, BLAST_ROW, COEF, WAKE_BLAST,
@@ -423,4 +425,31 @@ fn a_blast_wakes_a_sleeping_craft() {
     assert_eq!(w.body_count(), 0);
     // A check of the helper the host reads.
     assert!(impulse_per_area(1.0, 1.0) > 0.0);
+}
+
+#[test]
+fn a_flagged_segment_takes_the_blast_by_its_own_radius() {
+    use beam_core::segment::SEG_BLAST_OWN_RADIUS;
+    use beam_core::terrain::MIN_FOOTPRINT_RADIUS;
+    // Four nodes 2 m from the centre along four directions: small and large, unflagged and flagged.
+    let dirs = [Vec3::new(1.0, 0.0, 0.0), Vec3::new(-1.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 1.0), Vec3::new(0.0, 0.0, -1.0)];
+    let radii = [0.02, 0.02, 0.08, 0.08];
+    let mut cmds = vec![rec(CMD_ADD_SEGMENT, u32::MAX, SEG_BLAST_OWN_RADIUS, [0.01, 1e-5, 0.0, 0.0, 0.0, 0.0])];
+    for (d, r) in dirs.iter().zip(radii) {
+        let p = centre() + *d * 2.0;
+        cmds.push(rec(CMD_ADD_NODE, 0, 0, [p.x, p.y, p.z, 1.0 / MASS, r, 0.0]));
+    }
+    cmds.push(rec(CMD_SET_NODE_SEGMENT, 1, 0, [0.0; 6]));
+    cmds.push(rec(CMD_SET_NODE_SEGMENT, 3, 0, [0.0; 6]));
+    let mut w = World::new();
+    assert!(!apply(&mut w, &cmds).contains(&REJECTED));
+    let mut calm = World::new();
+    assert!(!apply(&mut calm, &cmds).contains(&REJECTED));
+    assert!(!apply(&mut w, &[blast(CENTRE, YIELD, 30.0)]).contains(&REJECTED));
+    run_until_passed(&mut w, &mut calm);
+    let dv: Vec<Real> = (0..4).map(|i| (w.vel[i] - calm.vel[i]).length()).collect();
+    assert!(dv.iter().all(|&v| v > 0.0), "every node is pushed: {dv:?}");
+    let floored = (0.02 / MIN_FOOTPRINT_RADIUS) * (0.02 / MIN_FOOTPRINT_RADIUS);
+    assert!((dv[1] / dv[0] - floored).abs() < 1e-9, "the flagged small node takes (r / 5 cm)²: {dv:?}");
+    assert!((dv[3] / dv[2] - 1.0).abs() < 1e-9, "above the floor the flag changes nothing: {dv:?}");
 }

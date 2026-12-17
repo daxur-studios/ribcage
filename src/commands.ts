@@ -222,6 +222,12 @@ export const BODY_ALIVE = 1;
 export const SEG_NEVER_LIVE = 1;
 /** Segment flag: the sleep module never puts it to sleep (`segment::SEG_NEVER_SLEEP`; a wing in flight). */
 export const SEG_NEVER_SLEEP = 2;
+/**
+ * Segment flag: a blast takes each of its nodes by the node's own radius, with no 5 cm footprint
+ * floor (`segment::SEG_BLAST_OWN_RADIUS`, plan 028, phase 28.9). For a small body of many small
+ * nodes, such as the cat. Changes nothing but the blast.
+ */
+export const SEG_BLAST_OWN_RADIUS = 4;
 
 /** Most grid points along one side of a terrain (`terrain::MAX_GRID`). */
 export const MAX_TERRAIN_GRID = 257;

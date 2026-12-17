@@ -5,7 +5,7 @@
 // The numbers were found with the Rust scene in core/tests/character_cat.rs; keep them in step.
 // The sums are written in the same order as there, so both give one hash.
 
-import { CommandBatch, NO_SEGMENT } from '../commands.ts';
+import { CommandBatch, NO_SEGMENT, SEG_BLAST_OWN_RADIUS } from '../commands.ts';
 
 const FOOT_R = 0.025;
 const KNEE_Y = 0.145;
@@ -49,6 +49,21 @@ export interface Cat {
   jointCount: number;
 }
 
+/** Options of {@link addCat}. */
+export interface CatOptions {
+  /**
+   * Blast area to body size (plan 028, phase 28.9): flags every segment `SEG_BLAST_OWN_RADIUS`, so a
+   * blast takes the cat's 64 nodes by their own radii, about 0.047 m² in all, a cat's side. Without
+   * it each node's footprint is floored at 5 cm and the cat catches 0.50 m², about a human's.
+   * Off by default only so the recorded cat hashes of 28.3 to 28.10 stay; turn it on wherever a
+   * blast can reach the cat.
+   */
+  blastBodySize?: boolean;
+}
+
+/** The cat's blast area with {@link CatOptions.blastBodySize}, m²: the sum of π r² over its nodes. */
+export const CAT_BLAST_AREA = Math.PI * (8 * 0.02 ** 2 + 8 * FOOT_R ** 2 + 48 * 0.012 ** 2);
+
 /**
  * Appends a cat's commands to `batch`, the middle of its paws on the ground at `at`, facing +z.
  * The batch's next new node, segment, joint and character numbers are `first.*`.
@@ -57,12 +72,14 @@ export function addCat(
   batch: CommandBatch,
   first: { node: number; segment: number; joint: number; character: number },
   at: { x: number; y: number; z: number },
+  options: CatOptions = {},
 ): Cat {
+  const flags = options.blastBodySize ? SEG_BLAST_OWN_RADIUS : 0;
   let node = first.node;
   let segments = 0;
   const seg = (): number => {
     const k = first.segment + segments++;
-    batch.addSegment(NO_SEGMENT, 0, 0.01, 1e-5);
+    batch.addSegment(NO_SEGMENT, flags, 0.01, 1e-5);
     return k;
   };
   const torsoSeg = seg();
