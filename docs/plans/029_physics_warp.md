@@ -47,7 +47,7 @@ Roadmap milestone 25, weight 3. It is planned after milestone 17, so the gimbal 
   - Pin that a run of N steps per frame gives the same hash as 1×, through the page's catch-up path (`owed`, `MAX_STEPS_PER_FRAME`).
   - It is a slow test, so it reports progress (`test/progress.ts`) and runs through the queue.
   - *Observable:* a table in the ER, giving cost per step and steps per frame for each scene; the hash test passes.
-- [ ] **29.2 Warp on the craft page** (weight 25, **Sonnet**).
+- [x] **29.2 Warp on the craft page** (weight 25, **Sonnet**). Done 2026-12-16 (ER 029): the rate menu to Max, the cap from the measured step time, the policy and the status line; thresholds logged there. Not yet seen on a real page with the frame rate held (29.4's video).
   - The rate menu gains 4×, 8×, 16×, 50×, 100× and "Max".
   - The cap on steps per frame is set from the measured step time each second rather than fixed at 8, so "Max" is as fast as the frame allows.
   - The status line shows the asked and real rate, and says why it is limited: CPU or policy.
