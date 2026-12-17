@@ -40,6 +40,7 @@ const PAGES: { name: string; path: string }[] = [
   { name: "debug", path: "/web/debug.html" },
   { name: "events", path: "/web/events.html" },
   { name: "characters", path: "/web/characters.html" },
+  { name: "explosions", path: "/web/explosions.html" },
   { name: "threads", path: "/web/threads.html" },
   { name: "effects", path: "/web/effects.html" },
   { name: "separation", path: "/web/separation.html" },

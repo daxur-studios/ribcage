@@ -27,9 +27,11 @@ export interface FeedExtras {
   material?: (x: number, z: number) => number;
 }
 
-/** The frame input after the world's last step. Read calls only. */
+/** The frame input after the world's last step, with the step's blast rows when there are any (22.5). Read calls only. */
 export function readFrameInput(world: World, extras?: FeedExtras): FrameInput {
-  return frameInput(Number(world.stepCount), world.positions(), world.events(), world.vessels(), world.craftPairs(), readVesselProps(world), readGround(world, extras));
+  const ground = readGround(world, extras);
+  const blasts = world.core.blasts(world.host);
+  return frameInput(Number(world.stepCount), world.positions(), world.events(), world.vessels(), world.craftPairs(), readVesselProps(world), blasts.length ? { ...ground, blasts } : ground);
 }
 
 /** The sea and the deform grid (copies) and the soft-ground read, for the 9.6 triggers. Read calls only. */

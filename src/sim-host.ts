@@ -198,6 +198,7 @@ export function measureCopyShare(world: World, steps: number, before: (s: number
 /**
  * The world reads the page may ask for: no-argument getters and methods with plain arguments.
  * `['snapshot', origin]` takes the render origin (ABI 31, `src/render-origin.ts`) as three numbers.
+ * `blasts` is the last step's blast rows (`Core.blasts`, plan 022, 22.5).
  */
 const READS = new Set([
   'events', 'stateHash', 'physicsHash', 'stepCount', 'segments', 'bodies', 'joints', 'aero', 'estimate', 'sleep', 'vessels',
@@ -206,7 +207,7 @@ const READS = new Set([
 ]);
 
 /** One world read as the page asks for it: its name, then its arguments. `vesselPropsAll` is every
- * vessel's `vesselProps`, in vessel order. */
+ * vessel's `vesselProps`, in vessel order; `blasts` the last step's blast rows. */
 export type ReadSpec = [name: string, ...args: unknown[]];
 
 /** One frame's work (the page's `frame` call): the steps, and the reads it gathers around them. */
@@ -293,6 +294,7 @@ export class SimHost {
   #read(name: string, args: unknown[]): unknown {
     const w = this.#world;
     if (name === 'vesselPropsAll') return Array.from({ length: w.vessels().ids }, (_, i) => w.vesselProps(i));
+    if (name === 'blasts') return w.core.blasts(w.host);
     if (!READS.has(name)) throw new Error(`no world read named ${name}`);
     const v = (w as unknown as Record<string, unknown>)[name];
     return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).apply(w, args) : v;

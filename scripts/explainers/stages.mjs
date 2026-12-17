@@ -75,7 +75,7 @@ async function narrate(segments, out, audio, reuse) {
   }
 }
 
-function verify(run, ids, name) {
+function verify(run, ids, name, short) {
   if (run.video !== join(run.runDir, 'demo.mp4') || run.audioClips !== ids.length ||
       !read(join(run.runDir, 'timeline.json')).segments.length) {
     throw new Error('Missing video, narration clips or timeline');
@@ -87,6 +87,8 @@ function verify(run, ids, name) {
   if (!Number.isFinite(peak) || peak <= -90) throw new Error('Missing or silent narration');
   console.log('Audio peak ' + peak + ' dB');
   const options = name === 'threads' ? ['--threads-grid'] : [];
+  // A short whose sparsest scene is drawn but mostly background sets its own minimum share (the check's default is 3%).
+  if (short.frameMin !== undefined) options.push('--min', String(short.frameMin));
   command(process.execPath, [join(root, 'scripts/check-video-frames.mjs'), run.runDir, ...options]);
 }
 
@@ -167,7 +169,7 @@ export async function runExplainer(name, short, args) {
     const result = recorder('render', scenario, out);
     if (result.scenarioDir !== scenario || result.toolVersion !== inputs.toolVersion) throw new Error('Render source mismatch');
     progress(1, 2, 'Verify audio and frames');
-    verify(result, ids, name);
+    verify(result, ids, name, short);
     // Match the one-shot recorder's retention policy only after both checks pass.
     rmSync(join(scenario, 'frames'), { recursive: true });
     for (const run of [capture, result]) {

@@ -17,7 +17,7 @@ import { CommandBatch } from '../src/commands.ts';
 import { atSurface, SEA } from '../src/water-scenes.ts';
 import { packSea } from '../src/water-f32.ts';
 import { COLLIDE_KINDS, COLLIDE_RUN, concatBytes, contactLines, dropSpot, type CollideKind, type ContactLines } from '../src/collision-page.ts';
-import { BEAM_BROKEN, Core, DEBUG, EVENT_BREAK, EVENT_YIELD, type AeroView, type BodyView, type CoreEvent, type CraftPairView, type ErosionRow, type SegmentView, type SleepView, type PackedVessel, type VesselProps, type VesselView } from '../src/core.ts';
+import { BEAM_BROKEN, Core, DEBUG, EVENT_BREAK, EVENT_YIELD, type AeroView, type BodyView, type CoreBlast, type CoreEvent, type CraftPairView, type ErosionRow, type SegmentView, type SleepView, type PackedVessel, type VesselProps, type VesselView } from '../src/core.ts';
 import {
   CIRCUIT_STEPS,
   craftCentre,
@@ -69,6 +69,7 @@ import { createBuilder } from './assemble3d.ts';
 import { Stage } from './stage3d.ts';
 import { createDebugView } from '../src/debug-view.ts';
 import { FxRig } from '../src/fx-rig.ts';
+import { RINGS } from '../src/effects/explosion.ts';
 import { RenderOrigin, WORLD_ORIGIN } from '../src/render-origin.ts';
 import { isScalePageKind, type Jump } from '../src/scale-page.ts';
 import { isStabilityKind } from '../src/stability-scene.ts';
@@ -255,6 +256,8 @@ interface Run {
   fx: FxRig | null;
   /** Mass, momentum and spin per vessel id as of the last frame (the plane scenes read it). */
   props: VesselProps[] | undefined;
+  /** The last frame's blast rows (plan 022, 22.5), read only while the effects run. */
+  blasts: CoreBlast[] | undefined;
   /** The Flight scenes (plan 017, 17.5): each joint's angle as of the last frame, and the watcher that words the flight line. */
   joints: Float64Array | null;
   flightWatch: FlightWatcher | null;
@@ -438,6 +441,7 @@ async function buildFx(r: Run): Promise<FxRig | null> {
   stage.makeDebris(rig.debris.pool);
   stage.makeBalls(rig.balls.pool);
   stage.makeDust(rig.dust.pool);
+  stage.makeBlast(rig.explosion.puffPool, rig.explosion.chunkPool, RINGS);
   return rig;
 }
 
@@ -447,7 +451,7 @@ const GROUND_ROW: Record<string, number> = { rock: 0, sand: 1, mud: 2, snow: 3 }
 /** Gives the layer this page frame's reads. The events are all those of the frame's steps. */
 function feedFx(r: Run, events: readonly CoreEvent[]): void {
   if (!r.fx || !r.vessels) return;
-  r.fx.feed({ step: r.step, positions: r.pos, events, vessels: r.vessels, props: r.props, beamFlags: r.snap.beams.flags, grid: r.grid });
+  r.fx.feed({ step: r.step, positions: r.pos, events, vessels: r.vessels, props: r.props, beamFlags: r.snap.beams.flags, grid: r.grid, blasts: r.blasts });
 }
 
 function drawFx(r: Run): void {
@@ -460,6 +464,7 @@ function drawFx(r: Run): void {
   stage.drawDebris(fx.debris, step);
   stage.drawBalls(fx.balls, step);
   stage.drawDust(fx.dust, step);
+  stage.drawBlast(fx.explosion, step);
 }
 
 function drawRun(r: Run): void {
@@ -530,6 +535,7 @@ function wants(r: Run): { specs: ReadSpec[]; keys: string[] } {
   if (r.scenario.erosion) add('erosion', ['erosion']);
   if (r.scenario.collide && contactsBox.checked) add('pairs', ['craftPairs']);
   if (r.scenario.self !== undefined) add('self', ['selfStats']);
+  if (r.fx) add('blasts', ['blasts']);
   if (r.scenario.sea) {
     for (let i = 0; i < (r.craft.compartments?.length ?? 0); i++) add('flood', ['compartmentFlooded', i]);
     add('capped', ['waterDragCapped']);
@@ -575,6 +581,9 @@ function absorb(r: Run, keys: string[], vals: unknown[]): void {
       case 'props':
         d.props = v as VesselProps[];
         r.props = d.props;
+        break;
+      case 'blasts':
+        r.blasts = v as CoreBlast[];
         break;
       case 'aero':
         r.aero = v as AeroView;
@@ -896,6 +905,7 @@ async function openRun(kind: ScenarioKind, scenario: Scenario, recorder: ListRec
       dropped: 0,
       fx: null,
       props: undefined,
+      blasts: undefined,
       joints: null,
       flightWatch: scenario.gear ? new FlightWatcher(scenario.gear) : null,
       fuel: null,
