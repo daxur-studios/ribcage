@@ -10,6 +10,7 @@
 </script>
 <style>
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{margin:0;background:#091a25;color:#edf7fc;--mint:#78f1ce;--edge:#304554;--muted:#aac0ce;--warm:#ffb55e;font:15px/1.35 system-ui,sans-serif;color-scheme:dark;font-variant-numeric:tabular-nums}
 main{height:100dvh;display:grid;grid-template-rows:auto 1fr}
 header,.row,label,.legend,.numbers,.transport{display:flex;align-items:center;gap:10px}
@@ -27,7 +28,10 @@ section{display:grid;grid-template-rows:minmax(320px,1fr) auto auto;min-width:0}
 .numbers{top:auto;bottom:16px;gap:26px;pointer-events:none}
 small,.numbers span,.legend,p{color:var(--muted);font-size:13px}
 b{display:block;font-size:21px;font-weight:600}
-#climb,#delta{color:var(--mint)}
+#climb,#delta,#gain{color:var(--mint)}
+#route{margin-bottom:12px}
+#route button{white-space:nowrap}
+#rate{padding:7px}
 button,select{background:#183342;color:inherit;border:1px solid #426070;border-radius:8px;padding:8px 12px;font:inherit;cursor:pointer}
 button:hover,select:hover{border-color:var(--mint)}
 #play,[aria-pressed=true]{background:var(--mint);color:#0c2e2c;font-weight:650;border-color:transparent}
@@ -62,12 +66,12 @@ main{height:auto}header{padding:12px 14px}header small{display:none}.layout{grid
 .badge,#cam{top:8px;padding:7px 9px;font-size:13px}.badge{left:8px}#cam{right:8px}
 b{font-size:17px}.numbers span,.legend{font-size:11px}.legend{gap:6px}
 #delta{font-size:13px}.chart,.transport{padding:10px}#clock{font-size:12px}
-.transport{gap:7px}.transport button{padding:6px}#play{min-width:63px}aside{padding:16px}
+.transport{gap:5px}.transport button,#rate{padding:5px;font-size:13px}#play{min-width:51px}aside{padding:16px}
 }
 </style>
 </head>
 <body><main>
-<header><a href="./wind.html">Wind lab</a><span>/</span><h1>Thermal crossing</h1><small>16 m sailplane &nbsp; / &nbsp; Unpowered</small></header>
+<header><a href="./wind.html">Wind lab</a><span>/</span><h1>Thermal soaring</h1><small>16 m sailplane &nbsp; / &nbsp; Unpowered</small></header>
 <div class="layout"><section>
 <div id="stage">
 <canvas id="world" aria-label="Sailplane over a mountain lake. Drag to orbit."></canvas>
@@ -77,23 +81,31 @@ b{font-size:17px}.numbers span,.legend{font-size:11px}.legend{gap:6px}
 <div><span>Altitude</span><b id="alt">—</b></div>
 <div><span>Climb</span><b id="climb">—</b></div>
 <div><span>Airspeed</span><b id="speed">—</b></div>
+<div id="net"><span>From launch</span><b id="gain">—</b></div>
 </div>
 <div id="status">Preparing flights…</div>
 </div>
 <div class="chart">
-<div class="legend"><span>Altitude</span><span>Calm glide</span><strong id="delta"></strong></div>
+<div class="legend"><span>Altitude</span><span id="baseline">Calm turn</span><strong id="delta"></strong></div>
 <canvas id="plot" aria-label="Altitude compared with the same launch in calm air"></canvas>
 </div>
 <div class="transport"><button id="play" disabled>Pause</button><button id="restart">Replay</button>
+<select id="rate" aria-label="Playback speed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
 <input type="range" id="time" min="0" max="479" value="0" aria-label="Flight time">
 <output id="clock">0.0 / 8 s</output></div>
 </section>
 <aside>
 <h2>Flight path</h2>
+<div class="row" id="route"><button id="circle">Circle</button><button id="pass">Cross</button></div>
+<div id="crossing" hidden>
 <div class="row"><button id="centre">Centred</button><button id="edge">Off-centre</button></div>
+<label class="tick"><input id="pilot" type="checkbox" checked>Level wings with ailerons</label>
+</div>
+<div id="turns">
+<div class="row"><div><small>Full turns</small><b id="laps">0</b></div><div><small>Bank angle</small><b id="bank">0°</b></div></div>
+</div>
 <label for="rise">Thermal strength <output id="strength"></output></label>
 <input id="rise" type="range" min="0" max="9" step=".5" value="7">
-<label class="tick"><input id="pilot" type="checkbox" checked>Level wings with ailerons</label>
 <label class="tick"><input id="air" type="checkbox" checked>Show air currents</label>
 <hr>
 <h2>Across the wings</h2>
@@ -102,8 +114,14 @@ b{font-size:17px}.numbers span,.legend{font-size:11px}.legend{gap:6px}
 <p>Each bar shows air speed up or down at one metre of wing. Orange rises. Blue sinks.</p>
 <hr>
 <h2>Try it</h2>
+<div id="turnTip">
+<p>Switch to Valley to see the spiral. Each orange dot marks the same point around the column, one turn apart.</p>
+<p>Set the thermal to zero. Both flights start at 85 m. The pilot uses ailerons, rudder and elevator to circle in the wider column.</p>
+</div>
+<div id="passTip" hidden>
 <p>Pause near the centre and switch paths. Watch one wing meet stronger lift. Turn off the ailerons to let the glider roll freely.</p>
 <p>Both flights start at 60 m with the same velocity. Drag the time slider to compare them.</p>
+</div>
 </aside>
 </div></main>
 <script type="module" src="./soar.js"></script>

@@ -4,11 +4,14 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 const $ = (id:string) => document.getElementById(id)!;
 const input = (id:string) => $(id) as HTMLInputElement;
 const V = T.Vector3;
-const frames=480, stride=44;
+const stride=44;
 const signed=(v:number)=>Math.abs(v)<.05?'0.0':(v>0?'+':'')+v.toFixed(1);
 type Engine = WebAssembly.Exports & {
   memory:WebAssembly.Memory;
   fly(rise:number,offset:number,pilot:boolean):number;
+  circle(rise:number):number;
+  frames(circling:boolean):number;
+  extent(circling:boolean):number;
   rows():number;
   sample:(...args:number[])=>number;
 };
@@ -75,7 +78,7 @@ function valley(scene:T.Scene) {
   for(let i=0;i<p.count;i++){
     const x=p.getX(i), z=p.getZ(i);
     const d=Math.hypot(x,z*.49)+13*Math.cos(z*.042)+9*Math.sin(x*.09);
-    const h=Math.min(1,Math.max(0,(d-85)/220))*
+    const h=Math.min(1,Math.max(0,(d-135)/220))*
       (145+36*Math.cos(z*.058+x*.035)+28*Math.sin(x*.069)+15*Math.sin(x*.15+z*.19))-4;
     p.setY(i,h);
     const c=new T.Color(h<4?0xd5c097:h<37?0x579060:h<92?0x30665b:h<140?0x536879:0xd8ecf4);
@@ -106,23 +109,24 @@ function currents(scene:T.Scene,engine:Engine) {
   const mesh=new T.InstancedMesh(arrow,new T.MeshBasicMaterial({transparent:true,opacity:.75,side:T.DoubleSide}),405);
   const obj=new T.Object3D();
   scene.add(mesh);
-  return (rise:number)=>{
+  return (rise:number,circling:boolean)=>{
     mesh.visible=rise>0;
     if(!mesh.visible) return;
     const a=new Float64Array(engine.memory.buffer,engine.rows(),405*11);
     let n=0;
+    const scale=engine.extent(circling)/60;
     for (let z=-50;z<=50;z+=10) for(let x=-50;x<=50;x+=10) {
       if(Math.hypot(x,z)>=57 || Math.abs(x)<10) continue;
-      for(const y of [35,52,70]) a.set([x,y,z],11*n++);
+      for(const y of circling?[40,80,120,150]:[35,52,70]) a.set([x*scale,y,z*scale],11*n++);
     }
-    engine.sample(n,0,0,0,0,0,rise,0,0,0);
+    engine.sample(n,0,0,0,0,0,rise,0,0,0,Number(circling));
     mesh.count=0;
     for(let i=0;i<n;i++) {
       const k=i*11,v=a[k+4];
       if(Math.abs(v)<.17) continue;
       obj.position.fromArray(a,k);
       obj.rotation.z=v<0?Math.PI:0;
-      obj.scale.setScalar(1.4+Math.abs(v)*.88);
+      obj.scale.setScalar((1.4+Math.abs(v)*.88)*Math.sqrt(scale));
       obj.updateMatrix();
       mesh.setMatrixAt(mesh.count,obj.matrix);
       mesh.setColorAt(mesh.count++,new T.Color(v>0?0xff922e:0x48c9ff));
@@ -153,31 +157,55 @@ async function start(){
   renderer.setPixelRatio(Math.min(1.5,devicePixelRatio));
   const scene=new T.Scene(), camera=new T.PerspectiveCamera(44,1,.12,1200);
   const ring=valley(scene), arrows=currents(scene,e), plane=aircraft();
-  scene.add(plane);
+  const trail=new T.Mesh(new T.BufferGeometry(),new T.MeshBasicMaterial({color:0x95ffdc}));
+  scene.add(plane,trail);
   const controls=new OrbitControls(camera,canvas);
   controls.enablePan=false;
   controls.minDistance=9;
-  controls.maxDistance=360;
+  controls.maxDistance=450;
   controls.maxPolarAngle=1.58;
   const cam=$('cam') as HTMLSelectElement;
+  const rate=$('rate') as HTMLSelectElement;
   const timeline=input('time'), play=$('play') as HTMLButtonElement;
+  let circling=true, frames=0, heading=0;
+  let gates:number[]=[];
   let offset=6, tick=0, running=true, dirty=true, last=0, elapsed=0;
   let flight:Float64Array, calm:Float64Array, bottom=0, top=0;
   const run=(rise:number)=>{
-    const ptr=e.fly(rise,offset,input('pilot').checked);
+    const ptr=circling?e.circle(rise):e.fly(rise,offset,input('pilot').checked);
     if(!ptr) throw Error('Invalid flight settings');
     return new Float64Array(e.memory.buffer,ptr,frames*stride).slice();
   };
   function displayAir(){
     const rise=input('air').checked?input('rise').valueAsNumber:0;
     ring.visible=rise>0;
-    arrows(rise);
+    ring.scale.setScalar(e.extent(circling)/60);
+    arrows(rise,circling);
     dirty=true;
   }
   function launch(){
     const rise=input('rise').valueAsNumber;
-    calm=run(0);
+    frames=e.frames(circling);
+    timeline.max=String(frames-1);
+    if(!circling || !calm || calm.length!==frames*stride) calm=run(0);
     flight=rise?run(rise):calm;
+    trail.visible=circling;
+    gates=[];
+    if(circling){
+      // Count returns to the same half-line in the measured track.
+      const path=[];
+      for(let i=0;i<frames;i++){
+        const k=i*stride;
+        if(i>0 && flight[k+2]>0 && flight[k-stride]>0 && flight[k]<=0) gates.push(i);
+        if(i%6===0 || i===frames-1) path.push(new V().fromArray(flight,k));
+      }
+      trail.geometry.dispose();
+      const curve=new T.CatmullRomCurve3(path);
+      // TubeGeometry normally samples by distance. Use recorded time so
+      // the end of the trail follows the aircraft as its speed changes.
+      curve.getPointAt=curve.getPoint;
+      trail.geometry=new T.TubeGeometry(curve,path.length-1,.36,6,false);
+    }
     const heights=[];
     for(let i=1;i<flight.length;i+=stride) heights.push(calm[i],flight[i]);
     top=Math.ceil(Math.max(...heights))+1;
@@ -187,10 +215,18 @@ async function start(){
     $('strength').textContent=rise+' m/s';
     displayAir();
   }
+  const up=new V(0,1,0);
+  function yaw(){
+    return circling?Math.atan2(flight[tick*stride+7],flight[tick*stride+9]):0;
+  }
   function viewpoint(){
     const wide=cam.selectedIndex===2;
-    controls.target.copy(wide?new V(0,50,0):plane.position);
-    camera.position.copy(controls.target).add([new V(8,6,-21),new V(31,5,-8),new V(156,124,-30)][cam.selectedIndex]);
+    heading=yaw();
+    if(wide) controls.target.set(0,circling?82:50,circling?-27:0);
+    else controls.target.fromArray(flight,tick*stride);
+    const view=[new V(8,6,-21),new V(31,5,-8),circling?new V(250,147,-60):new V(156,124,-30)][cam.selectedIndex];
+    if(!wide) view.applyAxisAngle(up,heading);
+    camera.position.copy(controls.target).add(view);
     controls.update();
     dirty=true;
   }
@@ -198,8 +234,9 @@ async function start(){
     const {c,w,h}=graph('plot');
     const x=(i:number)=>38+(w-46)*i/(frames-1);
     const y=(v:number)=>6+(h-14)*(top-v)/(top-bottom);
-    for(const v of [top,60,bottom]){
-      if(v===60 && top-v<2) continue;
+    const initial=Math.round(flight[1]);
+    for(const v of [top,initial,bottom]){
+      if(v===initial && Math.min(y(v)-y(top),y(bottom)-y(v))<14) continue;
       c.fillStyle='#a9bdca'; c.fillText(v+' m',0,y(v)+4);
       c.strokeStyle='#304755';c.beginPath();c.moveTo(38,y(v));c.lineTo(w,y(v));c.stroke();
     }
@@ -208,6 +245,10 @@ async function start(){
       c.setLineDash(run===flight?[]:[5,5]);c.beginPath();
       for(let i=0;i<frames;i++) c.lineTo(x(i),y(run[stride*i+1]));
       c.stroke();
+    }
+    c.setLineDash([]);
+    for(const gate of gates){
+      c.fillStyle='#ffb55e';c.beginPath();c.arc(x(gate),y(flight[gate*stride+1]),3,0,Math.PI*2);c.fill();
     }
     c.strokeStyle='white';c.lineWidth=1;c.beginPath();c.moveTo(x(tick),0);c.lineTo(x(tick),h);c.stroke();
     c.fillStyle='#78f1ce';c.beginPath();c.arc(x(tick),y(flight[k+1]),4,0,Math.PI*2);c.fill();
@@ -225,26 +266,33 @@ async function start(){
       if(i===0 || i===15) b.fillText(signed(v),i===0?0:bars.w-30,106);
     }
   }
-  const delta=new V();
   function draw(){
     const k=tick*stride;
     plane.position.fromArray(flight,k);
     plane.quaternion.fromArray(flight,k+3);
+    if(circling) trail.geometry.setDrawRange(0,Math.floor(tick/6)*6*6);
     if(cam.selectedIndex!==2){
-      delta.subVectors(plane.position,controls.target);
-      camera.position.add(delta);
+      const next=yaw();
+      camera.position.sub(controls.target).applyAxisAngle(up,next-heading).add(plane.position);
+      heading=next;
       controls.target.copy(plane.position);
       controls.update();
     }
     const air=flight[k+19], climb=flight[k+8];
-    $('phase').textContent=!input('rise').valueAsNumber?'Calm glide':air>.05?'Rising air':air<-.05?'Sinking air':flight[k+2]<0?'Approach':'Clear of thermal';
+    const turns=Math.max(0,gates.filter(i=>i<=tick).length-1);
+    $('phase').textContent=circling && tick>=gates[0]?((turns>=2?'2 turns':'Turn '+(turns+1))+' · '+(climb>0?'Climbing':'Descending')):
+      !input('rise').valueAsNumber?'Calm glide':air>.05?'Rising air':air<-.05?'Sinking air':flight[k+2]<0?'Approach':'Clear of thermal';
+    $('laps').textContent=String(turns);
+    const q=plane.quaternion;
+    $('bank').textContent=Math.round(Math.atan2(2*(q.x*q.y+q.w*q.z),1-2*(q.x*q.x+q.z*q.z))*180/Math.PI)+'°';
+    $('gain').textContent=signed(flight[k+1]-flight[1])+' m';
     $('alt').textContent=flight[k+1].toFixed(1)+' m';
     $('climb').textContent=signed(climb)+' m/s';
     $('climb').style.color=climb>=0?'var(--mint)':'#8fd6ff';
     $('speed').textContent=flight[k+10].toFixed(1)+' m/s';
     $('delta').textContent=signed(flight[k+1]-calm[k+1])+' m vs calm';
     timeline.valueAsNumber=tick;
-    $('clock').textContent=(tick/60).toFixed(1)+' / 8 s';
+    $('clock').textContent=(tick/60).toFixed(1)+' / '+frames/60+' s';
     charts(k);
     renderer.render(scene,camera);
   }
@@ -270,12 +318,24 @@ async function start(){
     renderer.setSize(canvas.clientWidth,canvas.clientHeight,false);
     dirty=true;
   }).observe(canvas);
-  launch();
-  plane.position.set(offset,60,-90);
-  viewpoint();
+  function route(turn:boolean){
+    circling=turn;
+    $('circle').setAttribute('aria-pressed',String(turn));
+    $('pass').setAttribute('aria-pressed',String(!turn));
+    $('turns').hidden=$('turnTip').hidden=$('net').hidden=!turn;
+    $('crossing').hidden=$('passTip').hidden=turn;
+    $('baseline').textContent=turn?'Calm turn':'Calm glide';
+    tick=elapsed=0;
+    launch();
+    viewpoint();
+    pause(false);
+  }
+  $('circle').onclick=()=>route(true);
+  $('pass').onclick=()=>route(false);
+  route(true);
   function animate(now:number){
     if(running && last){
-      elapsed+=Math.min(250,now-last)*.06;
+      elapsed+=Math.min(250,now-last)*.06*Number(rate.value);
       const steps=Math.floor(elapsed);
       if(steps>0){elapsed-=steps; tick=(tick+steps)%frames;dirty=true;}
     }

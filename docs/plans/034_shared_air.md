@@ -10,7 +10,7 @@ tags: [air, wind, soaring, sailing, parachutes, weather, performance]
 
 # Plan 034: Shared air
 
-**In experiment 2026-12-17.** [Wind lab](../../web/wind.html) and the [thermal crossing](../../web/soar.html) share a field. A glider flies through it in the core. Shipping the weather settings, a controllable glider and a complete boat remain open. See [ER 034](/docs/engineering-records/034_shared_air.md). No milestone number or weight yet.
+**In experiment 2026-12-17.** [Wind lab](../../web/wind.html) and [Thermal soaring](../../web/soar.html) share a field. An unpowered glider can cross the column or circle in it on autopilot. Shipping the weather settings, player control and a complete boat remain open. See [ER 034](/docs/engineering-records/034_shared_air.md). No milestone number or weight yet.
 
 **TL;DR.**
 - The game package has **one wind, the same everywhere**. The Rust experiment can supply a local velocity for each aerodynamic element and the flight check.
@@ -53,7 +53,7 @@ Building fracture and ordinary beam failure have different costs. Games can omit
 
 ### Wind debug view
 
-Open Wind lab on the home page after a web build. The experiment compares a reference wing in 405 places, or slices of 81 or 45 points. Switch to Calm and increase only Thermal core to isolate the effect of rising air. Open Thermal crossing to see a moving glider in that field.
+Open Wind lab on the home page after a web build. The experiment compares a reference wing in 405 places, or slices of 81 or 45 points. Switch to Calm and increase only Thermal core to isolate the effect of rising air. Open Thermal soaring and select Cross for that field. Circle uses a wider column. In Valley view, watch the spiral and then set the thermal to zero.
 
 - Put direction, strength in m/s and vertical speed beside the view. The bearing points **towards** the destination. Pause the tick, change height and inspect a single arrow for its exact vector. Use a horizontal slice at the mast, a vertical slice through the ridge or a sparse 3D volume. Cull samples inside terrain and below water.
 - Point arrows along the flow and scale length with speed using a labelled scale. Use warm colours for rising air and cool colours for sinking air. Preserve the tilt and signed vertical readout for colour-independent use. A calm point gets a dot.
@@ -121,7 +121,9 @@ The aim is something fun to play in real time, in large open worlds. Where reali
   - *Observable:* with local wind off, every committed recording keeps its hash; with it on, one hash on 1, 2 and 8 threads and in WebAssembly, also after save and load; two wing tips in different air get different loads; 1,000 parked craft stay asleep in changing light wind; added cost measured against the table.
   - *Debug and scale checks:* show the wind view before flight tuning. Match selected probes to the physics samples across an origin shift and a longitude seam. Check local up near a pole. Vary camera, arrow density and visibility without changing hashes or waking sleepers. A gust crossing entirely within a warp interval wakes the exposed group in time.
 - [ ] **34.2 Glider valley** (**Opus** for tuning, **Sonnet** for the page). A glider, rising columns you can see, wind up a slope, a climb instrument, a narrated video.
-  - [x] Run an unpowered straight pass with separate wing sections and compare its altitude against a calm launch. The ridge and sustained turns remain open.
+  - [x] Run an unpowered straight pass with separate wing sections and compare its altitude against a calm launch.
+  - [x] Gain altitude over two full turns with comparable airspeed. Compare with the same pilot in calm air.
+  - [ ] Show ridge lift, reverse the wind and verify that lift swaps slopes. Verify the narrated demonstration.
   - *Observable:* measure calm sink at matched speed and bank. With no engine, gain height over two complete turns in a thermal at comparable entry and exit airspeeds. Show one wing entering lift first. Reverse the wind and verify that the lifting slope swaps sides.
 - [ ] **34.3 Parachutes in wind** (**Sonnet**). Needs 34.1. Drift, gusts, rising air, landing in wind, cut lines if needed.
   - *Observable:* the existing parachute recordings keep their hashes; in steady wind the craft settles to the wind's speed within 5% and its fall rate through the air matches the still-air one; rising air slows the fall by its own speed; no energy gain in gusts with slack lines; a landed canopy stops or can be cut.
