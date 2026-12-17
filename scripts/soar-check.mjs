@@ -33,7 +33,17 @@ assert.ok(peak(centred,bank)<1e-8);
 assert.ok(peak(free,bank)>peak(thermal,bank));
 assert.ok(free.every(f=>f[11]===0));
 assert.ok(peak(thermal,f=>Math.abs(f[12]-f[27]))>1);
-assert.ok(peak(thermal,f=>Math.abs(f[28]-f[43]))>10);
+// The roll controller counteracts the load on the outer strips. Check
+// which tip enters lift first and whether reversing the offset swaps the
+// forces across the entire span, including those controlled tips.
+const mirrored=run(7,-6);
+const first=thermal.findIndex(f=>f[12]>.1);
+assert.ok(first>0 && first<thermal.findIndex(f=>f[27]>.1));
+assert.ok(thermal[first][28]>thermal[first][43]);
+const total=(f,start)=>f.subarray(start,start+8).reduce((s,v)=>s+v,0);
+assert.ok(peak(thermal,f=>Math.abs(total(f,28)-total(f,36)))>10);
+for(const [tick,f] of thermal.entries()) for(let i=0;i<16;i++)
+  assert.ok(Math.abs(f[28+i]-mirrored[tick][43-i])<1e-6,'mirrored load '+tick+' / '+i);
 assert.ok(calm.every(f=>f[8]<0));
 assert.ok(thermal.at(-1)[2]>60 && thermal[0][2]<-60);
 const best=thermal.reduce((a,b)=>a[1]>b[1]?a:b);
