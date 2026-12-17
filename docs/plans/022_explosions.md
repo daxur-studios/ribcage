@@ -119,11 +119,13 @@ Roadmap milestone 16. Weight 7. It comes after milestone 15, because yield follo
 - [x] **22.4 Determinism** (weight 3, **Sonnet**; **Opus** if a hash differs). *Observable:* every blast scene, including the chain, the crater and the big yield, gives one hash on 1, 2 and 8 threads and in WebAssembly.
   - *Done 2026-12-16:* `test/blast-threads.test.ts` tapes seven scenes in WebAssembly: the clad and the bare towers, a 1 kt nuclear burst (500 t of TNT, its front reaching 1 km) on the towers, the rocket crash, the tank chain, the plane crash, and the crater on sand. `core/tests/planet_threads.rs`'s replay test runs each natively on 1, 2 and 8 threads, and every hash matches. No core change was needed.
   - The tape code of 21.6 moved into `test/tape-world.ts`, shared by both thread tests. `scripts/run-22-4-checks.sh` runs the phase. The roadmap's determinism check waits for 22.5, which shows the hash unchanged with effects on and off.
-- [ ] **22.5 Effects** (weight 7, **Sonnet**). *Observable:*
+- [x] **22.5 Effects** (weight 7, **Sonnet**). *Observable:*
   - Flash, fireball, a shock ring at the front's radius (22.2b), smoke column and thrown debris, driven by `EVENT_EXPLOSION`, from bounded pools seeded by step and vessel. The size scales with yield, up to a mushroom-shaped column for the nuclear case.
   - The hash is unchanged with effects on and off.
   - The effects stay inside the milestone 9 effects budget.
   - The CPU twin agrees with the shader within 1e-3 m.
+  - *Done 2026-12-17:* `src/effects/explosion.ts` turns each `EVENT_EXPLOSION` into a flash, a fireball, a smoke column (a stem and a cap from 50 t of TNT), thrown chunks and a ground ring that follows the blast row's `front`. It reads the rows through the frame input (`readFrameInput` and the page's `blasts` read). Pools: 4096 puffs, 2048 chunks, 16 rings, 8 blasts a frame. `web/stage3d.ts` draws them with `makeBlast` and `drawBlast`, and the craft page feeds them wherever its effects run.
+  - `test/explosion-effect.test.ts`: the look grows with the yield (fireball 5 m at 100 kg, 45 m at 1 kt). The 32-bit copies are at worst 1.0e-4 m off, 14 km from the origin. The pools stay bounded. The same frames give the same pools. In the blast towers (400 kg), bare towers (1 kt), rocket crash and tank chain, the layer sees every blast, the hash is the same on and off, and the layer costs at most 0.03 ms a frame on average. No page shows a blast yet; the Explosions page comes in 22.6.
 - [ ] **22.6 Explosions page and video** (weight 8, **Sonnet**; ticks **Haiku**). *Observable:*
   - A new page, "Explosions": blast near a tower, a yield slider from 1 kg to 1 kt, a crater, and effects on and off.
   - The craft page's Crashes group has "Rocket crash" (blast and burst) and "Plane crash".

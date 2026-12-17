@@ -8,7 +8,7 @@
  */
 
 import type { PackedSea } from '../water-f32.ts';
-import type { CoreEvent, CraftPairView, VesselProps, VesselView } from '../core.ts';
+import type { CoreBlast, CoreEvent, CraftPairView, VesselProps, VesselView } from '../core.ts';
 
 /** What one frame shows: the core's step number and the page's reads after that step. */
 export interface FrameInput {
@@ -34,6 +34,8 @@ export interface FrameInput {
   readonly soft?: (x: number, z: number) => boolean;
   /** The surface material row at (x, z): 0 rock, 1 sand, 2 mud, 3 snow (9.8). A read the page supplies. */
   readonly material?: (x: number, z: number) => number;
+  /** The blast fronts live in the step (plan 022, 22.5): the rows an `EVENT_EXPLOSION` names, copies. Absent when a feed does not read them. */
+  readonly blasts?: readonly Readonly<CoreBlast>[];
 }
 
 /** The deform grid as the page reads it (9.6). */
@@ -50,9 +52,11 @@ export interface GroundReads {
   deform?: DeformRead;
   soft?: (x: number, z: number) => boolean;
   material?: (x: number, z: number) => number;
+  /** The step's blast rows (22.5); not ground, but read in the same place. */
+  blasts?: readonly CoreBlast[];
 }
 
 /** Builds a frame input from the page's reads. The caller hands over copies; the result is frozen. */
 export function frameInput(step: number, positions: Float64Array, events: readonly CoreEvent[], vessels: VesselView, pairs: CraftPairView, props?: readonly VesselProps[], ground?: GroundReads, beamFlags?: Uint32Array): FrameInput {
-  return Object.freeze({ step, positions, ...(beamFlags ? { beamFlags } : {}), events: Object.freeze(events.map((e) => Object.freeze({ ...e }))), vessels: Object.freeze(vessels), pairs: Object.freeze(pairs), ...(props ? { props: Object.freeze(props.map((p) => Object.freeze({ ...p }))) } : {}), ...(ground ?? {}) });
+  return Object.freeze({ step, positions, ...(beamFlags ? { beamFlags } : {}), events: Object.freeze(events.map((e) => Object.freeze({ ...e }))), vessels: Object.freeze(vessels), pairs: Object.freeze(pairs), ...(props ? { props: Object.freeze(props.map((p) => Object.freeze({ ...p }))) } : {}), ...(ground ?? {}), ...(ground?.blasts ? { blasts: Object.freeze(ground.blasts.map((b) => Object.freeze({ ...b, impulse: [...b.impulse] as [number, number, number] }))) } : {}) });
 }

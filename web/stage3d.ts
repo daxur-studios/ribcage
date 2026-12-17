@@ -14,6 +14,7 @@ import {
   CylinderGeometry,
   DataTexture,
   DirectionalLight,
+  DoubleSide,
   DynamicDrawUsage,
   FloatType,
   HemisphereLight,
@@ -39,12 +40,13 @@ import {
   WebGPURenderer,
 } from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { attribute, cos, cross, exp, float, Fn, int, ivec2, positionLocal, select, sin, sqrt, textureLoad, transformNormalToView, uniform, varyingProperty, vec3 } from 'three/tsl';
+import { attribute, clamp, cos, cross, exp, float, Fn, int, ivec2, mix, positionLocal, select, sin, sqrt, textureLoad, transformNormalToView, uniform, varyingProperty, vec3 } from 'three/tsl';
 import { ITERATIONS, MAX_WAVES } from '../src/water.ts';
 import type { PackedSea } from '../src/water-f32.ts';
 import type { PanelSet } from '../src/panels3d.ts';
 import { GRAVITY_HALF, type DebrisEffect } from '../src/effects/debris.ts';
 import { DRAG as DUST_DRAG, GROW as DUST_GROW, SIZE0 as DUST_SIZE0, type DustBalls } from '../src/effects/dust.ts';
+import { CHUNK_REST, RING_BAND0, RING_BAND_K, type ExplosionEffect } from '../src/effects/explosion.ts';
 import { BOB_DAMP, BOB_RATE, GRAVITY_HALF as BALL_GRAVITY_HALF, type WaterBalls } from '../src/effects/water-balls.ts';
 import { HALF_G, PARTICLE_LIFE, type GapParticles } from '../src/effects/gap-particles.ts';
 import { BEAM_ALIVE, BEAM_BROKEN, BEAM_YIELDED } from '../src/core.ts';
@@ -334,6 +336,156 @@ export class Stage {
     }
     for (const n of ['dusP0', 'dusV0', 'dusBorn', 'dusEnd']) (a.getAttribute(n) as BufferAttribute).needsUpdate = true;
     this.#dustStep.value = step;
+  }
+
+  /** The explosions (plan 022, 22.5): puffs (flash, fireball, smoke, cap), thrown chunks and shock rings. */
+  blastPuffMesh: InstancedMesh | null = null;
+  blastChunkMesh: InstancedMesh | null = null;
+  blastRingMesh: InstancedMesh | null = null;
+  #blastStep = uniform(0);
+  /** The pool version and render origin of the last upload: the records go up again only when either changes. */
+  #blastUploaded = '';
+
+  /**
+   * The TSL versions of puffAt, chunkAt and ringAt (`puffAtF32`, `chunkAtF32` and `ringAtF32` are their CPU
+   * copies, operation for operation). Puffs are coloured by kind and age: the flash white, the fireball
+   * orange to dark red, the smoke dark to light grey, each fading out over its life.
+   */
+  makeBlast(puffs: number, chunks: number, rings: number): void {
+    this.#dispose(this.blastPuffMesh);
+    this.#dispose(this.blastChunkMesh);
+    this.#dispose(this.blastRingMesh);
+    this.#blastUploaded = '';
+    const g = new SphereGeometry(1, 10, 8);
+    g.setAttribute('blsP0', new InstancedBufferAttribute(new Float32Array(puffs * 3), 3));
+    g.setAttribute('blsV0', new InstancedBufferAttribute(new Float32Array(puffs * 3), 3));
+    g.setAttribute('blsBorn', new InstancedBufferAttribute(new Float32Array(puffs).fill(-1e9), 1));
+    // x: seconds to end, y: drag per second, z: first size, w: growth per second.
+    g.setAttribute('blsLife', new InstancedBufferAttribute(new Float32Array(puffs * 4).fill(1), 4));
+    g.setAttribute('blsKind', new InstancedBufferAttribute(new Float32Array(puffs), 1));
+    const m = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
+    const age = () => this.#blastStep.sub(attribute('blsBorn', 'float')).div(60);
+    m.positionNode = Fn(() => {
+      const a = age();
+      const life = attribute('blsLife', 'vec4');
+      const live = a.greaterThanEqual(0).and(a.lessThan(life.x));
+      const travel = float(1).sub(exp(a.mul(life.y.negate()))).div(life.y);
+      const at = attribute('blsP0', 'vec3').add(attribute('blsV0', 'vec3').mul(travel));
+      const size = a.mul(life.w).add(life.z);
+      return positionLocal.mul(select(live, size, float(0))).add(at);
+    })();
+    const shade = () => {
+      const kind = attribute('blsKind', 'float');
+      const t = clamp(age().div(attribute('blsLife', 'vec4').x), 0, 1);
+      const fire = mix(vec3(1, 0.82, 0.35), vec3(0.45, 0.1, 0.04), t);
+      const smoke = mix(vec3(0.22, 0.2, 0.19), vec3(0.62, 0.6, 0.58), t);
+      return { kind, t, colour: select(kind.lessThan(1.5), vec3(1, 0.96, 0.78), select(kind.lessThan(2.5), fire, smoke)) };
+    };
+    m.colorNode = Fn(() => shade().colour)();
+    m.opacityNode = Fn(() => {
+      const { kind, t } = shade();
+      return select(kind.lessThan(1.5), float(1).sub(t), float(0.85).mul(float(1).sub(t.mul(t))));
+    })();
+    const puffMesh = new InstancedMesh(g, m, puffs);
+    puffMesh.frustumCulled = false;
+    this.blastPuffMesh = puffMesh;
+    this.scene.add(puffMesh);
+
+    const cg = new BoxGeometry(1, 1, 1);
+    cg.setAttribute('bchP0', new InstancedBufferAttribute(new Float32Array(chunks * 3), 3));
+    cg.setAttribute('bchV0', new InstancedBufferAttribute(new Float32Array(chunks * 3), 3));
+    cg.setAttribute('bchBorn', new InstancedBufferAttribute(new Float32Array(chunks).fill(-1e9), 1));
+    // x: landing age, y: edge.
+    cg.setAttribute('bchLife', new InstancedBufferAttribute(new Float32Array(chunks * 2), 2));
+    const cm = new MeshBasicNodeMaterial({ color: 0x5a4e44 });
+    cm.positionNode = Fn(() => {
+      const a = this.#blastStep.sub(attribute('bchBorn', 'float')).div(60);
+      const life = attribute('bchLife', 'vec2');
+      const live = a.greaterThanEqual(0).and(a.lessThan(life.x.add(CHUNK_REST)));
+      const h = a.min(life.x).max(0);
+      const at = attribute('bchP0', 'vec3').add(h.mul(attribute('bchV0', 'vec3').add(h.mul(vec3(0, GRAVITY_HALF, 0)))));
+      return positionLocal.mul(select(live, life.y, float(0))).add(at);
+    })();
+    const chunkMesh = new InstancedMesh(cg, cm, chunks);
+    chunkMesh.frustumCulled = false;
+    this.blastChunkMesh = chunkMesh;
+    this.scene.add(chunkMesh);
+
+    // A ring is a band of quads: x and z carry the angle's cosine and sine, y which side of the band.
+    const SEG = 96;
+    const pos = new Float32Array((SEG + 1) * 2 * 3);
+    const idx: number[] = [];
+    for (let j = 0; j <= SEG; j++) {
+      const t = (2 * Math.PI * j) / SEG;
+      pos.set([Math.cos(t), -0.5, Math.sin(t), Math.cos(t), 0.5, Math.sin(t)], j * 6);
+      if (j < SEG) idx.push(2 * j, 2 * j + 1, 2 * j + 2, 2 * j + 1, 2 * j + 3, 2 * j + 2);
+    }
+    const rg = new BufferGeometry();
+    rg.setAttribute('position', new BufferAttribute(pos, 3));
+    rg.setIndex(idx);
+    rg.setAttribute('brgC', new InstancedBufferAttribute(new Float32Array(rings * 3), 3));
+    rg.setAttribute('brgR', new InstancedBufferAttribute(new Float32Array(rings), 1));
+    const rm = new MeshBasicNodeMaterial({ color: 0xffd9a0, transparent: true, opacity: 0.7, side: DoubleSide, depthWrite: false });
+    rm.positionNode = Fn(() => {
+      const r = attribute('brgR', 'float');
+      const rr = r.mul(RING_BAND_K).add(RING_BAND0).mul(positionLocal.y).add(r);
+      return attribute('brgC', 'vec3').add(vec3(rr.mul(positionLocal.x), 0, rr.mul(positionLocal.z)));
+    })();
+    const ringMesh = new InstancedMesh(rg, rm, rings);
+    ringMesh.frustumCulled = false;
+    ringMesh.count = 0;
+    this.blastRingMesh = ringMesh;
+    this.scene.add(ringMesh);
+  }
+
+  /** Uploads the pools when they or the render origin changed, the live rings every frame, and sets the step. */
+  drawBlast(fx: ExplosionEffect, step: number): void {
+    const puffs = this.blastPuffMesh;
+    const chunks = this.blastChunkMesh;
+    const rings = this.blastRingMesh;
+    if (!puffs || !chunks || !rings) return;
+    const key = `${fx.version} ${this.#origin.join(' ')}`;
+    if (key !== this.#blastUploaded) {
+      this.#blastUploaded = key;
+      const a = puffs.geometry;
+      this.#setRelative(a.getAttribute('blsP0') as BufferAttribute, fx.p0);
+      (a.getAttribute('blsV0') as BufferAttribute).array.set(fx.v0);
+      const born = (a.getAttribute('blsBorn') as BufferAttribute).array as Float32Array;
+      const life = (a.getAttribute('blsLife') as BufferAttribute).array as Float32Array;
+      const kind = (a.getAttribute('blsKind') as BufferAttribute).array as Float32Array;
+      for (let i = 0; i < fx.puffPool; i++) {
+        born[i] = fx.kind[i] === 0 ? -1e9 : fx.born[i]!;
+        life.set([fx.end[i]!, fx.drag[i]!, fx.size0[i]!, fx.grow[i]!], 4 * i);
+        kind[i] = fx.kind[i]!;
+      }
+      for (const n of ['blsP0', 'blsV0', 'blsBorn', 'blsLife', 'blsKind']) (a.getAttribute(n) as BufferAttribute).needsUpdate = true;
+      const c = chunks.geometry;
+      this.#setRelative(c.getAttribute('bchP0') as BufferAttribute, fx.cp0);
+      (c.getAttribute('bchV0') as BufferAttribute).array.set(fx.cv0);
+      const cborn = (c.getAttribute('bchBorn') as BufferAttribute).array as Float32Array;
+      const clife = (c.getAttribute('bchLife') as BufferAttribute).array as Float32Array;
+      for (let i = 0; i < fx.chunkPool; i++) {
+        cborn[i] = fx.chunkBorn[i]! < 0 ? -1e9 : fx.chunkBorn[i]!;
+        clife[2 * i] = fx.chunkLand[i]!;
+        clife[2 * i + 1] = fx.chunkSize[i]!;
+      }
+      for (const n of ['bchP0', 'bchV0', 'bchBorn', 'bchLife']) (c.getAttribute(n) as BufferAttribute).needsUpdate = true;
+    }
+    const g = rings.geometry;
+    const centre = (g.getAttribute('brgC') as BufferAttribute).array as Float32Array;
+    const radius = (g.getAttribute('brgR') as BufferAttribute).array as Float32Array;
+    const [ox, oy, oz] = this.#origin;
+    let n = 0;
+    for (let k = 0; k < fx.ringOn.length; k++) {
+      if (!fx.ringOn[k]) continue;
+      centre.set([fx.ringCentre[3 * k]! - ox, fx.ringCentre[3 * k + 1]! - oy, fx.ringCentre[3 * k + 2]! - oz], 3 * n);
+      radius[n] = fx.ringRadius[k]!;
+      n++;
+    }
+    rings.count = n;
+    (g.getAttribute('brgC') as BufferAttribute).needsUpdate = true;
+    (g.getAttribute('brgR') as BufferAttribute).needsUpdate = true;
+    this.#blastStep.value = step;
   }
 
   /**
