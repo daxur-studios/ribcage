@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wind lab · Ribcage</title>
+<link rel="icon" href="./logo.png">
+<script type="importmap">
+{"imports":{"three":"./vendor/three.webgpu.js","three/webgpu":"./vendor/three.webgpu.js","three/addons/":"./vendor/addons/"}}
+</script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0c1822;color:#f1f7f8;font:15px/1.4 system-ui,sans-serif;color-scheme:dark;--mint:#80f2d2;--edge:#344953;--muted:#a7bfcb}
+main{height:100dvh;display:grid;grid-template-rows:auto minmax(430px,1fr)}
+header,nav,.row,label,.legend,.stats,.bar{display:flex;align-items:center;gap:12px}
+header{padding:16px 24px;border-bottom:1px solid var(--edge)}
+a{color:var(--muted);text-decoration:none}
+h1{font-size:24px;letter-spacing:-.04em;line-height:1;margin:0}
+header span{color:var(--edge)}
+button,select{background:#1a303d;border:1px solid #415964;color:inherit;border-radius:8px;padding:8px 12px;font:inherit;cursor:pointer}
+button:hover,select:hover{border-color:var(--mint)}
+[aria-pressed=true],#play{background:var(--mint);color:#0b2928;border-color:transparent;font-weight:650}
+#play{margin-left:auto;min-width:90px}
+#clock,output,b{font-variant-numeric:tabular-nums}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 278px;min-height:0}
+aside{border-left:1px solid var(--edge);padding:22px;overflow:auto;background:#101f2b}
+h2{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--mint);margin:0 0 15px}
+aside section+section{border-top:1px solid var(--edge);padding-top:20px;margin-top:22px}
+nav{gap:5px}
+nav button{flex:1;padding:7px 6px;font-size:14px}
+label{justify-content:space-between;margin:16px 0 4px}
+input{width:100%;margin:0;accent-color:var(--mint);cursor:pointer}
+output{font-weight:600}
+small,p,.legend,.stats span{color:var(--muted);font-size:13px}
+p{margin:8px 0 0}
+#stage{position:relative;overflow:hidden;isolation:isolate}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+.bar,.panel,.legend{position:absolute;border-radius:12px;background:#071925e8;border:1px solid #b7d9ee29}
+.bar{top:16px;left:16px;padding:6px}
+.bar select{font-size:14px}
+.legend{right:16px;top:16px;padding:14px;color:white;pointer-events:none}
+i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+.panel{bottom:18px;left:18px;right:18px;padding:14px 18px;pointer-events:none}
+.stats{justify-content:space-between;flex-wrap:wrap;gap:10px}
+.stats span{display:block}
+b{display:block;font-size:clamp(16px,1.6vw,24px);font-weight:600}
+#location{color:var(--mint)}
+#hidden{position:absolute;top:40%;left:50%;transform:translateX(-50%);background:#071925eb;padding:14px;border-radius:10px}
+@media(max-width:1060px){.legend{top:76px;left:16px;right:auto;padding:8px 12px}}
+@media(max-width:760px){
+main{height:auto}.layout{grid-template-columns:1fr}header{padding:12px;gap:9px}h1{font-size:19px}
+#stage{height:66svh;min-height:465px}.bar,.legend,.panel{left:10px}.panel{bottom:10px;right:10px;padding:10px}
+.stats div{width:46%}.stats{gap:4px}.panel p{font-size:12px}
+aside{padding:16px}#play{min-width:72px}.bar{gap:5px}.bar select{padding:7px}
+}
+</style>
+</head>
+<body>
+<main>
+<header><a href="./home.html">Ribcage</a><span>/</span><h1>Wind lab</h1><button id="play" disabled>Pause</button><output id="clock">0.0 s</output></header>
+<div class="layout">
+<div id="stage">
+<canvas aria-label="Wind arrows above an alpine lake. Drag to orbit, scroll to zoom and click a sample to inspect it."></canvas>
+<div class="bar"><select id="slice" aria-label="View"><option>3D volume</option><option>Horizontal</option><option>Vertical</option><option>Hidden</option></select>
+<select id="quantity" aria-label="Arrows"><option>Ambient wind</option><option>Apparent wind</option><option>Wing force</option></select></div>
+<div class="legend"><span><i style="background:#ff9744"></i>Rising</span><span><i style="background:#e4ffff"></i>Level</span><span><i style="background:#43bbff"></i>Sinking</span></div>
+<div id="hidden">Loading the wind field…</div>
+<div class="panel">
+<div class="stats">
+<div><span id="location">Probe</span><b id="speed">—</b></div>
+<div><span>Air rising</span><b id="vertical">—</b></div>
+<div><span>Apparent speed</span><b id="relative">—</b></div>
+<div><span>Wing force ↑</span><b id="force">—</b></div>
+</div>
+<p id="vector"></p>
+</div>
+</div>
+<aside>
+<section>
+<h2>Weather</h2>
+<nav><button id="calm">Calm</button><button id="breeze">Breeze</button><button id="thermal">Thermal</button></nav>
+<label for="bearing">Towards <output id="direction"></output></label><input type="range" id="bearing" min="0" max="355" step="5" value="90">
+<label for="wind">Base wind <output></output></label><input type="range" id="wind" min="0" max="16" step=".5" value="3">
+<label for="gust">Gusts <output></output></label><input type="range" id="gust" min="0" max="60" step="5" value="20">
+<label for="rise">Thermal core <output></output></label><input type="range" id="rise" min="0" max="10" step=".5" value="7">
+</section>
+<section>
+<h2>Inspect the air</h2>
+<label for="height">Probe height <output></output></label><input type="range" id="height" min="10" max="90" step="20" value="50">
+<p>Drag to orbit. Scroll to zoom. Select an arrow to move the yellow probe.</p>
+<p id="scale"></p>
+</section>
+<section>
+<h2>Reference wing</h2>
+<p>12 m² wing travelling east at 25 m/s, angled up 4°. Each sample tests the wing in isolation.</p>
+<p>Wind increases by up to 50% in the first 100 m. Blue arrows trace the sinking ring.</p>
+</section>
+</aside>
+</div>
+</main>
+<script type="module" src="./wind.js"></script>
+</body></html>

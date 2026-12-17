@@ -10,7 +10,7 @@ tags: [air, wind, soaring, sailing, parachutes, weather, performance]
 
 # Plan 034: Shared air
 
-**Proposed 2026-12-17.** Isolated sail, keel and wing loads checked in uniform air. Local wind and playable craft remain open. See [ER 034](/docs/engineering-records/034_shared_air.md). No milestone number or weight yet.
+**Proposed 2026-12-17.** Isolated sail, keel and wing loads checked in uniform air. [Wind lab](../../web/wind.html) is a standalone field experiment. Integration and playable craft remain open. See [ER 034](/docs/engineering-records/034_shared_air.md). No milestone number or weight yet.
 
 **TL;DR.**
 - Today a world has **one wind, the same everywhere**. This plan lets the wind differ by place, height and time, through **one read** that everything shares.
@@ -19,6 +19,12 @@ tags: [air, wind, soaring, sailing, parachutes, weather, performance]
 - **Sail boats** were in no plan until now. Hulls, waves, wing forces in air and in water, and hinges exist. A sail, a keel and a rudder as parts do not.
 - Fun first: simple shapes of wind, not a fluid simulation. Simulating air in 3D is last, and may never be needed.
 - A world that does not use local wind keeps today's path and its hash.
+
+### What a game can leave out
+
+Choose local weather independently of aerodynamics. A game can use still air for flight, set a uniform wind, or opt into spatial weather. Only the last option needs a field. With no field, keep the existing air pass and skip source storage, sampling and weather wake checks. With no debug view, allocate no arrow buffers. Verify the disabled path against the same replay and browser workload before shipping.
+
+Building fracture and ordinary beam failure have different costs. Games can omit the building model today. Making beams stronger still runs their failure checks. A future switch for automatic beam damage must preserve deliberate separation such as staging. Temperature is a separate opt-in proposal in Plan 035.
 
 ## How it fits what exists
 
