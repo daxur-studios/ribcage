@@ -261,6 +261,8 @@ On a tank, the mismatched export reports exactly those four differences.
 
 ribcage does not ship an aerodynamic model a game must copy. It ships the formulas the core uses, so a CAD or game tool can predict what the core will do. All of them are in `core/src/aero.rs`.
 
+When a game sets the atmosphere with `batch.setAir(...)`, use `compileCraft(batch, craft, { aero: 'world' })` or the same option on `compileRover`. This adds aerodynamic surfaces and leaves the world's density, wind and sound speed alone. The legacy `aero: true` also sets still Earth air for existing recordings. Omitting `aero` or passing `false` on these two compilers skips the surfaces, including their underwater drag. Hull buoyancy has its own switch.
+
 For breakable aircraft use `compileCraft(batch, craft, { aero: true, requireConnectedAero: true })` with segments or collision enabled so the world tracks splits. Starting on the step after a split, a station, strip or plate spanning different vessels contributes no air or water drag, lift or flight-latch pressure. The test includes frame-only nodes. An intact surface on a detached wing still works. The host must release pilot commands to disconnected devices separately. The option defaults off to preserve existing recordings. Low-level callers can set the sixth slot of `addAeroElement` to 1 (zero-pad a plate).
 
 - **Wing strips (lifting line).** A wing is cut into strips. Each strip uses the whole wing's aspect ratio `A = 2 span² / S` (the root is a reflection plane; `src/parts/wing.ts`).

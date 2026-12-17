@@ -95,6 +95,8 @@ export interface PlaneFlight {
 
 /** Options of the air start. */
 export interface PlaneOptions {
+  /** Keep the world's atmosphere. The original air start sets still air. */
+  aero?: true | 'world';
   speed?: number;
   height?: number;
   /** A trim to fly at instead of the live trim (`LIVE_TRIM_DEGREES`, made for the default speed and height). */
@@ -209,7 +211,7 @@ export function preparePlaneFlight(craftText: string, options: PlaneOptions = {}
   });
   const craft = { ...loaded.craft, nodes };
   const setup = new CommandBatch();
-  const segmentOf = compileCraft(setup, craft, { segments: true, rigid: true, aero: true, ...(options.collide ? { collide: true, selfCollide: options.selfCollide ?? false } : {}) });
+  const segmentOf = compileCraft(setup, craft, { segments: true, rigid: true, aero: options.aero ?? true, ...(options.collide ? { collide: true, selfCollide: options.selfCollide ?? false } : {}) });
   if (options.sleeping ?? true) setup.setSleeping(true);
   const controls = controlStrips(craft);
   setControls(setup, controls, trim, {});

@@ -9,13 +9,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { Core } from "../src/core.ts";
-import { CommandBatch, COMMAND_BYTES, CMD_ADD_AERO_ELEMENT } from "../src/commands.ts";
+import { CommandBatch, COMMAND_BYTES, CMD_ADD_AERO_ELEMENT, CMD_SET_AIR } from "../src/commands.ts";
+import { Merger } from "../src/scale-merge.ts";
+import { preparePlaneFlight } from "../src/plane-flight.ts";
 import { compileCraft } from "../src/parts/assemble.ts";
 import { prepareFlight } from "../src/flight.ts";
 import { placeCraft } from "../src/landing.ts";
 import { aeroElementsFor, fallbackStation, PI, FALLBACK_C_AXIAL } from "../src/parts/aero.ts";
 import { emptyPart, partMass, type Part } from "../src/parts/part.ts";
-import { rover } from "../src/parts/rover.ts";
+import { compileRover, rover } from "../src/parts/rover.ts";
 import { World } from "../src/world.ts";
 
 const WASM_PATH = new URL("../target/wasm32-unknown-unknown/release/beam_core.wasm", import.meta.url);
@@ -41,6 +43,68 @@ test("connected aero covers declared and fallback elements and leaves legacy com
       assert.equal(seen, count);
     }
   }
+});
+
+test("two craft inherit the world's air across spawn and reload", async () => {
+  const core = await Core.load(readFileSync(WASM_PATH));
+  const fleet = new Merger();
+  for (const [x, segments] of [[-12, true], [12, false]] as const) {
+    const { loaded } = prepareFlight(placeCraft(HOPPER, { x, y: 50, z: 0, yaw: 0 }));
+    const b = new CommandBatch();
+    compileCraft(b, loaded.craft, { segments, aero: "world" });
+    fleet.add(b.bytes);
+  }
+  const setup = CommandBatch.fromBytes(fleet.bytes());
+  const wind = [11, 2, -3] as const;
+  for (const density of [0, 2.5]) {
+    const w = new World(core);
+    try {
+      const air = new CommandBatch();
+      air.setAir(density, 0, wind, 295);
+      assert.equal(w.apply(air).rejected, 0);
+      assert.equal(w.apply(setup).rejected, 0);
+      const before = w.save();
+      w.step();
+      const { flow, force } = w.aero();
+      assert.equal(flow.length, 3 * fleet.n.elements);
+      assert.ok(flow.length > 0);
+      if (density === 0) assert.ok(force.every(f => f === 0));
+      else {
+        assert.ok(force.some(f => Math.abs(f) > 1));
+        assert.ok(flow.every((v, i) => v === wind[i % 3]));
+      }
+      const hash = w.stateHash;
+      w.load(before);
+      w.step();
+      assert.equal(w.stateHash, hash);
+    } finally {
+      w.free();
+    }
+  }
+});
+
+test("world air removes only the default air record from flight and rover setups", () => {
+  const plane = readFileSync(new URL("./fixtures/plane.craft.json", import.meta.url), "utf8");
+  const vehicle = rover({
+    length: 2, width: 1.2, height: 0.5, x: -6, z: 0, axleHeight: 0.452, chassisMass: 340, stub: 0.3,
+    wheel: { rimNodes: 24, radius: 0.4, material: "steel", memberArea: 2e-4, mass: 30, nodeRadius: 0.05 },
+  });
+  function setups(aero: true | "world") {
+    const b = new CommandBatch();
+    compileRover(b, vehicle, { aero });
+    return [b, prepareFlight(HOPPER, undefined, { aero }).setup, preparePlaneFlight(plane, { aero }).setup];
+  }
+  const shared = setups("world");
+  setups(true).forEach((batch, i) => {
+    const bytes = batch.bytes;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const expected = new Merger();
+    for (let k = 0; k < bytes.length; k += COMMAND_BYTES) {
+      if (view.getUint32(k, true) !== CMD_SET_AIR) expected.raw(bytes.subarray(k, k + COMMAND_BYTES));
+    }
+    assert.equal(expected.bytes().length, bytes.length - COMMAND_BYTES);
+    assert.deepEqual(shared[i].bytes, expected.bytes());
+  });
 });
 
 function everySegmentHasAnElement(name: string, part: Part): void {

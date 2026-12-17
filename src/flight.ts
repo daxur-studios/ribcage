@@ -11,7 +11,7 @@
 
 import { CommandBatch } from './commands.ts';
 import { loadCraft, type LoadedCraft } from './parts/craft-file.ts';
-import { compileCraft } from './parts/assemble.ts';
+import { compileCraft, type CompileCraftOptions } from './parts/assemble.ts';
 import { compileTerrain, landingField, type Terrain } from './terrain.ts';
 
 /** From step `step` (0-based, applied before that step) every thruster is set to `throttle`, 0 to 1. */
@@ -65,9 +65,9 @@ export interface FlightOptions {
   /**
    * Send the air and the body stations (`compileCraft`'s `aero`; plan 006, phase 6.3). Default: the
    * same as `rigid`, so the all-live rebuild (`rigid: false`) stays the committed all-live
-   * scenario; `aero: false` keeps the 5.10 hop.
+   * scenario; `aero: false` keeps the 5.10 hop. Use 'world' to inherit air.
    */
-  aero?: boolean;
+  aero?: CompileCraftOptions['aero'];
   /**
    * Send the hull (`compileCraft`'s `hull`; plan 007, phase 7.5). Default false, so every earlier
    * flight sets up byte for byte as before; water scenes turn it on.

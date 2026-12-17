@@ -215,11 +215,11 @@ export function aeroElementsFor(part: Part): AeroElement[] {
 }
 
 /**
- * Sends the air (`CMD_SET_AIR` with the core's defaults) and every element of `aeroElementsFor`:
- * the element, its weighted nodes, then its frame.
+ * Send each element, its weighted nodes and its frame. Games that set the
+ * atmosphere once use 'world'. Keep true's initial still air for old recordings.
  */
-export function compileAero(batch: CommandBatch, part: Part, requireConnected = false): number {
-  batch.setAir(AIR_RHO0, AIR_SCALE_HEIGHT, [0, 0, 0], AIR_SOUND_SPEED);
+export function compileAero(batch: CommandBatch, part: Part, requireConnected = false, mode: true | 'world' = true): number {
+  if (mode === true) batch.setAir(AIR_RHO0, AIR_SCALE_HEIGHT, [0, 0, 0], AIR_SOUND_SPEED);
   const elements = aeroElementsFor(part);
   let index = 0;
   for (const e of elements) {

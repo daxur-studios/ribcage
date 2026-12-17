@@ -969,11 +969,11 @@ export interface CompileCraftOptions {
    */
   wheelContact?: boolean;
   /**
-   * Send the air and the body stations (default false; plan 006, phase 6.3): `CMD_SET_AIR` with the
-   * core's defaults, then every station the parts declare and one fallback per segment that
-   * declares none, after everything else. Flight scenarios turn it on.
+   * Omit aerodynamic elements by default. Use 'world' to add the craft's elements
+   * and fallback stations while preserving the world's atmosphere. For replay
+   * compatibility true also resets the air to still Earth defaults.
    */
-  aero?: boolean;
+  aero?: boolean | 'world';
   /** Stop applying loads to elements whose weighted or frame nodes have split across
    * vessels. Whole detached elements keep their forces. Defaults off for old replays. */
   requireConnectedAero?: boolean;
@@ -1142,7 +1142,7 @@ export function compileCraft(batch: CommandBatch, craft: Craft, options: Compile
   if (options.segments === false) {
     if (options.rigid) throw new Error('compileCraft: rigid needs the segment commands');
     if (options.joints !== false && (craft.joints ?? []).length > 0) throw new Error('compileCraft: hinges need the segment commands');
-    if (options.aero) compileAero(batch, craft, options.requireConnectedAero);
+    if (options.aero) compileAero(batch, craft, options.requireConnectedAero, options.aero);
     if (options.hull) compileHull(batch, craft);
     if (options.collide) compileCollide(batch, craft);
     compileSelf(batch, craft, options);
@@ -1238,7 +1238,7 @@ export function compileCraft(batch: CommandBatch, craft: Craft, options: Compile
       if (craft.segments[craft.nodes[w.a]!.segment]!.neverLive) batch.addWheel(w.a, w.b, w.radius, 0.12, 0.012);
     }
   }
-  if (options.aero) compileAero(batch, craft, options.requireConnectedAero);
+  if (options.aero) compileAero(batch, craft, options.requireConnectedAero, options.aero);
   if (options.hull) compileHull(batch, craft);
   if (options.collide) compileCollide(batch, craft);
   compileSelf(batch, craft, options);

@@ -36,7 +36,7 @@ Building fracture and ordinary beam failure have different costs. Games can omit
 | Water (`water.rs`, `hull.rs`) | Buoyancy, waves on flat worlds, a round sea without waves. Submerged wing strips already get lift and drag from water, scaled by how much is wet | Keel and rudder are strips under water, the sail is strips above it |
 | Waves | Set by the host | Stay set by the host. A preset may match waves to wind. Wind does not make waves in this plan |
 | Parked and sleeping craft (`park.rs`, `sleep.rs`) | Sending new air settings wakes every parked craft | Wind that changes by formula must not resend settings, and wakes only what it could move |
-| Spawning a craft (`compileAero` in `src/parts/aero.ts`) | Writes still air, which can wipe weather already set | Weather is set by the world, never by a craft |
+| Spawning a craft (`compileAero` in `src/parts/aero.ts`) | `aero: 'world'` keeps the atmosphere. Legacy `true` resets it to still Earth air | Use world air for all weather scenes |
 | Heat and fire ([Plan 035](/docs/plans/035_heat_and_fire.md)) | Uses today's air | Uses this read once it lands. Neither plan waits for the other |
 | Flowing water ([ER 033](/docs/engineering-records/033_flowing_water.md)) | Experiment only | Separate. River currents would push a boat through the same "water velocity" that waves use |
 | Explosions ([Plan 022](/docs/plans/022_explosions.md)) | Own blast front | Keep its arrival time and impulse. Share locations and wake checks with weather. Wind carries the smoke afterwards |
@@ -116,6 +116,7 @@ The aim is something fun to play in real time, in large open worlds. Where reali
 
 - [ ] **34.0 Busy scene and budget.** Record the shared baseline once. Reuse it if already available.
 - [ ] **34.1 One wind read** (**Opus**). The shared read, height wind, gusts and rising columns. Forces and flight detection use it. Weather no longer reset by spawning a craft.
+  - [x] Add a spawn option that preserves world air. Check two craft in uniform wind and in vacuum through save and load.
   - *Observable:* with local wind off, every committed recording keeps its hash; with it on, one hash on 1, 2 and 8 threads and in WebAssembly, also after save and load; two wing tips in different air get different loads; 1,000 parked craft stay asleep in changing light wind; added cost measured against the table.
   - *Debug and scale checks:* show the wind view before flight tuning. Match selected probes to the physics samples across an origin shift and a longitude seam. Check local up near a pole. Vary camera, arrow density and visibility without changing hashes or waking sleepers. A gust crossing entirely within a warp interval wakes the exposed group in time.
 - [ ] **34.2 Glider valley** (**Opus** for tuning, **Sonnet** for the page). A glider, rising columns you can see, wind up a slope, a climb instrument, a narrated video.
