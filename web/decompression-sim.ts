@@ -41,9 +41,11 @@ function bulkhead(b: CommandBatch, w: Walker, setup: Setup) {
   b.allCollide('beams', Array(count).fill(true));
   if (setup.strapped) {
     const z = -setup.distance - 0.3;
-    b.addNode(0, 1.2, z, 0, 0.01);
-    b.addNode(-0.3, 0.7, z, 0, 0.01);
-    b.addNode(0.3, 1.55, z, 0, 0.01);
+    // A wide triangle on the seat back (shoulders and hip centre).
+    // Nearly collinear mounts let the whole restraint rock after venting.
+    b.addNode(0.2, 1.54, z, 0, 0.01);
+    b.addNode(0, 0.94, z, 0, 0.01);
+    b.addNode(-0.2, 1.54, z, 0, 0.01);
     b.seatCharacter(w.character, n, n+1, n+2);
   }
 }

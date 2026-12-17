@@ -14,10 +14,21 @@ function run(changes: Partial<Setup>, ticks = 60) {
   const contacts = new Set<number>();
   try {
     assert.equal(s.seated, s.setup.strapped);
+    const hip = 3*s.walker.torso[0];
+    const held = s.setup.strapped ? [s.walker.head,...s.walker.hands,...s.walker.feet] : [];
+    const distance = (p: Float64Array, a: number, q: Float64Array, b: number) =>
+      Math.hypot(p[a]-q[b], p[a+1]-q[b+1], p[a+2]-q[b+2]);
     for (let i=0; i<ticks; i++) {
       const pressure = s.gas.pressure;
       s.tick();
       assert.ok(s.positions.every(Number.isFinite));
+      for (const n of held) {
+        const reach = distance(s.positions,3*n,s.positions,hip);
+        assert.ok(Math.abs(reach-distance(start,3*n,start,hip)) < 1e-6,
+          `seated node ${n} moved relative to torso at tick ${i+1}`);
+        assert.ok(distance(s.positions,3*n,start,3*n) < 0.001,
+          `seat rocked at node ${n} at tick ${i+1}`);
+      }
       assert.ok(s.gas.pressure <= pressure+1e-6 && s.gas.pressure >= s.setup.outside-1e-6);
       lost += s.flow/HZ;
       assert.ok(Math.abs(lost+s.gas.kg-100_000*24/(287*293)) < 1e-8);
@@ -59,10 +70,10 @@ test('hands and torso hit the window frame and restrict the leak', () => {
   assert.deepEqual(run({opening:'window'}),free);
 });
 
-test('the actual seat holds the torso under the same hatch flow', () => {
-  const held = run({strapped:true});
+test('the actual seat holds the whole human during and after the hatch flow', () => {
+  const held = run({strapped:true}, 3*HZ);
   assert.equal(held.clear,0);
-  assert.ok(held.maxTorsoTravel < 0.05);
+  assert.ok(held.maxTorsoTravel < 0.001);
   assert.ok(held.lost > 20);
 });
 

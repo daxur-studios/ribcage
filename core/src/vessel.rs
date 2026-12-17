@@ -5,9 +5,9 @@
 //!
 //! **The check.** After the solve (and before the stress estimate and sleeping read the step), on
 //! a step with a break event or a structural command, a union-find over every live node: unbroken
-//! beams and live joints (all six nodes). Rigid bodies do not join anything by themselves (a
-//! rider's beams stay alive), so sleeping can never change what is connected. Groups are taken in
-//! order of their lowest node (island order).
+//! beams and live joints (all six nodes). Sleeping does not join pieces. Seated characters
+//! and beamless bodies in worlds with breakable or broken joints supply their own internal
+//! connectivity. Groups are taken in order of their lowest node (island order).
 //!
 //! **Segments cut inside.** A break inside a segment (a leg's crush bay giving way) can leave its
 //! nodes in two vessels. The segment then belongs to the vessel holding most of its mass (ties to
@@ -28,6 +28,7 @@
 //!
 //! Deterministic: integer work in ascending index order, plus the body formulas' `+ - * /`.
 
+use crate::character::{SEAT_EJECT, SEAT_SEATED};
 use crate::event::{Event, EVENT_SPLIT, EVENT_VESSEL_SEGMENT};
 use crate::real::Real;
 use crate::segment::NO_SEGMENT;
@@ -201,26 +202,40 @@ impl World {
                 }
             }
         }
-        // Once joints can come apart, a rigid body that no beam touches (a capsule, a limb) is
-        // one piece by itself: nothing else would hold its loose nodes to it. A body with beams
-        // is left to them, as before. Worlds with no breakable or dead joint are unchanged.
-        if self.joint_pins_used || self.joint_dead.iter().any(|&d| d) {
+        // The seat beams connect only torso corners to the vehicle. The seat itself locks
+        // the entire occupant together until seat_pass actually processes an ejection.
+        let mut occupants = self.chars.iter().enumerate().filter_map(|(c, s)| {
+            (matches!(s.seat_state, SEAT_SEATED | SEAT_EJECT) && self.character_live(c))
+                .then(|| self.node_body[s.node as usize] as usize)
+        }).peekable();
+        let has_occupant = self.seats_used && occupants.peek().is_some();
+        let join_beamless = self.joint_pins_used || self.joint_dead.iter().any(|&d| d);
+        if has_occupant || join_beamless {
             let slots = self.body_slot_count() as usize;
-            let mut beamed = vec![false; slots];
-            for k in 0..self.beam_a.len() as u32 {
-                if self.beam_alive(k) {
-                    for i in [self.beam_a[k as usize], self.beam_b[k as usize]] {
-                        let b = self.node_body[i as usize];
-                        if b != crate::body::NO_BODY {
-                            beamed[b as usize] = true;
+            // Once joints can come apart, a beamless body (a capsule, a limb) is one
+            // piece by itself. Ordinary beamed bodies must still divide at breaks.
+            let mut join_body = vec![join_beamless; slots];
+            if join_beamless {
+                for k in 0..self.beam_a.len() as u32 {
+                    if self.beam_alive(k) {
+                        for i in [self.beam_a[k as usize], self.beam_b[k as usize]] {
+                            let b = self.node_body[i as usize];
+                            if b != crate::body::NO_BODY {
+                                join_body[b as usize] = false;
+                            }
                         }
                     }
+                }
+            }
+            if has_occupant {
+                for slot in occupants {
+                    join_body[slot] = true;
                 }
             }
             let mut first = vec![u32::MAX; slots];
             for i in 0..n as u32 {
                 let b = self.node_body[i as usize];
-                if b == crate::body::NO_BODY || !alive(self, i) || beamed[b as usize] {
+                if b == crate::body::NO_BODY || !alive(self, i) || !join_body[b as usize] {
                     continue;
                 }
                 if first[b as usize] == u32::MAX {

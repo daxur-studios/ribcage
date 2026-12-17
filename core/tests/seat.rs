@@ -119,6 +119,45 @@ fn a_seated_character_is_one_with_the_rover_and_adds_its_mass_to_the_centre_of_m
 }
 
 #[test]
+fn collision_refresh_keeps_the_seated_walker_whole_until_ejection() {
+    for by_crash in [false, true] {
+        let mut sc = scene();
+        if by_crash {
+            assert!(sc.w.set_joint_pin_break(sc.k.elbows[0], 1.0e9));
+        }
+        let original: Vec<_> = sc.k.all.iter().map(|&i| sc.w.node_body[i as usize]).collect();
+        seat(&mut sc, 3.0);
+        for _ in 0..2 {
+            assert!(sc.w.set_collide(false, sc.k.hands[0], &[1]));
+            step(&mut sc.w);
+            let torso = sc.k.torso[0] as usize;
+            let body = sc.w.node_body[torso];
+            assert!(sc.w.body_alive(body));
+            assert_ne!(body, sc.w.node_body[sc.rover[0] as usize]);
+            for &i in &sc.k.all {
+                assert_eq!(sc.w.node_body[i as usize], body, "seated node {i}");
+                assert_eq!(sc.w.node_vessel(i), sc.w.node_vessel(sc.rover[0]));
+            }
+        }
+        if by_crash {
+            crash(&mut sc.w, &sc.rover);
+        } else {
+            assert!(sc.w.eject_character(sc.k.ch));
+            // A refresh between the command and the step still sees the seated body.
+            assert!(sc.w.set_collide(false, sc.k.hands[0], &[1]));
+            sc.w.ensure_vessel_ids(2);
+            assert_eq!(sc.w.node_body[sc.k.hands[0] as usize], sc.w.node_body[sc.k.torso[0] as usize]);
+        }
+        step(&mut sc.w);
+        assert_eq!(events(&sc.w, EVENT_EJECTED).len(), 1);
+        assert_ne!(sc.w.node_vessel(sc.k.torso[0]), sc.w.node_vessel(sc.rover[0]));
+        for (&i, &body) in sc.k.all.iter().zip(&original) {
+            assert_eq!(sc.w.node_body[i as usize], body, "released node {i}");
+        }
+    }
+}
+
+#[test]
 fn a_crash_throws_the_robot_out_at_the_speed_it_had_and_momentum_is_kept() {
     let mut sc = scene();
     seat(&mut sc, 3.0);
