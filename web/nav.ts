@@ -26,6 +26,7 @@ export const PAGES: readonly NavEntry[] = [
   { key: 'debug', label: 'Debug view', href: './debug.html' },
   { key: 'events', label: 'Events', href: './events.html' },
   { key: 'characters', label: 'Characters', href: './characters.html' },
+  { key: 'explosions', label: 'Explosions', href: './explosions.html' },
 ];
 
 /** The developer check pages, under the Checks menu. */

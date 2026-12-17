@@ -10,7 +10,7 @@ tags: [milestone-16, explosions, blast, damage, effects]
 
 # Plan 022: Explosions
 
-**TL;DR.** A blast is one core command: a centre, a yield and a cut-off radius. At the start of a step it gives every node in range an impulse by a stated law of distance and the node's exposed area. It wakes what it reaches. There is no separate damage model: beams break because the impulse loads them past their break strain, as in any crash. A tank or engine explodes on a contact faster than a stated speed, or by command, with a yield set by its fuel, which comes from milestone 15. Flash, fireball, smoke and debris are visual only. The milestone ends on an Explosions page and in the Crashes group of the craft page, with a narrated video.
+**TL;DR.** A blast is one core command: a centre, a yield and a cut-off radius. At the start of a step it gives every node in range an impulse by a stated law of distance and the node's exposed area. It wakes what it reaches. There is no separate damage model: beams break because the impulse loads them past their break strain, as in any crash. A tank or engine explodes on a contact faster than a stated speed, or by command, with a yield set by its fuel, which comes from milestone 15. Flash, fireball, smoke and debris are visual only. The milestone ends on an Explosions page, the rocket and plane crashes included, with a narrated video.
 
 **Widened 2026-12-14 (Bruno).**
 - **Yield range.** Blasts run from a vehicle up to bombs, including a nuclear one.
@@ -126,11 +126,14 @@ Roadmap milestone 16. Weight 7. It comes after milestone 15, because yield follo
   - The CPU twin agrees with the shader within 1e-3 m.
   - *Done 2026-12-17:* `src/effects/explosion.ts` turns each `EVENT_EXPLOSION` into a flash, a fireball, a smoke column (a stem and a cap from 50 t of TNT), thrown chunks and a ground ring that follows the blast row's `front`. It reads the rows through the frame input (`readFrameInput` and the page's `blasts` read). Pools: 4096 puffs, 2048 chunks, 16 rings, 8 blasts a frame. `web/stage3d.ts` draws them with `makeBlast` and `drawBlast`, and the craft page feeds them wherever its effects run.
   - `test/explosion-effect.test.ts`: the look grows with the yield (fireball 5 m at 100 kg, 45 m at 1 kt). The 32-bit copies are at worst 1.0e-4 m off, 14 km from the origin. The pools stay bounded. The same frames give the same pools. In the blast towers (400 kg), bare towers (1 kt), rocket crash and tank chain, the layer sees every blast, the hash is the same on and off, and the layer costs at most 0.03 ms a frame on average. No page shows a blast yet; the Explosions page comes in 22.6.
-- [ ] **22.6 Explosions page and video** (weight 8, **Sonnet**; ticks **Haiku**). *Observable:*
+- [x] **22.6 Explosions page and video** (weight 8, **Sonnet**; ticks **Haiku**). *Observable:*
   - A new page, "Explosions": blast near a tower, a yield slider from 1 kg to 1 kt, a crater, and effects on and off.
-  - The craft page's Crashes group has "Rocket crash" (blast and burst) and "Plane crash".
+  - "Rocket crash" (blast and burst) and "Plane crash" on the Explosions page. *Changed 2026-12-17:* planned for the craft page's Crashes group, but that page loads one craft file per scene and the rocket crash is six loose tanks, so both crashes sit with the other blasts.
   - A narrated video kept local, with audio checked.
   - The roadmap's checks ticked.
+  - *Done 2026-12-17:* `web/explosions.html` and `web/explosions.ts` run six scenes from `src/explosion-scenes.ts`: the blast law on nine free probes, a blast near two clad towers, bare frame towers, a crater on sand, the rocket crash and the plane crash. A yield slider from 1 kg to 1 kt (fixed by the fuel in the crashes), effects on and off, and slow motion. Each scene reports what it measures in plain words, and the hash under *details*. The clad towers' walls are drawn as plates (`web/blast-walls.ts`) that turn orange and fly once all four ties break.
+  - `test/explosion-scenes.test.ts` runs the scenes in Node: every probe within 0.23% of the published curve at 1 kg, 400 kg and 1 kt; at 400 kg the near tower loses 3 of 24 walls and the far one none; the bare near frame breaks 44 members; the 2000 kg crater is 1.74 m deep and 3.5 m wide as the law gives, the box rests 1.6 m below the old ground, and the save loads and runs on the same; the rocket crash's tanks hold, burst or blast as in 22.3, and the plane's tank blasts 13.8 kg. One hash with the effects on and off for the tower, crater and rocket crash.
+  - `test/explosions-page.test.ts`: each scene on the built page ends on Node's hash, and the tower with the effects off too. A narrated video, `artifacts/videos/explainers/explosions/` (kept local).
 
 ## Open questions
 
