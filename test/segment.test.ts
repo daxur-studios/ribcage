@@ -158,7 +158,7 @@ test("bad segment records are rejected and the rest of the batch applies", async
     unknownParent: b.addSegment(7, 0, 1, 1), // bad: parent does not exist
     selfParent: b.addSegment(1, 0, 1, 1), // bad: its own number, a cycle of one
     child: b.addSegment(0, 0, 0.5, 0.25), // good: segment 1
-    badFlag: b.addSegment(0, 4, 1, 1), // bad: an unknown flag bit
+    badFlag: b.addSegment(0, 8, 1, 1), // bad: an unknown flag bit
     nanArea: b.addSegment(0, 0, NaN, 1), // bad: area is not a number
     infBending: b.addSegment(0, 0, 1, Infinity), // bad
     negArea: b.addSegment(0, 0, -1, 1), // bad
