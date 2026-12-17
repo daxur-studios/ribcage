@@ -31,6 +31,7 @@ execFileSync('rustc', ['--edition=2021', '--crate-type=cdylib', '-O', '-C', 'str
   '--extern', 'beam_core=' + join(dirname(wasm), 'libbeam_core.rlib'),
   join(root, 'core', 'experiments', 'wind.rs'), '-o', join(dist, 'web', 'wind.wasm')], { stdio: 'inherit' });
 copyFileSync(join(root, 'web', 'wind.html'), join(dist, 'web', 'wind.html'));
+copyFileSync(join(root, 'web', 'soar.html'), join(dist, 'web', 'soar.html'));
 copyFileSync(join(root, 'web', 'air-budget.html'), join(dist, 'web', 'air-budget.html'));
 copyFileSync(join(root, 'web', 'index.html'), join(dist, 'web', 'index.html'));
 copyFileSync(join(root, 'web', 'terrain.html'), join(dist, 'web', 'terrain.html'));

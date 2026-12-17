@@ -11,6 +11,15 @@ const [name, ...flags] = process.argv.slice(2);
 
 /** The words spoken in each phase; the recipe holds the same beat order and the pages hold the art. */
 export const SHORTS = {
+  soar: {
+    audio: 'soar', page: 'soar.html', out: ['artifacts','videos','soar'],
+    segments: [
+      ['glide', 'This glider has no engine. The dashed line shows the same launch in calm air. Watch the climb rate as the wings cross the thermal.'],
+      ['centre', 'Pause over the centre. Here both wings see the same rising air. The sixteen bars show what each section feels.'],
+      ['offset', 'Move the launch six metres sideways. One wing meets stronger lift. Switch off the ailerons and watch the glider bank.'],
+      ['exit', 'With the ailerons back on, follow the crossing from the side. Compare the two heights after the glider leaves the rising air.'],
+    ],
+  },
   wind: {
     audio: 'wind', page: 'wind.html', out: ['artifacts','videos','wind'],
     segments: [

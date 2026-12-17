@@ -1,0 +1,292 @@
+import * as T from 'three/webgpu';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const $ = (id:string) => document.getElementById(id)!;
+const input = (id:string) => $(id) as HTMLInputElement;
+const V = T.Vector3;
+const frames=480, stride=44;
+const signed=(v:number)=>Math.abs(v)<.05?'0.0':(v>0?'+':'')+v.toFixed(1);
+type Engine = WebAssembly.Exports & {
+  memory:WebAssembly.Memory;
+  fly(rise:number,offset:number,pilot:boolean):number;
+  rows():number;
+  sample:(...args:number[])=>number;
+};
+
+function aircraft() {
+  const plane=new T.Group();
+  const white=0xf9fcff, orange=0xff5727, ink=0x153550;
+  function part(shape:T.BufferGeometry,colour:number,x:number,y:number,z:number) {
+    const mesh=new T.Mesh(shape,new T.MeshStandardMaterial({color:colour,roughness:.48,side:T.DoubleSide}));
+    mesh.position.set(x,y,z);
+    plane.add(mesh);
+    return mesh;
+  }
+  // Tapered wing panels with a rounded nose and a thin trailing edge.
+  function panel(x0:number,x1:number,width:number,tip:number,z:number,colour:number) {
+    const points=[], triangles=[];
+    const profile=[[-.72,0],[-.2,.055],[.14,.062],[.28,.018],[.25,-.02],[-.1,-.035]];
+    const n=profile.length;
+    for (const [x,c] of [[x0,width],[x1,tip]]) for(const [a,h] of profile)
+      points.push(x,h*c,a*c);
+    for(let i=0;i<n;i++) {
+      const j=(i+1)%n;
+      triangles.push(i,j,n+i,n+i,j,n+j);
+    }
+    for(let i=1;i<n-1;i++) triangles.push(0,i+1,i,n,n+i,n+i+1);
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(points,3));
+    g.setIndex(triangles);
+    g.computeVertexNormals();
+    part(g,colour,0,0,z).rotation.x=z===0?-.047:.035;
+  }
+  for (const s of [-1,1]) {
+    panel(0,6.85*s,1.36,.74,0,white);
+    panel(6.85*s,7*s,.74,.72,0,ink);
+    panel(7*s,8*s,.72,.58,0,orange);
+    panel(0,1.5*s,.8,.4,-4.5,white);
+    part(new T.BoxGeometry(.055,.36,.46),orange,s*8,.14,-.13).rotation.z=-s*.32;
+    part(new T.BoxGeometry(3.4,.018,.025),ink,5.15*s,.033,-.5).rotation.y=-s*.071;
+  }
+  const sphere=new T.SphereGeometry(1,24,14);
+  part(sphere,white,0,-.13,.38).scale.set(.39,.44,2.12);
+  part(sphere,ink,0,.18,1.02).scale.set(.337,.36,1.06);
+  part(sphere,0x518ba4,0,.24,1.05).scale.set(.30,.32,.94);
+  part(new T.CylinderGeometry(.32,.084,4.5,16),white,0,-.08,-2.2).rotation.x=Math.PI/2;
+  const fin=new T.Shape();
+  fin.moveTo(-.5,0); fin.lineTo(.62,0); fin.lineTo(-.21,1.26); fin.lineTo(-.60,1.26);
+  part(new T.ExtrudeGeometry(fin,{depth:.08,bevelEnabled:false}),white,.04,0,-4.5).rotation.y=-Math.PI/2;
+  part(new T.BoxGeometry(.11,.22,.44),orange,0,1.2,-4.9);
+  return plane;
+}
+
+function valley(scene:T.Scene) {
+  const sky=0xc6e4f5;
+  scene.background=new T.Color(sky);
+  scene.fog=new T.Fog(sky,145,680);
+  const sun=new T.DirectionalLight(0xffedd6,2.2);
+  sun.position.set(-3,5,2);
+  scene.add(sun,new T.HemisphereLight(0xd7efff,0xa6cacc,1.65));
+  const land=new T.PlaneGeometry(1500,1500,160,160).rotateX(-Math.PI/2);
+  const p=land.attributes.position, colours=[];
+  const trees=new T.InstancedMesh(new T.ConeGeometry(1,1,5),new T.MeshStandardMaterial({color:0x184943}),4000);
+  trees.count=0;
+  const obj=new T.Object3D();
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i), z=p.getZ(i);
+    const d=Math.hypot(x,z*.49)+13*Math.cos(z*.042)+9*Math.sin(x*.09);
+    const h=Math.min(1,Math.max(0,(d-85)/220))*
+      (145+36*Math.cos(z*.058+x*.035)+28*Math.sin(x*.069)+15*Math.sin(x*.15+z*.19))-4;
+    p.setY(i,h);
+    const c=new T.Color(h<4?0xd5c097:h<37?0x579060:h<92?0x30665b:h<140?0x536879:0xd8ecf4);
+    colours.push(c.r,c.g,c.b);
+    if(h>6 && h<63 && trees.count<4000){
+      obj.position.set(x,h+1,z);
+      obj.scale.set(2,7+3*Math.sin(i),2);
+      obj.updateMatrix();
+      trees.setMatrixAt(trees.count++,obj.matrix);
+    }
+  }
+  land.setAttribute('color',new T.Float32BufferAttribute(colours,3));
+  scene.add(trees,new T.Mesh(land,new T.MeshStandardMaterial({vertexColors:true,flatShading:true})));
+  const lake=new T.PlaneGeometry(1500,1500,170,170).rotateX(-Math.PI/2);
+  const waves=lake.attributes.position;
+  for(let i=0;i<waves.count;i++) waves.setY(i,.32*Math.cos(i*1.223)+.15*Math.sin(i*2.1));
+  scene.add(new T.Mesh(lake,new T.MeshStandardMaterial({color:0x167994,flatShading:true,roughness:.47})));
+  const ring=new T.Mesh(new T.RingGeometry(29.6,30,96),new T.MeshBasicMaterial({color:0xffc374,side:T.DoubleSide}));
+  ring.rotation.x=-Math.PI/2;
+  ring.position.y=.6;
+  scene.add(ring);
+  return ring;
+}
+
+// Draw a sparse slice of the very same column. No rendered sample feeds a step.
+function currents(scene:T.Scene,engine:Engine) {
+  const arrow=new T.LatheGeometry([[0,0],[.05,0],[.05,.65],[.17,.65],[0,1]].map(([x,y])=>new T.Vector2(x,y)),8);
+  const mesh=new T.InstancedMesh(arrow,new T.MeshBasicMaterial({transparent:true,opacity:.75,side:T.DoubleSide}),405);
+  const obj=new T.Object3D();
+  scene.add(mesh);
+  return (rise:number)=>{
+    mesh.visible=rise>0;
+    if(!mesh.visible) return;
+    const a=new Float64Array(engine.memory.buffer,engine.rows(),405*11);
+    let n=0;
+    for (let z=-50;z<=50;z+=10) for(let x=-50;x<=50;x+=10) {
+      if(Math.hypot(x,z)>=57 || Math.abs(x)<10) continue;
+      for(const y of [35,52,70]) a.set([x,y,z],11*n++);
+    }
+    engine.sample(n,0,0,0,0,0,rise,0,0,0);
+    mesh.count=0;
+    for(let i=0;i<n;i++) {
+      const k=i*11,v=a[k+4];
+      if(Math.abs(v)<.17) continue;
+      obj.position.fromArray(a,k);
+      obj.rotation.z=v<0?Math.PI:0;
+      obj.scale.setScalar(1.4+Math.abs(v)*.88);
+      obj.updateMatrix();
+      mesh.setMatrixAt(mesh.count,obj.matrix);
+      mesh.setColorAt(mesh.count++,new T.Color(v>0?0xff922e:0x48c9ff));
+    }
+    mesh.instanceMatrix.needsUpdate=true;
+    if(mesh.instanceColor) mesh.instanceColor.needsUpdate=true;
+    mesh.computeBoundingSphere();
+  };
+}
+
+function graph(id:string) {
+  const canvas=$(id) as HTMLCanvasElement;
+  const w=canvas.clientWidth,h=canvas.clientHeight;
+  if(canvas.width!==2*w || canvas.height!==2*h) { canvas.width=w*2;canvas.height=h*2; }
+  const c=canvas.getContext('2d')!;
+  c.setTransform(2,0,0,2,0,0);
+  c.clearRect(0,0,w,h);
+  c.font='12px system-ui';
+  return {w,h,c};
+}
+
+async function start(){
+  const wasm=await (await fetch('./wind.wasm')).arrayBuffer();
+  const e=(await WebAssembly.instantiate(wasm)).instance.exports as Engine;
+  const canvas=$('world') as HTMLCanvasElement;
+  const renderer=new T.WebGPURenderer({canvas,antialias:true,forceWebGL:true});
+  await renderer.init();
+  renderer.setPixelRatio(Math.min(1.5,devicePixelRatio));
+  const scene=new T.Scene(), camera=new T.PerspectiveCamera(44,1,.12,1200);
+  const ring=valley(scene), arrows=currents(scene,e), plane=aircraft();
+  scene.add(plane);
+  const controls=new OrbitControls(camera,canvas);
+  controls.enablePan=false;
+  controls.minDistance=9;
+  controls.maxDistance=360;
+  controls.maxPolarAngle=1.58;
+  const cam=$('cam') as HTMLSelectElement;
+  const timeline=input('time'), play=$('play') as HTMLButtonElement;
+  let offset=6, tick=0, running=true, dirty=true, last=0, elapsed=0;
+  let flight:Float64Array, calm:Float64Array, bottom=0, top=0;
+  const run=(rise:number)=>{
+    const ptr=e.fly(rise,offset,input('pilot').checked);
+    if(!ptr) throw Error('Invalid flight settings');
+    return new Float64Array(e.memory.buffer,ptr,frames*stride).slice();
+  };
+  function displayAir(){
+    const rise=input('air').checked?input('rise').valueAsNumber:0;
+    ring.visible=rise>0;
+    arrows(rise);
+    dirty=true;
+  }
+  function launch(){
+    const rise=input('rise').valueAsNumber;
+    calm=run(0);
+    flight=rise?run(rise):calm;
+    const heights=[];
+    for(let i=1;i<flight.length;i+=stride) heights.push(calm[i],flight[i]);
+    top=Math.ceil(Math.max(...heights))+1;
+    bottom=Math.floor(Math.min(...heights))-1;
+    $('centre').setAttribute('aria-pressed',String(offset===0));
+    $('edge').setAttribute('aria-pressed',String(offset!==0));
+    $('strength').textContent=rise+' m/s';
+    displayAir();
+  }
+  function viewpoint(){
+    const wide=cam.selectedIndex===2;
+    controls.target.copy(wide?new V(0,50,0):plane.position);
+    camera.position.copy(controls.target).add([new V(8,6,-21),new V(31,5,-8),new V(156,124,-30)][cam.selectedIndex]);
+    controls.update();
+    dirty=true;
+  }
+  function charts(k:number) {
+    const {c,w,h}=graph('plot');
+    const x=(i:number)=>38+(w-46)*i/(frames-1);
+    const y=(v:number)=>6+(h-14)*(top-v)/(top-bottom);
+    for(const v of [top,60,bottom]){
+      if(v===60 && top-v<2) continue;
+      c.fillStyle='#a9bdca'; c.fillText(v+' m',0,y(v)+4);
+      c.strokeStyle='#304755';c.beginPath();c.moveTo(38,y(v));c.lineTo(w,y(v));c.stroke();
+    }
+    for (const run of calm===flight?[flight]:[calm,flight]) {
+      c.strokeStyle=run===flight?'#78f1ce':'#a6b9cc';c.lineWidth=2;
+      c.setLineDash(run===flight?[]:[5,5]);c.beginPath();
+      for(let i=0;i<frames;i++) c.lineTo(x(i),y(run[stride*i+1]));
+      c.stroke();
+    }
+    c.strokeStyle='white';c.lineWidth=1;c.beginPath();c.moveTo(x(tick),0);c.lineTo(x(tick),h);c.stroke();
+    c.fillStyle='#78f1ce';c.beginPath();c.arc(x(tick),y(flight[k+1]),4,0,Math.PI*2);c.fill();
+    const bars=graph('sections'), b=bars.c;
+    const half=(i:number)=>flight.subarray(k+28+i,k+36+i).reduce((sum,n)=>sum+n,0);
+    $('left').textContent=Math.round(half(8))+' N';
+    $('right').textContent=Math.round(half(0))+' N';
+    b.fillStyle='#324e60'; b.fillRect(0,76,bars.w,1);
+    b.fillRect(bars.w/2,5,1,84);
+    b.fillStyle='#abc7d5'; b.fillText('m/s',bars.w/2-11,106);
+    for(let i=0;i<16;i++) {
+      const v=flight[k+27-i];
+      b.fillStyle=v>0?'#ffab52':v<0?'#48c9ff':'#97b8c8';
+      b.fillRect(i*bars.w/16+2,76,bars.w/16-4,-v*7);
+      if(i===0 || i===15) b.fillText(signed(v),i===0?0:bars.w-30,106);
+    }
+  }
+  const delta=new V();
+  function draw(){
+    const k=tick*stride;
+    plane.position.fromArray(flight,k);
+    plane.quaternion.fromArray(flight,k+3);
+    if(cam.selectedIndex!==2){
+      delta.subVectors(plane.position,controls.target);
+      camera.position.add(delta);
+      controls.target.copy(plane.position);
+      controls.update();
+    }
+    const air=flight[k+19], climb=flight[k+8];
+    $('phase').textContent=!input('rise').valueAsNumber?'Calm glide':air>.05?'Rising air':air<-.05?'Sinking air':flight[k+2]<0?'Approach':'Clear of thermal';
+    $('alt').textContent=flight[k+1].toFixed(1)+' m';
+    $('climb').textContent=signed(climb)+' m/s';
+    $('climb').style.color=climb>=0?'var(--mint)':'#8fd6ff';
+    $('speed').textContent=flight[k+10].toFixed(1)+' m/s';
+    $('delta').textContent=signed(flight[k+1]-calm[k+1])+' m vs calm';
+    timeline.valueAsNumber=tick;
+    $('clock').textContent=(tick/60).toFixed(1)+' / 8 s';
+    charts(k);
+    renderer.render(scene,camera);
+  }
+  function pause(on:boolean){
+    running=!on;
+    play.textContent=on?'Play':'Pause';
+    last=performance.now();
+  }
+  play.onclick=()=>pause(running);
+  $('restart').onclick=()=>{tick=0;elapsed=0;pause(false);dirty=true;};
+  timeline.oninput=()=>{tick=timeline.valueAsNumber;pause(true);dirty=true;};
+  $('centre').onclick=()=>{offset=0; launch();};
+  $('edge').onclick=()=>{offset=6; launch();};
+  input('rise').oninput=()=>{ $('strength').textContent=input('rise').value+' m/s'; };
+  input('pilot').onchange=input('rise').onchange=launch;
+  input('air').onchange=displayAir;
+  cam.onchange=viewpoint;
+  controls.addEventListener('change',()=>{ dirty=true; });
+  new ResizeObserver(()=>{
+    camera.aspect=canvas.clientWidth/canvas.clientHeight;
+    camera.zoom=Math.min(1,camera.aspect*.87);
+    camera.updateProjectionMatrix();
+    renderer.setSize(canvas.clientWidth,canvas.clientHeight,false);
+    dirty=true;
+  }).observe(canvas);
+  launch();
+  plane.position.set(offset,60,-90);
+  viewpoint();
+  function animate(now:number){
+    if(running && last){
+      elapsed+=Math.min(250,now-last)*.06;
+      const steps=Math.floor(elapsed);
+      if(steps>0){elapsed-=steps; tick=(tick+steps)%frames;dirty=true;}
+    }
+    last=now;
+    if(dirty){
+      draw();dirty=false;
+      $('status').hidden=true;play.disabled=false;
+      document.documentElement.dataset.ready='1';
+    }
+    requestAnimationFrame(animate);
+  }
+  requestAnimationFrame(animate);
+}
+start().catch(error=>{ $('status').textContent=String(error); });

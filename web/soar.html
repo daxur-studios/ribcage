@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sailplane · Ribcage</title>
+<link rel="icon" href="./logo.png">
+<script type="importmap">
+{"imports":{"three":"./vendor/three.webgpu.js","three/webgpu":"./vendor/three.webgpu.js","three/addons/":"./vendor/addons/"}}
+</script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#091a25;color:#edf7fc;--mint:#78f1ce;--edge:#304554;--muted:#aac0ce;--warm:#ffb55e;font:15px/1.35 system-ui,sans-serif;color-scheme:dark;font-variant-numeric:tabular-nums}
+main{height:100dvh;display:grid;grid-template-rows:auto 1fr}
+header,.row,label,.legend,.numbers,.transport{display:flex;align-items:center;gap:10px}
+header{padding:12px 22px;border-bottom:1px solid var(--edge)}
+a{color:var(--muted);text-decoration:none}a:hover{color:white}
+h1{font-size:22px;letter-spacing:-.035em;margin:0}
+header span{color:var(--edge)}
+header small{margin-left:auto;letter-spacing:.08em;text-transform:uppercase}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;min-height:0}
+section{display:grid;grid-template-rows:minmax(320px,1fr) auto auto;min-width:0}
+#stage{position:relative;overflow:hidden}
+#world{display:block;width:100%;height:100%;touch-action:none}
+.badge,.numbers{position:absolute;left:18px;top:18px;background:#071a26e8;border:1px solid #ffffff20;padding:12px 16px;border-radius:12px}
+.badge{font-weight:600;color:var(--warm);pointer-events:none}
+.numbers{top:auto;bottom:16px;gap:26px;pointer-events:none}
+small,.numbers span,.legend,p{color:var(--muted);font-size:13px}
+b{display:block;font-size:21px;font-weight:600}
+#climb,#delta{color:var(--mint)}
+button,select{background:#183342;color:inherit;border:1px solid #426070;border-radius:8px;padding:8px 12px;font:inherit;cursor:pointer}
+button:hover,select:hover{border-color:var(--mint)}
+#play,[aria-pressed=true]{background:var(--mint);color:#0c2e2c;font-weight:650;border-color:transparent}
+#play{min-width:82px}
+#cam{position:absolute;right:18px;top:18px}
+aside{border-left:1px solid var(--edge);background:#102531;overflow:auto;padding:20px}
+h2{font-size:12px;margin:0 0 14px;text-transform:uppercase;letter-spacing:.13em;color:var(--mint)}
+hr{border:0;border-top:1px solid var(--edge);margin:18px 0}
+.row button{flex:1}
+label{justify-content:space-between;margin:14px 0 4px}
+input{width:100%;min-width:0;margin:0;accent-color:var(--mint);cursor:pointer}
+input[type=checkbox]{width:17px;height:17px}
+.tick{justify-content:start}
+output{font-weight:600}
+p{margin:8px 0 0}
+.chart{padding:12px 18px 0}
+.legend{gap:16px}
+.legend span:before{content:"";display:inline-block;width:17px;border-top:3px solid var(--mint);margin-right:6px;vertical-align:middle}
+.legend span+span:before{border-top:2px dashed #a6b9cc}
+#delta{margin-left:auto;font-size:16px}
+#plot,#sections{width:100%;display:block;height:82px}
+#sections{height:110px}
+.transport{padding:10px 18px 16px}
+#clock{white-space:nowrap}
+#loads{justify-content:space-between;margin:4px 0}
+#loads b{font-size:17px}
+#loads div:last-child{text-align:right}
+#status{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+@media(max-width:800px){
+main{height:auto}header{padding:12px 14px}header small{display:none}.layout{grid-template-columns:1fr}
+#stage{height:55svh;min-height:350px}.numbers{left:8px;right:8px;bottom:8px;justify-content:space-between;gap:4px;padding:8px 11px}
+.badge,#cam{top:8px;padding:7px 9px;font-size:13px}.badge{left:8px}#cam{right:8px}
+b{font-size:17px}.numbers span,.legend{font-size:11px}.legend{gap:6px}
+#delta{font-size:13px}.chart,.transport{padding:10px}#clock{font-size:12px}
+.transport{gap:7px}.transport button{padding:6px}#play{min-width:63px}aside{padding:16px}
+}
+</style>
+</head>
+<body><main>
+<header><a href="./wind.html">Wind lab</a><span>/</span><h1>Thermal crossing</h1><small>16 m sailplane &nbsp; / &nbsp; Unpowered</small></header>
+<div class="layout"><section>
+<div id="stage">
+<canvas id="world" aria-label="Sailplane over a mountain lake. Drag to orbit."></canvas>
+<div class="badge" id="phase">Approach</div>
+<select id="cam" aria-label="Camera"><option>Chase</option><option>Side</option><option>Valley</option></select>
+<div class="numbers">
+<div><span>Altitude</span><b id="alt">—</b></div>
+<div><span>Climb</span><b id="climb">—</b></div>
+<div><span>Airspeed</span><b id="speed">—</b></div>
+</div>
+<div id="status">Preparing flights…</div>
+</div>
+<div class="chart">
+<div class="legend"><span>Altitude</span><span>Calm glide</span><strong id="delta"></strong></div>
+<canvas id="plot" aria-label="Altitude compared with the same launch in calm air"></canvas>
+</div>
+<div class="transport"><button id="play" disabled>Pause</button><button id="restart">Replay</button>
+<input type="range" id="time" min="0" max="479" value="0" aria-label="Flight time">
+<output id="clock">0.0 / 8 s</output></div>
+</section>
+<aside>
+<h2>Flight path</h2>
+<div class="row"><button id="centre">Centred</button><button id="edge">Off-centre</button></div>
+<label for="rise">Thermal strength <output id="strength"></output></label>
+<input id="rise" type="range" min="0" max="9" step=".5" value="7">
+<label class="tick"><input id="pilot" type="checkbox" checked>Level wings with ailerons</label>
+<label class="tick"><input id="air" type="checkbox" checked>Show air currents</label>
+<hr>
+<h2>Across the wings</h2>
+<div class="row" id="loads"><div><small>Left wing ↑</small><b id="left">—</b></div><div><small>Right wing ↑</small><b id="right">—</b></div></div>
+<canvas id="sections" aria-label="Vertical air speed at each of 16 wing sections"></canvas>
+<p>Each bar shows air speed up or down at one metre of wing. Orange rises. Blue sinks.</p>
+<hr>
+<h2>Try it</h2>
+<p>Pause near the centre and switch paths. Watch one wing meet stronger lift. Turn off the ailerons to let the glider roll freely.</p>
+<p>Both flights start at 60 m with the same velocity. Drag the time slider to compare them.</p>
+</aside>
+</div></main>
+<script type="module" src="./soar.js"></script>
+</body></html>
