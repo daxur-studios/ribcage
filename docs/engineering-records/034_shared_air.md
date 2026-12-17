@@ -1,9 +1,9 @@
 ---
 type: EngineeringRecord
 title: Shared air and pressure
-description: Exploration of wind, soaring, weather damage, exhaust and venting. Proposes comparable valley, village and coastal trials and a small pressure test. No plan yet.
+description: Exploration of wind, soaring, weather damage, exhaust and venting. Proposes comparable valley, village and coastal trials and a small pressure test. The wind part became Plan 034.
 timestamp: 2026-12-16T20:12:00.000Z
-plans: []
+plans: [/docs/plans/034_shared_air.md]
 tags: [air, aerodynamics, pressure, weather, exploration]
 ---
 
@@ -179,3 +179,13 @@ tags: [air, aerodynamics, pressure, weather, exploration]
 3. **[proposal] Break one roof, then a town.** Test load reversal, an opened window, a shock and a plume separately on the same fixture. Run the tornado village and coastal hurricane above with sleep on and forced awake. Count missed failures, false wakes, active contacts and late-frame costs. Compare wind-only destruction before adding surge and rain. Test local simulation and hybrid corrections against identical tracks where shelter or wakes change a player's choice.
 
 - **[verification]** Architecture review only against `ea6e014` and ER 033. No planetary air benchmark, implementation, API change or roadmap credit. All new tolerances and update rates are trial targets.
+
+## 2026-12-17 — Plan 034, sail boats and parachutes
+
+- **[decision]** The owner asked for sail boats beside gliders, a clear fit with parachutes, an order by priority and effort, and real-time play in large worlds ahead of realism. The wind part of this record is now [Plan 034](/docs/plans/034_shared_air.md), proposed, with no weight. Cabin pressure, floating bases and pushing air from rotors stay here for plans of their own.
+- **[finding]** This record covered gliders and had no sail boat. No plan had one either, and [Plan 007](/docs/plans/007_ground_and_water.md) left out a boat hull part.
+- **[finding]** Read from the code, not run: a canopy is an ordinary plate in `apply_aero`, so it already feels uniform wind. Its slack-line impulse cap uses the same relative flow. No test was found that drops a parachute in wind.
+- **[finding]** `apply_water_drag` evaluates the same wing strips at water density, scaled by the wet share, so a strip below a hull can act as keel or rudder. Water moves only with the waves, so there are no currents. Sailing upwind, heel and tacking are untested.
+- **[finding]** An afloat craft counts as grounded and may sleep, so an anchored boat needs a wake when wind rises. `aero_dynamic_pressure` reads the world's wind apart from `apply_aero`. Both must move to one read.
+- **[decision]** Order: one read, glider, parachutes in wind, sail boat, shelter, storms. The first four need no knowledge of what blocks the wind. The earlier gates are kept, still unmeasured, and share one busy scene with Plan 035's 35.0a.
+- **[verification]** Documents only. No engine code changed and no simulation or timing run.

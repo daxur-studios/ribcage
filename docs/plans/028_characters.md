@@ -3,7 +3,7 @@ type: Plan
 title: Characters
 description: Milestone 24 - a capped balance assist in the core, knock-down and get-up, human, robot and cat on hinged legs with a core gait, damage and a pin break, seats with ejection, a parked crowd, googly eyes, and a Characters page with a narrated video.
 timestamp: 2026-12-09T12:00:00.000Z
-status: planned
+status: active
 record: /docs/engineering-records/028_characters.md
 tags: [milestone-24, characters, balance-assist, gait, ragdoll, damage, determinism]
 ---

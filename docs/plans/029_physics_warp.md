@@ -3,7 +3,7 @@ type: Plan
 title: Physics warp
 description: Milestone 25 - warp a live craft faster than 2x by running more ordinary 1/60 s steps per frame, measure the ceiling per kind of craft, cap it on the craft page by measured cost and a host policy, and let a packed craft burn its engines on rails in vacuum.
 timestamp: 2026-12-12T18:00:00.000Z
-status: planned
+status: active
 record: /docs/engineering-records/029_physics_warp.md
 tags: [milestone-25, warp, performance, rails, page]
 ---

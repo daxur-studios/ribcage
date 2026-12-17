@@ -3,7 +3,7 @@ type: Plan
 title: Engine leftovers
 description: Milestone 19 - the open phases of earlier plans (B3, self-collision cost, the drawn error, the wrong-side guard, Plan 013's last phase), then a pre-plan for rails and time warp and a world save, on a page with a narrated video.
 timestamp: 2026-12-05T21:00:00.000Z
-status: planned
+status: active
 record: /docs/engineering-records/025_engine_leftovers.md
 tags: [milestone-19, cleanup, time-warp, rails, save]
 ---

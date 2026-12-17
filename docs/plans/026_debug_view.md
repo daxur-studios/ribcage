@@ -3,7 +3,7 @@ type: Plan
 title: Debug view
 description: Milestone 22 - one well-defined, game-facing debug view that draws what the physics sees (colliders, contacts, joints, sleep, islands, forces, gravity, ground patch) in Three.js, switched per category, free when off, never changing the hash, shown on its own page with a narrated video.
 timestamp: 2026-12-06T12:00:00.000Z
-status: planned
+status: done
 record: /docs/engineering-records/026_debug_view.md
 tags: [milestone-22, debug, rendering, api, three]
 ---

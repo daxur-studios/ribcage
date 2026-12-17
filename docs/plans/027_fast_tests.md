@@ -3,7 +3,7 @@ type: Plan
 title: Fast tests
 description: Milestone 23 - cut the full Rust and TypeScript test runs to a stated wall time by building tests with optimisation, stopping runs when their condition holds, sharing replays, and running test files side by side, with every hash and pass assertion unchanged.
 timestamp: 2026-12-06T22:30:00.000Z
-status: planned
+status: active
 record: /docs/engineering-records/027_fast_tests.md
 tags: [milestone-23, tests, performance, tooling]
 ---

@@ -3,7 +3,7 @@ type: Plan
 title: Round planets
 description: Milestone 20 - gravity toward a planet centre computed in the core, a cube-sphere ground with a fine patch for ruts, round water and air, and craft that sleep at rest anywhere on a small planet, shown on a Tiny planet page with a narrated video.
 timestamp: 2026-12-05T21:00:00.000Z
-status: planned
+status: done
 record: /docs/engineering-records/020_round_planets.md
 tags: [milestone-20, gravity, planets, sleep, ground, water, air]
 ---

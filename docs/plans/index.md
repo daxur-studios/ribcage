@@ -6,7 +6,7 @@ description: Forward-looking plans for this repository.
 
 # Plans
 
-<!-- ae-managed:start id="plans-index" sha256="21f043a00bb9bcf37ccbd032188682a4c339bd73d336aa4341dc3000e9ff0ea4" -->
+<!-- ae-managed:start id="plans-index" sha256="20cee5a3e6c4825736cf080c098f7abfaeceaf24be6d5a8af31565dc81321dcb" -->
 | Plan | Status | Description |
 | --- | --- | --- |
 | [Bootstrap ribcage](/docs/plans/001_bootstrap.md) | done | [ER](/docs/engineering-records/001_bootstrap.md) — Repository setup and the milestone order from the design spec. |

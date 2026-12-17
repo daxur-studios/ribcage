@@ -3,7 +3,7 @@ type: Plan
 title: Explosions
 description: Milestone 16 - a blast command with a stated impulse law and a travelling front, from a hand grenade to a nuclear bomb, damage that comes from the solver breaking beams, tanks that sometimes explode and sometimes only burst, craters in the ground, blasts that reach the fracture work, and effects that never touch the hash, on an Explosions page with a narrated video.
 timestamp: 2026-12-05T21:00:00.000Z
-status: active
+status: done
 record: /docs/engineering-records/022_explosions.md
 tags: [milestone-16, explosions, blast, damage, effects]
 ---
