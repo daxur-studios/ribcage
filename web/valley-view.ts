@@ -168,7 +168,13 @@ function surface(scene:T.Scene) {
   const axis=vertex(0,1,0), dir=new T.Vector3(), pose=new T.Object3D();
   const neighbours=[-1,1,-N,N];
   const deep=new T.Color(0x07517f), shoal=new T.Color(0x39c9bf), foam=new T.Color(0xc5f5fa), c=new T.Color();
+  const crust=new T.Color(0x591321), molten=new T.Color(0xff4204), bright=new T.Color(0xffd456);
   return (run:Valley,show:boolean)=>{
+    const lava=run.lava;
+    pool.material.emissive.setHex(lava?0x4d0d00:0);
+    pool.material.specular.setHex(lava?0x501d0c:0x80d6e4);
+    pool.material.shininess=lava?8:40;
+    arrows.material.color.setHex(lava?0xe4ffff:0xffe290);
     let count=0, markers=0;
     const h=run.depth;
     for (let z=back;z<=front;z++) for (let x=0;x<N;x++) {
@@ -189,7 +195,7 @@ function surface(scene:T.Scene) {
       if (wet) {
         const [u,v]=run.current(i);
         const speed=Math.sqrt(u*u+v*v);
-        surge=Math.min(.88, Math.max(0,speed-2)*.12);
+        surge=lava ? Math.min(1,speed*.43) : Math.min(.88, Math.max(0,speed-2)*.12);
         if (show && x%5===0 && z%5===0 && speed>.12) {
           pose.position.set(x,y+.45,z);
           pose.quaternion.setFromUnitVectors(axis,dir.set(u,0,v).normalize());
@@ -198,7 +204,12 @@ function surface(scene:T.Scene) {
           arrows.setMatrixAt(markers++,pose.matrix);
         }
       }
-      c.copy(shoal).lerp(deep,Math.min(1,d*.32)).lerp(foam,surge);
+      if(lava) {
+        // Brighten moving channels. The mottled skin is cosmetic, no heat state.
+        const fleck=((Math.imul(i,0x9e3779b1)>>>24)/255);
+        c.copy(crust).lerp(molten,Math.min(1,d*.32)*(.22+.52*fleck))
+          .lerp(bright,surge*(.35+.6*fleck));
+      } else c.copy(shoal).lerp(deep,Math.min(1,d*.32)).lerp(foam,surge);
       colors.setXYZ(i,c.r,c.g,c.b);
       if (x<N-1 && z<front && (wet || h[i+1]>.012 || h[i+N]>.012 || h[i+N+1]>.012)) {
         indices.setXYZ(count,i,i+N,i+1);

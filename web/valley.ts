@@ -1,5 +1,5 @@
 import { writeNav } from './nav.ts';
-import { Comparison, HZ, models, stats, WALL } from './valley-sim.ts';
+import { Comparison, flowStats, HZ, liquids, models, stats, WALL } from './valley-sim.ts';
 import { valleyView } from './valley-view.ts';
 import { Village } from './valley-village.ts';
 import { River } from './valley-river.ts';
@@ -106,7 +106,20 @@ async function start() {
     ? new Village(module,await Core.load(new Uint8Array(await (await fetch('./beam_core.wasm')).arrayBuffer())),mode,
       mode==='town' && params.has('adaptive'))
     : undefined;
-  const lab=village??new Comparison(module);
+  const pouring=!village && params.has('liquids');
+  const lab=village??new Comparison(module,pouring);
+  if(pouring) {
+    document.title=document.querySelector('h1')!.textContent='Liquid valley';
+    document.querySelector('header small')!.textContent='Virtual pipes · 30 Hz';
+    el('intro').textContent='Breach one dam. Switch liquids at the same instant with 1, 2 or 3. Drag the timeline to compare the fronts.';
+    el('comparison').classList.add('pours');
+    el('comparison').ariaLabel='Liquid and cost';
+    el('note').textContent='Front distance, deepest point and mean speed are measured downstream. Times exclude drawing. 95% of updates finish within p95. FPS includes all three pours.';
+    choices.forEach((button,i)=>{
+      button.querySelector('b')!.textContent=(i+1)+'  '+liquids[i];
+      button.append(document.createElement('output'));
+    });
+  }
   const view = await valleyView(el('stage'),lab instanceof Village ? lab.run.bed : lab.runs[0].bed,village);
   const links=document.querySelectorAll<HTMLAnchorElement>('.modes a');
   for(const id of ['location','width']) {
@@ -152,6 +165,14 @@ async function start() {
       const m=measured[i], [mean,p95]=b.querySelectorAll('span');
       mean.textContent=m?m.mean.toFixed(2):'—';
       p95.textContent=m?m.p95.toFixed(2):'—';
+      if(pouring && lab instanceof Comparison) {
+        const {reach,depth,speed,remaining}=flowStats(lab.runs[i]);
+        const out=b.querySelector('output')!;
+        const front=document.createElement('strong');
+        front.textContent=reach+' m';
+        out.replaceChildren(front,' · '+depth.toFixed(2)+' m deep · '+speed.toFixed(2)+' m/s',
+          document.createElement('br'),Math.round(remaining).toLocaleString()+' m³ left in reservoir');
+      }
       b.style.setProperty('--cost', (m?100*m.mean/max:0)+'%');
     });
     el('fps').textContent=running && elapsed>0 ? Math.round(frames/elapsed)+' FPS' :
@@ -163,8 +184,12 @@ async function start() {
     if(village) return;
     model=i;
     choices.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
-    el('active').textContent=models[i];
-    el('description').textContent=descriptions[i];
+    el('active').textContent=(pouring?liquids:models)[i];
+    el('description').textContent=pouring ? [
+      'Water surges around the island and rebounds off the banks.',
+      'Runny lava slows at the shallow edges. Watch for a faster channel in the middle.',
+      'Thick lava can stop on a slope until enough piles up behind it.',
+    ][i] : descriptions[i];
     redraw=true;
   }
 
@@ -179,7 +204,7 @@ async function start() {
     pause();
     links.forEach(a=>{
       const url=new URL(a.href);
-      if(!url.searchParams.has('river') && url.searchParams.get('village')===mode &&
+      if(!url.searchParams.has('river') && url.searchParams.has('liquids')===pouring && url.searchParams.get('village')===mode &&
         url.searchParams.has('adaptive')===!!village?.adaptive) a.setAttribute('aria-current','page');
       url.searchParams.set('location',String(value('location')));
       url.searchParams.set('width',String(value('width')));
@@ -218,7 +243,7 @@ async function start() {
     if (['1','2','3'].includes(e.key)) select(+e.key-1);
   });
   document.addEventListener('visibilitychange',()=>{if (document.hidden) pause();});
-  select(1);
+  select(pouring?0:1);
   reset();
   play.disabled=false;
 

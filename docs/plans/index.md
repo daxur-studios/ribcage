@@ -6,7 +6,7 @@ description: Forward-looking plans for this repository.
 
 # Plans
 
-<!-- ae-managed:start id="plans-index" sha256="fc4283c70a61953c28ef98502e7b22d8d6b9d8ff01ab71805b04add9b8e95858" -->
+<!-- ae-managed:start id="plans-index" sha256="7d2c2d606d2676b281523dda7021108fcc239d651c775f25b5f62114d106e32a" -->
 | Plan | Status | Description |
 | --- | --- | --- |
 | [Bootstrap ribcage](/docs/plans/001_bootstrap.md) | done | [ER](/docs/engineering-records/001_bootstrap.md) — Repository setup and the milestone order from the design spec. |
@@ -42,5 +42,5 @@ description: Forward-looking plans for this repository.
 | [Rigid solids](/docs/plans/031_rigid_solids.md) | active | [ER](/docs/engineering-records/031_rigid_solids.md) — Proposed - collision shapes (sphere, box, capsule, convex hull) on rigid bodies, static and kinematic solids, static triangle-mesh levels, per-shape friction and restitution, layers, sensors and ray and overlap queries, all colliding two ways with the soft node-beam craft, so a game can make the parts that never bend cheap and replace a separate rigid-body engine. |
 | [Brittle ground and fracture](/docs/plans/032_brittle_ground_and_fracture.md) | proposed | [ER](/docs/engineering-records/032_brittle_ground_and_fracture.md) — Proposed - rock that fractures. A hard hit on brittle ground cuts a crater, raises a rim, weakens the rock round it and throws part of the removed rock out as rigid chunks; a solid rock or block thrown at the ground can split into shards. One deterministic shard cutter in the core, all pieces in the main world, debris through Plan 030's removed-material table. |
 | [Heat and fire](/docs/plans/035_heat_and_fire.md) | proposed | [ER](/docs/engineering-records/035_heat_and_fire.md) — Proposed - every node can carry a temperature. Re-entry, exhaust, explosions and fire put heat in, conduction, radiation, air and water take it out, and a hot beam is a weaker beam, so things sag, melt and break through the failure path that already exists. Heat shields burn away, tanks cook off, parachutes burn, fire spreads by touch and wind. |
-| [Flowing lava](/docs/plans/036_flowing_lava.md) | proposed | [ER](/docs/engineering-records/036_flowing_lava.md) — Proposed - compare fast water and slow lava on one solver. Test permanent rivers, long eruptions, shutoff and sleep across a large world. Add water contact, rock and craft damage with Plan 035. |
+| [Flowing lava](/docs/plans/036_flowing_lava.md) | active | [ER](/docs/engineering-records/036_flowing_lava.md) — Compare water, runny lava and thick lava on one solver in the valley lab. Test permanent rivers, long eruptions, shutoff and sleep across a large world. Add water contact, rock and craft damage with Plan 035. |
 <!-- ae-managed:end -->
