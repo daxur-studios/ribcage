@@ -343,7 +343,7 @@ Listed so a red run is not a surprise. None is a new regression.
 ## Later (not in version 1)
 
 - Multiplayer (the north star; no decision here should block it).
-- Heat: strength falls with temperature, for re-entry and engine fires.
+- Heat: strength falls with temperature, for re-entry and engine fires ([Plan 035](docs/plans/035_heat_and_fire.md), proposed 2026-12-16, not placed or weighted).
 - Ball fluids that drive gameplay in small contained places.
 - Detail levels for distant craft (the sleeping fleet already costs little, measured in 15.12).
 - A sequencer controller part, and a walker that balances with no assist at all (tier T2 of the [characters brief](docs/research/characters-design-brief.md)); the assisted walker brain moved into milestone 24. A ball joint (cone and twist limits) for character hips and shoulders.
