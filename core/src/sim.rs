@@ -118,6 +118,10 @@ fn uniform(wind: Vec3) -> impl Fn(Vec3) -> Vec3 {
 }
 
 fn step_with_environment(world: &mut World, substeps: Substeps, frame: Option<&crate::frame::Frame>) -> StepStats {
+    if world.weather.enabled() {
+        let field = world.wind_field();
+        return step_in_air(world, substeps, frame, &|p| field.velocity(p));
+    }
     let wind = uniform(world.air.wind);
     step_in_air(world, substeps, frame, &wind)
 }
@@ -175,6 +179,10 @@ pub(crate) fn begin_with_environment(
     world: &mut World, substeps: Substeps, frame: Option<&crate::frame::Frame>,
     scratch: Option<&mut Vec<crate::island::Island>>,
 ) -> Begun {
+    if world.weather.enabled() {
+        let field = world.wind_field();
+        return begin_in_air(world, substeps, frame, scratch, &|p| field.velocity(p));
+    }
     let wind = uniform(world.air.wind);
     begin_in_air(world, substeps, frame, scratch, &wind)
 }
@@ -958,6 +966,20 @@ fn physics_hash_state(world: &World) -> u64 {
         mix_real(&mut h, a.scale_height);
         mix_vec(&mut h, a.wind);
         mix_real(&mut h, a.sound_speed);
+    }
+    if let Some(b) = world.weather.breeze {
+        mix(&mut h, crate::command::CMD_SET_WEATHER as u64);
+        mix(&mut h, b.seed as u64);
+        for v in [b.east, b.north, b.shear, b.gust] {
+            mix_real(&mut h, v);
+        }
+        mix_vec(&mut h, b.origin);
+    }
+    if let Some(t) = world.weather.thermal {
+        mix(&mut h, crate::command::CMD_SET_THERMAL as u64);
+        mix_vec(&mut h, t.base);
+        mix_real(&mut h, t.extent);
+        mix_real(&mut h, t.rise);
     }
     // Planet (plan 020, phase 20.1), only once `CMD_SET_PLANET` has run: a world that never sent
     // it hashes as before. A flag then the fields, so a removed planet hashes apart from one set.

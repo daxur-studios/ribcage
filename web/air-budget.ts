@@ -4,6 +4,7 @@ import { CommandBatch } from '../src/commands.ts';
 import { Core, EVENT_BREAK, EVENT_EXPLOSION, EVENT_FREEZE, EVENT_GROUND_CHANGED, EVENT_SPLIT, EVENT_SPLASH } from '../src/core.ts';
 import { CRATER_PRESETS, setCraterRow } from '../src/surface.ts';
 import { buildPlaneCrash } from '../src/tank-scenes.ts';
+import { preparePlaneFlight } from '../src/plane-flight.ts';
 import { World } from '../src/world.ts';
 
 const status = document.getElementById('status')!;
@@ -95,9 +96,43 @@ async function measure() {
     return stats(costs);
   }
   const {hash,facts}=warm[2];
+  // Compare the integrated cost on an ordinary flying plane. A zero-strength
+  // field runs both samplers on the exact same trajectory as weather off.
+  const flight=preparePlaneFlight(craft,{height:60,aero:'world'});
+  function fly(mode:number) {
+    const world=new World(core), costs:number[]=[];
+    try {
+      if(world.apply(flight.setup).rejected) throw Error('Rejected plane');
+      if(mode){
+        const b=new CommandBatch(), active=mode===2;
+        b.setWeather({east:active?3:0,north:0,shear:.5,gust:.3,seed:173});
+        b.setThermal({base:[0,0,30],radius:100,rise:active?4:0});
+        if(world.apply(b).rejected) throw Error('Rejected weather');
+      }
+      for(let i=0;i<steps;i++){
+        const start=performance.now();
+        world.step();
+        costs.push(performance.now()-start);
+        if(world.events().some(e=>e.kind===EVENT_FREEZE || e.kind===EVENT_BREAK)) throw Error('Damaged plane');
+      }
+      const positions=world.positions();
+      if(!positions.every(Number.isFinite) || positions[2]!<10) throw Error('Plane did not advance');
+      return {costs,positions,hash:world.stateHash};
+    } finally { world.free(); }
+  }
+  const flights=[fly(0),fly(1),fly(2)], flightTimes:number[][]=[[],[],[]];
+  const same=(i:number)=>flights[i].positions.every((v,k)=>v===flights[0].positions[k]);
+  if(!same(1) || same(2)) throw Error('Flight controls failed');
+  for(let pass=0;pass<6;pass++) for(let j=0;j<3;j++){
+    const mode=(pass+j)%3, result=fly(mode);
+    if(result.hash!==flights[mode].hash) throw Error('Flight replay mismatch');
+    flightTimes[mode].push(...result.costs);
+  }
   status.textContent='hash 0x'+hash;
   document.getElementById('results')!.textContent=JSON.stringify({
-    stepsPerMode:steps*3, facts, ms:{crashAndBlast:stats(times[0]),withCrater:stats(times[1]),
+    stepsPerMode:steps*3, flightSteps:steps*6, facts, ms:{
+      flightOff:stats(flightTimes[0]),flightZero:stats(flightTimes[1]),flightWind:stats(flightTimes[2]),
+      crashAndBlast:stats(times[0]),withCrater:stats(times[1]),
       withCraterAndWater:stats(times[2]),sampleWingPoints:field(Math.min(facts.elements,405)),sample405:field(405)},
   });
 }

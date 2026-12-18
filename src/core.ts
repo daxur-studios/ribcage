@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 59;
+export const ABI_VERSION = 60;
 
 /** 32-bit floats per debug-view primitive (`RECORD_F32` in core/src/debug.rs): kind, category, a (3), b (3), radius, value, index, sub. */
 export const DEBUG_RECORD_F32 = 12;
@@ -85,6 +85,7 @@ interface Exports {
   ): number;
   rc_add_force(h: number, node: number, fx: number, fy: number, fz: number): void;
   rc_step(h: number): number;
+  rc_wind_at(h: number, x: number, y: number, z: number): number;
   rc_frame_step?(h: number, changed: number, ...components: number[]): number;
   rc_bench_step(h: number): number;
   rc_state_hash(h: number): bigint;
@@ -545,6 +546,8 @@ export const WAKE_FORCE = 8;
 export const WAKE_FLIGHT = 9;
 /** A blast's front reached one of its nodes (ABI 55, plan 022, phase 22.1; each step it pushes, ABI 56); the rest of its craft wakes as neighbours. */
 export const WAKE_BLAST = 14;
+/** A change of spatial wind could move this parked group. */
+export const WAKE_WIND = 15;
 
 /** Numbers per row of the core's blast list (`blast::BLAST_ROW`, ABI 56). */
 export const BLAST_REALS = 14;
@@ -801,6 +804,14 @@ export class Core {
   /** One fixed 60 Hz step; returns the largest substep count any island used. */
   step(h: HostPtr): number {
     return this.#x.rc_step(h);
+  }
+
+  /** Ambient velocity in world axes for the upcoming tick, m/s. */
+  windAt(h: HostPtr, x: number, y: number, z: number): [number, number, number] {
+    if (![x, y, z].every(Number.isFinite)) throw new RangeError('Invalid wind probe position');
+    const ptr = this.#x.rc_wind_at(h, x, y, z);
+    const v = new Float64Array(this.#x.memory.buffer, ptr, 3);
+    return [v[0]!, v[1]!, v[2]!];
   }
 
   /** Local pivot, residual gravity, angular velocity and angular acceleration, xyz each. */

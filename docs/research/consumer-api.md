@@ -296,6 +296,43 @@ Limits per world are 32 windows, each with 3–8,192 vertices and 1–16,384 tri
 windows or excessive bin overlap. A 25 × 25 vertex window takes 890 command records (56,960 bytes).
 Upload only when the window changes. The mesh and its lookup are reused on every step.
 
+## Spatial wind
+
+Set the atmosphere once with `setAir` or keep the defaults. Compile each craft with
+`aero: 'world'` to keep that atmosphere. Two independently optional sources add
+to the uniform velocity. Send commands when settings change. The world saves
+them and advances the gust phase on its own 60 Hz clock.
+
+```ts
+const weather = new CommandBatch();
+weather.setWeather({ east: 4, north: -3, shear: 0.5, gust: 0.3, seed: 173 });
+weather.setThermal({ base: [8, 0, 0], radius: 60, rise: 7 });
+world.apply(weather);
+const ambient = world.windAt(8, 50, 0);
+world.step();
+const relative = world.aero().flow;
+```
+
+`windAt(x,y,z)` returns ambient xyz velocity in m/s for the upcoming step.
+The worker read is `client.read('windAt', x, y, z)`. Each active dry element
+uses its weighted position. Its reported flow subtracts its own velocity.
+Density and sound speed still come from the atmosphere. Vacuum gives no force.
+
+East is +X and north is −Z on flat ground. On a planet they follow the tangent
+plane with a smooth reduction near the poles. Shear adds a fraction of the
+horizontal speed by 100 m. Gust is the fractional amplitude of an eight-second
+travelling wave with 1,024 phase offsets. The column follows up at its base
+and uses half its radius for the rising core and half for sink. Lift ramps up
+over 10 m and fades from 100 to 180 m above the base. A negative rise reverses it.
+Use `setWeather(null)` and `setThermal(null)` to remove the respective sources.
+
+With parking enabled, editing weather checks parked aerodynamic elements
+and queues `WAKE_WIND` for affected groups using a 1 Pa load estimate.
+Strong gusts can keep a group active through a lull. Fully parked elements
+skip wind sampling and report zero aerodynamic flow and force while weather
+is enabled. Use `windAt` for ambient conditions there. The pressure threshold
+is a gameplay approximation independent of mass, friction and sail area.
+
 ## Surface loads and erosion
 
 Exhaust, rotor wash or anything else that pushes on the ground goes in as surface loads (Plan 030).
@@ -476,6 +513,7 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 | 0.22.0 | 57 | Beams catch a blast (plan 022, phase 22.2c): `CommandBatch.setBeamBlastWidth(beam, width)` (`CMD_SET_BEAM_BLAST_WIDTH` 86) gives a beam a width in metres, and a beam with one takes `I · width · length · facing` from a blast's front at its midpoint, square to the beam and away from the centre, half on each end, so a frame with no walls can be blown over. The default width is 0, which catches nothing; leave it 0 on members that carry walls. The widths are in the save, and in the state hash once one is set; a world with none hashes as before. Recordings only had their ABI field moved. |
 | 0.23.0 | 58 | Exploding tanks (plan 022, phase 22.3): `CommandBatch.setTankExplosive(tank, p)` (`CMD_SET_TANK_EXPLOSIVE` 87) tags a fuel tank with a TNT equivalence, rupture speed, mixing curve, skin (kg/m²) and tear share; `clearTankExplosive` removes it; `tagTank(batch, tank, kind)` in `src/propellants.ts` tags it from the propellant table (kerolox, hydrolox, jet). A tagged tank ruptures when a contact closes at its rupture speed, a blast's `I / skin` reaches it, or its own beams tear past the share; `explode(tank, mix)` (`CMD_EXPLODE` 88) sets one off. It bursts or blasts from the next step, at most 4 a step in tank order, by a mixing share and a spread hashed from the step and the tank. Event 30 (`EVENT_TANK_RUPTURED`, `index` the tank, `value` the yield in kg TNT, 0 for a burst) comes before its `EVENT_EXPLOSION`. Tags and waiting ruptures are in the save, and in the state hash once a tank is tagged; a world with none hashes as before. Recordings only had their ABI field moved. |
 | 0.24.0 | 59 | Craters (plan 022, phase 22.3b): `CommandBatch.setCrater(row, radiusK, depthRatio, digDepth, density)` (`CMD_SET_CRATER` 89) gives a ground material row a crater law; `setCraterRow(batch, row, material)` writes one of `CRATER_PRESETS` (dry ground from Glasstone and Dolan: a 1 kt surface burst, 5e5 kg of TNT, leaves an 18.3 m radius, half as deep, scaling as W^0.3; mud and snow 1.5 times wider; a pad never). A blast whose front starts while any row craters cuts a bowl into the deform grid or the planet patch that step, sized by the material and height of the ground under its centre: smaller as the blast is raised, none above a cut-off of 137 m at 5e8 kg scaling as W^0.4, clipped to the patch, no rim yet. Its material is in the erosion table's rows after erosion's and in `EVENT_GROUND_CHANGED`'s mass; the parked craft over it wake. `patchRemoved` takes depths to the row's dig depth. The crater rows are in the save, and in the state hash once a row craters; a world with none hashes as before. Recordings only had their ABI field moved. |
+| 0.25.0 | 60 | Spatial wind for ordinary craft. Commands 90 and 91 set weather and a thermal. The wind probe reads the same field as the forces. Saves include both sources. Load older saves with their original build. Recordings without weather keep their physics hashes. |
 
 ## Hosting the workers and the wasm
 

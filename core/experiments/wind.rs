@@ -3,8 +3,9 @@
 //! metres, the column and the gust pattern are fixed to the planet.
 use beam_core::{
     aero::{strip_force, Air, Strip},
-    maths::{sin, sin_cos, PI, TAU},
-    planet::{altitude, up_at, Planet},
+    maths::{sin_cos, PI},
+    planet::{altitude, Planet},
+    weather::{Breeze, Thermal, Weather},
     real::{Real, Vec3},
 };
 
@@ -30,48 +31,6 @@ fn ridge_flow(p: Vec3, wind: Real) -> Vec3 {
     Vec3::new(wind, wind * slope * fade, 0.)
 }
 
-struct Field {
-    planet: Option<Planet>,
-    east: Real,
-    north: Real,
-    gust: Real,
-    phase: Real,
-    rise: Real,
-    extent: Real,
-}
-
-impl Field {
-    fn velocity(&self, p: Vec3) -> Vec3 {
-        let h = altitude(&self.planet, p);
-        let up = up_at(&self.planet, p);
-        let axis = Vec3::new(0., 0., -1.);
-        let east = axis.cross(up);
-        // Fade horizontal wind only within the polar cap, avoiding a
-        // discontinuous arbitrary east at the pole.
-        let east = east / east.length().max(0.001);
-        let north = up.cross(east);
-        let fixed = match self.planet {
-            Some(body) => p - body.centre,
-            None => p,
-        };
-        let along = (fixed.x * 0.031 + fixed.z * 0.017) % TAU;
-        let shear = 1. + 0.5 * (h / 100.).clamp(0., 1.);
-        let gust = self.gust * sin(along - self.phase);
-        let horizontal = (east * self.east + north * self.north) * (shear * (1. + gust));
-
-        // A smooth rising core and sinking ring with zero net vertical
-        // flux on a flat slice. Integral of (1-t)^2 (1-4t) from 0 to 1 is zero.
-        let t = (fixed.x * fixed.x + fixed.z * fixed.z) / (self.extent * self.extent);
-        let column = if t < 1. && (self.planet.is_none() || fixed.y > 0.) {
-            let fade = (h / 10.).clamp(0., 1.) * ((180. - h) / 80.).clamp(0., 1.);
-            self.rise * fade * (1. - t) * (1. - t) * (1. - 4. * t)
-        } else {
-            0.
-        };
-        horizontal + up * column
-    }
-}
-
 // One fixed-size scratch buffer in the single-threaded demo instance.
 // Input xyz, output velocity xyz, density, sound speed, optional wing force xyz.
 const ROW: usize = 11;
@@ -92,19 +51,19 @@ pub extern "C" fn sample(
         return 0;
     }
     let (e, n) = sin_cos(bearing * PI / 180.);
-    let field = Field {
-        planet: if radius > 0. {
-            Planet::new(Vec3::new(-shift, -radius, 0.), radius, 9.81, 0.)
-        } else {
-            None
-        },
-        east: speed * e,
-        north: speed * n,
-        gust,
-        phase: TAU * ((tick % 480) as Real / 480. + (seed % 1024) as Real / 1024.),
-        rise,
-        extent: sailplane::extent(circling),
+    let planet = if radius > 0. {
+        Planet::new(Vec3::new(-shift, -radius, 0.), radius, 9.81, 0.)
+    } else {
+        None
     };
+    let weather = Weather {
+        breeze: Some(Breeze { east: speed * e, north: speed * n, shear: 0.5, gust, seed, origin: Vec3::ZERO }),
+        thermal: Some(Thermal {
+            base: Vec3::new(if planet.is_some() { -shift } else { 0. }, 0., 0.),
+            rise, extent: sailplane::extent(circling),
+        }),
+    };
+    let field = weather.field(planet, Vec3::ZERO, tick as u64);
     // SAFETY: bounded above, no imports, callbacks or threads during a sample.
     let data = unsafe { std::slice::from_raw_parts_mut(rows(), count * ROW) };
     let air = Air::default();
@@ -116,7 +75,7 @@ pub extern "C" fn sample(
         } else {
             field.velocity(p)
         };
-        let (rho, sound) = (air.density(altitude(&field.planet, p)), air.sound_speed);
+        let (rho, sound) = (air.density(altitude(&planet, p)), air.sound_speed);
         row[3..8].copy_from_slice(&[v.x, v.y, v.z, rho, sound]);
         if wing {
             // The same 12 m² reference wing as air-foil-check, moving

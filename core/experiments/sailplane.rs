@@ -1,6 +1,6 @@
 //! A rigid, freely flying test article. +Z forward, +X port.
 //! All forces and moments come from the ordinary world step.
-use super::Field;
+use beam_core::weather::{Thermal, Weather};
 use beam_core::{
     aero::AERO_STRIP,
     maths::{sin_cos, PI},
@@ -87,7 +87,8 @@ pub extern "C" fn circle(rise: Real) -> *const Real {
 }
 
 fn thermal(rise: Real, origin: Vec3, assist: bool, circling: bool) -> *const Real {
-    let field = Field { planet: None, east: 0., north: 0., gust: 0., phase: 0., rise, extent: extent(circling) };
+    let column = Thermal { base: Vec3::ZERO, rise, extent: extent(circling) };
+    let field = Weather { breeze: None, thermal: Some(column) }.field(None, Vec3::ZERO, 0);
     flight(glider(origin), frames(circling), assist, circling, |p| field.velocity(p))
 }
 

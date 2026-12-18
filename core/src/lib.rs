@@ -51,6 +51,7 @@ pub mod terrain;
 pub mod thrust;
 pub mod vessel;
 pub mod water;
+pub mod weather;
 pub mod wheel;
 pub mod wire;
 pub mod world;

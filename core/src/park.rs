@@ -26,6 +26,8 @@
 //!   touch rule, or a node joined to it);
 //! - changing an indexed terrain window wakes only the groups over its old or new footprint.
 //!   An atomic frame shift moves the parking anchors with the craft and leaves them parked.
+//! - weather edits check the pressure change at parked elements. Strong periodic gusts
+//!   block new rests for exposed elements during the air pass (see `crate::weather`).
 //! - any other accepted command but the read-only ones, a staged move, a force or a throttle: it
 //!   wakes every parked island (the host changed the world);
 //! - sleeping switched off or back to mode 1.
@@ -133,6 +135,8 @@ impl World {
             return;
         }
         match c.kind {
+            // Spatial wind queues its own pressure-based wakes on edits.
+            CMD_SET_WEATHER | CMD_SET_THERMAL => {}
             // Terrain streaming has already queued wakes in the affected windows.
             CMD_PLANET_MESH | CMD_REMOVE_PLANET_MESH => {}
             // Read at the start of the step, or nothing that moves a node.

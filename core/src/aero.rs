@@ -397,6 +397,15 @@ impl World {
         nodes[1..].iter().chain(&frame[..used]).any(|&i| i != NO_FRAME && self.node_vessel(i) != owner)
     }
 
+    // Parked elements cannot fly or respond until the park pass wakes them.
+    // Skip only if all load-bearing nodes are parked, even across a split.
+    fn weather_parked(&self, e: usize) -> bool {
+        if !self.weather.enabled() || !self.park.on { return false; }
+        let el = &self.aero_el;
+        let s = el.node_start[e] as usize;
+        el.node[s..s + el.node_count[e] as usize].iter().all(|&n| self.node_parked(n))
+    }
+
     /// The dynamic pressure `½ ρ |u|²` an element sees now, Pa, and its first node, from the
     /// weighted node height and velocity and the wind (the same inputs as [`apply_aero`]); `None`
     /// for an inert element (a dead node, no weight). Read by the in-flight rule (phase 6.7) at
@@ -404,7 +413,7 @@ impl World {
     pub(crate) fn aero_dynamic_pressure(&self, e: usize, wind: &impl Fn(Vec3) -> Vec3) -> Option<(u32, Real)> {
         let el = &self.aero_el;
         let (s, n) = (el.node_start[e] as usize, el.node_count[e] as usize);
-        if n == 0 || self.aero_spans_vessels(e) {
+        if n == 0 || self.weather_parked(e) || self.aero_spans_vessels(e) {
             return None;
         }
         let (mut wsum, mut py, mut pos, mut vel) = (0.0 as Real, 0.0 as Real, Vec3::ZERO, Vec3::ZERO);
@@ -455,6 +464,10 @@ impl World {
 /// solve ends by writing exactly that into `vel` for every rider (`solver.rs`, "Riders follow their
 /// bodies"), so the pass reads `vel` as it is.
 pub fn apply_aero(world: &mut World) {
+    if world.weather.enabled() {
+        let field = world.wind_field();
+        return apply_aero_in(world, &|p| field.velocity(p));
+    }
     let wind = world.air.wind;
     apply_aero_in(world, &|_| wind);
 }
@@ -474,6 +487,11 @@ pub(crate) fn apply_aero_in(world: &mut World, wind: &impl Fn(Vec3) -> Vec3) {
     let air = world.air;
     let wet_on = world.water_present();
     for e in 0..count {
+        if world.weather_parked(e) {
+            // The following water pass still needs its own wetted fraction.
+            if wet_on { world.water_wet[e] = world.wetted_fraction(e); }
+            continue;
+        }
         let Some(st) = world.element_state(e) else { continue };
         // The wetted fraction (plan 007, phase 7.6): the air acts on the dry part only. A dry
         // element multiplies by exactly 1, so a world with no water steps bit for bit as before.
@@ -486,7 +504,16 @@ pub(crate) fn apply_aero_in(world: &mut World, wind: &impl Fn(Vec3) -> Vec3) {
         if !(rho > 0.0) {
             continue;
         }
-        let u = wind(st.pos) - st.vel;
+        let velocity = wind(st.pos);
+        let u = velocity - st.vel;
+        if world.park.on && world.gust_can_move(rho, velocity) {
+            let el = &world.aero_el;
+            let s = el.node_start[e] as usize;
+            for &n in &el.node[s..s + el.node_count[e] as usize] {
+                // A standalone apply_aero call can precede park_size.
+                if let Some(still) = world.park.still.get_mut(n as usize) { *still = 0; }
+            }
+        }
         let base_on = !world.thruster_fires_on(e, &firing);
         let Some((mut f, mach)) = world.element_force(e, u, rho, air.sound_speed, base_on) else { continue };
         if mach {

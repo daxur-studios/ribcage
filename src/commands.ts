@@ -177,6 +177,8 @@ export const CMD_SET_TANK_EXPLOSIVE = 87;
 export const CMD_EXPLODE = 88;
 /** A ground material row's crater law (plan 022, phase 22.3b). See `CommandBatch.setCrater`. */
 export const CMD_SET_CRATER = 89;
+export const CMD_SET_WEATHER = 90;
+export const CMD_SET_THERMAL = 91;
 /**
  * Self-collision modes: off (the core's default), on with activation (16.3: damaged, folded and
  * driven parts collide with the rest of their craft; the assembler's default), or every tagged
@@ -852,6 +854,30 @@ export class CommandBatch {
    */
   setAir(rho0: number, scaleHeight: number, wind: readonly [number, number, number], soundSpeed: number): number {
     return this.#push(CMD_SET_AIR, 0, 0, [rho0, scaleHeight, wind[0], wind[1], wind[2], soundSpeed]);
+  }
+
+  /**
+   * Optional tangent wind added to setAir's uniform vector. East and north
+   * in m/s (±500). Shear is fractional growth up to 100 m (−1 to 2).
+   * Gust is fractional amplitude (0 to 1) of an eight-second travelling wave.
+   * Both default to zero. Null removes only this layer.
+   */
+  setWeather(wind: { east: number; north: number; shear?: number; gust?: number; seed?: number } | null): number {
+    if (wind === null) return this.#push(CMD_SET_WEATHER, 0, 0, []);
+    const seed = wind.seed ?? 0;
+    if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw new RangeError('Invalid wind seed');
+    return this.#push(CMD_SET_WEATHER, 1, seed, [wind.east, wind.north, wind.shear ?? 0, wind.gust ?? 0]);
+  }
+
+  /**
+   * One column at a local base point, rising along local up. Radius in
+   * metres includes the sinking ring (0.1 to 100000). The rising core
+   * uses half that radius. Rise is signed m/s (±200). Null clears it.
+   */
+  setThermal(column: { base: readonly [number, number, number]; radius: number; rise: number } | null): number {
+    if (column === null) return this.#push(CMD_SET_THERMAL, 0, 0, []);
+    const [x, y, z] = column.base;
+    return this.#push(CMD_SET_THERMAL, 1, 0, [x, y, z, column.radius, column.rise]);
   }
 
   /**

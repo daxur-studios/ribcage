@@ -215,7 +215,10 @@ use crate::world::{BeamSpec, World};
 /// in `EVENT_GROUND_CHANGED`'s mass. `CMD_PATCH_REMOVED` takes depths to the row's dig depth. The
 /// crater columns are in the save, and in the state hash once a row craters; a world with none
 /// hashes and steps as before.
-pub const ABI_VERSION: u32 = 59;
+///
+/// 60 adds optional weather (90), a thermal (91) and a wind probe.
+/// Saves carry both sources. Without either, old recordings keep their hashes.
+pub const ABI_VERSION: u32 = 60;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -246,6 +249,7 @@ pub struct Host {
     vessel_props: Vec<Real>,
     /// The last water sample, seven `Real`, filled by [`rc_water_sample`].
     water_out: Vec<Real>,
+    wind_out: [Real; 3],
     /// The last search's craft pairs, [`CRAFT_PAIR_REALS`] each, filled by [`rc_craft_pairs`].
     craft_pairs: Vec<Real>,
     /// A step between [`rc_step_begin`] and [`rc_step_finish`], and its tasks' outputs so far.
@@ -276,6 +280,7 @@ impl Host {
             vessel_ids: Vec::new(),
             vessel_props: Vec::new(),
             water_out: Vec::new(),
+            wind_out: [0.; 3],
             craft_pairs: Vec::new(),
             save: Vec::new(),
             begun: None,
@@ -383,6 +388,17 @@ pub unsafe extern "C" fn rc_add_force(h: *mut Host, node: u32, fx: Real, fy: Rea
 #[no_mangle]
 pub unsafe extern "C" fn rc_step(h: *mut Host) -> u32 {
     step(&mut (*h).world)
+}
+
+/// Ambient velocity xyz in m/s at the start of the next step.
+/// # Safety
+/// A live host between steps. Copy the three values before reusing the host.
+#[no_mangle]
+pub unsafe extern "C" fn rc_wind_at(h: *mut Host, x: Real, y: Real, z: Real) -> *const Real {
+    let host = &mut *h;
+    let v = host.world.wind_field().velocity(Vec3::new(x, y, z));
+    host.wind_out = [v.x, v.y, v.z];
+    host.wind_out.as_ptr()
 }
 
 /// Optional single-host step in a moving frame. The motion is an input, like

@@ -293,6 +293,8 @@ pub struct World {
     pub vessel: crate::vessel::Vessel,
     /// The air (phase 6.1): settings and density. In the state hash once `CMD_SET_AIR` has run.
     pub air: crate::aero::Air,
+    /// Optional wind sources in addition to the uniform air velocity.
+    pub weather: crate::weather::Weather,
     /// The planet (plan 020, phase 20.1): gravity toward its centre. `None` is the flat world.
     pub planet: Option<crate::planet::Planet>,
     /// Whether `CMD_SET_PLANET` has ever run: from then on the planet is in the state hash.
@@ -483,6 +485,7 @@ impl Default for World {
             sleep: crate::sleep::Sleep::default(),
             vessel: crate::vessel::Vessel::default(),
             air: crate::aero::Air::default(),
+            weather: Default::default(),
             planet: None,
             planet_ever: false,
             planet_ground: None,

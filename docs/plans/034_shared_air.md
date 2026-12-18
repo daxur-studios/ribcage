@@ -13,7 +13,7 @@ tags: [air, wind, soaring, sailing, parachutes, weather, performance]
 **In experiment 2026-12-18.** [Wind lab](../../web/wind.html) and [Thermal soaring](../../web/soar.html) share a field. An unpowered glider can cross the column or circle in it on autopilot. Select Ridge to fly along a slope and reverse the wind. Shipping the weather settings, player control and a complete boat remain open. See [ER 034](/docs/engineering-records/034_shared_air.md). No milestone number or weight yet.
 
 **TL;DR.**
-- The game package has **one wind, the same everywhere**. The Rust experiment can supply a local velocity for each aerodynamic element and the flight check.
+- The local package build supports **optional spatial wind**. [Set weather and a thermal](../research/consumer-api.md#spatial-wind) once. Craft can share the same atmosphere and read different wind at each wing.
 - **See the wind first.** Inspect 3D arrows over the water and through the valley. Then fly an unpowered sailplane in the same rising air.
 - **Parachutes** are already built and already feel the wind. They should pick up local wind with no new parachute physics. This plan tests that.
 - **Sail boats** were in no plan until now. Hulls, waves, wing forces in air and in water, and hinges exist. A sail, a keel and a rudder as parts do not.
@@ -30,12 +30,12 @@ Building fracture and ordinary beam failure have different costs. Games can omit
 
 | Existing part | Today | With this plan |
 | --- | --- | --- |
-| Wings, bodies, plates (`aero.rs`) | Force from `wind − own velocity`, one wind per world | Same forces, wind read at each element's place |
-| Flight detection (`aero.rs`, `sleep.rs`) | Reads the world's wind separately | Must use the same read, or a craft flies in one wind and sleeps in another |
+| Wings, bodies, plates (`aero.rs`) | Force from `wind − own velocity` at each element | Add more bounded sources |
+| Flight detection (`aero.rs`, `sleep.rs`) | Samples the same field as the forces | Keep this true when adding sources |
 | Parachutes (`chute.rs`, [Plan 023](/docs/plans/023_control_parts.md)) | The canopy is an ordinary plate, so uniform wind already pushes it. An impulse cap keeps it stable while the lines are slack | Inherits local wind. The cap uses the same relative flow, so it stays. Tests are missing: none drops a parachute in wind |
 | Water (`water.rs`, `hull.rs`) | Buoyancy, waves on flat worlds, a round sea without waves. Submerged wing strips already get lift and drag from water, scaled by how much is wet | Keel and rudder are strips under water, the sail is strips above it |
 | Waves | Set by the host | Stay set by the host. A preset may match waves to wind. Wind does not make waves in this plan |
-| Parked and sleeping craft (`park.rs`, `sleep.rs`) | Sending new air settings wakes every parked craft | Wind that changes by formula must not resend settings, and wakes only what it could move |
+| Parked and sleeping craft (`park.rs`, `sleep.rs`) | Weather edits check parked elements. Changing the entire atmosphere still wakes every group | Index occupied areas and handle moving sources over a warp interval |
 | Spawning a craft (`compileAero` in `src/parts/aero.ts`) | `aero: 'world'` keeps the atmosphere. Legacy `true` resets it to still Earth air | Use world air for all weather scenes |
 | Heat and fire ([Plan 035](/docs/plans/035_heat_and_fire.md)) | Uses today's air | Uses this read once it lands. Neither plan waits for the other |
 | Flowing water ([ER 033](/docs/engineering-records/033_flowing_water.md)) | Experiment only | Separate. River currents would push a boat through the same "water velocity" that waves use |
@@ -86,7 +86,7 @@ A glider gains height where air rises faster than it sinks. It needs rising air,
 The aim is something fun to play in real time, in large open worlds. Where realism and speed disagree, speed wins.
 
 - **What is known:** the first plane's whole air pass was 0.0044 ms of a 0.958 ms step (ER 034, native). Reading wind should be cheap. What costs is what wind **sets off**: craft waking, pieces breaking, pieces colliding. In the flooded town, loose objects took about 16 ms and the water 0.4 ms.
-- **Browser baseline:** the crash, blast, crater and water variant took 3.4 ms per step at the 95th percentile. Sampling 405 wind points separately took 0.035 ms per call at the 95th percentile of batch averages. See ER 034 for scope. The integrated costs below remain targets.
+- **Browser baseline:** one plane took 2.4 ms per step at the 95th percentile with weather off, zero strength and active. The crash, blast, crater and water variant took 3.1 ms. Sampling 405 wind points separately took 0.037 ms per call at the 95th percentile of batch averages. See ER 034 for scope. The clock spacing was 0.1 ms, so finer overhead and full town costs remain open.
 
 | Target | Limit |
 | --- | --- |
@@ -116,10 +116,14 @@ The aim is something fun to play in real time, in large open worlds. Where reali
 
 - [ ] **34.0 Busy scene and budget.** Record the shared baseline once. Reuse it if already available.
   - [x] Measure the mixed browser scene and wind samples separately.
-  - [ ] Compare integrated flight with local wind enabled and disabled.
+  - [x] Compare integrated flight with local wind enabled and disabled.
 - [ ] **34.1 One wind read** (**Opus**). The shared read, height wind, gusts and rising columns. Forces and flight detection use it. Weather no longer reset by spawning a craft.
   - [x] Add a spawn option that preserves world air. Check two craft in uniform wind and in vacuum through save and load.
   - [x] Supply local wind to aerodynamic elements and flight detection during a Rust step. The caller owns the field and must replay it.
+  - [x] Add world-owned weather, a probe and a thermal. Match native and split WebAssembly steps after loading a save.
+  - [x] Test light gusts and a local wake on 1,000 parked single-mass stations.
+  - [x] Check that a thermal wakes a complete parked vehicle without waking a second. Replay all 59 prior recordings to their hashes.
+  - [ ] Avoid walking every parked element on edits. Check moving sources during warp.
   - *Observable:* with local wind off, every committed recording keeps its hash; with it on, one hash on 1, 2 and 8 threads and in WebAssembly, also after save and load; two wing tips in different air get different loads; 1,000 parked craft stay asleep in changing light wind; added cost measured against the table.
   - *Debug and scale checks:* show the wind view before flight tuning. Match selected probes to the physics samples across an origin shift and a longitude seam. Check local up near a pole. Vary camera, arrow density and visibility without changing hashes or waking sleepers. A gust crossing entirely within a warp interval wakes the exposed group in time.
 - [ ] **34.2 Glider valley** (**Opus** for tuning, **Sonnet** for the page). A glider, rising columns you can see, wind up a slope, a climb instrument, a narrated video.

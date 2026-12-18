@@ -132,6 +132,11 @@ export class World {
     return this.#core.aero(this.#h);
   }
 
+  /** Ambient velocity in local world axes at the start of the next step, m/s. */
+  windAt(x: number, y: number, z: number): [number, number, number] {
+    return this.#core.windAt(this.#h, x, y, z);
+  }
+
   /** The stress estimate after the last step (empty when off). */
   estimate(): EstimateView {
     return this.#core.estimate(this.#h);

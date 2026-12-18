@@ -520,6 +520,10 @@ pub const CMD_EXPLODE: u32 = 88;
 /// Rejected for row 0 or past the table, `b` not 0, a number not finite or below zero, or no
 /// ground. Result: 1.
 pub const CMD_SET_CRATER: u32 = 89;
+/// Set or clear the tangent wind. a = enabled, b = phase seed.
+pub const CMD_SET_WEATHER: u32 = 90;
+/// Set or clear the thermal. a = enabled, f = base xyz, extent, signed rise.
+pub const CMD_SET_THERMAL: u32 = 91;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -604,6 +608,7 @@ fn shift_ground(w: &mut World, c: &Command) -> u32 {
         }
     }
     w.shift_planet(dx, dy, dz);
+    w.weather.shift(Vec3::new(dx, dy, dz));
     1
 }
 
@@ -1109,6 +1114,36 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             w.last_lambda[k] = 0.0;
             w.vessel_structure_changed();
             w.act_beam_broke(c.a);
+            1
+        }
+        CMD_SET_WEATHER | CMD_SET_THERMAL => {
+            use crate::weather::{Breeze, Thermal};
+            if c.a > 1 || !finite(&c.f) {
+                return REJECTED;
+            }
+            let mut next = w.weather;
+            if c.kind == CMD_SET_WEATHER {
+                let [east, north, shear, gust, ..] = c.f;
+                next.breeze = if c.a == 0 {
+                    None
+                } else if east.abs() <= 500. && north.abs() <= 500.
+                    && (-1.0..=2.).contains(&shear) && (0.0..=1.).contains(&gust) {
+                    let origin = next.breeze.map_or(Vec3::ZERO, |b| b.origin);
+                    Some(Breeze { east, north, shear, gust, seed: c.b, origin })
+                } else {
+                    return REJECTED;
+                };
+            } else {
+                let [x, y, z, extent, rise, _] = c.f;
+                next.thermal = if c.a == 0 {
+                    None
+                } else if (0.1..=100_000.).contains(&extent) && rise.abs() <= 200. {
+                    Some(Thermal { base: Vec3::new(x, y, z), extent, rise })
+                } else {
+                    return REJECTED;
+                };
+            }
+            w.change_weather(next);
             1
         }
         CMD_SET_AIR => {

@@ -1,0 +1,117 @@
+//! Plan 034. The ordinary step owns weather and its clock.
+use beam_core::{
+    aero::{AERO_STATION, NO_FRAME},
+    command::{apply_commands, Command, CMD_SET_SLEEPING, CMD_SET_THERMAL, CMD_SET_WEATHER},
+    event::EVENT_UNPARK,
+    real::{Real, Vec3},
+    sim::{state_hash, step},
+    terrain::Terrain,
+    weather::WAKE_WIND,
+    world::World,
+};
+
+fn send(w: &mut World, kind: u32, a: u32, b: u32, f: [Real; 6]) {
+    let cmd = Command {
+        kind,
+        a,
+        b,
+        reserved: 0,
+        f,
+    };
+    assert_eq!(apply_commands(w, &[cmd], &mut Vec::new()), 0);
+}
+
+// Each load acts on one independent mass. A fixed point defines its axis.
+fn fleet(count: u32, height: Real) -> World {
+    let mut w = World::new();
+    for i in 0..count {
+        let p = Vec3::new(8. * i as Real, height, 0.);
+        let n = w.add_node(p, 1., 1.).index;
+        let base = w.add_node(p - Vec3::new(0., 1., 0.), 0., 0.).index;
+        let e = w
+            .add_aero_element(AERO_STATION, [1., 1., 0., 1., 0., 0.])
+            .unwrap();
+        assert!(w.add_aero_node(e, n, 1.));
+        assert!(w.set_aero_frame(e, [base, n, NO_FRAME, NO_FRAME]));
+    }
+    w
+}
+
+#[test]
+fn weather_hash_across_threads_and_restore() {
+    let mut hashes = Vec::new();
+    for threads in [1, 2, 8] {
+        let mut w = fleet(16, 50.);
+        w.threads = threads;
+        send(&mut w, CMD_SET_WEATHER, 1, 173, [4., -3., 0.5, 0.3, 0., 0.]);
+        send(&mut w, CMD_SET_THERMAL, 1, 0, [8., 0., 0., 60., 7., 0.]);
+        for _ in 0..23 {
+            step(&mut w);
+        }
+        let mut copy = World::load(&w.save()).unwrap();
+        for _ in 23..60 {
+            step(&mut w);
+            step(&mut copy);
+            assert_eq!(state_hash(&w), state_hash(&copy));
+        }
+        hashes.push(state_hash(&w));
+    }
+    assert_eq!(hashes, vec![hashes[0]; 3]);
+    assert_eq!(hashes[0], 0xaf8df6ca320c74a6); // also test/weather.test.ts
+}
+
+#[test]
+fn light_gust_leaves_a_thousand_parked_then_one_column_wakes_one() {
+    let mut w = fleet(1000, 1.);
+    w.terrain = Some(Terrain::flat(2, 2, -10., -10., 8100., 0.8));
+    send(&mut w, CMD_SET_SLEEPING, 2, 0, [0.; 6]);
+    for _ in 0..100 {
+        step(&mut w);
+    }
+    assert!((0..1000).all(|i| w.node_parked(i * 2)));
+    let rest = w.pos.clone();
+    send(&mut w, CMD_SET_WEATHER, 1, 17, [0.1, 0., 0.5, 0.5, 0., 0.]);
+    let initial = w.wind_field().velocity(rest[0]);
+    for _ in 0..120 {
+        step(&mut w);
+        assert!(!w.events.iter().any(|e| e.kind == EVENT_UNPARK));
+        assert!(w.aero_flow.iter().all(|&v| v == Vec3::ZERO));
+    }
+    assert_ne!(initial, w.wind_field().velocity(rest[0]));
+    assert_eq!(w.pos, rest);
+    // Radius 4 m reaches only the centre of station 5. Save before
+    // consuming the pending wake and check it is delivered on reload.
+    send(&mut w, CMD_SET_THERMAL, 1, 0, [40., 0., 0., 4., 100., 0.]);
+    let mut copy = World::load(&w.save()).unwrap();
+    step(&mut w);
+    step(&mut copy);
+    assert_eq!(state_hash(&w), state_hash(&copy));
+    for world in [&w, &copy] {
+        let wakes: Vec<_> = world
+            .events
+            .iter()
+            .filter(|e| e.kind == EVENT_UNPARK)
+            .map(|e| (e.index, e.value))
+            .collect();
+        assert_eq!(wakes, [(10, WAKE_WIND as Real)]);
+        assert!(world.pos[10].y > rest[10].y);
+        assert!((0..1000).all(|i| world.node_parked(i * 2) == (i != 5)));
+    }
+}
+
+#[test]
+fn a_gust_at_its_zero_does_not_leave_a_mass_parked() {
+    let mut w = fleet(1, 1.);
+    w.terrain = Some(Terrain::flat(2, 2, -10., -10., 20., 0.8));
+    send(&mut w, CMD_SET_SLEEPING, 2, 0, [0.; 6]);
+    for _ in 0..120 {
+        step(&mut w);
+    }
+    assert!(w.node_parked(0));
+    send(&mut w, CMD_SET_WEATHER, 1, 0, [5., 0., 0., 1., 0., 0.]);
+    assert!(w.wind_field().velocity(w.pos[0]).length() < 1e-6);
+    for _ in 0..120 {
+        step(&mut w);
+        assert!(!w.node_parked(0));
+    }
+}
