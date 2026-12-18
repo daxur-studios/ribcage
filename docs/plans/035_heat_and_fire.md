@@ -10,7 +10,7 @@ tags: [heat, re-entry, fire, melting, materials, aerodynamics]
 
 # Plan 035: Heat and fire
 
-**Status: proposed 2026-12-16. Nothing built.** Evidence and decisions in [ER 035](/docs/engineering-records/035_heat_and_fire.md). The roadmap lists heat as after version 1; this plan has no milestone number or weight until the owner places it.
+**Status: proposed 2026-12-16. A standalone trial passes (2026-12-18); nothing is in the engine yet.** Evidence and decisions in [ER 035](/docs/engineering-records/035_heat_and_fire.md). The roadmap lists heat as after version 1; this plan has no milestone number or weight until the owner places it.
 
 **TL;DR.**
 - Add one new thing to the core: **a temperature on each node**. Everything else is a source of heat, a way to lose it, or a result of being hot.
@@ -18,7 +18,7 @@ tags: [heat, re-entry, fire, melting, materials, aerodynamics]
 - **Re-entry** reads the air the craft already flies through: speed, density and which faces meet the flow. A pod flying shield first should survive. The same pod sideways, or without its shield, should not.
 - **Fire** is fuel burning on a node that heats its neighbours. Steel near it weakens, wood burns through, a fuel tank can go off.
 - Off until used: a world that never turns heat on skips the heat pass and keeps its hash.
-- A busy scene and its time budget come first (35.0a), then temperature and weakness, hot worlds, re-entry, sunlight and lasers, and fire last.
+- A busy scene and its time budget come first (35.0a), then temperature and weakness, hot worlds, one small burning tank, re-entry, sunlight and lasers, and spreading fire last.
 
 ## How it fits what exists
 
@@ -48,6 +48,7 @@ tags: [heat, re-entry, fire, melting, materials, aerodynamics]
 - **Heat moves** along unbroken beams by conductivity × area ÷ length, the same amount leaving one end as enters the other. Joined parts conduct through the beams that join them. A node touching hot ground conducts with it (below). Separate craft in contact do not conduct in this plan.
 - **Heat leaves** by radiation (`T⁴`, by multiplication), by slow air past the face, and by water. A loss never takes a node past the temperature of what cools it.
 - Nodes away from the surrounding temperature are on a **hot list**. A cold craft has an empty list. A node leaves the list when it is within 1 K of its surroundings.
+- In vacuum a node stops cooling at an idle temperature, 288 K by default, and leaves the list there. Letting it drift towards 3 K would keep every craft in orbit on the list and change no strength.
 - The surroundings are an **air temperature** per world (288 K by default), which does not vary with height in this plan, and a **sky temperature** for radiation. The sky fades from the air's temperature to deep space (3 K) as the air thins, so a craft in orbit does not sit in a 288 K room.
 
 ### Hot means weak
@@ -63,7 +64,7 @@ tags: [heat, re-entry, fire, melting, materials, aerodynamics]
 
 - A beam uses its **hotter end**. The share multiplies `yield_strain` when the beam is copied into the island's working buffer. For a material that never yields (carbon, wood) it multiplies `break_strain`.
 - Stiffness stays cold. Softening it as well would change solver behaviour for an effect that flowing already shows.
-- **Melting** is strength reaching zero. At that point the beam breaks by the ordinary break event, with a cause of heat, even inside a rigid segment. Molten drops are an effect, not bodies.
+- **Melting** is strength reaching zero. A yield of zero means "never yields" to the solver, so it is never written. At that point the beam breaks by the ordinary break event, with a cause of heat, even inside a rigid segment. Molten drops are an effect, not bodies.
 - Strength comes back on cooling, but stretch already taken does not: a sagged beam stays sagged. Charred wood and carbon do not recover.
 - Waking compares load with hot strength, with a new wake reason. Heat alone does not wake a craft that carries little load, until a beam melts.
 
@@ -108,6 +109,16 @@ tags: [heat, re-entry, fire, melting, materials, aerodynamics]
 - A running thruster heats faces inside a cone behind it, falling with distance and stopped by the same kind of shadow check.
 - An explosion adds one flash of heat to faces that see it, a set share of the yield.
 
+### A small tank fire
+
+Today a tagged tank either holds or bursts, and a burst breaks all its beams and spends all its fuel. This adds the result in between.
+
+- **Leak.** A hit or tear below the burst limits, but above a leak limit, opens a leak. The tank stays whole and loses fuel at a steady rate, by the route engines already use. Untagged tanks never leak.
+- **Light.** A leak burns if its fuel can and something lights it: a wall node above the fuel's ignition temperature, a running engine close by, or a hit hard enough to spark. These are limits, never chance. A tank of fuel alone needs air. One that also holds its oxidiser burns anywhere.
+- **Burn.** The flame heats the nodes at the leak and those within a short reach, at the leak rate × the fuel's heat × the share that lands on the craft. Nothing else catches light; that is 35.6.
+- **End.** It goes out when the tank is empty, the leak is under water, or the air is too thin for fuel alone. The weakened structure may then sag or break in two under its own load.
+- **Cook-off.** A wall node past the cook-off temperature bursts the tank by today's path. A leaking tank is therefore a race between running dry and going off, and a full tank heats slower.
+
 ### Fire
 
 - A node may carry **burnable mass** with an ignition temperature, a burn rate and the heat each kilogram gives. It lights when hot enough and goes out when the mass is spent, it is wet, or the air is too thin.
@@ -137,12 +148,13 @@ The aim is something fun to play in real time. Where realism and speed disagree,
 | Group | What | Why |
 | --- | --- | --- |
 | **Easy, most fun for the work** | Temperature and weakening (35.1, 35.2), hot air and hot ground (first half of 35.4b) | Small sums per node, reuse the failure path, no shadows needed |
+| **Then** | One small tank fire (35.2b) | A leak, a fixed flame and cook-off. No spreading, so its cost is bounded |
 | **Next** | Re-entry and shields (35.3, 35.4), sunlight, lasers and push (35.4c) | All share one face and shadow pass, which is the main cost |
 | **In parallel** | Flowing lava and volcanoes ([Plan 036](/docs/plans/036_flowing_lava.md)) | Shares the river solver and starts without heat |
-| **Later** | Plumes and cook-off, fire, town fire | Fire spreads, so its cost grows with the scene |
+| **Later** | Plumes, spreading fire, town fire | Fire spreads, so its cost grows with the scene |
 | **North Star** | Thin-film sails, smoke and hot air filling rooms, melting terrain, light bouncing off mirrors to hit others | Each needs a new system or a solver change |
 
-Order: 35.0a, 35.0, 35.1, 35.2, hot air and ground, 35.3, 35.4, 35.4c, then the rest.
+Order: 35.0a, 35.0, 35.1, 35.2, hot air and ground, 35.2b, 35.3, 35.4, 35.4c, then the rest.
 
 ## Phases
 
@@ -154,6 +166,8 @@ Order: 35.0a, 35.0, 35.1, 35.2, hot air and ground, 35.3, 35.4, 35.4c, then the 
   - *Observable:* an insulated bar keeps its total heat to 1e-9; a bar heated at one end matches the textbook curve within 2%; a hot bar dropped in water cools faster than in air; a world without heat keeps every hash.
 - [ ] **35.2 Hot means weak** (weight 2, **Opus**). Strength tables, the hot yield, melting as a break, waking from rigid, sleep and park.
   - *Observable:* a loaded steel beam heated slowly sags, then parts, within 5% of the temperature its table predicts; live, rigid and parked copies fail within a stated number of steps of each other; unloaded hot craft stay asleep; no energy is added.
+- [ ] **35.2b A small tank fire** (weight 2, **Opus** for the core, **Sonnet** for the page). Leak, light, burn, go out, cook-off, fuel as a heat sink, a Burning tank scene, a narrated video. Moved ahead of re-entry at the owner's request.
+  - *Observable:* the same craft hit at rising speeds holds, then leaks, then leaks and burns, then bursts; one burning craft runs dry and stands; one weakens and breaks in two under its own load, its tank never bursting; one cooks off, and a fuller tank takes longer to; a fuel-only leak does not burn in vacuum; craft without a leak keep every hash.
 - [ ] **35.3 Re-entry heating** (weight 3, **Opus**). Faces, flow share, nose radius, shadow, heating gain.
   - *Observable:* a sphere's peak heat on three planet sizes agrees with the worked entry in the ER within 5%; a part behind a shield stays cool and heats once the shield is cut away; a craft flies a full entry from orbital speed with heat off and stays whole, which also tests the raised speed limit.
 - [ ] **35.4 Heat shield, parachutes and the pod** (weight 2, **Opus** for ablation, **Sonnet** for parts and page). Ablator, canopy limits, a re-entry pod, the Re-entry scene with glow and plasma, a narrated video.
@@ -162,19 +176,20 @@ Order: 35.0a, 35.0, 35.1, 35.2, hot air and ground, 35.3, 35.4, 35.4c, then the 
   - *Observable:* on a 737 K world the same lander in aluminium and in steel lands whole, then aluminium sags and fails while steel stands; on hot ground under cool air the feet fail first; a light craft floats on lava and melts from the bottom up while a dense one sinks; a craft that leaves early enough survives; the same landing on a 288 K world stands throughout.
 - [ ] **35.4c Sunlight and lasers** (weight 2, **Opus** for the core, **Sonnet** for the page). Light on faces, absorbed share, light shadow, the laser command, a Too close to the sun scene, a narrated video.
   - *Observable:* a black plate in vacuum settles within 1% of the worked balance temperature in the ER at three distances; a craft brought closer loses its aluminium parts before its steel ones; a sunshade saves what is behind it until it is removed; a rolling craft has a cooler hottest node than a still one; a laser cuts a strut and then heats what is behind it; a shiny or ablative target lasts longer than a bare dark one; a framed sail gains speed under a beam as the sum says, an off-centre beam turns it, and a dark patch on it burns through.
-- [ ] **35.5 Exhaust, tanks and flashes** (weight 2, **Opus**). Plume heat, fuel as a heat sink, cook-off, explosion flash.
+- [ ] **35.5 Exhaust, tanks and flashes** (weight 2, **Opus**). Plume heat, explosion flash, and cook-off from heat outside the tank.
   - *Observable:* a leg left in a plume softens and folds; an empty tank ruptures before a full one under the same heat; a tank dented in a crash that would hold when cool bursts when heated, before an undented one; one explosion can set off a second tank by heat with the blast turned off.
 - [ ] **35.6 Fire** (weight 3, **Opus**). Burnable mass, spread, wind, air and water, wood as a material, the cap.
   - *Observable:* a timber frame burns through and falls; a loaded steel tower over a fire buckles while an unloaded one stands; fire runs faster downwind and upward; water puts it out; it will not burn in vacuum.
 - [ ] **35.7 Join the town, finish** (weight 2, **Sonnet**, **Opus** for the bridge). Craft fire lights town timber and the reverse, through events passed by the host. The Fire scene, a save taken mid-fire, the consumer guide, cost sweep, a narrated video.
   - *Observable:* a crashed burning craft lights a wooden house; a burning house heats a parked craft; a save taken mid-fire continues to the same hash; heat costs under 10% of the step for one craft in entry.
 
-Stopping after 35.4 still gives a complete re-entry feature. 35.4b needs only 35.0 to 35.2. 35.4c needs 35.3.
+Stopping after 35.4 still gives a complete re-entry feature. 35.4b and 35.2b need only 35.0 to 35.2. 35.4c needs 35.3.
 
 ## Scenarios: the engine or the game
 
 | Tested in ribcage | Phase |
 | --- | --- |
+| Dented tank that leaks, burns, then runs dry, breaks the craft or bursts | 35.2b |
 | Entry shield first, without a shield, sideways, parachute too early | 35.4 |
 | Venus-like landing, hot ground, lava, leaving in time | 35.4b |
 | Orbit too close to the sun, sunshade, slow roll, laser cut | 35.4c |
@@ -204,4 +219,4 @@ A consuming game decides which worlds and stars exist and their numbers, who may
 
 ## Open question for the owner
 
-- **Where does it go in the queue?** Default: after explosions (milestone 16), because cook-off and flashes reuse tank rupture and the blast. 35.0 to 35.4 do not need explosions and could start sooner.
+- **Where does it go in the queue?** Default: after explosions (milestone 16), because cook-off and flashes reuse tank rupture and the blast. The trial started early at the owner's go-ahead. Wiring into the engine waits for the wind branch, which changes the same shared files.

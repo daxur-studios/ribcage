@@ -61,3 +61,27 @@ Append-only. Newest section last.
 - **[finding]** Costs so far are per feature (ER 015, 022, 029, 030, 033). I found no record that times craft, blast, broken pieces and water in one scene, so their sum is unknown.
 - **[decision]** Hot air and hot ground move ahead of re-entry in the order: they need no shadow pass. Thin-film sails go to North Star.
 - **[decision]** Flowing and setting lava leaves North Star for its own [Plan 036](/docs/plans/036_flowing_lava.md), in parallel. This plan keeps the heat rule and the still lava sea.
+
+## 2026-12-18 — Standalone trial, and one tank fire moved forward
+
+- **[decision]** The owner gave the go-ahead for a trial on its own branch, ahead of 35.0a, and asked for a tank that can burn slowly without exploding. Added 35.2b, after hot air and ground. Spreading fire stays at 35.6.
+- **[action]** Built `core/experiments/heat.rs`: node temperatures, conduction, radiation, air, a hot list and strength tables. It writes hot strengths into an ordinary live world between steps. No file under `core/src` changed, so no ABI, save or recording is touched. Checks in `core/tests/heat_trial.rs`, timing in `core/examples/heat_cost.rs`.
+- **[verification]** `heat_trial`, 8 of 8 pass, native release:
+
+| Check | Result |
+| --- | --- |
+| Insulated bar, 10 minutes | total heat kept within 1e-9 |
+| Bar held hot at one end | within 0.001 of the textbook curve at three distances |
+| Plate in sunlight in vacuum, three strengths | 331.0, 740.0 and 1,046.7 K, equal to the worked values |
+| Hanging load on one beam, steel and aluminium, three loads | starts to flow within 1 K of the table's temperature, parts 9 to 21 K later at 5 K/s |
+| Steel truss over a burner | sags 0.47 m, first beam breaks at 28.8 s; the unheated copy does not move |
+| The same truss and load in 737 K air | aluminium breaks at 69 s; steel stands at 736 K for 270 s |
+| Energy while the truss heats | no rise above rounding before the first break |
+
+- **[finding]** 10 Hz is as good as 60 Hz here: the truss broke 0.05 s apart, the single beams within 1 K. Use 10 Hz in 35.1 unless a faster source needs more.
+- **[finding]** Cost, native, one thread, exclusive, median of nine: 74 µs a tick for 1,000 hot nodes, 824 µs for 10,000, 9 µs for 100 hot nodes in either craft, about 0.01 µs when nothing is hot. With every node hot that is under 0.8% of the step at 60 Hz and 0.13% at 10 Hz. The step here is a fully live lattice (10.2 ms for 1,000 nodes), so the share will be larger on a mostly rigid craft. Not measured in WebAssembly, and no faces or shadows are included.
+- **[finding]** The solver reads a yield of 0 as "never yields", so a melted beam would become unbreakable by flow. Melting must be a break. The trial sets a break limit below zero, which sends the ordinary event.
+- **[finding]** A craft in vacuum never settles if it cools towards a 3 K sky, so it would never leave the hot list. Cooling now stops at an idle temperature.
+- **[finding]** The trial's aluminium table, from memory of the Eurocode 9 fire values, leaves about 4% at 737 K, against 19% by the plan's draft. Steel keeps about 86% (Eurocode 3, also from memory). A web search on this date did not confirm either table. 35.0 still has to source them.
+- **[limitation]** Both trusses use one stiffness and node mass, so the 737 K result compares strength and heat numbers only. The air exchange rate (100 W/(m²·K)) is a guess. Rigid, sleeping and parked craft, saves and threads are untested: the estimate and sleep code must still learn to read hot strength.
+- **[decision]** Wire into the engine after the wind branch merges, as both change the same shared files.
