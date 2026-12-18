@@ -1,7 +1,7 @@
 ---
 type: Plan
 title: Heat and fire
-description: Proposed - every node can carry a temperature. Re-entry, exhaust, explosions and fire put heat in, conduction, radiation, air and water take it out, and a hot beam is a weaker beam, so things sag, melt and break through the failure path that already exists. Heat shields burn away, tanks cook off, parachutes burn, fire spreads by touch and wind.
+description: Proposed - every node can carry a temperature. Re-entry, hot worlds, lava, sunlight, lasers, exhaust, explosions and fire put heat in, conduction, radiation, air and water take it out, and a hot beam is a weaker beam, so things sag, melt and break through the failure path that already exists. Heat shields burn away, tanks cook off, parachutes burn, fire spreads by touch and wind.
 timestamp: 2026-12-16T00:00:00.000Z
 status: proposed
 record: /docs/engineering-records/035_heat_and_fire.md
@@ -18,7 +18,7 @@ tags: [heat, re-entry, fire, melting, materials, aerodynamics]
 - **Re-entry** reads the air the craft already flies through: speed, density and which faces meet the flow. A pod flying shield first should survive. The same pod sideways, or without its shield, should not.
 - **Fire** is fuel burning on a node that heats its neighbours. Steel near it weakens, wood burns through, a fuel tank can go off.
 - Off until used: a world that never turns heat on skips the heat pass and keeps its hash.
-- Re-entry comes first (35.0 to 35.4), because it reuses the most. Fire follows (35.5 to 35.7).
+- A busy scene and its time budget come first (35.0a), then temperature and weakness, hot worlds, re-entry, sunlight and lasers, and fire last.
 
 ## How it fits what exists
 
@@ -45,10 +45,10 @@ tags: [heat, re-entry, fire, melting, materials, aerodynamics]
 
 - One temperature per node, in kelvin, and one heat capacity, in joules per kelvin, worked out from the **structural** mass the part generator gives that node. Contents are left out: cargo does not cool a wall. Fuel is the exception, below.
 - One heat pass a step, at 60 Hz, outside the solver's substeps. Each step reads temperatures from one snapshot, sums heat per node in ascending order, then applies it, so the result does not depend on order or threads.
-- **Heat moves** along unbroken beams by conductivity × area ÷ length, the same amount leaving one end as enters the other. Joined parts conduct through the beams that join them. Separate craft in contact do not conduct in this plan.
+- **Heat moves** along unbroken beams by conductivity × area ÷ length, the same amount leaving one end as enters the other. Joined parts conduct through the beams that join them. A node touching hot ground conducts with it (below). Separate craft in contact do not conduct in this plan.
 - **Heat leaves** by radiation (`T⁴`, by multiplication), by slow air past the face, and by water. A loss never takes a node past the temperature of what cools it.
 - Nodes away from the surrounding temperature are on a **hot list**. A cold craft has an empty list. A node leaves the list when it is within 1 K of its surroundings.
-- The surroundings are one temperature per world (288 K by default). It does not vary with height in this plan.
+- The surroundings are an **air temperature** per world (288 K by default), which does not vary with height in this plan, and a **sky temperature** for radiation. The sky fades from the air's temperature to deep space (3 K) as the air thins, so a craft in orbit does not sit in a 288 K room.
 
 ### Hot means weak
 
@@ -82,6 +82,25 @@ tags: [heat, re-entry, fire, melting, materials, aerodynamics]
 - The node gets lighter by the route fuel already uses, so the craft's mass and balance stay right.
 - Shield material conducts poorly, so the structure behind it stays cool while it lasts.
 
+### Hot worlds and lava
+
+- **Hot air.** The air temperature may be set anywhere, such as 737 K for a Venus-like world. Air then warms a colder craft by the same rule that cools a hot one, faster where the air is denser.
+- **Hot ground.** The ground has a temperature. A node in contact takes heat from it by a contact rate × area, so feet heat first and legs fail before the body.
+- **Lava that flows** is [Plan 036](/docs/plans/036_flowing_lava.md), on the flowing water solver. This plan gives the heat rule for anything standing in it.
+- **A still lava sea** is the world's one liquid made hot, dense and thick: a liquid temperature, a heat rate and a thickness (drag) beside today's density. It reuses buoyancy and waves. The still sea is water or lava, not both; Plan 036 lifts that for flowing liquids. Lava does not put a fire out.
+- A material therefore sets how long a craft lasts after a perfect landing. Fictional worlds are only other numbers.
+
+### Sunlight and lasers
+
+- **Sunlight** is a direction and a strength in W/m², set by the host, which owns the orbit and works out strength from distance. It lands on faces turned towards it, behind the same shadow grid, looked at along the light.
+- Each material has a share of light it **absorbs**, so shiny skins stay cooler.
+- In vacuum only radiation sheds heat. A face held to the sun gets hot and the far side cold, and a slow roll evens them out. Nothing is scripted for this.
+- **A laser** is the same light in a narrow beam: origin, direction, spot radius and power, switched on and off by command. It heats the first faces it meets, in the craft or another, and what is behind them once they break.
+- **Push.** Light also pushes what it hits: power ÷ speed of light, doubled for light that is reflected. Sunlight and lasers share the rule, so one beam is a weapon on a dark hull and a tool on a mirror sail, and solar sails come with it.
+- Real push is tiny: 1 GW on a perfect mirror gives 6.7 N. So a light has two separate settings, **heat gain** and **push gain**, both 1 for real. Push 0 is a pure weapon. A large push with little heat is a tow beam. A push gain of 0 skips the work.
+- **Sails** start as a stiff frame with panels and a high reflected share. A damaged or dark panel absorbs more and burns. Thin film weighing grams is a North Star item: very light nodes are hard for the solver.
+- Ablator resists a laser as it resists entry. Aiming, power supply, charging, targeting and long trips between worlds belong to the game.
+
 ### Tanks, engines and explosions
 
 - A tank node's heat capacity includes its share of the fuel. Draining leaves the temperature alone and shrinks the capacity.
@@ -103,8 +122,32 @@ tags: [heat, re-entry, fire, melting, materials, aerodynamics]
 - New commands, events and save fields take the next free numbers when each phase lands, with the usual ABI and package bump.
 - Time warp runs real steps, so heat needs nothing special there.
 
+## Speed comes first
+
+The aim is something fun to play in real time. Where realism and speed disagree, speed wins.
+
+- **What is known** (ER 029, WebAssembly in a browser): one rocket in air costs 2.9 ms of a 16.7 ms frame, a large craft 4.3 ms, a giant one 12.6 ms. The flooded town costs about 22 ms an update at its largest flood, over a 60 Hz frame (ER 033). Features have been measured one at a time, never together.
+- **The gate.** 35.0a builds one busy scene and sets its budget. No phase here lands if it takes that scene over budget. A feature that is off costs nothing measurable.
+- **Cheap by design.** Heat changes slowly, so 35.0 tries a heat pass at 10 Hz against 60 Hz and keeps the cheaper one if the scenarios still pass. Faces and shadows refresh rarely. Cold craft are skipped. Every list has a cap.
+- **When over budget,** cut in this order: effects, refresh rate, reach of fire, number of burning nodes. Never the structure.
+- **Determinism** is kept because tests and replays lean on it, but no phase adds work only to make it stricter. Effects never need it.
+
+## Priority
+
+| Group | What | Why |
+| --- | --- | --- |
+| **Easy, most fun for the work** | Temperature and weakening (35.1, 35.2), hot air and hot ground (first half of 35.4b) | Small sums per node, reuse the failure path, no shadows needed |
+| **Next** | Re-entry and shields (35.3, 35.4), sunlight, lasers and push (35.4c) | All share one face and shadow pass, which is the main cost |
+| **In parallel** | Flowing lava and volcanoes ([Plan 036](/docs/plans/036_flowing_lava.md)) | Shares the river solver and starts without heat |
+| **Later** | Plumes and cook-off, fire, town fire | Fire spreads, so its cost grows with the scene |
+| **North Star** | Thin-film sails, smoke and hot air filling rooms, melting terrain, light bouncing off mirrors to hit others | Each needs a new system or a solver change |
+
+Order: 35.0a, 35.0, 35.1, 35.2, hot air and ground, 35.3, 35.4, 35.4c, then the rest.
+
 ## Phases
 
+- [ ] **35.0a Busy scene and budget** (weight 1, **Sonnet**). One repeatable scene using what exists together: craft in air, a crash, an explosion, a crater, broken pieces and water. Time per feature, average and worst, in a browser.
+  - *Observable:* a table of cost per feature and the largest three named; a stated budget for a 60 Hz game, leaving room for drawing and game code; one command to rerun it.
 - [ ] **35.0 Laws and numbers** (weight 1, **Opus**). Source the strength tables, the entry heating constant, ablator and burn numbers. A small native trial heats one tube and one plate and times the face and shadow pass.
   - *Observable:* a table in the ER with a source per number; the plate reaches the balance temperature worked out by hand within 1%; cost per 1,000 faces stated.
 - [ ] **35.1 Temperature in the core** (weight 2, **Opus**). Node temperature and capacity, conduction, radiation, air and water cooling, the hot list, commands, save, hash.
@@ -115,14 +158,31 @@ tags: [heat, re-entry, fire, melting, materials, aerodynamics]
   - *Observable:* a sphere's peak heat on three planet sizes agrees with the worked entry in the ER within 5%; a part behind a shield stays cool and heats once the shield is cut away; a craft flies a full entry from orbital speed with heat off and stays whole, which also tests the raised speed limit.
 - [ ] **35.4 Heat shield, parachutes and the pod** (weight 2, **Opus** for ablation, **Sonnet** for parts and page). Ablator, canopy limits, a re-entry pod, the Re-entry scene with glow and plasma, a narrated video.
   - *Observable:* the same pod on the same path, four ways: shield first lands under its parachute; no shield burns through; sideways fails on its hot side; parachute opened too early burns. All live beams.
+- [ ] **35.4b Hot worlds and lava** (weight 3, **Opus** for the core, **Sonnet** for the page). Air, sky and ground temperature, ground contact heat, the hot liquid, a Hot planet scene, a narrated video.
+  - *Observable:* on a 737 K world the same lander in aluminium and in steel lands whole, then aluminium sags and fails while steel stands; on hot ground under cool air the feet fail first; a light craft floats on lava and melts from the bottom up while a dense one sinks; a craft that leaves early enough survives; the same landing on a 288 K world stands throughout.
+- [ ] **35.4c Sunlight and lasers** (weight 2, **Opus** for the core, **Sonnet** for the page). Light on faces, absorbed share, light shadow, the laser command, a Too close to the sun scene, a narrated video.
+  - *Observable:* a black plate in vacuum settles within 1% of the worked balance temperature in the ER at three distances; a craft brought closer loses its aluminium parts before its steel ones; a sunshade saves what is behind it until it is removed; a rolling craft has a cooler hottest node than a still one; a laser cuts a strut and then heats what is behind it; a shiny or ablative target lasts longer than a bare dark one; a framed sail gains speed under a beam as the sum says, an off-centre beam turns it, and a dark patch on it burns through.
 - [ ] **35.5 Exhaust, tanks and flashes** (weight 2, **Opus**). Plume heat, fuel as a heat sink, cook-off, explosion flash.
-  - *Observable:* a leg left in a plume softens and folds; an empty tank ruptures before a full one under the same heat; one explosion can set off a second tank by heat with the blast turned off.
+  - *Observable:* a leg left in a plume softens and folds; an empty tank ruptures before a full one under the same heat; a tank dented in a crash that would hold when cool bursts when heated, before an undented one; one explosion can set off a second tank by heat with the blast turned off.
 - [ ] **35.6 Fire** (weight 3, **Opus**). Burnable mass, spread, wind, air and water, wood as a material, the cap.
   - *Observable:* a timber frame burns through and falls; a loaded steel tower over a fire buckles while an unloaded one stands; fire runs faster downwind and upward; water puts it out; it will not burn in vacuum.
 - [ ] **35.7 Join the town, finish** (weight 2, **Sonnet**, **Opus** for the bridge). Craft fire lights town timber and the reverse, through events passed by the host. The Fire scene, a save taken mid-fire, the consumer guide, cost sweep, a narrated video.
   - *Observable:* a crashed burning craft lights a wooden house; a burning house heats a parked craft; a save taken mid-fire continues to the same hash; heat costs under 10% of the step for one craft in entry.
 
-Stopping after 35.4 still gives a complete re-entry feature.
+Stopping after 35.4 still gives a complete re-entry feature. 35.4b needs only 35.0 to 35.2. 35.4c needs 35.3.
+
+## Scenarios: the engine or the game
+
+| Tested in ribcage | Phase |
+| --- | --- |
+| Entry shield first, without a shield, sideways, parachute too early | 35.4 |
+| Venus-like landing, hot ground, lava, leaving in time | 35.4b |
+| Orbit too close to the sun, sunshade, slow roll, laser cut | 35.4c |
+| Leg in a plume, dented tank bursting when heated | 35.5 |
+| Tower over a fire, timber frame, fire in wind and water | 35.6 |
+| Burning wreck and a house | 35.7 |
+
+A consuming game decides which worlds and stars exist and their numbers, who may fire a laser and how it aims, crew injury, cooling gear and radiators as parts, repairs, warnings and scoring.
 
 ## Risks
 
@@ -133,10 +193,12 @@ Stopping after 35.4 still gives a complete re-entry feature.
 
 ## Out of scope
 
+- North Star items in the table above.
 - Hot air as a fluid, smoke that fills rooms, oxygen use and gas heating in cabins. ER 034's compartments are the place for these later.
 - Heat expansion, welding and molten metal that flows and sets.
 - Real hypersonic flow, shock shapes and radio blackout.
-- Burning ground, forests and melting ice or rock.
+- Burning ground, forests and melting ice or rock. Lava that flows, cools or sets is Plan 036.
+- Crushing air pressure and corrosive air, which a real Venus also has.
 - Heat injury to characters. A consuming game can read the temperature and decide what it does.
 - Nuclear heat and radiation.
 

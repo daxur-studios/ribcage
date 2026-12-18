@@ -10,7 +10,7 @@ tags: [lava, volcano, fluid, rivers, heat, open-world, performance]
 
 # Plan 036: Flowing lava
 
-**36.1 in progress · 2026-12-17 · Three pours in the valley lab.** [Evidence and decisions](/docs/engineering-records/036_flowing_lava.md). No roadmap weight assigned.
+**18% complete · 2026-12-18 · Three pours verified. Next is the scheduled vent.** [Evidence and decisions](/docs/engineering-records/036_flowing_lava.md). No roadmap weight assigned.
 
 **TL;DR.** Pour water and lava down the same valley. Water races ahead. Lava spreads slowly, piles up behind a ridge and can stop on a slope. A volcano can feed a permanent river, erupt for half an hour and shut off while the player is elsewhere. A steady current should carry a raft even when the river is asleep.
 
@@ -24,7 +24,7 @@ On a 2,048 m water river, sleep cut mean simulation time from 3.119 to 1.458 ms 
 
 ## Build order and checks
 
-- [ ] **36.1 Three pours in the valley** (weight 2, **Opus**). Keep the water path and its hashes. Give lava its own density, viscosity and yield strength. Offer runny and thick presets of the same liquid. Use the same terrain, source volume and clock. Show depth, speed, distance travelled, remaining volume and update cost side by side.
+- [x] **36.1 Three pours in the valley** (weight 2, **Opus**). Keep the water path and its hashes. Give lava its own density, viscosity and yield strength. Offer runny and thick presets of the same liquid. Use the same terrain, source volume and clock. Show depth, speed, distance travelled, remaining volume and update cost side by side.
   - Apply drag in the pipe update. Use local depth, surface slope and gravity to decide when the push overcomes yield strength. A thin leading edge can stop while liquid behind it builds up and pushes it onward. Stopped lava is still liquid.
   - With yield turned off, check steady speed on an even slope against the estimate in ER 036 within 5%. Test just above and below the predicted stopping depth, including restart. Keep volume error below 0.1 m³ over 30 seconds. Verify dry fronts, a deep surge and a still pool.
   - Start at 30 Hz. Compare 15 and 30 Hz for lava against 60 Hz, halving the reference step again if results move. Only use a slower rate if front arrival and runout stay within 5% of the converged run, with no negative depths, oscillating banks or lost volume. Substep fast flows if needed. Keep the rate deterministic. Between sections on different rates, accumulate the actual volume exchanged over a common interval and debit each transfer only once.

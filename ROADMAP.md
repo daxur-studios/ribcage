@@ -343,8 +343,8 @@ Listed so a red run is not a surprise. None is a new regression.
 ## Later (not in version 1)
 
 - Multiplayer (the north star; no decision here should block it).
-- Heat: strength falls with temperature, for re-entry and engine fires ([Plan 035](docs/plans/035_heat_and_fire.md), proposed 2026-12-16, not placed or weighted).
-- Flowing lava and water share a solver for persistent rivers, eruptions and sleeping sections ([Plan 036](docs/plans/036_flowing_lava.md), three pours under test in the valley lab 2026-12-17, not placed or weighted).
+- Heat: strength falls with temperature, for re-entry, hot worlds and lava, sunlight and lasers, and fires ([Plan 035](docs/plans/035_heat_and_fire.md), proposed 2026-12-16, not placed or weighted).
+- Flowing lava and water share a solver for persistent rivers, eruptions and sleeping sections ([Plan 036](docs/plans/036_flowing_lava.md), three pours verified in the valley lab 2026-12-18, not placed or weighted).
 - Ball fluids that drive gameplay in small contained places.
 - Detail levels for distant craft (the sleeping fleet already costs little, measured in 15.12).
 - A sequencer controller part, and a walker that balances with no assist at all (tier T2 of the [characters brief](docs/research/characters-design-brief.md)); the assisted walker brain moved into milestone 24. A ball joint (cone and twist limits) for character hips and shoulders.

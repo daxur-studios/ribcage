@@ -60,3 +60,5 @@ Append-only. Newest section last.
 
 - **[finding]** Runny lava averaged 1.3% above water, within the variation between runs. Thick lava averaged 15% below water while covering less ground. This measures the cost of these pours. A fully flooded map could give different results. Each run reproduced its 10 s and 30 s front positions. Absolute final volume drift stayed below 0.0011 m³.
 - **[review]** The switchable valley preview was accepted. The benchmark finished before the verification process stopped. Resume the remaining tests and narrated capture separately.
+
+- **[verification]** 36.1 complete. All 23 tests in the valley, liquid, river and village suites passed, including the pre-change water hash, yield and restart, balance and 15–120 Hz sweeps. Keep 30 Hz. Runny lava's peak sampled depth fell from 5.16 m at 30 Hz to 4.56 m at 15 Hz despite equal final reach. Desktop and phone browser checks passed. The narrated 25 s comparison passed audio and frame checks. Local only, regenerate with the staged explainer for `liquids`.
