@@ -10,6 +10,26 @@ use beam_core::{
 
 mod sailplane;
 
+// A long ridge along Z. The viewer draws this same profile. At the
+// surface the velocity is tangent, with vertical speed u * dh/dx.
+const HALF_WIDTH: Real = 200.;
+const HEIGHT: Real = 108.;
+
+#[no_mangle]
+pub extern "C" fn ridge_height(x: Real) -> Real {
+    let shape = (1. - x * x / (HALF_WIDTH * HALF_WIDTH)).max(0.);
+    HEIGHT * shape * shape
+}
+
+fn ridge_flow(p: Vec3, wind: Real) -> Vec3 {
+    let u = p.x / HALF_WIDTH;
+    let slope = -4. * HEIGHT / HALF_WIDTH * u * (1. - u * u).max(0.);
+    let clearance = p.y - ridge_height(p.x);
+    let t = (clearance / 200.).clamp(0., 1.);
+    let fade = (1. - t) * (1. - t) * (1. + 2. * t);
+    Vec3::new(wind, wind * slope * fade, 0.)
+}
+
 struct Field {
     planet: Option<Planet>,
     east: Real,
@@ -66,7 +86,7 @@ pub extern "C" fn rows() -> *mut Real {
 #[no_mangle]
 pub extern "C" fn sample(
     count: usize, tick: u32, seed: u32, bearing: Real, speed: Real, gust: Real,
-    rise: Real, radius: Real, shift: Real, wing: bool, circling: bool,
+    rise: Real, radius: Real, shift: Real, wing: bool, circling: bool, ridge: bool,
 ) -> usize {
     if count > LIMIT {
         return 0;
@@ -90,7 +110,12 @@ pub extern "C" fn sample(
     let air = Air::default();
     for row in data.chunks_exact_mut(ROW) {
         let p = Vec3::new(row[0], row[1], row[2]);
-        let v = field.velocity(p);
+        // The ridge scene uses a signed crosswind along X on a flat world.
+        let v = if ridge {
+            ridge_flow(p, speed)
+        } else {
+            field.velocity(p)
+        };
         let (rho, sound) = (air.density(altitude(&field.planet, p)), air.sound_speed);
         row[3..8].copy_from_slice(&[v.x, v.y, v.z, rho, sound]);
         if wing {

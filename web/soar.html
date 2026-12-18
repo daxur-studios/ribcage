@@ -12,7 +12,7 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:#091a25;color:#edf7fc;--mint:#78f1ce;--edge:#304554;--muted:#aac0ce;--warm:#ffb55e;font:15px/1.35 system-ui,sans-serif;color-scheme:dark;font-variant-numeric:tabular-nums}
-main{height:100dvh;display:grid;grid-template-rows:auto 1fr}
+main{height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr)}
 header,.row,label,.legend,.numbers,.transport{display:flex;align-items:center;gap:10px}
 header{padding:12px 22px;border-bottom:1px solid var(--edge)}
 a{color:var(--muted);text-decoration:none}a:hover{color:white}
@@ -22,7 +22,7 @@ header small{margin-left:auto;letter-spacing:.08em;text-transform:uppercase}
 .layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;min-height:0}
 section{display:grid;grid-template-rows:minmax(320px,1fr) auto auto;min-width:0}
 #stage{position:relative;overflow:hidden}
-#world{display:block;width:100%;height:100%;touch-action:none}
+#world{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none}
 .badge,.numbers{position:absolute;left:18px;top:18px;background:#071a26e8;border:1px solid #ffffff20;padding:12px 16px;border-radius:12px}
 .badge{font-weight:600;color:var(--warm);pointer-events:none}
 .numbers{top:auto;bottom:16px;gap:26px;pointer-events:none}
@@ -61,7 +61,7 @@ p{margin:8px 0 0}
 #loads div:last-child{text-align:right}
 #status{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
 @media(max-width:800px){
-main{height:auto}header{padding:12px 14px}header small{display:none}.layout{grid-template-columns:1fr}
+main{height:auto;grid-template-rows:auto auto}header{padding:12px 14px}header small{display:none}.layout{grid-template-columns:1fr}
 #stage{height:55svh;min-height:350px}.numbers{left:8px;right:8px;bottom:8px;justify-content:space-between;gap:4px;padding:8px 11px}
 .badge,#cam{top:8px;padding:7px 9px;font-size:13px}.badge{left:8px}#cam{right:8px}
 b{font-size:17px}.numbers span,.legend{font-size:11px}.legend{gap:6px}
@@ -96,7 +96,12 @@ b{font-size:17px}.numbers span,.legend{font-size:11px}.legend{gap:6px}
 </section>
 <aside>
 <h2>Flight path</h2>
-<div class="row" id="route"><button id="circle">Circle</button><button id="pass">Cross</button></div>
+<div class="row" id="route"><button id="circle">Circle</button><button id="pass">Cross</button><button id="ridge">Ridge</button></div>
+<div id="slopes" hidden>
+<div class="row"><button id="west">West slope</button><button id="east">East slope</button></div>
+<label for="wind">Crosswind <output id="direction"></output></label>
+<div class="row"><input id="wind" type="range" min="0" max="6" step=".5" value="6"><button id="reverse">Reverse</button></div>
+</div>
 <div id="crossing" hidden>
 <div class="row"><button id="centre">Centred</button><button id="edge">Off-centre</button></div>
 <label class="tick"><input id="pilot" type="checkbox" checked>Level wings with ailerons</label>
@@ -104,8 +109,9 @@ b{font-size:17px}.numbers span,.legend{font-size:11px}.legend{gap:6px}
 <div id="turns">
 <div class="row"><div><small>Full turns</small><b id="laps">0</b></div><div><small>Bank angle</small><b id="bank">0°</b></div></div>
 </div>
-<label for="rise">Thermal strength <output id="strength"></output></label>
+<div id="thermal"><label for="rise">Thermal strength <output id="strength"></output></label>
 <input id="rise" type="range" min="0" max="9" step=".5" value="7">
+</div>
 <label class="tick"><input id="air" type="checkbox" checked>Show air currents</label>
 <hr>
 <h2>Across the wings</h2>
@@ -114,6 +120,10 @@ b{font-size:17px}.numbers span,.legend{font-size:11px}.legend{gap:6px}
 <p>Each bar shows air speed up or down at one metre of wing. Orange rises. Blue sinks.</p>
 <hr>
 <h2>Try it</h2>
+<div id="ridgeTip" hidden>
+<p>Reverse the wind. Air climbs the facing slope and sinks on the other side. Switch slopes to find lift again.</p>
+<p>The dashed line keeps the same crosswind over flat ground. Both gliders start at 145 m and drift with the wind.</p>
+</div>
 <div id="turnTip">
 <p>Switch to Valley to see the spiral. Each orange dot marks the same point around the column, one turn apart.</p>
 <p>Set the thermal to zero. Both flights start at 85 m. The pilot uses ailerons, rudder and elevator to circle in the wider column.</p>

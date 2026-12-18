@@ -10,7 +10,7 @@ tags: [air, wind, soaring, sailing, parachutes, weather, performance]
 
 # Plan 034: Shared air
 
-**In experiment 2026-12-17.** [Wind lab](../../web/wind.html) and [Thermal soaring](../../web/soar.html) share a field. An unpowered glider can cross the column or circle in it on autopilot. Shipping the weather settings, player control and a complete boat remain open. See [ER 034](/docs/engineering-records/034_shared_air.md). No milestone number or weight yet.
+**In experiment 2026-12-18.** [Wind lab](../../web/wind.html) and [Thermal soaring](../../web/soar.html) share a field. An unpowered glider can cross the column or circle in it on autopilot. Select Ridge to fly along a slope and reverse the wind. Shipping the weather settings, player control and a complete boat remain open. See [ER 034](/docs/engineering-records/034_shared_air.md). No milestone number or weight yet.
 
 **TL;DR.**
 - The game package has **one wind, the same everywhere**. The Rust experiment can supply a local velocity for each aerodynamic element and the flight check.
@@ -86,7 +86,7 @@ A glider gains height where air rises faster than it sinks. It needs rising air,
 The aim is something fun to play in real time, in large open worlds. Where realism and speed disagree, speed wins.
 
 - **What is known:** the first plane's whole air pass was 0.0044 ms of a 0.958 ms step (ER 034, native). Reading wind should be cheap. What costs is what wind **sets off**: craft waking, pieces breaking, pieces colliding. In the flooded town, loose objects took about 16 ms and the water 0.4 ms.
-- **Not known:** everything below is a target. Nothing in this plan has been timed.
+- **Browser baseline:** the crash, blast, crater and water variant took 3.4 ms per step at the 95th percentile. Sampling 405 wind points separately took 0.035 ms per call at the 95th percentile of batch averages. See ER 034 for scope. The integrated costs below remain targets.
 
 | Target | Limit |
 | --- | --- |
@@ -115,6 +115,8 @@ The aim is something fun to play in real time, in large open worlds. Where reali
 ## Phases
 
 - [ ] **34.0 Busy scene and budget.** Record the shared baseline once. Reuse it if already available.
+  - [x] Measure the mixed browser scene and wind samples separately.
+  - [ ] Compare integrated flight with local wind enabled and disabled.
 - [ ] **34.1 One wind read** (**Opus**). The shared read, height wind, gusts and rising columns. Forces and flight detection use it. Weather no longer reset by spawning a craft.
   - [x] Add a spawn option that preserves world air. Check two craft in uniform wind and in vacuum through save and load.
   - [x] Supply local wind to aerodynamic elements and flight detection during a Rust step. The caller owns the field and must replay it.
@@ -123,7 +125,8 @@ The aim is something fun to play in real time, in large open worlds. Where reali
 - [ ] **34.2 Glider valley** (**Opus** for tuning, **Sonnet** for the page). A glider, rising columns you can see, wind up a slope, a climb instrument, a narrated video.
   - [x] Run an unpowered straight pass with separate wing sections and compare its altitude against a calm launch.
   - [x] Gain altitude over two full turns with comparable airspeed. Compare with the same pilot in calm air.
-  - [ ] Show ridge lift, reverse the wind and verify that lift swaps slopes. Verify the narrated demonstration.
+  - [x] Show ridge lift, reverse the wind and verify that lift swaps slopes.
+  - [ ] Verify the narrated demonstration.
   - *Observable:* measure calm sink at matched speed and bank. With no engine, gain height over two complete turns in a thermal at comparable entry and exit airspeeds. Show one wing entering lift first. Reverse the wind and verify that the lifting slope swaps sides.
 - [ ] **34.3 Parachutes in wind** (**Sonnet**). Needs 34.1. Drift, gusts, rising air, landing in wind, cut lines if needed.
   - *Observable:* the existing parachute recordings keep their hashes; in steady wind the craft settles to the wind's speed within 5% and its fall rate through the air matches the still-air one; rising air slows the fall by its own speed; no energy gain in gusts with slack lines; a landed canopy stops or can be cut.

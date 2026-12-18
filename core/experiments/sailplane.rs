@@ -15,6 +15,7 @@ const Z: Vec3 = Vec3::new(0., 0., 1.);
 const WINGS: usize = 16;
 const STEPS: usize = 480;
 const CIRCLE_STEPS: usize = 50 * 60;
+const RIDGE_STEPS: usize = 10 * 60;
 const RADIUS: Real = 54.;
 const WIDTH: usize = 12 + 2 * WINGS;
 
@@ -74,7 +75,7 @@ pub extern "C" fn fly(rise: Real, offset: Real, assist: bool) -> *const Real {
     if !(0.0..=10.).contains(&rise) || !(-25.0..=25.).contains(&offset) {
         return std::ptr::null();
     }
-    flight(rise, Vec3::new(offset, 60., -90.), assist, false)
+    thermal(rise, Vec3::new(offset, 60., -90.), assist, false)
 }
 
 #[no_mangle]
@@ -82,13 +83,38 @@ pub extern "C" fn circle(rise: Real) -> *const Real {
     if !(0.0..=9.).contains(&rise) {
         return std::ptr::null();
     }
-    flight(rise, Vec3::new(RADIUS, 85., -215.), true, true)
+    thermal(rise, Vec3::new(RADIUS, 85., -215.), true, true)
 }
 
-fn flight(rise: Real, origin: Vec3, assist: bool, circling: bool) -> *const Real {
-    let mut w = glider(origin);
+fn thermal(rise: Real, origin: Vec3, assist: bool, circling: bool) -> *const Real {
     let field = Field { planet: None, east: 0., north: 0., gust: 0., phase: 0., rise, extent: extent(circling) };
-    let steps = frames(circling);
+    flight(glider(origin), frames(circling), assist, circling, |p| field.velocity(p))
+}
+
+#[no_mangle]
+pub extern "C" fn ridge_frames() -> usize {
+    RIDGE_STEPS
+}
+
+#[no_mangle]
+pub extern "C" fn ridge(wind: Real, east: bool, flat: bool) -> *const Real {
+    if !(-6.0..=6.).contains(&wind) {
+        return std::ptr::null();
+    }
+    let x = if east { 105. } else { -105. };
+    let mut w = glider(Vec3::new(x, 145., -115.));
+    // Start drifting with the crosswind. The reference flight has the
+    // same ground velocity, with only the slope response switched off.
+    w.body_vel[0].x = wind;
+    for v in &mut w.vel {
+        v.x = wind;
+    }
+    flight(w, RIDGE_STEPS, true, false, |p| {
+        if flat { X * wind } else { super::ridge_flow(p, wind) }
+    })
+}
+
+fn flight(mut w: World, steps: usize, assist: bool, circling: bool, velocity: impl Fn(Vec3) -> Vec3) -> *const Real {
     let mut turning = false;
     let mut target_sine: Real = 0.;
     // Single-threaded viewer. No callback or other writer during this call.
@@ -96,7 +122,7 @@ fn flight(rise: Real, origin: Vec3, assist: bool, circling: bool) -> *const Real
     let trace = unsafe { std::slice::from_raw_parts_mut(ptr, steps * WIDTH) };
     for row in trace.chunks_exact_mut(WIDTH) {
         let (p, q, v) = (w.body_centre[0], w.body_rot[0], w.body_vel[0]);
-        let relative = v - field.velocity(p);
+        let relative = v - velocity(p);
         let speed = relative.length();
         let roll = q.rotate(X).y;
         let roll_rate = w.body_omega[0].dot(q.rotate(Z));
@@ -139,7 +165,7 @@ fn flight(rise: Real, origin: Vec3, assist: bool, circling: bool) -> *const Real
         for i in 0..WINGS {
             row[12 + i] = w.element_state(i).unwrap().vel.y;
         }
-        sim::step_with_wind(&mut w, |at| field.velocity(at));
+        sim::step_with_wind(&mut w, &velocity);
         for i in 0..WINGS {
             // Recover the actual sample from the solver's relative flow.
             row[12 + i] += w.aero_flow[i].y;

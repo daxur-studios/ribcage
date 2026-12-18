@@ -10,6 +10,9 @@ type Engine = WebAssembly.Exports & {
   memory:WebAssembly.Memory;
   fly(rise:number,offset:number,pilot:boolean):number;
   circle(rise:number):number;
+  ridge(wind:number,east:boolean,flat:boolean):number;
+  ridge_frames():number;
+  ridge_height(x:number):number;
   frames(circling:boolean):number;
   extent(circling:boolean):number;
   rows():number;
@@ -63,7 +66,7 @@ function aircraft() {
   return plane;
 }
 
-function valley(scene:T.Scene) {
+function valley(scene:T.Scene,engine:Engine) {
   const sky=0xc6e4f5;
   scene.background=new T.Color(sky);
   scene.fog=new T.Fog(sky,145,680);
@@ -91,7 +94,21 @@ function valley(scene:T.Scene) {
     }
   }
   land.setAttribute('color',new T.Float32BufferAttribute(colours,3));
-  scene.add(trees,new T.Mesh(land,new T.MeshStandardMaterial({vertexColors:true,flatShading:true})));
+  const hills=new T.Group();
+  hills.add(trees,new T.Mesh(land,new T.MeshStandardMaterial({vertexColors:true,flatShading:true})));
+  // Widen the lake for the ridge. Read the same height profile as the flow.
+  const ground=new T.PlaneGeometry(400,1100,100,60).rotateX(-Math.PI/2);
+  const vertices=ground.attributes.position, shades=[];
+  for(let i=0;i<vertices.count;i++){
+    const h=engine.ridge_height(vertices.getX(i));
+    vertices.setY(i,h);
+    const c=new T.Color(h<5?0xd5c097:h<35?0x679858:h<80?0x387159:0x596c73);
+    c.multiplyScalar(1+.055*Math.sin(i*12.7));
+    shades.push(c.r,c.g,c.b);
+  }
+  ground.setAttribute('color',new T.Float32BufferAttribute(shades,3));
+  const slope=new T.Mesh(ground,new T.MeshStandardMaterial({vertexColors:true,flatShading:true}));
+  scene.add(hills,slope);
   const lake=new T.PlaneGeometry(1500,1500,170,170).rotateX(-Math.PI/2);
   const waves=lake.attributes.position;
   for(let i=0;i<waves.count;i++) waves.setY(i,.32*Math.cos(i*1.223)+.15*Math.sin(i*2.1));
@@ -100,7 +117,7 @@ function valley(scene:T.Scene) {
   ring.rotation.x=-Math.PI/2;
   ring.position.y=.6;
   scene.add(ring);
-  return ring;
+  return {ring,hills,slope};
 }
 
 // Draw a sparse slice of the very same column. No rendered sample feeds a step.
@@ -109,24 +126,29 @@ function currents(scene:T.Scene,engine:Engine) {
   const mesh=new T.InstancedMesh(arrow,new T.MeshBasicMaterial({transparent:true,opacity:.75,side:T.DoubleSide}),405);
   const obj=new T.Object3D();
   scene.add(mesh);
-  return (rise:number,circling:boolean)=>{
-    mesh.visible=rise>0;
+  const up=new V(0,1,0), direction=new V();
+  return (rise:number,circling:boolean,wind:number)=>{
+    mesh.visible=rise>0 || wind!==0;
     if(!mesh.visible) return;
     const a=new Float64Array(engine.memory.buffer,engine.rows(),405*11);
     let n=0;
     const scale=engine.extent(circling)/60;
-    for (let z=-50;z<=50;z+=10) for(let x=-50;x<=50;x+=10) {
+    if(wind){
+      for(let x=-175;x<=175;x+=35) for(let z=-125;z<=150;z+=55)
+        for(const h of [18,56,94]) a.set([x,engine.ridge_height(x)+h,z],11*n++);
+    } else for (let z=-50;z<=50;z+=10) for(let x=-50;x<=50;x+=10) {
       if(Math.hypot(x,z)>=57 || Math.abs(x)<10) continue;
       for(const y of circling?[40,80,120,150]:[35,52,70]) a.set([x*scale,y,z*scale],11*n++);
     }
-    engine.sample(n,0,0,0,0,0,rise,0,0,0,Number(circling));
+    engine.sample(n,0,0,0,wind,0,rise,0,0,0,Number(circling),Number(wind!==0));
     mesh.count=0;
     for(let i=0;i<n;i++) {
       const k=i*11,v=a[k+4];
       if(Math.abs(v)<.17) continue;
       obj.position.fromArray(a,k);
-      obj.rotation.z=v<0?Math.PI:0;
-      obj.scale.setScalar((1.4+Math.abs(v)*.88)*Math.sqrt(scale));
+      direction.fromArray(a,k+3);
+      obj.scale.setScalar((1.4+direction.length()*.88)*(wind?1.8:Math.sqrt(scale)));
+      obj.quaternion.setFromUnitVectors(up,direction.normalize());
       obj.updateMatrix();
       mesh.setMatrixAt(mesh.count,obj.matrix);
       mesh.setColorAt(mesh.count++,new T.Color(v>0?0xff922e:0x48c9ff));
@@ -156,7 +178,7 @@ async function start(){
   await renderer.init();
   renderer.setPixelRatio(Math.min(1.5,devicePixelRatio));
   const scene=new T.Scene(), camera=new T.PerspectiveCamera(44,1,.12,1200);
-  const ring=valley(scene), arrows=currents(scene,e), plane=aircraft();
+  const {ring,hills,slope}=valley(scene,e), arrows=currents(scene,e), plane=aircraft();
   const trail=new T.Mesh(new T.BufferGeometry(),new T.MeshBasicMaterial({color:0x95ffdc}));
   scene.add(plane,trail);
   const controls=new OrbitControls(camera,canvas);
@@ -168,35 +190,37 @@ async function start(){
   const rate=$('rate') as HTMLSelectElement;
   const timeline=input('time'), play=$('play') as HTMLButtonElement;
   let circling=true, frames=0, heading=0;
+  let ridge=false, east=false, sign=1;
+  const wind=()=>sign*input('wind').valueAsNumber;
   let gates:number[]=[];
   let offset=6, tick=0, running=true, dirty=true, last=0, elapsed=0;
-  let flight:Float64Array, calm:Float64Array, bottom=0, top=0;
-  const run=(rise:number)=>{
-    const ptr=circling?e.circle(rise):e.fly(rise,offset,input('pilot').checked);
+  let flight:Float64Array, reference:Float64Array, bottom=0, top=0;
+  const run=(rise:number,flat=false)=>{
+    const ptr=ridge?e.ridge(wind(),east,flat):circling?e.circle(rise):e.fly(rise,offset,input('pilot').checked);
     if(!ptr) throw Error('Invalid flight settings');
     return new Float64Array(e.memory.buffer,ptr,frames*stride).slice();
   };
   function displayAir(){
-    const rise=input('air').checked?input('rise').valueAsNumber:0;
+    const visible=input('air').checked;
+    const rise=visible && !ridge?input('rise').valueAsNumber:0;
     ring.visible=rise>0;
     ring.scale.setScalar(e.extent(circling)/60);
-    arrows(rise,circling);
+    arrows(rise,circling,visible && ridge?wind():0);
     dirty=true;
   }
   function launch(){
     const rise=input('rise').valueAsNumber;
-    frames=e.frames(circling);
+    frames=ridge?e.ridge_frames():e.frames(circling);
     timeline.max=String(frames-1);
-    if(!circling || !calm || calm.length!==frames*stride) calm=run(0);
-    flight=rise?run(rise):calm;
-    trail.visible=circling;
+    if(!circling || !reference || reference.length!==frames*stride) reference=run(0,true);
+    flight=(ridge?wind():rise)?run(rise):reference;
     gates=[];
-    if(circling){
+    if(circling || ridge){
       // Count returns to the same half-line in the measured track.
       const path=[];
       for(let i=0;i<frames;i++){
         const k=i*stride;
-        if(i>0 && flight[k+2]>0 && flight[k-stride]>0 && flight[k]<=0) gates.push(i);
+        if(circling && i>0 && flight[k+2]>0 && flight[k-stride]>0 && flight[k]<=0) gates.push(i);
         if(i%6===0 || i===frames-1) path.push(new V().fromArray(flight,k));
       }
       trail.geometry.dispose();
@@ -204,15 +228,18 @@ async function start(){
       // TubeGeometry normally samples by distance. Use recorded time so
       // the end of the trail follows the aircraft as its speed changes.
       curve.getPointAt=curve.getPoint;
-      trail.geometry=new T.TubeGeometry(curve,path.length-1,.36,6,false);
+      trail.geometry=new T.TubeGeometry(curve,path.length-1,ridge ? .72 : .36,6,false);
     }
     const heights=[];
-    for(let i=1;i<flight.length;i+=stride) heights.push(calm[i],flight[i]);
+    for(let i=1;i<flight.length;i+=stride) heights.push(reference[i],flight[i]);
     top=Math.ceil(Math.max(...heights))+1;
     bottom=Math.floor(Math.min(...heights))-1;
     $('centre').setAttribute('aria-pressed',String(offset===0));
     $('edge').setAttribute('aria-pressed',String(offset!==0));
     $('strength').textContent=rise+' m/s';
+    $('west').setAttribute('aria-pressed',String(!east));
+    $('east').setAttribute('aria-pressed',String(east));
+    $('direction').textContent=Math.abs(wind())+' m/s'+(wind()>0?' east':wind()<0?' west':'');
     displayAir();
   }
   const up=new V(0,1,0);
@@ -222,9 +249,9 @@ async function start(){
   function viewpoint(){
     const wide=cam.selectedIndex===2;
     heading=yaw();
-    if(wide) controls.target.set(0,circling?82:50,circling?-27:0);
+    if(wide) controls.target.set(0,ridge?90:circling?82:50,circling?-27:0);
     else controls.target.fromArray(flight,tick*stride);
-    const view=[new V(8,6,-21),new V(31,5,-8),circling?new V(250,147,-60):new V(156,124,-30)][cam.selectedIndex];
+    const view=[new V(8,6,-21),new V(31,5,-8),ridge?new V(0,99,-349):circling?new V(250,147,-60):new V(156,124,-30)][cam.selectedIndex];
     if(!wide) view.applyAxisAngle(up,heading);
     camera.position.copy(controls.target).add(view);
     controls.update();
@@ -240,7 +267,7 @@ async function start(){
       c.fillStyle='#a9bdca'; c.fillText(v+' m',0,y(v)+4);
       c.strokeStyle='#304755';c.beginPath();c.moveTo(38,y(v));c.lineTo(w,y(v));c.stroke();
     }
-    for (const run of calm===flight?[flight]:[calm,flight]) {
+    for (const run of reference===flight?[flight]:[reference,flight]) {
       c.strokeStyle=run===flight?'#78f1ce':'#a6b9cc';c.lineWidth=2;
       c.setLineDash(run===flight?[]:[5,5]);c.beginPath();
       for(let i=0;i<frames;i++) c.lineTo(x(i),y(run[stride*i+1]));
@@ -256,13 +283,14 @@ async function start(){
     const half=(i:number)=>flight.subarray(k+28+i,k+36+i).reduce((sum,n)=>sum+n,0);
     $('left').textContent=Math.round(half(8))+' N';
     $('right').textContent=Math.round(half(0))+' N';
-    b.fillStyle='#324e60'; b.fillRect(0,76,bars.w,1);
+    const zero=ridge?46:76;
+    b.fillStyle='#324e60'; b.fillRect(0,zero,bars.w,1);
     b.fillRect(bars.w/2,5,1,84);
     b.fillStyle='#abc7d5'; b.fillText('m/s',bars.w/2-11,106);
     for(let i=0;i<16;i++) {
       const v=flight[k+27-i];
       b.fillStyle=v>0?'#ffab52':v<0?'#48c9ff':'#97b8c8';
-      b.fillRect(i*bars.w/16+2,76,bars.w/16-4,-v*7);
+      b.fillRect(i*bars.w/16+2,zero,bars.w/16-4,-v*7);
       if(i===0 || i===15) b.fillText(signed(v),i===0?0:bars.w-30,106);
     }
   }
@@ -270,7 +298,8 @@ async function start(){
     const k=tick*stride;
     plane.position.fromArray(flight,k);
     plane.quaternion.fromArray(flight,k+3);
-    if(circling) trail.geometry.setDrawRange(0,Math.floor(tick/6)*6*6);
+    trail.visible=circling || (ridge && cam.selectedIndex===2);
+    if(trail.visible) trail.geometry.setDrawRange(0,Math.floor(tick/6)*6*6);
     if(cam.selectedIndex!==2){
       const next=yaw();
       camera.position.sub(controls.target).applyAxisAngle(up,next-heading).add(plane.position);
@@ -280,7 +309,8 @@ async function start(){
     }
     const air=flight[k+19], climb=flight[k+8];
     const turns=Math.max(0,gates.filter(i=>i<=tick).length-1);
-    $('phase').textContent=circling && tick>=gates[0]?((turns>=2?'2 turns':'Turn '+(turns+1))+' · '+(climb>0?'Climbing':'Descending')):
+    $('phase').textContent=ridge?(!wind()?'Calm glide':air>0?'Windward · Lift':'Leeward · Sink'):
+      circling && tick>=gates[0]?((turns>=2?'2 turns':'Turn '+(turns+1))+' · '+(climb>0?'Climbing':'Descending')):
       !input('rise').valueAsNumber?'Calm glide':air>.05?'Rising air':air<-.05?'Sinking air':flight[k+2]<0?'Approach':'Clear of thermal';
     $('laps').textContent=String(turns);
     const q=plane.quaternion;
@@ -290,7 +320,7 @@ async function start(){
     $('climb').textContent=signed(climb)+' m/s';
     $('climb').style.color=climb>=0?'var(--mint)':'#8fd6ff';
     $('speed').textContent=flight[k+10].toFixed(1)+' m/s';
-    $('delta').textContent=signed(flight[k+1]-calm[k+1])+' m vs calm';
+    $('delta').textContent=signed(flight[k+1]-reference[k+1])+(ridge?' m vs flat':' m vs calm');
     timeline.valueAsNumber=tick;
     $('clock').textContent=(tick/60).toFixed(1)+' / '+frames/60+' s';
     charts(k);
@@ -306,6 +336,10 @@ async function start(){
   timeline.oninput=()=>{tick=timeline.valueAsNumber;pause(true);dirty=true;};
   $('centre').onclick=()=>{offset=0; launch();};
   $('edge').onclick=()=>{offset=6; launch();};
+  $('west').onclick=()=>{east=false; launch();};
+  $('east').onclick=()=>{east=true; launch();};
+  $('reverse').onclick=()=>{sign=-sign; launch();};
+  input('wind').onchange=launch;
   input('rise').oninput=()=>{ $('strength').textContent=input('rise').value+' m/s'; };
   input('pilot').onchange=input('rise').onchange=launch;
   input('air').onchange=displayAir;
@@ -318,21 +352,27 @@ async function start(){
     renderer.setSize(canvas.clientWidth,canvas.clientHeight,false);
     dirty=true;
   }).observe(canvas);
-  function route(turn:boolean){
-    circling=turn;
-    $('circle').setAttribute('aria-pressed',String(turn));
-    $('pass').setAttribute('aria-pressed',String(!turn));
-    $('turns').hidden=$('turnTip').hidden=$('net').hidden=!turn;
-    $('crossing').hidden=$('passTip').hidden=turn;
-    $('baseline').textContent=turn?'Calm turn':'Calm glide';
+  function route(id:string){
+    circling=id==='circle';
+    ridge=id==='ridge';
+    for(const key of ['circle','pass','ridge']) $(key).setAttribute('aria-pressed',String(key===id));
+    $('turns').hidden=$('turnTip').hidden=!circling;
+    $('crossing').hidden=$('passTip').hidden=id!=='pass';
+    $('net').hidden=id==='pass';
+    $('slopes').hidden=$('ridgeTip').hidden=!ridge;
+    $('thermal').hidden=ridge;
+    $('baseline').textContent=ridge?'Flat ground':circling?'Calm turn':'Calm glide';
+    document.querySelector('h1')!.textContent=ridge?'Ridge soaring':'Thermal soaring';
+    slope.visible=ridge;
+    if(scene.fog instanceof T.Fog) scene.fog.near=ridge?350:145;
+    hills.scale.set(ridge?2.3:1,1,ridge?2:1);
     tick=elapsed=0;
     launch();
     viewpoint();
     pause(false);
   }
-  $('circle').onclick=()=>route(true);
-  $('pass').onclick=()=>route(false);
-  route(true);
+  for(const id of ['circle','pass','ridge']) $(id).onclick=()=>route(id);
+  route('circle');
   function animate(now:number){
     if(running && last){
       elapsed+=Math.min(250,now-last)*.06*Number(rate.value);

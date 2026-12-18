@@ -11,7 +11,7 @@ export default defineVideo({
     url:'http://127.0.0.1:5195'+route,
     reuseExistingServer:false,
   },
-  segments:['glide','bank','spiral','calm'].map(id=>({
+  segments:['glide','bank','spiral','calm','ridge','reverse'].map(id=>({
     id,audio:'../../artifacts/videos/soar/audio/'+id+'.wav',narration:id,caption:id,
   })),
   async ready(page) {
@@ -48,6 +48,22 @@ export default defineVideo({
       await page.waitForFunction(()=>document.querySelector('#delta').textContent==='0.0 m vs calm');
       await video.hold(3800);
       await page.locator('#rise').fill('7');
+      await video.hold(3000);
+    });
+    await video.segment('ridge',async()=>{
+      await page.selectOption('#rate','1');
+      await page.selectOption('#cam',{label:'Chase'});
+      await video.click(page.locator('#ridge'));
+      await video.hold(6800);
+      await seek(560);
+    });
+    await video.segment('reverse',async()=>{
+      await page.selectOption('#cam',{label:'Valley'});
+      await video.click(page.locator('#reverse'));
+      await page.waitForFunction(()=>document.querySelector('#phase').textContent.includes('Leeward'));
+      await video.hold(3100);
+      await video.click(page.locator('#east'));
+      await page.waitForFunction(()=>document.querySelector('#phase').textContent.includes('Windward'));
       await video.hold(3000);
     });
   },

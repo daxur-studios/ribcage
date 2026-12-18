@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 
 const file=process.argv[2] ?? new URL('../dist/web/wind.wasm',import.meta.url);
-const {fly,circle,frames,rows,sample,memory}=(await WebAssembly.instantiate(readFileSync(file))).instance.exports;
+const {fly,circle,frames,ridge,ridge_frames,ridge_height,rows,sample,memory}=(await WebAssembly.instantiate(readFileSync(file))).instance.exports;
 const run=(rise,offset,pilot=true)=>{
   const ptr=fly(rise,offset,pilot);
   assert.ok(ptr);
@@ -15,7 +15,7 @@ const run=(rise,offset,pilot=true)=>{
 const calm=run(0,6), thermal=run(7,6), centred=run(7,0), free=run(7,6,false);
 assert.deepEqual(thermal,run(7,6));
 assert.deepEqual(calm[0],thermal[0]);
-function checkProbes(flight,circling){
+function checkProbes(flight,circling,wind){
   const data=new Float64Array(memory.buffer,rows(),16*11);
   let largest=0;
   for(const f of flight){
@@ -24,7 +24,7 @@ function checkProbes(flight,circling){
       const s=i-7.5;
       data.set([x+s*(1-2*b*b-2*c*c),y+s*2*(a*b+w*c),z+s*2*(a*c-w*b)],11*i);
     }
-    assert.equal(sample(16,0,0,0,0,0,7,0,0,0,circling),16);
+    assert.equal(sample(16,0,0,0,wind??0,0,7,0,0,0,circling,wind!==undefined),16);
     for(let i=0;i<16;i++) largest=Math.max(largest,Math.abs(data[11*i+4]-f[12+i]));
   }
   assert.ok(largest<1e-8,'probe difference '+largest);
@@ -110,3 +110,43 @@ assert.ok(Math.abs(meanBank(soaring)-meanBank(still))<5,'similar bank in both ru
 assert.ok(soaring[finish][1]>soaring[0][1]);
 console.log('Mean bank in degrees',meanBank(soaring),meanBank(still));
 for(let i=0;i<=18;i++) laps(turn(i/2));
+
+// Compare a uniform crosswind with the same wind deflected by a ridge.
+function along(wind,east,flat=false){
+  const ptr=ridge(wind,east,flat), length=ridge_frames();
+  assert.ok(ptr);
+  const trace=new Float64Array(memory.buffer,ptr,44*length).slice();
+  assert.ok(trace.every(Number.isFinite));
+  const flight=Array.from({length},(_,i)=>trace.subarray(44*i,44*i+44));
+  if(!flat) checkProbes(flight,false,wind);
+  return flight;
+}
+assert.equal(ridge(7,false,false),0);
+assert.deepEqual(along(0,false),along(0,false,true));
+// Independent finite difference of the mesh profile. Flow must follow
+// the ground at the surface, then fade to the crosswind alone.
+for(const x of [-205,-110,0,110,205]){
+  const h=ridge_height(x), slope=(ridge_height(x+.001)-ridge_height(x-.001))/.002;
+  const probe=new Float64Array(memory.buffer,rows(),33);
+  for(let i=0;i<3;i++) probe.set([x,h+i*100,0],11*i);
+  assert.equal(sample(3,0,0,0,6,0,0,0,0,0,false,true),3);
+  for(let i=0;i<3;i++){
+    assert.equal(probe[i*11+3],6);
+    assert.ok(Math.abs(probe[i*11+4]-6*slope*(1-i/2))<1e-8);
+  }
+}
+for(const east of [false,true]){
+  const wind=east?-6:6;
+  const up=along(wind,east), down=along(-wind,east), flat=along(wind,east,true);
+  assert.deepEqual(up,along(wind,east));
+  const gain=f=>f.at(-1)[1]-f[0][1];
+  console.log(east?'East':'West','gain (m) windward, lee, flat',...[up,down,flat].map(f=>gain(f).toFixed(2)));
+  for(const flight of [up,down,flat]){
+    assert.ok(flight.every(f=>Math.abs(f[0])>10 && f[1]>ridge_height(Math.abs(f[0])-8)+10));
+    console.log('end x, y, speed',...[0,1,10].map(i=>flight.at(-1)[i].toFixed(2)));
+  }
+  assert.ok(up.every(f=>f[19]>0) && down.every(f=>f[19]<0));
+  assert.ok(gain(up)>0 && gain(flat)<0 && gain(down)<gain(flat));
+  const energyHeight=f=>f[1]+(f[7]**2+f[8]**2+f[9]**2)/(2*9.81);
+  assert.ok(energyHeight(up.at(-1))>energyHeight(up[0]));
+}
