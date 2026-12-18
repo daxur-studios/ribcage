@@ -47,3 +47,16 @@ Append-only. Newest section last.
 - **[trial]** Both lava presets use 2,700 kg/m³. At 2,500 Pa·s and 450 Pa the runny front outran water at 10 s, 48 m against 44 m. Choose 9,000 Pa·s and 1,100 Pa for runny lava, 45,000 Pa·s and 3,200 Pa for thick lava. These are gameplay settings. Compare the farthest 2 cm front from the dam, maximum downstream depth, volume-weighted speed and remaining reservoir. The comparison measures each solver separately. All three share drawing time in the page FPS.
 - **[result]** Centre breach, 10 m wide. At 10 s water reached 44 m, runny lava 29 m and thick lava 14 m. At 30 s the fronts were 75, 54 and 23 m. The 120 Hz lava trials reached the same distances as 30 Hz at both times.
 - **[verification]** WebAssembly, web build and type check passed. The test matrix, browser checks and timings are pending. Reproduce with `node --test test/valley*.test.ts` and, separately in an isolated timing slot, `node scripts/valley-cost.mjs --liquids` after the web build. The experiment leaves the shipped World and package ABI unchanged.
+
+## 2026-12-18 — 36.1, solver timings and review
+
+- **[timing]** Exclusive queue slot, 95% mean system CPU use. After a warm-up per liquid, rotate starting order over three 30 s runs, 2,700 timed updates per liquid. Same 128 × 128 grid and 10 m centre breach. No drawing, replay snapshots, debris or heat. Use the command above after building the page.
+
+| Liquid | Mean ms/update | p95 ms/update | Range of run means in ms | Volume past dam at 30 s |
+| --- | ---: | ---: | ---: | ---: |
+| Water | 0.616 | 0.831 | 0.579–0.686 | 6,344 m³ |
+| Runny lava | 0.624 | 0.871 | 0.588–0.643 | 4,435 m³ |
+| Thick lava | 0.524 | 0.696 | 0.499–0.546 | 1,536 m³ |
+
+- **[finding]** Runny lava averaged 1.3% above water, within the variation between runs. Thick lava averaged 15% below water while covering less ground. This measures the cost of these pours. A fully flooded map could give different results. Each run reproduced its 10 s and 30 s front positions. Absolute final volume drift stayed below 0.0011 m³.
+- **[review]** The switchable valley preview was accepted. The benchmark finished before the verification process stopped. Resume the remaining tests and narrated capture separately.
