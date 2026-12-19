@@ -22,8 +22,8 @@ const HOT = { scene: 'planet', craft: 'hopper' };
 const BEATS = [
   ['start', { ...FIRE, skip: 0 }],
   ['weak', { ...FIRE, skip: 11 }],
-  ['down', null],
-  ['venus', { ...HOT, skip: 20 }],
+  ['down', { ...FIRE, skip: 33 }],
+  ['venus', { ...HOT, skip: 25 }],
   ['cool', { ...HOT, skip: 20, cool: true }],
   ['hotter', { scene: 'planet', craft: 'tall-rocket', level: 600, skip: 57 }],
   ['close', null],

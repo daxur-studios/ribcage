@@ -70,7 +70,8 @@ export function buildHeatScene(id: HeatSceneId, text: string, level: number): He
     const height = Math.max(...craft.nodes.map((n) => n.y));
     const b = new CommandBatch();
     if (x === 0) heatMaterials(b);
-    compileCraft(b, craft, { segments: true });
+    // With the collision surface, a collapsing craft lands on its own wreckage instead of passing through it.
+    compileCraft(b, craft, { segments: true, collide: true });
     compileHeat(b, craft);
     if (id === 'fire' && x === 0) {
       const low = craft.nodes.flatMap((n, i) => (n.y < FIRE_SHARE * height ? [{ node: i, mass: n.mass }] : []));
