@@ -10,7 +10,7 @@ use beam_core::aero::{DEFAULT_RHO0, DEFAULT_SCALE_HEIGHT};
 use beam_core::command::{apply_commands, Command, CMD_ADD_FORCE, CMD_SET_AIR, CMD_SET_SLEEPING};
 use beam_core::event::EVENT_WAKE;
 use beam_core::real::{Real, Vec3};
-use beam_core::segment::{SEG_NEVER_LIVE, SEG_NEVER_SLEEP};
+use beam_core::segment::{SEG_BLAST_OWN_RADIUS, SEG_FLAGS_KNOWN, SEG_NEVER_LIVE, SEG_NEVER_SLEEP};
 use beam_core::sim::{gravity_at, state_hash, step};
 use beam_core::sleep::WAKE_FORCE;
 use beam_core::terrain::Terrain;
@@ -222,6 +222,9 @@ fn a_never_sleep_segment_stays_live_through_a_rest_that_sleeps_the_rest() {
     assert_eq!(flagged.seg_body[1], beam_core::body::NO_BODY);
     // Never-live is a different flag, and unknown bits are still refused.
     assert_ne!(SEG_NEVER_LIVE, SEG_NEVER_SLEEP);
-    assert!(flagged.add_segment(0, 4, 1.0, 1.0).is_none());
+    assert!(flagged.add_segment(0, SEG_BLAST_OWN_RADIUS, 1.0, 1.0).is_some());
+    for bit in (0..32).map(|i| 1u32 << i).filter(|bit| bit & SEG_FLAGS_KNOWN == 0) {
+        assert!(flagged.add_segment(0, bit, 1.0, 1.0).is_none());
+    }
     assert!(flagged.add_segment(0, SEG_NEVER_LIVE | SEG_NEVER_SLEEP, 1.0, 1.0).is_some());
 }
