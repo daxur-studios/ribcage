@@ -186,6 +186,7 @@ export const CMD_SET_NODE_HEAT = 95;
 export const CMD_SET_BEAM_HEAT = 96;
 export const CMD_SET_TEMPERATURE = 97;
 export const CMD_SET_HEAT_POWER = 98;
+export const CMD_SET_VORTEX = 99;
 /** No heat material, for `setBeamHeat`. */
 export const NO_HEAT_MATERIAL = 0xffff_ffff;
 
@@ -901,6 +902,19 @@ export class CommandBatch {
     if (column === null) return this.#push(CMD_SET_THERMAL, 0, 0, []);
     const [x, y, z] = column.base;
     return this.#push(CMD_SET_THERMAL, 1, 0, [x, y, z, column.radius, column.rise]);
+  }
+
+  /**
+   * Start one vortex here on this tick, replacing any previous track. Radius
+   * in metres, rounded to mm. Peak swirl speed 0–500 m/s. Optional travel
+   * components ±500 m/s in the initial tangent plane. Null clears the track.
+   */
+  setVortex(storm: { base: readonly [number, number, number]; radius: number; speed: number;
+    east?: number; north?: number } | null): number {
+    if (storm === null) return this.#push(CMD_SET_VORTEX, 0, 0, []);
+    const { base, radius, speed, east = 0, north = 0 } = storm;
+    if (!(radius >= 0.1 && radius <= 100_000)) throw new RangeError('Invalid vortex radius');
+    return this.#push(CMD_SET_VORTEX, 1, Math.round(radius * 1000), [...base, speed, east, north]);
   }
 
   /**

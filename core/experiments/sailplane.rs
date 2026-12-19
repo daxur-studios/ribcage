@@ -88,7 +88,7 @@ pub extern "C" fn circle(rise: Real) -> *const Real {
 
 fn thermal(rise: Real, origin: Vec3, assist: bool, circling: bool) -> *const Real {
     let column = Thermal { base: Vec3::ZERO, rise, extent: extent(circling) };
-    let field = Weather { breeze: None, thermal: Some(column) }.field(None, Vec3::ZERO, 0);
+    let field = Weather { thermal: Some(column), ..Weather::default() }.field(None, Vec3::ZERO, 0);
     flight(glider(origin), frames(circling), assist, circling, |p| field.velocity(p))
 }
 

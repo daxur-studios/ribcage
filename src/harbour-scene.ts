@@ -31,7 +31,8 @@ export class Harbour {
   private forces = new CommandBatch();
   p: Float64Array;
   previous: Float64Array;
-  get centre() { return -43 + this.tick / 6; } // 10 m/s track
+  private readonly track = { base: [-43, 0, 0] as const, radius: vortexRadius, east: 10 };
+  get centre() { return this.track.base[0] + this.tick / 60 * this.track.east; }
   get town() { return this.mode === 'Tornado' || this.mode === 'Storm'; }
   get lost() { return this.street?.roofsLost ?? this.bodies.filter(body => body.kind === 'roof' && this.detached(body)).length; }
 
@@ -71,6 +72,7 @@ export class Harbour {
       return body;
     };
     b.setAir(1.225, 0, [0,0,0], 340);
+    if (mode === 'Tornado' && strength) b.setVortex({...this.track, speed: 78 * strength});
     if (this.town) {
       if (fracture) {
         // The quay ends at z = -14. Drop to the bed beyond it so debris
@@ -154,20 +156,8 @@ export class Harbour {
   }
 
   wind(x: number, y: number, z: number): Point {
-    const flow = this.ambient(x,y,z);
+    const flow = this.world.windAt(x,y,z);
     return this.street?.sheltered(x,y,z,flow) ?? flow;
-  }
-
-  private ambient(x:number, y:number, z:number): Point {
-    const base = this.world.windAt(x,y,z);
-    if (this.mode !== 'Tornado') return base;
-    const dx = x - this.centre, r = Math.hypot(dx,z);
-    if (r >= vortexRadius) return base;
-    // Solid rotation inside 8 m, falling speed outside. Finite vertical
-    // speed in the eye, inward flow and a smooth taper to ambient wind.
-    const v = 78 * this.strength * Math.min(1,(vortexRadius-r)/12);
-    const spin = v * 8 / Math.max(64,r*r);
-    return [base[0] - spin*(z+.32*dx),base[1] + .7*v*Math.max(0,1-r/17),base[2] + spin*(dx-.32*z)];
   }
 
   centreOf({start,kind,origin}: Body): Point {

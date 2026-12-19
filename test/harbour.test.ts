@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { Core } from '../src/core.ts';
+import { CommandBatch } from '../src/commands.ts';
 import { Harbour, type Trial } from '../src/harbour-scene.ts';
 import { Checkpoints, heartbeat } from './progress.ts';
 
@@ -35,6 +36,20 @@ test('calm and weak passes leave every fixing intact', () => {
   }
 });
 
+test('the harbour samples the core vortex once, including the moving eye and outer edge', () => {
+  const h = new Harbour(core, 'Tornado', 1, true);
+  try {
+    for (let i = 0; i < 120; i++) {
+      const x = h.centre;
+      assert.deepEqual(h.world.windAt(x, 8, 0), [0, 78 * .7, 0]);
+      assert.deepEqual(h.wind(x + 8, 8, 0), h.world.windAt(x + 8, 8, 0));
+      assert.equal(h.wind(x + 8, 8, 0)[2], 78);
+      assert.deepEqual(h.wind(x, 8, 28), [0, 0, 0]);
+      h.step();
+    }
+  } finally { h.world.free(); }
+});
+
 test('the moving vortex breaks ties in sequence, lofts cars and repeats', () => {
   const a = run('Tornado',1);
   assert.ok(a.early > 0 && a.early < 8 && a.lost === 8);
@@ -45,6 +60,21 @@ test('the moving vortex breaks ties in sequence, lofts cars and repeats', () => 
 test('coastal gusts pull roofs off while prescribed waves pass the shore', () => {
   const a = run('Storm',1);
   assert.ok(a.lost > 0 && a.wave > .5 && a.moved.some(x => x > 1));
+});
+
+test('a passing vortex loads the sail while the submerged keel sees still water', () => {
+  const h = new Harbour(core, 'Sailboat', 0);
+  try {
+    const b = new CommandBatch();
+    b.setVortex({base: [-8, 0, 0], radius: 28, speed: 12, east: 10});
+    assert.equal(h.world.apply(b).rejected, 0);
+    const air = h.world.windAt(0, 2.5, 0);
+    h.step();
+    const {flow, force} = h.world.aero();
+    assert.deepEqual(Array.from(flow.slice(0, 3)), air);
+    assert.ok(Math.hypot(...force.slice(0, 3)) > 1);
+    assert.equal(Math.hypot(...force.slice(3)), 0);
+  } finally { h.world.free(); }
 });
 
 test('the sealed boat crosses the wind and stays afloat without a motor', () => {

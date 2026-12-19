@@ -1,7 +1,7 @@
 ---
 type: Plan
 title: Shared air
-description: Optional wind, gusts and thermals drive wing sections and parachutes. A glider circles in lift and a steerable parafoil flares. Sailing, shelter and storms remain open.
+description: Optional wind, gusts, thermals and a moving vortex drive wings, parachutes and sails. Harbour winds tests damage to a street, drifting vehicles and a floating airship.
 timestamp: 2026-12-17T00:00:00.000Z
 status: active
 record: /docs/engineering-records/034_shared_air.md
@@ -13,7 +13,7 @@ tags: [air, wind, soaring, sailing, parachutes, weather, performance]
 **Checkpoint 2026-12-19.** [Wind lab](../../web/wind.html) and [Thermal soaring](../../web/soar.html) share a field. An unpowered glider can cross the column or circle in it on autopilot. Select Ridge to fly along a slope and reverse the wind. The [parafoil](../../web/parafoil.html) supports steering, braking and a landing flare. Parachute work is paused at foot height. See [ER 034](/docs/engineering-records/034_shared_air.md). No milestone number or weight yet.
 
 **TL;DR.**
-- The local package build supports **optional spatial wind**. [Set weather and a thermal](../research/consumer-api.md#spatial-wind) once. Craft can share the same atmosphere and read different wind at each wing.
+- The local package build supports **optional spatial wind**. [Set weather, a thermal or a moving vortex](../research/consumer-api.md#spatial-wind) once. Craft can share the same atmosphere and read different wind at each wing.
 - **See the wind first.** Inspect 3D arrows over the water and through the valley. Then fly an unpowered sailplane in the same rising air.
 - **Parachutes** drift, swing and climb in the [drop tests](../../test/chute-weather.test.ts). The stock hopper lost one line during opening in a steady 6 m/s breeze and settled without the later runaway. The elastic test variant keeps the same nominal breaking load.
 - Fly the [open parafoil](../../web/parafoil.html) with arrows or A/D. Switch off Assist to steer its four sections manually. The deployable chute part still has one drag plate.
@@ -25,7 +25,7 @@ tags: [air, wind, soaring, sailing, parachutes, weather, performance]
 
 Choose local weather independently of aerodynamics. A game can use still air for flight, set a uniform wind, or opt into spatial weather. Only the last option needs a field. With no field, keep the existing air pass and skip source storage, sampling and weather wake checks. With no debug view, allocate no arrow buffers. Verify the disabled path against the same replay and browser workload before shipping.
 
-Building fracture and ordinary beam failure have different costs. Games can omit the building model today. Making beams stronger still runs their failure checks. A future switch for automatic beam damage must preserve deliberate separation such as staging. Temperature is a separate opt-in proposal in Plan 035.
+Building fracture and ordinary beam failure have different costs. Games can omit the building model today. Making beams stronger still runs their failure checks. A future switch for automatic beam damage must preserve deliberate separation such as staging. Temperature is a separate opt-in feature in Plan 035.
 
 ## How it fits what exists
 
@@ -36,7 +36,7 @@ Building fracture and ordinary beam failure have different costs. Games can omit
 | Parachutes (`chute.rs`, [Plan 023](/docs/plans/023_control_parts.md)) | One plate samples local air. The impulse cap applies while every line is slack or broken | Check drag work through a reversal with some lines taut. Keep genuine overload failure |
 | Water (`water.rs`, `hull.rs`) | Buoyancy, waves on flat worlds, a round sea without waves. Submerged wing strips already get lift and drag from water, scaled by how much is wet | Keel and rudder are strips under water, the sail is strips above it |
 | Waves | Set by the host | Stay set by the host. A preset may match waves to wind. Wind does not make waves in this plan |
-| Parked and sleeping craft (`park.rs`, `sleep.rs`) | Weather edits check parked elements. Changing the entire atmosphere still wakes every group | Index occupied areas and handle moving sources over a warp interval |
+| Parked and sleeping craft (`park.rs`, `sleep.rs`) | Weather edits check parked elements. A moving vortex schedules crossings. Changing the entire atmosphere still wakes every group | Index occupied areas and handle moving sources over a warp interval |
 | Spawning a craft (`compileAero` in `src/parts/aero.ts`) | `aero: 'world'` keeps the atmosphere. Legacy `true` resets it to still Earth air | Use world air for all weather scenes |
 | Heat and fire ([Plan 035](/docs/plans/035_heat_and_fire.md)) | Uses today's air | Uses this read once it lands. Neither plan waits for the other |
 | Flowing water ([ER 033](/docs/engineering-records/033_flowing_water.md)) | Experiment only | Separate. River currents would push a boat through the same "water velocity" that waves use |
@@ -157,7 +157,9 @@ The aim is something fun to play in real time, in large open worlds. Where reali
   - [x] Compare calm, weak and full strength on ten beam roofs and three parked cars. Show the same street in coastal gusts with prescribed waves.
   - [x] Transfer the street to fracture supports. Check both roof pull-out and loss of support. Expose sheltered objects after wall failure and compare costs with beam roofs.
   - [x] Compare 1,000 standing panels with sampling every panel. The [town trial](../../scripts/harbour-town.mjs) matches each release and physics tick. Full wind took 1.011 ms for host loads and 3.454 ms for the whole step at p95 without drawing.
-  - [ ] Integrate the vortex with core air samples and swept wake checks. Check the browser budget and contact rebuild cost as the town grows.
+  - [x] Integrate one moving vortex with core air samples and swept wake checks. Test the sail, suspended wing and a crossing between ticks among 1,000 parked stations.
+  - [x] Measure the 200-house town in the [browser comparison](../../scripts/air-budget.mjs). Host loads took 0.4 ms and the whole step 1.2 ms at p95, excluding drawing.
+  - [ ] Measure contact rebuilds separately as the town grows. Compare a broad hurricane with the local tornado and check storm crossings during time warp.
   - *Observable:* a weak wind breaks nothing; a storm lifts a roof whose fixings it overloads and leaves a stronger one; only the threatened part of the town wakes; the town limits in the table hold.
 
 - [ ] **34.7 Airships and floating bases**

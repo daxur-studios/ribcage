@@ -6,6 +6,7 @@ import { CRATER_PRESETS, setCraterRow } from '../src/surface.ts';
 import { buildPlaneCrash } from '../src/tank-scenes.ts';
 import { preparePlaneFlight } from '../src/plane-flight.ts';
 import { World } from '../src/world.ts';
+import { Harbour } from '../src/harbour-scene.ts';
 
 const status = document.getElementById('status')!;
 const steps=90;
@@ -128,9 +129,35 @@ async function measure() {
     if(result.hash!==flights[mode].hash) throw Error('Flight replay mismatch');
     flightTimes[mode].push(...result.costs);
   }
+  // One warm town and two repeats, including debris-water loads and contact
+  // rebuilds. Keep this after flight so it cannot warm up the baseline.
+  const loads:number[]=[], whole:number[]=[], releases:number[]=[];
+  let townHash:bigint | undefined, town;
+  for (let pass=0;pass<3;pass++) {
+    const h=new Harbour(core,'Tornado',1,{town:true}), timing={loadsMs:0};
+    try {
+      const site=h.street!;
+      for (let i=0;i<720;i++) {
+        const before=site.moving.length, start=performance.now();
+        h.step(timing);
+        const elapsed=performance.now()-start;
+        if (pass) {
+          loads.push(timing.loadsMs);
+          whole.push(elapsed);
+          if (site.moving.length!==before) releases.push(elapsed);
+        }
+      }
+      townHash??=h.world.stateHash;
+      if (townHash!==h.world.stateHash || !site.wallsLost || !h.lost || !h.wet.size)
+        throw Error('Town workload or replay failed');
+      town={panels:site.pieces.length-3,walls:site.wallsLost,roofs:h.lost,wet:h.wet.size,
+        hash:townHash.toString(16),steps:whole.length};
+    } finally { h.world.free(); }
+  }
   status.textContent='hash 0x'+hash;
   document.getElementById('results')!.textContent=JSON.stringify({
-    stepsPerMode:steps*3, flightSteps:steps*6, facts, ms:{
+    stepsPerMode:steps*3, flightSteps:steps*6, facts, town, ms:{
+      townLoads:stats(loads),townStep:stats(whole),townReleaseStep:stats(releases),
       flightOff:stats(flightTimes[0]),flightZero:stats(flightTimes[1]),flightWind:stats(flightTimes[2]),
       crashAndBlast:stats(times[0]),withCrater:stats(times[1]),
       withCraterAndWater:stats(times[2]),sampleWingPoints:field(Math.min(facts.elements,405)),sample405:field(405)},

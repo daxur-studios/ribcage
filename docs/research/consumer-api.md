@@ -326,12 +326,27 @@ and uses half its radius for the rising core and half for sink. Lift ramps up
 over 10 m and fades from 100 to 180 m above the base. A negative rise reverses it.
 Use `setWeather(null)` and `setThermal(null)` to remove the respective sources.
 
+`batch.setVortex({ base: [-43, 0, 0], radius: 28, speed: 78, east: 10 })`
+starts a local tornado on the command tick. It adds swirl, inward flow and lift
+to all three sources above. Radius is the outer edge in metres (0.1 to 100,000,
+rounded to millimetres). Peak swirl speed is 0 to 500 m/s at two sevenths of
+the radius. The column fades between six and twelve radii from the base along
+its axis. East and north default to zero and accept ±500 m/s each. The centre
+travels in the initial tangent plane. Replace the track for turns or long trips
+around a planet. Use `setVortex(null)` to clear it. Building shelter in the
+harbour is applied by the host after sampling and is local to that scene.
+
 With parking enabled, editing weather checks parked aerodynamic elements
 and queues `WAKE_WIND` for affected groups using a 1 Pa load estimate.
 Strong gusts can keep a group active through a lull. Fully parked elements
 skip wind sampling and report zero aerodynamic flow and force while weather
 is enabled. Use `windAt` for ambient conditions there. The pressure threshold
 is a gameplay approximation independent of mass, friction and sail area.
+For a moving vortex the core forecasts the first tick interval touching each
+parked load point, using a conservative peak pressure bound. It rebuilds that
+schedule after weather edits, rebasing, loading or a new rest. A crossing
+between samples can wake a group. Forces still use the start of each tick,
+so a narrow vortex can pass between samples without delivering an impulse.
 
 ## Heat
 
@@ -563,6 +578,7 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 | 0.25.0 | 60 | Spatial wind for ordinary craft. Commands 90 and 91 set weather and a thermal. The wind probe reads the same field as the forces. Saves include both sources. Load older saves with their original build. Recordings without weather keep their physics hashes. |
 | 0.26.0 | 61 | Heat (plan 035): parts have temperatures that spread and cool, and hot beams lose strength, sag and melt. Commands 92 to 98, event 31 (`EVENT_MELTED`), wake reason 16 (`WAKE_HEAT`), `compileHeat` and `heatMaterials` for whole craft, `temperatures()` and `beamStrengths()` to read. Load older saves with their original build. Recordings without heat keep their physics hashes. |
 | 0.27.0 | 62 | Hot metal crumples before it parts and keeps the shape when it cools; `beamStrains()` reads each beam's length change. Pieces that part at a hot beam while overlapping, with self-collision on, are no longer slid apart at a fixed speed; cold tears are unchanged. A node whose beams have all broken, at least one of them hot, stops touching craft, and a node beside a melted beam shrinks to a 0.1 m collision radius. Load older saves with their original build. |
+| 0.28.0 | 63 | Moving vortex (plan 034). Command 99, `setVortex`, adds a travelling storm to wind probes, aerodynamic loads and parked craft wake checks. Load older saves with their original build. Recordings without a vortex keep their physics hashes. |
 
 ## Hosting the workers and the wasm
 

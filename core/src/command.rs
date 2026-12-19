@@ -543,6 +543,8 @@ pub const CMD_SET_BEAM_HEAT: u32 = 96;
 pub const CMD_SET_TEMPERATURE: u32 = 97;
 /// a = node; f = watts put into it (or taken out, below zero) until changed.
 pub const CMD_SET_HEAT_POWER: u32 = 98;
+/// One moving vortex. a = enabled, b = radius (mm), f = base xyz, peak swirl, east, north (m/s).
+pub const CMD_SET_VORTEX: u32 = 99;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -628,6 +630,7 @@ fn shift_ground(w: &mut World, c: &Command) -> u32 {
     }
     w.shift_planet(dx, dy, dz);
     w.weather.shift(Vec3::new(dx, dy, dz));
+    w.park.crossings = None;
     1
 }
 
@@ -1135,8 +1138,8 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             w.act_beam_broke(c.a);
             1
         }
-        CMD_SET_WEATHER | CMD_SET_THERMAL => {
-            use crate::weather::{Breeze, Thermal};
+        CMD_SET_WEATHER | CMD_SET_THERMAL | CMD_SET_VORTEX => {
+            use crate::weather::{Breeze, Thermal, Vortex};
             if c.a > 1 || !finite(&c.f) {
                 return REJECTED;
             }
@@ -1152,12 +1155,23 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 } else {
                     return REJECTED;
                 };
-            } else {
+            } else if c.kind == CMD_SET_THERMAL {
                 let [x, y, z, extent, rise, _] = c.f;
                 next.thermal = if c.a == 0 {
                     None
                 } else if (0.1..=100_000.).contains(&extent) && rise.abs() <= 200. {
                     Some(Thermal { base: Vec3::new(x, y, z), extent, rise })
+                } else {
+                    return REJECTED;
+                };
+            } else {
+                let [x, y, z, speed, east, north] = c.f;
+                next.vortex = if c.a == 0 {
+                    None
+                } else if (100..=100_000_000).contains(&c.b)
+                    && (0.0..=500.).contains(&speed) && east.abs() <= 500. && north.abs() <= 500. {
+                    Some(Vortex { base: Vec3::new(x, y, z), radius: c.b as Real / 1000.,
+                        speed, east, north, start: w.step_count })
                 } else {
                     return REJECTED;
                 };

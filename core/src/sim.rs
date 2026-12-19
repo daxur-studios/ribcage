@@ -984,6 +984,14 @@ fn physics_hash_state(world: &World) -> u64 {
         mix_real(&mut h, t.extent);
         mix_real(&mut h, t.rise);
     }
+    if let Some(v) = world.weather.vortex {
+        mix(&mut h, crate::command::CMD_SET_VORTEX as u64);
+        mix_vec(&mut h, v.base);
+        for x in [v.radius, v.speed, v.east, v.north] {
+            mix_real(&mut h, x);
+        }
+        mix(&mut h, v.start);
+    }
     // Heat (plan 035, phase 35.1), only once a heat command has run.
     if world.heat.ever {
         let t = &world.heat;
