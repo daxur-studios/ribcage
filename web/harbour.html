@@ -25,6 +25,8 @@ canvas{display:block;width:100%;height:100%}
 b{color:white;font-size:21px}
 #hint{bottom:4%;max-width:94%}
 #play{width:112px}
+[hidden]{display:none}
+#wallGauge{color:#ffcf88}
 input{accent-color:#ffbe65}
 output{min-width:42px}
 @media(max-width:760px){
@@ -32,7 +34,7 @@ header,footer{padding:9px 3%;gap:8px}
 header>div{display:flex;align-items:center;gap:9px}
 small{font-size:9px;letter-spacing:1px}h1{font-size:16px}
 nav{gap:4px}header nav{width:100%}button{padding:8px;font-size:14px;flex:1}
-.readout,#hint{padding:9px 12px;font-size:13px}.readout{gap:18px}.readout div{font-size:11px}b{font-size:17px}
+.readout,#hint{padding:9px 12px;font-size:13px}.readout{gap:12px;max-width:94%}.readout div{font-size:11px}b{font-size:17px}
 footer,footer label{font-size:13px;gap:5px}#play{width:90px}input[type=range]{width:105px}
 }
 </style>
@@ -49,12 +51,14 @@ footer,footer label{font-size:13px;gap:5px}#play{width:90px}input[type=range]{wi
 <div><span id="gauge">Street wind</span><b id="wind"></b></div>
 <div><span id="label"></span><b id="result"></b></div>
 <div><span id="label2"></span><b id="result2"></b></div>
+<div id="wallGauge" hidden>Walls loose<b id="walls"></b></div>
 </div>
 <div id="hint" role="status">Loading the harbour…</div>
 </section>
 <footer>
 <nav><button id="play">Run</button><button id="reset">Reset</button></nav>
 <label>Wind <input type="range" min="0" max="100" value="100" step="5" id="power"><output id="pct">100%</output></label>
+<label id="structures"><input type="checkbox" id="fracture" checked> Breakable walls</label>
 <label><input type="checkbox" id="vectors"> Wind arrows</label>
 <label><input type="checkbox" id="slow"> Half speed</label>
 <span id="time"></span>

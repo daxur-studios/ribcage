@@ -60,7 +60,7 @@ async function start() {
   const end = 720;
   function reset(mode:Trial) {
     h?.world.free();
-    h = new Harbour(core,mode,+input('power').value/100);
+    h = new Harbour(core,mode,+input('power').value/100,input('fracture').checked);
     debt=0;
     running=false;
     $('pct').textContent=input('power').value+'%';
@@ -68,6 +68,8 @@ async function start() {
     actors.clear();
     models=h.bodies.map(body=>model(actors,body));
     if (!streetView.children.length && h.town) street(streetView,h.bodies.filter(b=>b.kind==='roof'));
+    $('structures').hidden=!h.town;
+    $('wallGauge').hidden=!h.street;
     streetView.visible=h.town;
     channel.visible=mode==='Sailboat';
     const sky=h.town?0x8ea8bd:0x98d9fa;
@@ -78,10 +80,10 @@ async function start() {
     sea.position.z=h.town?-58:-12;
     horizon.position.y=h.town?-2.4:-.025;
     const boat=mode==='Sailboat';
-    $('label').textContent=h.town?'Roofs off':'East';
+    $('label').textContent=h.street?'Roofs loose':h.town?'Roofs off':'East';
     $('label2').textContent=h.town?'Car travel':boat?'Drift':'Height';
     $('gauge').textContent=h.town?'Peak on street':boat?'At sail':'At envelope';
-    $('hint').textContent=h.town?'Teal roofs have stronger ties. Try 20% wind and compare.':
+    $('hint').textContent=h.street?'Teal houses are reinforced. Switch off breakable walls to compare.':h.town?'Teal roofs have stronger ties. Try 20% wind and compare.':
       boat?'Fixed sail and keel · The wind blows across the boat.':'Free flight · Buoyancy lifts the hull as the wind carries it east.';
     draw();
   }
@@ -150,6 +152,7 @@ async function start() {
       if (!a.visible) return;
       const k=boat?2:h.town?5:6;
       a.position.copy(focus).add(new V(i%9-4,0,Math.floor(i/9)-1).multiplyScalar(k));
+      if (h.street) a.position.y=1.7;
       const v=new V(...h.wind(...a.position.toArray()));
       if (v.length()<.1) {a.visible=false;return;}
       a.setLength(k*Math.min(.92,v.length()/(h.town?70:12)),k*.19,k*.1);
@@ -173,6 +176,7 @@ async function start() {
     }
     const speed=h.town?h.peak:Math.hypot(...h.wind(x,boat?2.5:y,z));
     $('wind').textContent=speed.toFixed(1)+' m/s';
+    if (h.street) $('walls').textContent=h.street.wallsLost+' / 40';
     $('result').textContent=h.town?h.lost+' / 10':x.toFixed(1)+' m';
     $('result2').textContent=(h.town?h.travel:boat?z:y).toFixed(1)+' m';
     $('time').textContent=t.toFixed(1)+' / 12 s';
@@ -197,6 +201,7 @@ async function start() {
   $('reset').onclick=()=>reset(h.mode);
   $('play').onclick=toggle;
   input('power').oninput=()=>reset(h.mode);
+  input('fracture').onchange=()=>reset(h.mode);
   input('vectors').onchange=draw;
   let before=performance.now();
   function frame(now:number) {

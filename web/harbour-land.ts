@@ -57,27 +57,40 @@ export function street(group:T.Group, roofs:Body[]) {
     box(group,0x6c5141,x,.9,z,.35,1.8,.35);
     for (let j=0;j<2;j++) solid(group,pine,j?0x2e6554:0x17493f,x,1+h*.43+j*h*.4,z,1.35-j*.35,h,1.35-j*.35);
   }
-  roofs.forEach(({origin:[x,,z]},i) => {
-    const paint = [0xefbc63,0xd6efe5,0x82bab9,0xe28a65,0xe6dec4][i%5];
-    // Open shell remains after the roof leaves.
+  roofs.forEach(({origin:[x,,z]}) => {
     box(group,0x584839,x,.12,z,6.9,.24,5);
-    for (const sign of [-1,1]) {
-      box(group,paint,x+sign*3.4,1.7,z,.2,3.4,5);
-      box(group,paint,x,1.7,z+sign*2.4,7,3.4,.2);
-    }
-    box(group,navy,x,1.1,z+2.51,1.05,2.2,.1);
-    for (const dx of [-2,2]) {
-      box(group,cream,x+dx,1.8,z+2.52,1.65,1.48,.15);
-      box(group,navy,x+dx,1.8,z+2.6,1.42,1.25,.1);
-      box(group,cream,x+dx,1.8,z+2.67,.08,1.25,.06);
-    }
   });
+}
+
+function wall(g:T.Group,x:number,z:number) {
+  const plot=Math.round(x/10), paint=[0xefbc63,0xd6efe5,0x82bab9,0xe28a65,0xe6dec4][plot+2];
+  const side=Math.abs(x-plot*10)>1;
+  box(g,paint,0,0,0,side?.3:7,3.4,side?4.4:.3);
+  if (side) return;
+  const sign=Math.sign(z-Math.sign(z)*7);
+  if (sign>0) box(g,navy,0,-.6,.16,1.05,2.2,.1);
+  for (const dx of [-2,2]) {
+    box(g,cream,dx,.1,sign*.17,1.65,1.48,.15);
+    box(g,navy,dx,.1,sign*.25,1.42,1.25,.1);
+    box(g,cream,dx,.1,sign*.32,.08,1.25,.06);
+  }
 }
 
 export function model(parent:T.Group, body:Body) {
   const g = new T.Group();
   parent.add(g);
-  if (body.kind==='roof') {
+  const [x,,z]=body.origin;
+  if (body.kind==='wall') {
+    wall(g,x,z);
+  } else if (body.kind==='roof') {
+    if (body.ties.length) for (const s of [-1,1]) {
+      for (const [a,c] of [[x+s*3.35,z],[x,z+s*2.35]]) {
+        const fixed=new T.Group();
+        fixed.position.set(a,1.7,c);
+        wall(fixed,a,c);
+        parent.add(fixed);
+      }
+    }
     for (const side of [-1,1]) {
       const panel=box(g,body.reinforced?0x107073:0xe75327,0,.55,side*1.38,7.45,.23,3.1);
       panel.rotation.x=side*.42;
@@ -127,9 +140,10 @@ export function model(parent:T.Group, body:Body) {
   }
   const v=(i:number,h:Harbour)=>new T.Vector3().fromArray(h.p,3*(body.start+i));
   return (h:Harbour) => {
+    g.position.set(...h.centreOf(body));
+    if (body.start<0) return;
     const x=v(1,h).sub(v(0,h)).normalize();
     const y=v(2,h).sub(v(0,h)).cross(x).normalize();
-    g.position.set(...h.centreOf(body));
     g.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(x,y,x.clone().cross(y)));
   };
 }

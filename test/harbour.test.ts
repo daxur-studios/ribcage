@@ -58,3 +58,62 @@ test('the envelope rises in still air and drifts in wind', () => {
   const [east,height] = run('Airship',1).pos;
   assert.ok(east > 40 && height > 30);
 });
+
+function street(mode:'Tornado'|'Storm', strength:number) {
+  const h=new Harbour(core,mode,strength,true), site=h.street!;
+  try {
+    const track=[];
+    assert.equal(h.world.nodeCount,24); // three cars only
+    let height=0;
+    for (let i=0;i<720;i++) {
+      h.step();
+      for (const p of h.bodies) if (p.kind==='car') height=Math.max(height,h.centreOf(p)[1]);
+      if (i%60===59) track.push([h.lost,site.wallsLost,h.world.stateHash]);
+    }
+    assert.ok(h.p.every(Number.isFinite));
+    assert.ok(h.bodies.filter(p=>p.reinforced).every(p=>p.start===-1));
+    assert.equal(h.world.nodeCount,24+8*(site.wallsLost+h.lost));
+    if (mode==='Tornado') assert.equal(site.tested,0); // out of range again
+    return {walls:site.wallsLost, unsupported:site.unsupported, roofs:h.lost,
+      wet:h.wet.size, travel:h.travel, height, track};
+  } finally { h.world.free(); }
+}
+
+test('standing walls shelter the interior until they fail, in either direction',()=>{
+  for (const sign of [-1,1]) {
+    const h=new Harbour(core,'Tornado',0,true), site=h.street!;
+    try {
+      const probe=()=>site.sheltered(-20,1,-7,[0,0,sign*50])[2]*sign;
+      assert.ok(probe()<25);
+      // Only load one wall. Losing its support releases the roof as well.
+      const p=site.houses[0].panels[sign>0?0:1];
+      const load=(speed:number)=>site.load((x,y,z)=>
+        x===p.origin[0] && z===p.origin[2] ? [0,0,sign*speed] : [0,0,0]);
+      for (let i=0;i<600;i++) assert.equal(load(40),0);
+      assert.equal(load(50),2);
+      assert.equal(site.unsupported,1);
+      assert.equal(probe(),50);
+      assert.equal(load(50),0);
+    } finally { h.world.free(); }
+  }
+});
+
+test('weak winds leave the fracture street intact, full gusts damage it',()=>{
+  for (const mode of ['Tornado','Storm'] as const) for (const strength of [0,.2]) {
+    const a=street(mode,strength);
+    assert.equal(a.walls+a.roofs,0);
+    assert.ok(a.travel<.1);
+  }
+  const storm=street('Storm',1);
+  assert.ok(storm.walls>0 && storm.walls<32 && storm.roofs>0 && storm.travel>1);
+});
+
+test('vortex tears walls and roofs free in sequence, with repeatable debris and car motion',()=>{
+  const a=street('Tornado',1);
+  assert.ok(a.track[2][1]>0 && a.track[2][1]<a.walls);
+  assert.equal(a.walls,32);
+  assert.equal(a.roofs,8);
+  assert.ok(a.unsupported>0 && a.unsupported<a.roofs);
+  assert.ok(a.wet>0 && a.height>2 && a.travel>10);
+  assert.deepEqual(street('Tornado',1),a);
+});

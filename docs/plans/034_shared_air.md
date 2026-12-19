@@ -17,7 +17,7 @@ tags: [air, wind, soaring, sailing, parachutes, weather, performance]
 - **See the wind first.** Inspect 3D arrows over the water and through the valley. Then fly an unpowered sailplane in the same rising air.
 - **Parachutes** drift, swing and climb in the [drop tests](../../test/chute-weather.test.ts). The stock hopper lost one line during opening in a steady 6 m/s breeze and settled without the later runaway. The elastic test variant keeps the same nominal breaking load.
 - Fly the [open parafoil](../../web/parafoil.html) with arrows or A/D. Switch off Assist to steer its four sections manually. The deployable chute part still has one drag plate.
-- **[Harbour winds](../../web/harbour.html)** compares a moving tornado, coastal gusts, an unpowered sailboat and a drifting airship. Try the street at 20% and 100% wind. Only the roofs detach. The boat has a fixed sail and keel. Neither craft has pilot controls yet.
+- **[Harbour winds](../../web/harbour.html)** compares a moving tornado, coastal gusts, an unpowered sailboat and a drifting airship. Try the street at 20% and 100% wind. Turn off Breakable walls for the earlier beam roofs and cars. The boat has a fixed sail and keel. Neither craft has pilot controls yet.
 - Fun first: simple shapes of wind, not a fluid simulation. Simulating air in 3D is last, and may never be needed.
 - A world that does not use local wind keeps today's path and its hash.
 
@@ -155,7 +155,8 @@ The aim is something fun to play in real time, in large open worlds. Where reali
   - *Observable:* a sail loses wind behind a cliff; air is calmer behind a building and returns when the building falls; cost measured for both.
 - [ ] **34.6 Storms and towns** (**Opus**). One roof first, then a street, then a town. A travelling tornado, then a hurricane.
   - [x] Compare calm, weak and full strength on ten beam roofs and three parked cars. Show the same street in coastal gusts with prescribed waves.
-  - [ ] Transfer to fracture supports, expose sheltered objects after failure and measure a sleeping town. Integrate the vortex with core air samples and swept wake checks.
+  - [x] Transfer the street to fracture supports. Check both roof pull-out and loss of support. Expose sheltered objects after wall failure and compare costs with beam roofs.
+  - [ ] Measure a sleeping town against an always-active reference. Integrate the vortex with core air samples and swept wake checks.
   - *Observable:* a weak wind breaks nothing; a storm lifts a roof whose fixings it overloads and leaves a stronger one; only the threatened part of the town wakes; the town limits in the table hold.
 
 - [ ] **34.7 Airships and floating bases**

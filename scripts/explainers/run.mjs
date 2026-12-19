@@ -20,10 +20,18 @@ export const SHORTS = {
       ['thick','At the very same instant, thick lava piles up near the breach. Watch it advance as more pushes through.'],
     ],
   },
+  tornado: {
+    audio: 'tornado', page: 'harbour.html', out: ['artifacts','videos','tornado'],
+    segments: [
+      ['weak', 'At twenty percent wind, the tornado crosses the street without pulling a single wall loose.'],
+      ['full', 'Same path, full wind. Watch the cars. Four roofs tear free, and four more lose their supporting walls. The two reinforced houses stay standing.'],
+      ['coast', 'Now try coastal gusts. More walls hold, even when the roof slides off. Switch off breakable walls to try the earlier experiment.'],
+    ],
+  },
   harbour: {
     audio: 'harbour', page: 'harbour.html', out: ['artifacts','videos','harbour'],
     segments: [
-      ['street', 'Watch the yellow cars as the tornado crosses the street. The orange roofs pull free when their ties break. The two teal roofs have stronger fixings.'],
+      ['street', 'Watch the yellow cars as the tornado crosses the street. Walls and roofs break loose. The two teal houses have stronger fixings.'],
       ['storm', 'Now the same street faces gusts from the bay. The waves are set separately. The rain is just for show.'],
       ['sail', 'These arrows show the crosswind. The sail catches it and the keel resists sliding sideways. Watch the boat pass the buoys without a motor.'],
       ['ship', 'The airship is free to drift. Buoyancy lifts it while the wind carries it east. Try turning the wind down to zero.'],

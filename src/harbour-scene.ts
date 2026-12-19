@@ -3,12 +3,14 @@
 import { CommandBatch } from './commands.ts';
 import { type Core, EVENT_BREAK, EVENT_FREEZE } from './core.ts';
 import { AERO_STRIP } from './parts/aero.ts';
+import { FractureStreet } from './harbour-fracture.ts';
 import { World } from './world.ts';
 
 export type Trial = 'Tornado' | 'Sailboat' | 'Storm' | 'Airship';
-type Point = [number, number, number];
+export type Point = [number, number, number];
 export type Body = {
-  kind: 'roof' | 'car' | 'boat' | 'ship';
+  kind: 'wall' | 'roof' | 'car' | 'boat' | 'ship';
+  kg: number;
   start: number;
   origin: Point;
   reinforced: boolean;
@@ -17,12 +19,14 @@ export type Body = {
 
 export class Harbour {
   world: World;
+  street?: FractureStreet;
   bodies: Body[] = [];
   mode: Trial;
   strength: number;
   tick = 0;
   peak = 0;
   travel = 0;
+  wet = new Set<Body>();
   broken = new Set<number>();
   p: Float64Array;
   previous: Float64Array;
@@ -31,10 +35,11 @@ export class Harbour {
   get lost() { return this.bodies.filter(body => body.kind === 'roof' && this.detached(body)).length; }
 
   detached(body: Body) {
+    if (this.street) return body.start >= 0;
     return body.ties.length > 0 && body.ties.every(i => this.broken.has(i));
   }
 
-  constructor(core: Core, mode: Trial, strength = 1) {
+  constructor(core: Core, mode: Trial, strength = 1, fracture = false) {
     this.world = new World(core);
     this.mode = mode;
     this.strength = strength;
@@ -56,7 +61,7 @@ export class Harbour {
     // First four nodes in increasing X then Z, next four on the upper face.
     const box = (kind: Body['kind'], origin: Point, size: Point, kg: number, reinforced = false) => {
       const start = points.length;
-      const body: Body = {kind, origin, start, reinforced, ties: []};
+      const body: Body = {kind, origin, start, reinforced, kg, ties: []};
       this.bodies.push(body);
       const [x,y,z] = origin, [w,h,d] = size;
       for (const dy of h ? [-h/2,h/2] : [0]) for (const dz of [-d/2,d/2]) for (const dx of [-w/2,w/2]) {
@@ -66,12 +71,26 @@ export class Harbour {
     };
     b.setAir(1.225, 0, [0,0,0], 340);
     if (this.town) {
-      b.setTerrain(3,3,-500,-500,500,.55);
+      if (fracture) {
+        // The quay ends at z = -14. Drop to the bed beyond it so debris
+        // can fall into the bay instead of skating across invisible land.
+        b.setTerrain(65,65,-160,-164,5,.55);
+        b.allTerrainHeights(new Float64Array(65*65).fill(-7,0,30*65));
+        if (mode === 'Tornado') b.setWater(-1.4);
+      } else b.setTerrain(3,3,-500,-500,500,.55);
       if (mode === 'Storm') {
         b.setWeather({east: 26*strength, north: -34*strength, gust: .48, seed: 27});
         b.setWater(-1.4);
         b.addWave(.5,1,19,.68*strength,.6);
         b.addWave(-1,1,11,.26*strength,.4);
+      }
+      if (fracture) {
+        this.apply(b);
+        this.street = new FractureStreet(this.world);
+        this.bodies = this.street.pieces;
+        this.previous = this.p = this.world.positions();
+        this.measure();
+        return;
       }
       for (const z of [-7,7]) for (let x = -20; x <= 20; x += 10) {
         const roof = box('roof',[x,3.4,z],[7,0,5],510,x === 0);
@@ -134,6 +153,11 @@ export class Harbour {
   }
 
   wind(x: number, y: number, z: number): Point {
+    const flow = this.ambient(x,y,z);
+    return this.street?.sheltered(x,y,z,flow) ?? flow;
+  }
+
+  private ambient(x:number, y:number, z:number): Point {
     const base = this.world.windAt(x,y,z);
     if (this.mode !== 'Tornado') return base;
     const dx = x - this.centre, r = Math.hypot(dx,z);
@@ -145,8 +169,9 @@ export class Harbour {
     return [base[0] - spin*(z+.32*dx),base[1] + .7*v*Math.max(0,1-r/17),base[2] + spin*(dx-.32*z)];
   }
 
-  centreOf({start,kind}: Body): Point {
-    const n = kind === 'roof' ? 4 : 8;
+  centreOf({start,kind,origin}: Body): Point {
+    if (start < 0) return origin;
+    const n = kind === 'roof' && !this.street ? 4 : 8;
     const out: Point = [0,0,0];
     for (let i = start; i < start+n; i++) for (let j = 0; j < 3; j++) out[j] += this.p[3*i+j]/n;
     return out;
@@ -164,10 +189,16 @@ export class Harbour {
 
   step() {
     const b = new CommandBatch();
+    if (this.street?.load((x,y,z)=>this.wind(x,y,z),this.mode==='Tornado'?this.centre:undefined)) {
+      this.p = this.world.positions();
+      const extended = this.p.slice();
+      extended.set(this.previous);
+      this.previous = extended;
+    }
     for (const body of this.bodies) {
-      if (body.kind === 'boat') continue;
+      if (body.start < 0 || body.kind === 'boat') continue;
       const roof = body.kind === 'roof', ship = body.kind === 'ship';
-      const n = roof ? 4 : 8;
+      const n = roof && !this.street ? 4 : 8;
       const tied = roof && !this.detached(body);
       for (let i = body.start; i < body.start+n; i++) {
         const k = i*3, y = this.p[k+1];
@@ -177,15 +208,30 @@ export class Harbour {
         const q = .5*1.225/n;
         // Effective drag areas in m². Attached roof suction disappears on
         // release. Loose panels continue to exchange momentum with the air.
-        const drag = q*Math.hypot(u,v,w)*(ship ? 36 : roof ? 13 : 5);
+        const drag = q*Math.hypot(u,v,w)*(ship ? 36 : roof ? 13 : body.kind === 'wall' ? 9 : 5);
         const lift = tied ? q*.75*35*(u*u+w*w) : 0;
         // Fixed displacement, including lifting gas in the total mass.
         const buoyancy = ship ? 1010*1.225*Math.exp(-y/8500)*9.81/n : 0;
-        b.addForce(i,drag*u,drag*v*(body.kind === 'car' ? 1.6 : 1)+lift+buoyancy,drag*w);
+        let dry=1;
+        if (this.street && this.p[k+2]<-14 && y<0) {
+          const water=this.world.waterSample(this.p[k],this.p[k+2]);
+          const wet=Math.min(1,(water.height-y+.15)/.3);
+          if (wet>0) {
+            // Approximate timber flotation and damp relative to the wave.
+            // A flooded car sinks. Only the dry fraction still feels wind.
+            this.wet.add(body);
+            const mass=body.kg/n*wet;
+            const force=(j:number)=>mass*5*(water.velocity[j]-60*(this.p[k+j]-this.previous[k+j]));
+            b.addForce(i,force(0),force(1)+mass*9.81*(body.kind==='car'?.3:2),force(2));
+            dry=1-wet;
+          }
+        }
+        if (dry) b.addForce(i,dry*drag*u,dry*drag*v*(body.kind === 'car' ? 1.6 : 1)+lift+buoyancy,dry*drag*w);
       }
     }
     if (this.town || this.mode === 'Airship') this.apply(b);
-    this.world.step();
+    if (this.street) this.street.step();
+    else this.world.step();
     for (const e of this.world.events()) {
       if (e.kind === EVENT_FREEZE) throw Error('Harbour instability');
       if (e.kind === EVENT_BREAK) this.broken.add(e.index);
