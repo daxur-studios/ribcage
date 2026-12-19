@@ -522,8 +522,7 @@ pub(crate) fn apply_aero_in(world: &mut World, wind: &impl Fn(Vec3) -> Vec3) {
         if wet > 0.0 {
             f = f * (1.0 - wet);
         }
-        // A chute's plate with every line slack is held to what its light canopy can take (plan
-        // 023, phase 23.4). No-op with no chute.
+        // Chute drag distinguishes shared motion from a light canopy's swing (plan 034).
         f = crate::chute::cap(world, e, f, u).0;
         world.aero_force[e] = f;
         world.aero_flow[e] = u;

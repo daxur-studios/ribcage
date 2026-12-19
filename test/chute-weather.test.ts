@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { CHUTE_LANDING, chuteCraftFile } from '../src/chute-scene.ts';
 import { CommandBatch } from '../src/commands.ts';
-import { BEAM_BROKEN, Core, EVENT_BREAK } from '../src/core.ts';
+import { BEAM_BROKEN, Core, EVENT_BREAK, EVENT_FREEZE } from '../src/core.ts';
 import { prepareFlight, type Flight } from '../src/flight.ts';
 import { clearance } from '../src/landing.ts';
 import { AIR_RHO0, AIR_SCALE_HEIGHT, AIR_SOUND_SPEED } from '../src/parts/aero.ts';
@@ -92,6 +92,7 @@ function drop(lines: 'stock' | 'elastic', air: Air, seconds: number) {
         slack++;
       }
       for (const e of w.events()) {
+        assert.notEqual(e.kind, EVENT_FREEZE);
         if (e.kind === EVENT_BREAK && e.index >= firstLine && e.index < firstLine + CHUTE_RING) {
           if (!breaks.length) firstStretch = e.value * spec.line;
           breaks.push(s);
@@ -172,10 +173,13 @@ function checkLanding(w: World, craft: Flight['loaded']['craft'], field: Flight[
   assert.ok(attached > 1 && Math.abs(released) < 0.1);
 }
 
-test('stock opening loads and line breaks match the original uniform wind path', () => {
-  // Compare the failure too. Do not require any particular line to fail forever.
-  const steady = drop('stock', 'steady', 12);
-  assert.deepEqual(steady, drop('stock', 'uniform', 12));
+test('stock opening can lose a line without drag pumping energy into the subsequent swing', () => {
+  const steady = drop('stock', 'steady', 22);
+  assert.deepEqual(steady, drop('stock', 'uniform', 22));
+  assert.equal(steady.maxWork, 0, `positive drag work at step ${steady.workStep}`);
+  assert.ok(steady.breaks.length <= 1 && steady.breaks.every(s => s < 4 * hz));
+  assert.ok(Math.abs((steady.x[22] - steady.x[14]) / 8 - east) < 0.05 * east);
+  assert.ok(Math.abs((steady.y[18] - steady.y[22]) / 4 - 6.4) < 0.4);
 });
 
 test('elastic lines: drift, fall through the air, thermal and release on landing', () => {

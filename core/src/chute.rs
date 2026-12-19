@@ -22,8 +22,8 @@
 //! slack (or torn) it would overshoot the air speed in one step. So while no line of the chute is
 //! taut, the plate's impulse in a step is held to `½ m_e |u|`, the momentum that stops half the
 //! relative flow, with `m_e` the plate's reduced mass, as water drag is
-//! ([`crate::aero::apply_water_drag`]). With a taut line the force acts in full: the lines carry it
-//! into the craft.
+//! ([`crate::aero::apply_water_drag`]). A taut line can carry steady drag into the craft, but
+//! cannot make the entire payload follow a fast reversal of the canopy. See [`cap`].
 //!
 //! A world with no chute steps and hashes exactly as before.
 
@@ -159,12 +159,10 @@ impl World {
         (0..c.plate.len()).find(|&i| k >= c.first[i] && k < c.first[i] + c.canopy[i] + c.lines[i]).map(|i| i as u32)
     }
 
-    /// Whether any line of chute `i` is alive and stretched to its rest length or past it.
-    pub fn chute_line_taut(&self, i: usize) -> bool {
+    fn taut_lines(&self, i: usize) -> impl Iterator<Item = usize> + '_ {
         let c = &self.chutes;
         let start = c.first[i] + c.canopy[i];
-        (start..start + c.lines[i]).any(|k| {
-            let u = k as usize;
+        (start as usize..(start + c.lines[i]) as usize).filter(|&u| {
             let f = self.beam_flags[u];
             if f & BEAM_ALIVE == 0 || f & BEAM_BROKEN != 0 {
                 return false;
@@ -172,6 +170,11 @@ impl World {
             let len = (self.pos[self.beam_b[u] as usize] - self.pos[self.beam_a[u] as usize]).length();
             len >= self.rest[u]
         })
+    }
+
+    /// Whether any line of chute `i` is alive and stretched to its rest length or past it.
+    pub fn chute_line_taut(&self, i: usize) -> bool {
+        self.taut_lines(i).next().is_some()
     }
 
     /// Breaks the beams of tie group `g` that still stand, as a decoupler would, with no push.
@@ -226,21 +229,45 @@ pub fn ramp(world: &mut World) {
     }
 }
 
-/// Holds chute plates' force in the air pass: for element `e` that is the plate of a chute with no
-/// taut line, the force `f` scaled so its impulse in a step is at most `½ m_e |u|`. Any other
-/// element, and every element of a world with no chute, keeps `f`.
+/// Preserve the quadratic drag at the speed shared with the load. Limit only the extra
+/// drag from the canopy outrunning its anchors to half the excess momentum per step.
+/// Never reduce the allowance below the free canopy's. No change to other elements.
 pub fn cap(world: &World, e: usize, f: crate::real::Vec3, u: crate::real::Vec3) -> (crate::real::Vec3, bool) {
     if !world.chutes.any() {
         return (f, false);
     }
     let Some(i) = world.chutes.plate.iter().position(|&p| p as usize == e) else { return (f, false) };
-    if world.chute_line_taut(i) {
-        return (f, false);
-    }
     let me = world.element_reduced_mass(e);
-    let limit = 0.5 * me * u.length() / crate::STEP_SECONDS;
+    let speed = u.length();
+    let free = 0.5 * me * speed / crate::STEP_SECONDS;
     let fl = f.length();
-    if fl > limit && fl > 0.0 {
+    if !(fl > free && speed > 0.0) { return (f, false); }
+    let el = &world.aero_el;
+    let start = el.node_start[e] as usize;
+    let canopy = &el.node[start..start + el.node_count[e] as usize];
+    let mut anchors = crate::real::Vec3::ZERO;
+    let mut count = 0;
+    for k in world.taut_lines(i) {
+        let (a, b) = (world.beam_a[k], world.beam_b[k]);
+        let anchor = match (canopy.contains(&a), canopy.contains(&b)) {
+            (true, false) => b,
+            (false, true) => a,
+            _ => continue,
+        };
+        anchors = anchors + world.vel[anchor as usize];
+        count += 1;
+    }
+    let mut limit = free;
+    if count > 0 {
+        if let Some(st) = world.element_state(e) {
+            // Same local air sample for both ends. Only motion along the canopy's
+            // flow can support its drag. A sideways swing gets no extra allowance.
+            let flow = u + (st.vel - anchors / count as Real);
+            let share = (flow.dot(u) / u.length_squared()).clamp(0.0, 1.0);
+            limit = free.max(fl * share * share + free * (1.0 - share));
+        }
+    }
+    if fl > limit {
         (f * (limit / fl), true)
     } else {
         (f, false)

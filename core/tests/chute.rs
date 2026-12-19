@@ -296,6 +296,29 @@ fn descent(w: &mut World, c: &Chute, steps: u32, window: u32) -> Real {
 }
 
 #[test]
+fn a_taut_line_only_supports_drag_at_the_shared_speed() {
+    let (mut w, c) = scene(1200.0, 3000.0, LINE_BREAK);
+    let e = c.plate as usize;
+    let down = Vec3::new(0.0, -20.0, 0.0);
+    let force = Vec3::new(0.0, 100_000.0, 0.0);
+    for n in c.canopy_nodes.clone() {
+        w.vel[n as usize] = down;
+    }
+    let payload = c.payload as usize;
+    w.vel[payload] = down;
+    let drag = |w: &World| beam_core::chute::cap(w, e, force, -down).0.y;
+    let free = 0.5 * 9.0 * CANOPY_NODE * down.length() / STEP_SECONDS;
+    assert!((drag(&w) - free).abs() < 1e-8, "slack");
+    w.pos[c.canopy_nodes.start as usize].y += LINE;
+    assert!(w.chute_line_taut(0));
+    assert_eq!(drag(&w), force.y);
+    w.vel[payload] = down * 0.5;
+    assert!((drag(&w) - (force.y * 0.25 + free * 0.5)).abs() < 1e-8);
+    w.vel[payload] = Vec3::new(20.0, 0.0, 0.0);
+    assert!((drag(&w) - free).abs() < 1e-8, "sideways");
+}
+
+#[test]
 fn steady_descent_is_the_terminal_speed() {
     // Plan check: v = sqrt(2 m g / (rho Cd A)) within 3%, with m the payload and canopy together.
     let mass = 1200.0;
