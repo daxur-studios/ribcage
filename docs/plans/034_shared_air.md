@@ -156,7 +156,8 @@ The aim is something fun to play in real time, in large open worlds. Where reali
 - [ ] **34.6 Storms and towns** (**Opus**). One roof first, then a street, then a town. A travelling tornado, then a hurricane.
   - [x] Compare calm, weak and full strength on ten beam roofs and three parked cars. Show the same street in coastal gusts with prescribed waves.
   - [x] Transfer the street to fracture supports. Check both roof pull-out and loss of support. Expose sheltered objects after wall failure and compare costs with beam roofs.
-  - [ ] Measure a sleeping town against an always-active reference. Integrate the vortex with core air samples and swept wake checks.
+  - [x] Compare 1,000 standing panels with sampling every panel. The [town trial](../../scripts/harbour-town.mjs) matches each release and physics tick. Full wind took 1.011 ms for host loads and 3.454 ms for the whole step at p95 without drawing.
+  - [ ] Integrate the vortex with core air samples and swept wake checks. Check the browser budget and contact rebuild cost as the town grows.
   - *Observable:* a weak wind breaks nothing; a storm lifts a roof whose fixings it overloads and leaves a stronger one; only the threatened part of the town wakes; the town limits in the table hold.
 
 - [ ] **34.7 Airships and floating bases**

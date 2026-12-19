@@ -3,7 +3,7 @@
 import { CommandBatch } from './commands.ts';
 import { type Core, EVENT_BREAK, EVENT_FREEZE } from './core.ts';
 import { AERO_STRIP } from './parts/aero.ts';
-import { FractureStreet } from './harbour-fracture.ts';
+import { FractureStreet, type StreetOptions, vortexRadius } from './harbour-fracture.ts';
 import { World } from './world.ts';
 
 export type Trial = 'Tornado' | 'Sailboat' | 'Storm' | 'Airship';
@@ -28,18 +28,19 @@ export class Harbour {
   travel = 0;
   wet = new Set<Body>();
   broken = new Set<number>();
+  private forces = new CommandBatch();
   p: Float64Array;
   previous: Float64Array;
   get centre() { return -43 + this.tick / 6; } // 10 m/s track
   get town() { return this.mode === 'Tornado' || this.mode === 'Storm'; }
-  get lost() { return this.bodies.filter(body => body.kind === 'roof' && this.detached(body)).length; }
+  get lost() { return this.street?.roofsLost ?? this.bodies.filter(body => body.kind === 'roof' && this.detached(body)).length; }
 
   detached(body: Body) {
     if (this.street) return body.start >= 0;
     return body.ties.length > 0 && body.ties.every(i => this.broken.has(i));
   }
 
-  constructor(core: Core, mode: Trial, strength = 1, fracture = false) {
+  constructor(core: Core, mode: Trial, strength = 1, fracture: boolean | StreetOptions = false) {
     this.world = new World(core);
     this.mode = mode;
     this.strength = strength;
@@ -86,7 +87,7 @@ export class Harbour {
       }
       if (fracture) {
         this.apply(b);
-        this.street = new FractureStreet(this.world);
+        this.street = new FractureStreet(this.world, fracture===true ? {} : fracture);
         this.bodies = this.street.pieces;
         this.previous = this.p = this.world.positions();
         this.measure();
@@ -161,10 +162,10 @@ export class Harbour {
     const base = this.world.windAt(x,y,z);
     if (this.mode !== 'Tornado') return base;
     const dx = x - this.centre, r = Math.hypot(dx,z);
-    if (r >= 28) return base;
+    if (r >= vortexRadius) return base;
     // Solid rotation inside 8 m, falling speed outside. Finite vertical
     // speed in the eye, inward flow and a smooth taper to ambient wind.
-    const v = 78 * this.strength * Math.min(1,(28-r)/12);
+    const v = 78 * this.strength * Math.min(1,(vortexRadius-r)/12);
     const spin = v * 8 / Math.max(64,r*r);
     return [base[0] - spin*(z+.32*dx),base[1] + .7*v*Math.max(0,1-r/17),base[2] + spin*(dx-.32*z)];
   }
@@ -181,21 +182,26 @@ export class Harbour {
     if (!this.town) return;
     // Sample at fixed ticks, including during half-speed playback.
     for (let i=-23;i<=23;i+=2) this.peak=Math.max(this.peak,Math.hypot(...this.wind(i,2,0)));
-    for (const car of this.bodies) if (car.kind==='car') {
+    for (const car of this.street?.moving ?? this.bodies) if (car.kind==='car') {
       const [cx,,cz]=this.centreOf(car);
       this.travel=Math.max(this.travel,Math.hypot(cx-car.origin[0],cz-car.origin[2]));
     }
   }
 
-  step() {
-    const b = new CommandBatch();
-    if (this.street?.load((x,y,z)=>this.wind(x,y,z),this.mode==='Tornado'?this.centre:undefined)) {
+  // Optional host timing includes support failures, new rigid bodies,
+  // wet-corner loads, command submission and street probes. Contact
+  // geometry rebuilds and the rigid solve count towards the whole step.
+  step(timing?: {loadsMs:number}) {
+    const begin=timing ? performance.now() : 0;
+    const b = this.forces;
+    b.clear();
+    if (this.street?.load((x,y,z)=>this.wind(x,y,z),this.mode==='Tornado'?this.centre:undefined,this.strength)) {
       this.p = this.world.positions();
       const extended = this.p.slice();
       extended.set(this.previous);
       this.previous = extended;
     }
-    for (const body of this.bodies) {
+    for (const body of this.street?.moving ?? this.bodies) {
       if (body.start < 0 || body.kind === 'boat') continue;
       const roof = body.kind === 'roof', ship = body.kind === 'ship';
       const n = roof && !this.street ? 4 : 8;
@@ -230,6 +236,7 @@ export class Harbour {
       }
     }
     if (this.town || this.mode === 'Airship') this.apply(b);
+    const loaded=timing ? performance.now() : 0;
     if (this.street) this.street.step();
     else this.world.step();
     for (const e of this.world.events()) {
@@ -239,6 +246,8 @@ export class Harbour {
     this.tick++;
     this.previous = this.p;
     this.p = this.world.positions();
+    const solved=timing ? performance.now() : 0;
     this.measure();
+    if (timing) timing.loadsMs=(loaded-begin)+(performance.now()-solved);
   }
 }

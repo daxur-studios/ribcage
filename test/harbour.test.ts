@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { Core } from '../src/core.ts';
 import { Harbour, type Trial } from '../src/harbour-scene.ts';
+import { Checkpoints, heartbeat } from './progress.ts';
 
 const core = await Core.load(readFileSync(new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url)));
 
@@ -116,4 +117,56 @@ test('vortex tears walls and roofs free in sequence, with repeatable debris and 
   assert.ok(a.unsupported>0 && a.unsupported<a.roofs);
   assert.ok(a.wet>0 && a.height>2 && a.travel>10);
   assert.deepEqual(street('Tornado',1),a);
+});
+
+test('the town visits nearby plots in order, including a wall just inside the wind radius',()=>{
+  const h=new Harbour(core,'Tornado',1,{town:true}), site=h.street!;
+  try {
+    assert.equal(site.houses.length,200);
+    assert.equal(site.pieces.length,1003);
+    const checked:number[]=[];
+    // The eye is 30 m from the first column. Its east wall is in range.
+    site.load((x,y,z)=>{
+      if (z===-7 && y===1.7) checked.push(x);
+      return [0,0,0];
+    },-60);
+    assert.deepEqual(checked,[-90,-80,-70,-60,-50,-40,-30].flatMap(x=>[x-3.35,x+3.35]));
+    assert.equal(site.tested,105);
+    site.load(()=>assert.fail('distant source sampled a panel'),1000);
+    assert.equal(site.tested,0);
+    // Global flow must still reach every plot.
+    site.load(()=>[0,0,0]);
+    assert.equal(site.tested,1000);
+  } finally { h.world.free(); }
+});
+
+test('a sleeping town matches every release and physics tick of an exhaustive wind pass',()=>{
+  const cp=new Checkpoints(3,'town wind strengths');
+  for (const strength of [0,.2,1]) {
+    const local=new Harbour(core,'Tornado',strength,{town:true});
+    const all=new Harbour(core,'Tornado',strength,{town:true,alwaysSample:true});
+    try {
+      const a=local.street!, b=all.street!;
+      let previous=3;
+      for (let i=0;i<720;i++) {
+        local.step();
+        all.step();
+        heartbeat(local.tick/60);
+        assert.equal(local.world.stateHash,all.world.stateHash);
+        assert.equal(a.moving.length,b.moving.length);
+        for (;previous<a.moving.length;previous++) {
+          assert.deepEqual(a.moving[previous],b.moving[previous]);
+        }
+        assert.ok(a.tested<=(strength ? 105 : 0));
+        assert.ok(b.tested>=1000-(b.moving.length-3));
+      }
+      assert.equal(local.travel,all.travel);
+      assert.equal(local.wet.size,all.wet.size);
+      if (strength===1) {
+        assert.ok(a.wallsLost>32 && local.lost>8 && local.travel>1);
+        assert.ok(a.moving.every(p=>Math.abs(p.origin[2])<=28 && !p.reinforced));
+      } else assert.equal(local.world.nodeCount,24);
+      cp.next(strength*100+'%');
+    } finally { local.world.free(); all.world.free(); }
+  }
 });
