@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Parafoil · Ribcage</title>
+<link rel="icon" href="./logo.png">
+<script type="importmap">{"imports":{"three/webgpu":"./vendor/three.webgpu.js"}}</script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#112636;color:white;font:15px/1.35 system-ui,sans-serif;font-variant-numeric:tabular-nums;user-select:none}
+main{height:100dvh;display:flex;flex-direction:column}
+header,footer,section,label{display:flex;align-items:center;gap:12px}
+header,footer{padding:12px 20px;justify-content:space-between;flex-wrap:wrap}
+header{background:#102333}
+h1{margin:0;font-size:21px;letter-spacing:-.6px}
+small{font-size:11px;letter-spacing:1.6px;color:#9fc0ce;font-weight:700;text-transform:uppercase}
+#view{position:relative;flex:1;min-height:0;overflow:hidden}
+#sky{width:100%;height:100%;display:block}
+#stats,aside,#map,#cue{position:absolute;background:#092233df;border:1px solid #ffffff35;border-radius:14px}
+#stats{left:16px;top:16px;padding:14px 18px;display:grid;gap:15px}
+b{display:block;font-size:24px;letter-spacing:-.7px}
+em{font-size:13px;font-style:normal;font-weight:500;color:#d1e2ec}
+#map{right:16px;top:16px;width:176px;height:176px}
+aside{top:202px;right:16px;padding:7px 11px;font-weight:600;font-size:13px}
+#cue{bottom:15px;left:50%;transform:translateX(-50%);padding:9px 18px;text-align:center;width:max-content;max-width:95%;pointer-events:none}
+button,select{border-radius:9px;border:1px solid #547284;background:#203c50;color:white;font:inherit;font-weight:600;cursor:pointer;padding:9px 13px;touch-action:none}
+button:hover{background:#345a70}
+button.active,#play{background:#83f4d3;color:#092b30;border-color:#83f4d3}
+button:disabled{opacity:.6;cursor:default}
+#left,#right{min-width:115px}
+label{gap:6px;cursor:pointer}
+input{accent-color:#7bf0cd;width:17px;height:17px}
+#play{min-width:92px}
+footer{gap:10px}
+@media(max-width:800px){
+ header,footer{padding:8px 10px;gap:7px}
+ section{gap:6px}header small,footer small{display:none}
+ #stats{left:6px;top:6px;padding:8px 10px;gap:7px}b{font-size:18px}small{font-size:9px}
+ #map{width:112px;height:112px;top:6px;right:6px}aside{top:124px;right:6px;font-size:11px}
+ button,select{padding:8px}body{font-size:13px}
+ #cue{font-size:12px;bottom:7px} #left,#right{min-width:86px}
+}
+@media(max-width:580px){
+ header,footer{justify-content:center}header section:first-child{display:none}
+ #steer{order:-1;width:100%;justify-content:center}#left,#right{width:47%}
+ #stats{grid-template-columns:auto auto;column-gap:12px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+<section><h1>Parafoil</h1><small>Ribcage · Flight lab</small></section>
+<section>
+<select id="weather" aria-label="Air preset, starts a new flight">
+<option value="lift">Thermal</option><option value="calm">Calm</option><option value="head">Headwind</option><option value="gust">Gusts</option>
+</select>
+<label><input id="assist" type="checkbox" checked>Assist</label>
+<label><input id="arrows" type="checkbox" checked>Air arrows</label>
+</section>
+</header>
+<div id="view">
+<canvas id="sky"></canvas>
+<div id="stats">
+<div><small>Altitude</small><b><span id="alt">–</span> <em>m</em></b></div>
+<div><small>Vertical</small><b><span id="climb">–</span> <em>m/s</em></b></div>
+<div><small>Ground</small><b><span id="speed">–</span> <em>m/s</em></b></div>
+<div><small>Heading</small><b id="bearing">–</b></div>
+</div>
+<canvas id="map" width="380" height="380" aria-label="North-up flight path, thermal and landing target"></canvas>
+<aside id="air">Local air</aside>
+<div id="cue" role="status">Trimming the wing…</div>
+</div>
+<footer>
+<section><button id="play" disabled>Fly</button><button id="reset">Restart</button></section>
+<section id="steer"><button id="left">← &nbsp; Left</button><small>Hold to turn</small><button id="right">Right &nbsp; →</button></section>
+<section><small>A / D · Space · R</small><select id="camera" aria-label="Camera"><option>Chase</option><option>Orbit</option><option>Above</option></select></section>
+</footer>
+</main>
+<script type="module" src="./parafoil.js"></script>
+</body>
+</html>

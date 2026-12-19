@@ -11,6 +11,14 @@ const [name, ...flags] = process.argv.slice(2);
 
 /** The words spoken in each phase; the recipe holds the same beat order and the pages hold the art. */
 export const SHORTS = {
+  parafoil: {
+    audio: 'parafoil', page: 'parafoil.html', out: ['artifacts','videos','parafoil'],
+    segments: [
+      ['approach', 'The wing is already open. Fly straight toward the green arrows and watch the vertical speed.'],
+      ['rise', 'The lift builds as we reach the middle. Now the pilot is climbing, with no engine.'],
+      ['turn', 'Hold right to bank. Release, and steering assist eases the wing back towards level.'],
+    ],
+  },
   soar: {
     audio: 'soar', page: 'soar.html', out: ['artifacts','videos','soar'],
     segments: [

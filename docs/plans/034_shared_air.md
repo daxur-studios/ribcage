@@ -16,7 +16,7 @@ tags: [air, wind, soaring, sailing, parachutes, weather, performance]
 - The local package build supports **optional spatial wind**. [Set weather and a thermal](../research/consumer-api.md#spatial-wind) once. Craft can share the same atmosphere and read different wind at each wing.
 - **See the wind first.** Inspect 3D arrows over the water and through the valley. Then fly an unpowered sailplane in the same rising air.
 - **Parachutes** drift, swing and climb in the [drop tests](../../test/chute-weather.test.ts). The stock hopper lost one line during opening in a steady 6 m/s breeze and settled without the later runaway. The elastic test variant keeps the same nominal breaking load.
-- An [already open parafoil](../../test/parafoil.test.ts) glides and turns on four wing sections. This is a headless experiment. The deployable chute part still has one drag plate.
+- Fly the [open parafoil](../../web/parafoil.html) with arrows or A/D. Switch off Assist to steer its four sections manually. The deployable chute part still has one drag plate.
 - **Sail boats** were in no plan until now. Hulls, waves, wing forces in air and in water, and hinges exist. A sail, a keel and a rudder as parts do not.
 - Fun first: simple shapes of wind, not a fluid simulation. Simulating air in 3D is last, and may never be needed.
 - A world that does not use local wind keeps today's path and its hash.
@@ -133,12 +133,12 @@ The aim is something fun to play in real time, in large open worlds. Where reali
   - [x] Show ridge lift, reverse the wind and verify that lift swaps slopes.
   - [ ] Verify the narrated demonstration.
   - *Observable:* measure calm sink at matched speed and bank. With no engine, gain height over two complete turns in a thermal at comparable entry and exit airspeeds. Show one wing entering lift first. Reverse the wind and verify that the lifting slope swaps sides.
-- [ ] **34.3 Parachutes in wind** (**Sonnet**). Needs 34.1. Drift, gusts, rising air, landing in wind, cut lines if needed.
+- [x] **34.3 Parachutes in wind** (**Sonnet**). Needs 34.1. Drift, gusts, rising air, landing in wind, cut lines if needed.
   - [x] Compare stock openings in uniform and spatial wind. Preserve the original landing and torn replays.
   - [x] Check drift, descent, climbing in strengthening lift and cutting the lines after touchdown with elastic test lines. Check slack-line drag in gusts with both materials.
   - [x] Separate the initial line overload from positive drag work during the later oscillation. See ER 034.
   - [x] Compare refreshing drag during solver substeps with today's once-per-step force. Check the original lines before tuning damping. Preserve tearing under genuine overload.
-  - [ ] Fly the open wing interactively in the same air as the headless trial.
+  - [x] Fly the open wing interactively in the same air as the headless trial.
   - [x] Check whether a custom arched wing on ropes can glide from rest, make headway into wind and turn both ways.
   - *Observable:* the existing parachute recordings keep their hashes; in steady wind the craft settles to the wind's speed within 5% and its fall rate through the air matches the still-air one; rising air slows the fall by its own speed; no energy gain in gusts with slack lines; a landed canopy stops or can be cut.
 - [ ] **34.4 Sail boat** (**Opus** for balance, **Sonnet** for parts, page and video). Needs 34.1 only for gusts and height wind: a first trial can run on today's uniform wind.
