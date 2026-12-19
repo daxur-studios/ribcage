@@ -2,7 +2,7 @@
 // page is built into dist/, then record and render with stop-motion-ui.
 // Value: an explainer of headless work is re-runnable from the repo like any other scenario, while
 // the clip itself stays local in artifacts/.
-// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|blast|blastbare|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes|explosions> [--no-voice] [--skip-build]
+// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|heat|blast|blastbare|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes|explosions> [--no-voice] [--skip-build]
 // Env: STOP_MOTION_CLI (the stop-motion-ui bin) and STOP_MOTION_LIB (its lib/index.mjs) when the
 // package is not installed in this repo; local paths stay in the environment, never in the repo.
 import { runExplainer } from './stages.mjs';
@@ -62,6 +62,18 @@ export const SHORTS = {
       ['caught', 'The same hit, with a second two hundred tonne booster already caught on the arms. The tower yields thirty one members, each arm five. The caught booster yields thirty, breaks sixteen, and ends on the ground. Reported, not tuned.'],
       ['fall', 'Sixty metres a second, full scale, tower alone. Fifty four tower members yield, sixteen break, and the tower falls. Its head comes down more than fifteen metres.'],
       ['close', 'Slow is a bounce. Fast crushes a stock rammer first. At full scale the tower gives before the rammer. Not shown: a real flight, since the launch is an impulse, and anything beyond the seconds after impact.'],
+    ],
+  },
+  // Plan 035 heat trial. Numbers are the exporter's (core/examples/heat_frames.rs), read 2026-12-19.
+  heat: {
+    audio: 'heat',
+    frameMin: 0.01,
+    segments: [
+      ['cold', 'Two trusses of the same shape and stiffness, each holding the same load. The left one is aluminium, the right one is steel. Now we land them on a world as hot as Venus.'],
+      ['heating', 'The air is four hundred and sixty four degrees. Both metals soak up heat, and as they warm, they lose strength. Aluminium loses it much sooner, even though the steel is the hotter of the two.'],
+      ['break', 'At about sixty nine seconds, the aluminium can\'t hold the load any more. It sags, the beams at the wall snap, and the truss drops and swings. By eighty eight seconds the last links have let go, and the wreck falls away.'],
+      ['steel', 'The steel ends up just as hot, but keeps most of its strength. After four and a half minutes, it has not moved.'],
+      ['close', 'Same shape, same load, same heat. The material decides who survives. Next up: fires, engines and re-entry, on the same heat system.'],
     ],
   },
   // Plan 022, phase 22.2b. Tower and nuclear numbers are the dump's (scripts/explainers/blast-frames.ts), read 2026-12-14.

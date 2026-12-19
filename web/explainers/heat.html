@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ribcage explainer: aluminium and steel on a hot world</title>
+<style>
+  /* Purpose: a 1280x720 (landscape) explainer page for the heat trial (plan 035), recorded by
+     scripts/explainers/heat.demo.mjs. It replays the engine's own frames from heat-frames.json, written by
+     core/examples/heat_frames.rs: two identical-shape loaded cantilever trusses on a 737 K world, aluminium
+     on the left and steel on the right, in the live solver. Beams are drawn at their recorded node positions
+     at one scale (no exaggeration), coloured by temperature on one shared scale. A broken beam is drawn as
+     two short stubs with a gap. Playback only interpolates between recorded frames. */
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #0b0e14; overflow: hidden; }
+  canvas { display: block; width: 1280px; height: 720px; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1280" height="720"></canvas>
+<script type="module">
+const g = document.getElementById('c').getContext('2d');
+const C = { bg: '#0b0e14', panel: '#121722', line: '#2b3547', fg: '#f2f5fa', dim: '#a9b4c6', good: '#5fe08a', bad: '#ff6b6b', warn: '#ffb454', wall: '#2c3547', wallLine: '#46526b', load: '#d7deec' };
+const SANS = 'Segoe UI, Arial, Helvetica, sans-serif';
+const MONO = 'Consolas, ui-monospace, monospace';
+const data = await (await fetch('./heat-frames.json')).json();
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const T = data.t, HZ = 1 / data.stepSeconds;
+const N = data.nodes, B = data.beams.length / 2;
+const FREE = []; for (let i = 0; i < N; i++) if (!data.pinned.includes(i)) FREE.push(i);
+
+// One camera for both panels: pixels per metre, and where the truss root sits in a panel.
+const S = 46, PW = 610, PH = 361, PY = 150;
+const PANELS = [{ key: 'aluminium', name: 'ALUMINIUM', x0: 25 }, { key: 'steel', name: 'STEEL', x0: 645 }];
+const ROOT_DX = 5.95 * S, ROOT_Y = PY + 1.4 * S;
+const OBL = [0.35, 0.2]; // oblique drawing of the depth (z), so the box reads as a box
+
+const AIR_C = data.air - 273.15, COLD_C = 15;
+const tempColor = (k) => {
+  const u = clamp((k - 288) / (data.air - 288), 0, 1);
+  const stops = [[0, [61, 165, 255]], [0.45, [255, 225, 74]], [1, [255, 61, 46]]];
+  for (let i = 1; i < stops.length; i++) if (u <= stops[i][0]) {
+    const [u0, a] = stops[i - 1], [u1, b] = stops[i], f = (u - u0) / (u1 - u0);
+    return `rgb(${a.map((v, j) => Math.round(v + (b[j] - v) * f)).join(',')})`;
+  }
+  return 'rgb(255,61,46)';
+};
+const shareColor = (s) => (s > 0.6 ? C.good : s > 0.25 ? C.warn : C.bad);
+
+// Frame at simulated second `sim`: the two recorded frames around it and the blend between them.
+function locate(sim) {
+  const n = clamp(sim * HZ, 0, T[T.length - 1]);
+  let lo = 0, hi = T.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (T[mid] <= n) lo = mid; else hi = mid; }
+  return { a: lo, b: hi, f: clamp((n - T[lo]) / (T[hi] - T[lo]), 0, 1) };
+}
+function at(metal, L) {
+  const A = data[metal].frames[L.a], Bf = data[metal].frames[L.b], f = L.f;
+  const mix = (p, q) => p + (q - p) * f;
+  const x = new Float64Array(N), y = new Float64Array(N), t = new Float64Array(N);
+  for (let i = 0; i < N; i++) { x[i] = mix(A.x[i], Bf.x[i]) / 1000; y[i] = mix(A.y[i], Bf.y[i]) / 1000; t[i] = mix(A.t[i], Bf.t[i]); }
+  return { x, y, t, flag: A.f, share: mix(A.s, Bf.s), broken: A.b };
+}
+
+// Playback: piecewise map from a segment's narration fraction to simulated seconds (the voice is about 1.2 s shorter than the hold).
+// The sentences of each segment are mapped so the words about an event are spoken while it happens.
+const END = data.seconds;
+const MAPS = [
+  [[0, 0], [1, 0]],
+  [[0, 0], [1, 66]],
+  // Real time through the first break (the clip says "about sixty nine seconds" and "can't hold"), then faster through the swing and the last links.
+  [[0, 66], [0.25, 69.3], [0.34, 70.5], [0.5, 74], [0.65, 80], [0.8, 88], [1, 92.7]],
+  [[0, 92.7], [1, END]],
+  [[0, END], [1, END]],
+];
+let phase = 0, hold = 10, t0 = performance.now(), frozen = null;
+const simAt = (ph, u) => {
+  const m = MAPS[ph];
+  for (let i = 1; i < m.length; i++) if (u <= m[i][0]) { const [u0, s0] = m[i - 1], [u1, s1] = m[i]; return s0 + (s1 - s0) * (u - u0) / (u1 - u0); }
+  return m[m.length - 1][1];
+};
+window.showPhase = (i, seconds) => { phase = i; hold = seconds; t0 = performance.now(); frozen = null; };
+// For stills: a fixed simulated second and the speed to print.
+window.showSim = (sim, ph = 2, label = '') => { frozen = { sim, ph, label }; };
+
+function draw(sim, ph, speedLabel) {
+  g.fillStyle = C.bg; g.fillRect(0, 0, 1280, 720);
+  const L = locate(sim);
+  // Top bar.
+  g.textBaseline = 'alphabetic';
+  g.font = `700 36px ${SANS}`; g.textAlign = 'left'; g.fillStyle = C.fg;
+  g.fillText(`Hot world: air at ${Math.round(AIR_C)} °C`, 28, 50);
+  g.textAlign = 'right'; g.font = `700 38px ${MONO}`;
+  g.fillStyle = C.fg; g.fillText(`${sim.toFixed(1)} s`, 1000, 54);
+  g.font = `700 38px ${SANS}`; g.fillStyle = C.warn; g.fillText(speedLabel, 1252, 54);
+  g.textAlign = 'left'; g.font = `600 22px ${SANS}`; g.fillStyle = C.dim; g.fillText('simulated time', 790, 24);
+  g.fillText('playback speed', 1050, 24);
+
+  for (const P of PANELS) {
+    const d = at(P.key, L);
+    // Panel and clip.
+    g.fillStyle = C.panel; g.fillRect(P.x0, PY, PW, PH);
+    g.strokeStyle = C.line; g.lineWidth = 2; g.strokeRect(P.x0, PY, PW, PH);
+    const ox = P.x0 + ROOT_DX;
+    const px = (x, y, z) => [ox + (x + OBL[0] * z) * S, ROOT_Y - (y + OBL[1] * z) * S];
+    g.save();
+    g.beginPath(); g.rect(P.x0 + 1, PY + 1, PW - 2, PH - 2); g.clip();
+    // The wall the truss is pinned to (the engine pins the four root nodes; the wall is a drawing).
+    {
+      const [wx1, wy1] = px(-0.0, 1.6, 0), [wx0, wy0] = px(-0.7, -2.0, 0);
+      g.fillStyle = C.wall; g.fillRect(wx0, PY, wx1 - wx0, wy0 - PY);
+      g.save(); g.beginPath(); g.rect(wx0, PY, wx1 - wx0, wy0 - PY); g.clip();
+      g.strokeStyle = C.wallLine; g.lineWidth = 2; g.beginPath();
+      for (let yy = PY - 30; yy < wy0 + 30; yy += 18) { g.moveTo(wx0, yy + 30); g.lineTo(wx1, yy); }
+      g.stroke(); g.restore();
+      g.strokeStyle = '#6b7a99'; g.lineWidth = 3; g.beginPath(); g.moveTo(wx1, PY); g.lineTo(wx1, wy0); g.stroke();
+    }
+    // Beams, far face first. A broken beam is two short stubs and a gap.
+    const zOf = (i) => data.restZ[i] / 1000;
+    const order = [];
+    for (let k = 0; k < B; k++) order.push(k);
+    order.sort((p, q) => (zOf(data.beams[2 * p]) + zOf(data.beams[2 * p + 1])) - (zOf(data.beams[2 * q]) + zOf(data.beams[2 * q + 1])));
+    let seen = 0;
+    const marks = [];
+    for (const k of order) {
+      const a = data.beams[2 * k], b = data.beams[2 * k + 1];
+      const [ax, ay] = px(d.x[a], d.y[a], zOf(a)), [bx, by] = px(d.x[b], d.y[b], zOf(b));
+      const far = zOf(a) + zOf(b) > 0.5;
+      g.globalAlpha = far ? 0.6 : 1;
+      g.strokeStyle = tempColor(Math.max(d.t[a], d.t[b]));
+      g.lineWidth = far ? 2.5 : 3.5; g.lineCap = 'round';
+      g.beginPath();
+      if (d.flag[k] === '2') {
+        // Stubs of at most 0.28 of the rest length, so a piece that has flown off does not leave a long streak.
+        const len = Math.hypot(bx - ax, by - ay) || 1, stub = Math.min(0.28 * len, 0.3 * S) / len;
+        g.moveTo(ax, ay); g.lineTo(ax + (bx - ax) * stub, ay + (by - ay) * stub);
+        g.moveTo(bx, by); g.lineTo(bx + (ax - bx) * stub, by + (ay - by) * stub);
+        marks.push([(ax + bx) / 2, (ay + by) / 2]);
+      } else { g.moveTo(ax, ay); g.lineTo(bx, by); }
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+    // A small red cross in every gap, so a break reads at a glance.
+    g.strokeStyle = '#ff4d4d'; g.lineWidth = 3; g.lineCap = 'butt'; g.beginPath();
+    for (const [mx, my] of marks) { g.moveTo(mx - 5, my - 5); g.lineTo(mx + 5, my + 5); g.moveTo(mx - 5, my + 5); g.lineTo(mx + 5, my - 5); }
+    g.stroke();
+    // Pinned root nodes.
+    g.fillStyle = '#e6ecf8';
+    for (const i of data.pinned) { const [x, y] = px(d.x[i], d.y[i], zOf(i)); g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); }
+    // The hanging load: a weight on a cord from the middle of the four tip nodes, always straight down.
+    {
+      let mx = 0, my = 0, mz = 0;
+      for (const i of data.tips) { mx += d.x[i] / 4; my += d.y[i] / 4; mz += zOf(i) / 4; }
+      const [cx, cy] = px(mx, my, mz), size = 0.5 * S;
+      g.strokeStyle = C.load; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx, cy + 0.5 * S); g.stroke();
+      g.fillStyle = C.load; g.fillRect(cx - size / 2, cy + 0.5 * S, size, size);
+      g.font = `700 20px ${SANS}`; g.textAlign = 'center'; g.fillStyle = C.fg; g.fillText(`${data.load} N`, cx, cy + 0.5 * S + size + 22);
+    }
+    // How many free nodes are still inside the panel.
+    for (const i of FREE) { const [x, y] = px(d.x[i], d.y[i], zOf(i)); if (x > P.x0 - 20 && x < P.x0 + PW + 20 && y > PY - 20 && y < PY + PH + 20) seen++; }
+    g.restore();
+    if (seen === 0 && sim > 60) {
+      g.font = `700 30px ${SANS}`; g.textAlign = 'center'; g.fillStyle = C.warn;
+      g.fillText('The wreck has fallen out of view', P.x0 + PW / 2, PY + PH / 2 + 110);
+    }
+    // Header: metal name and the hottest node, in degrees Celsius.
+    const hot = Math.max(...d.t) - 273.15;
+    g.textAlign = 'left'; g.font = `800 56px ${SANS}`; g.fillStyle = C.fg; g.fillText(P.name, P.x0 + 6, 120);
+    g.textAlign = 'right'; g.font = `800 56px ${SANS}`; g.fillStyle = tempColor(Math.max(...d.t));
+    g.fillText(`${Math.round(hot)} °C`, P.x0 + PW - 6, 120);
+    g.font = `600 22px ${SANS}`; g.fillStyle = C.dim; g.fillText('hottest part', P.x0 + PW - 6, 142);
+    // Strength left.
+    const share = d.share, pct = Math.round(share * 100);
+    g.textAlign = 'left'; g.font = `700 34px ${SANS}`; g.fillStyle = C.fg; g.fillText(`Strength left ${String(pct).padStart(3, ' ')}%`, P.x0 + 6, 556);
+    g.fillStyle = '#232c3c'; g.fillRect(P.x0 + 340, 530, 264, 34);
+    g.fillStyle = shareColor(share); g.fillRect(P.x0 + 340, 530, 264 * clamp(share, 0, 1), 34);
+    g.strokeStyle = C.dim; g.lineWidth = 2; g.strokeRect(P.x0 + 340, 530, 264, 34);
+    // Beams broken.
+    const nb = d.broken, final = ph === 4;
+    g.textAlign = 'left'; g.font = `800 ${final ? 54 : 42}px ${SANS}`;
+    g.fillStyle = nb > 0 ? C.bad : C.good;
+    g.fillText(`${nb} beam${nb === 1 ? '' : 's'} broken`, P.x0 + 6, final ? 625 : 620);
+  }
+  // Legend, one scale for both.
+  const lx = 520, lw = 400, ly = 650;
+  const grad = g.createLinearGradient(lx, 0, lx + lw, 0);
+  for (let i = 0; i <= 10; i++) grad.addColorStop(i / 10, tempColor(288 + (data.air - 288) * i / 10));
+  g.fillStyle = grad; g.fillRect(lx, ly, lw, 16);
+  g.strokeStyle = C.dim; g.lineWidth = 1.5; g.strokeRect(lx, ly, lw, 16);
+  g.font = `600 22px ${SANS}`; g.fillStyle = C.fg; g.textAlign = 'right'; g.fillText(`${COLD_C} °C`, lx - 12, ly + 15);
+  g.textAlign = 'left'; g.fillText(`${Math.round(AIR_C)} °C`, lx + lw + 12, ly + 15);
+  g.textAlign = 'right'; g.fillStyle = C.dim; g.fillText('Beam temperature', lx - 90, ly + 15);
+  // Footer.
+  g.font = `500 21px ${SANS}`; g.fillStyle = C.dim; g.textAlign = 'center';
+  g.fillText('Recorded from the live simulation. Material numbers are early estimates.', 640, 710);
+}
+
+function speedLabel(ph, u, el) {
+  if (MAPS[ph][0][1] === MAPS[ph][MAPS[ph].length - 1][1]) return 'paused';
+  const span = Math.max(1, hold - 1.2), du = 0.4 / span;
+  const s = (simAt(ph, clamp(u + du, 0, 1)) - simAt(ph, clamp(u - du, 0, 1))) / (clamp(u + du, 0, 1) - clamp(u - du, 0, 1)) / span;
+  return s >= 0.85 && s < 1.15 ? '1x' : s < 10 ? `${s.toFixed(s < 2 ? 1 : 0)}x` : `${Math.round(s)}x`;
+}
+
+function frame() {
+  if (frozen) draw(frozen.sim, frozen.ph, frozen.label);
+  else {
+    const el = (performance.now() - t0) / 1000, u = clamp(el / Math.max(1, hold - 1.2), 0, 1);
+    draw(simAt(phase, u), phase, speedLabel(phase, u, el));
+  }
+  requestAnimationFrame(frame);
+}
+window.__explainerReady = true;
+const q = new URLSearchParams(location.search);
+if (q.has('sim')) window.showSim(Number(q.get('sim')), Number(q.get('ph') ?? 2), q.get('speed') ?? '1x');
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -85,3 +85,9 @@ Append-only. Newest section last.
 - **[finding]** The trial's aluminium table, from memory of the Eurocode 9 fire values, leaves about 4% at 737 K, against 19% by the plan's draft. Steel keeps about 86% (Eurocode 3, also from memory). A web search on this date did not confirm either table. 35.0 still has to source them.
 - **[limitation]** Both trusses use one stiffness and node mass, so the 737 K result compares strength and heat numbers only. The air exchange rate (100 W/(m²·K)) is a guess. Rigid, sleeping and parked craft, saves and threads are untested: the estimate and sleep code must still learn to read hot strength.
 - **[decision]** Wire into the engine after the wind branch merges, as both change the same shared files.
+
+## 2026-12-19 — Narrated video of the 737 K check
+
+- **[action]** Added the `heat` explainer: `core/examples/heat_frames.rs` records both trusses from the live solver, `web/explainers/heat.html` replays them side by side, and `scripts/explainers/heat.demo.mjs` records the page. Build the web pages first, then run the exporter, then the explainer.
+- **[verification]** The exporter repeats the trial: aluminium first breaks at 69.3 s, last at 87.7 s, 17 beams broken; steel 0 broken and unmoved at 736 K after 270 s. At the first break the aluminium is at 589 K with 24% of its strength, while the steel is hotter, at 686 K with 97%. Final clip 56.6 s; sound level and stills of each segment checked. No test suite was run, as no engine or lab code changed.
+- **[limitation]** The wall is only drawn. The scene has no wall or ground to hit, so the aluminium wreck swings through the wall and then falls out of view.
