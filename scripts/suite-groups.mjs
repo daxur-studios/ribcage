@@ -9,7 +9,7 @@ export function testFiles(root) {
 
 const timed = new Set([
   'debris', 'debug-page', 'dust', 'effects-all', 'estimate', 'fx-rig', 'plane-browser',
-  'surface-load', 'water-balls', 'wheel-units',
+  'surface-load', 'warp-page', 'water-balls', 'wheel-units',
 ].map(name => 'test/' + name + '.test.ts'));
 
 export function isTimed(file) {
