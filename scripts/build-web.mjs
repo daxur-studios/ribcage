@@ -22,10 +22,6 @@ const tsc = join(root, 'node_modules', 'typescript', 'bin', 'tsc');
 execFileSync(process.execPath, [tsc, '-p', join(root, 'tsconfig.web.json')], { stdio: 'inherit' });
 
 mkdirSync(join(dist, 'web'), { recursive: true });
-// ER 033 runs independently of the shipped beam-core ABI.
-execFileSync('rustc', ['--edition=2021', '--crate-type=cdylib', '-O', '-C', 'strip=symbols', '--target', 'wasm32-unknown-unknown',
-  join(root, 'core', 'experiments', 'valley.rs'), '-o', join(dist, 'web', 'valley.wasm')], { stdio: 'inherit' });
-copyFileSync(join(root, 'web', 'valley.html'), join(dist, 'web', 'valley.html'));
 // Plan 034 reuses the release core's maths and wing law in a separate demo module.
 execFileSync('rustc', ['--edition=2021', '--crate-type=cdylib', '-O', '-C', 'strip=symbols', '--target', 'wasm32-unknown-unknown',
   '--extern', 'beam_core=' + join(dirname(wasm), 'libbeam_core.rlib'),
@@ -34,6 +30,10 @@ copyFileSync(join(root, 'web', 'wind.html'), join(dist, 'web', 'wind.html'));
 copyFileSync(join(root, 'web', 'soar.html'), join(dist, 'web', 'soar.html'));
 copyFileSync(join(root, 'web', 'parafoil.html'), join(dist, 'web', 'parafoil.html'));
 copyFileSync(join(root, 'web', 'air-budget.html'), join(dist, 'web', 'air-budget.html'));
+// ER 033 runs independently of the shipped beam-core ABI.
+execFileSync('rustc', ['--edition=2021', '--crate-type=cdylib', '-O', '-C', 'strip=symbols', '--target', 'wasm32-unknown-unknown',
+  join(root, 'core', 'experiments', 'valley.rs'), '-o', join(dist, 'web', 'valley.wasm')], { stdio: 'inherit' });
+copyFileSync(join(root, 'web', 'valley.html'), join(dist, 'web', 'valley.html'));
 copyFileSync(join(root, 'web', 'index.html'), join(dist, 'web', 'index.html'));
 copyFileSync(join(root, 'web', 'terrain.html'), join(dist, 'web', 'terrain.html'));
 copyFileSync(join(root, 'web', 'masonry.html'), join(dist, 'web', 'masonry.html'));
