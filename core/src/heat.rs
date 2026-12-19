@@ -125,6 +125,9 @@ pub struct Heat {
     pub temp: Vec<Real>,
     /// Per node: J/K. Zero takes no part.
     pub capacity: Vec<Real>,
+    /// Per node: J/K of the fuel behind it, set from its tank by [`crate::fire`]. Added to the
+    /// capacity of a node that has one.
+    pub soak: Vec<Real>,
     /// Per node: outside area, m².
     pub area: Vec<Real>,
     /// Per node: watts put in by the host, until changed.
@@ -163,6 +166,7 @@ impl Default for Heat {
             materials: Vec::new(),
             temp: Vec::new(),
             capacity: Vec::new(),
+            soak: Vec::new(),
             area: Vec::new(),
             power: Vec::new(),
             material: Vec::new(),
@@ -188,6 +192,7 @@ impl Heat {
     fn size(&mut self, nodes: usize, beams: usize) {
         self.temp.resize(nodes, self.air);
         self.capacity.resize(nodes, 0.0);
+        self.soak.resize(nodes, 0.0);
         self.area.resize(nodes, 0.0);
         self.power.resize(nodes, 0.0);
         self.is_hot.resize(nodes, false);
@@ -197,6 +202,17 @@ impl Heat {
         self.conductance.resize(beams, 0.0);
         self.share.resize(beams, 1.0);
         self.give.resize(beams, 0.0);
+    }
+
+    /// Heat put into node `i` by the coming tick of this step.
+    pub(crate) fn add_joules(&mut self, i: usize, joules: Real) {
+        self.joules[i] += joules;
+        self.join(i);
+    }
+
+    /// J/K of node `i` and the fuel behind it.
+    fn holds(&self, i: usize) -> Real {
+        self.capacity[i] + self.soak[i]
     }
 
     fn join(&mut self, i: usize) {
@@ -268,6 +284,7 @@ impl World {
         let (h, i) = (&mut self.heat, i as usize);
         h.temp[i] = h.air;
         h.capacity[i] = 0.0;
+        h.soak[i] = 0.0;
         h.area[i] = 0.0;
         h.power[i] = 0.0;
         h.stale = true;
@@ -341,17 +358,23 @@ impl World {
         self.last_lambda[k].abs() * c / (strain * self.rest0[k])
     }
 
+    pub(crate) fn heat_under_water(&self, i: usize) -> bool {
+        if !self.water_present() {
+            return false;
+        }
+        let p = self.pos[i];
+        let depth = match crate::water::round_depth(&self.planet, p) {
+            Some(d) => d,
+            None => self.water.height(p.x, p.z, self.step_count) - crate::planet::altitude(&self.planet, p),
+        };
+        depth > 0.0
+    }
+
     fn heat_around(&self, h: &Heat, i: usize, wet: bool) -> Around {
         let p = self.pos[i];
         let up = crate::planet::altitude(&self.planet, p);
-        if wet {
-            let depth = match crate::water::round_depth(&self.planet, p) {
-                Some(d) => d,
-                None => self.water.height(p.x, p.z, self.step_count) - up,
-            };
-            if depth > 0.0 {
-                return (h.water, WATER_EXCHANGE, h.water);
-            }
+        if wet && self.heat_under_water(i) {
+            return (h.water, WATER_EXCHANGE, h.water);
         }
         let thick = self.air.density(up) / EXCHANGE_DENSITY;
         let shut = if thick < 1.0 { thick } else { 1.0 };
@@ -429,7 +452,8 @@ pub(crate) fn tick(w: &mut World, done: u64) {
             if (h.is_hot[j] && j < i) || h.capacity[j] <= 0.0 || w.node_flags[j] & still != 0 {
                 continue; // done from the other end, or nothing there that can take heat
             }
-            let smaller = if h.capacity[i] < h.capacity[j] { h.capacity[i] } else { h.capacity[j] };
+            let (ci, cj) = (h.holds(i), h.holds(j));
+            let smaller = if ci < cj { ci } else { cj };
             let most = smaller * FLOW_SHARE;
             let flow = h.conductance[k] * dt;
             let q = (if flow < most { flow } else { most }) * (h.temp[i] - h.temp[j]);
@@ -447,7 +471,7 @@ pub(crate) fn tick(w: &mut World, done: u64) {
         let i = n as usize;
         let around = w.heat_around(&h, i, wet);
         let (fluid, exchange, sky) = around;
-        let (t, c) = (h.temp[i], h.capacity[i]);
+        let (t, c) = (h.temp[i], h.holds(i));
         let closed = |rate: Real| {
             let x = rate * h.area[i] * dt / c;
             if x < 0.5 { x } else { 0.5 }

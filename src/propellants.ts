@@ -27,9 +27,18 @@
  *    200 kg TNT blast gives that within about 10 m and ruptures out to about 50 m (a full rocket
  *    tank's 300 kg, to about 70 m), so tanks standing together go up in a chain;
  *  - `share` 0.3: a tank with three tenths of its own beams broken in flight ruptures.
+ *
+ * **Fires** (plan 035, phase 35.2b; `TANK_FIRES`), all **[assumption]** drafts:
+ *  - `heat`: the fuel's heat of combustion times the 5% of it taken to land on the craft. Kerosene
+ *    gives 43 MJ/kg in air; with its own oxidiser in the same tank a kg of kerolox holds about
+ *    0.28 kg of fuel and of hydrolox 0.14 kg at 120 MJ/kg;
+ *  - `leakSpeed` 4 and `sparkSpeed` 7 m/s, both below `ruptureSpeed`, so a craft can land badly
+ *    enough to leak, worse and burn, worse still and burst;
+ *  - `ignition` 500 K and `cookOff` 900 K, where the fuel lights on a hot wall and where the wall
+ *    gives way; a cook-off's `cookMix` 0.1 makes a small blast.
  */
 
-import type { CommandBatch, TankExplosive } from './commands.ts';
+import type { CommandBatch, TankExplosive, TankFire } from './commands.ts';
 
 /** The propellant kinds. */
 export type PropellantKind = 'kerolox' | 'hydrolox' | 'jet';
@@ -47,6 +56,23 @@ export const PROPELLANTS: Readonly<Record<PropellantKind, Readonly<TankExplosive
 /** Tags world tank `tank` as holding propellant `kind` (plan 022, phase 22.3). */
 export function tagTank(batch: CommandBatch, tank: number, kind: PropellantKind): number {
   return batch.setTankExplosive(tank, PROPELLANTS[kind]);
+}
+
+const FIRE: Omit<TankFire, 'heat' | 'leakRate'> = { leakSpeed: 4, sparkSpeed: 7, ignition: 500, cookOff: 900, cookMix: 0.1 };
+
+/** Each kind's fire, for `CommandBatch.setTankFire`; the leak's rate is the caller's. */
+export const TANK_FIRES: Readonly<Record<PropellantKind, Readonly<Omit<TankFire, 'leakRate'>>>> = {
+  kerolox: { ...FIRE, heat: 0.28 * 43e6 * 0.05, ownOxidiser: true },
+  hydrolox: { ...FIRE, heat: 0.14 * 120e6 * 0.05, ownOxidiser: true, specificHeat: 4000 },
+  jet: { ...FIRE, heat: 43e6 * 0.05 },
+};
+
+/**
+ * Lets world tank `tank` of propellant `kind` leak and burn, losing `leakRate` kg/s once it does.
+ * With `tagTank` as well, a wall that gets too hot sets the rest off.
+ */
+export function tagTankFire(batch: CommandBatch, tank: number, kind: PropellantKind, leakRate: number): number {
+  return batch.setTankFire(tank, { ...TANK_FIRES[kind], leakRate });
 }
 
 /** The blast a tank of `fuel` kg of `kind` gives with mixing share `mix`, kg of TNT. */

@@ -149,6 +149,14 @@ pub const EVENT_TANK_RUPTURED: u32 = 30;
 /// Heat melted a beam (plan 035, phase 35.2). `index` is the beam, `value` its hotter end in K. Its
 /// own [`EVENT_BREAK`] follows at once, so a host that only reads breaks misses nothing.
 pub const EVENT_MELTED: u32 = 31;
+/// A tank tagged for fire began to leak (ABI 63, plan 035, phase 35.2b; see [`crate::fire`]).
+/// `index` is the tank, `value` the speed of the hit that opened it, m/s, or 0 for a torn beam or a
+/// command.
+pub const EVENT_TANK_LEAK: u32 = 32;
+/// A leaking tank caught fire. `index` is the tank, `value` its hottest wall in K.
+pub const EVENT_TANK_LIT: u32 = 33;
+/// A tank's fire went out. `index` is the tank, `value` the fuel it still holds, kg.
+pub const EVENT_TANK_FIRE_OUT: u32 = 34;
 
 /// One event. `index` is a world index (a beam for yield and break, a node for freeze), never a
 /// packed one.

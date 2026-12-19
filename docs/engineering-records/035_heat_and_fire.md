@@ -161,3 +161,26 @@ Append-only. Newest section last.
 - **[test]** Passed: the Rust heat suite (14 tests) and the Rust suites that use the changed modules (33 result groups, none failed), and the TypeScript suites for recordings, saves, package, events, collisions, sleep, threads, parts, the pages and the Heat scenes (625 tests: 619 passed, 0 failed, 6 skipped). Not run: the full suites. Not measured: speed since crumpling was added.
 - **[finding]** Cost of crumpling, the build before it against this one, interleaved, median of five runs. Ten live rockets: 21.8 and 23.1 ms a step with heat off, 22.2 and 23.7 ms all hot. Single runs spread from 19 to 26 ms, so a difference that size is not resolved. One burning rocket over 90 s: 1.36 and 1.90 ms a step, a real rise (the ranges do not overlap), likely because more of the craft stays joined and live. One rocket at 600 °C: 1.63 and 1.70 ms, no clear difference. The busiest second stays under 8 ms for both single-rocket scenes.
 - **[finding]** Drawing the Heat page in headless Chrome, main-thread time per frame, one run each: 1.1 and 1.4 ms for the burning rocket at 40 s, 0.6 and 1.5 ms for the 600 °C rocket at 80 s. The cold rocket also read higher, 0.9 and 1.4 ms, so part of the rise is not the curves.
+
+## 2026-12-19 — Tank fires on any craft (35.2b)
+
+- **[action]** Any tank can now leak, burn, go out and cook off. Commands 99 to 101 tag a tank, set its flame and open a leak; events 32 to 34 say it leaked, caught fire and went out. The host has `tagTankFire`, `leakTank`, `clearTankFire` and `world.tankFire(tank)`. The Heat page gains a Burning tank scene with a lit craft beside a leaking twin that is never lit. ABI 63, package 0.28.0, no dependency change. Committed recordings had their ABI header word patched from 62 to 63.
+- **[decision]** A tank leaks when it is hit above `leakSpeed` or loses a beam, and lights when hit above `sparkSpeed` or when its wall reaches the fuel's ignition temperature. The flame stands above the leak and its heat lands on the nodes within its reach. Fuel still in the tank keeps the wall cool. Fire ticks at 10 Hz with the rest of heat.
+- **[decision]** A fuel-only leak needs air and goes out in vacuum; a tank with its own oxidiser burns there too. Neither burns under water. Nothing enters the hash until the first tank is tagged.
+- **[finding]** One craft dropped at rising speeds: 2 m/s holds, 3.5 m/s leaks, 5 m/s leaks and burns, 12 m/s bursts.
+- **[finding]** The trial's endings hold in the engine. With 3 kg of fuel the fire runs dry at 50.1 s and the craft stands with nothing broken. With 12 kg the first beam breaks at 65.6 s and the craft's back goes without a burst. With cook-off at 600 K the tank bursts at 62.0 s, and a fuller one at 94.2 s.
+- **[finding]** Page scene, unlit twins unchanged throughout:
+
+| Craft and leak | First beam breaks | Tank bursts |
+| --- | --- | --- |
+| Rocket, 2 kg/s | 11.2 s, then the top falls off | 55.8 s |
+| Rocket, 5 kg/s | 4.5 s | 22.5 s |
+| Rocket, 10 kg/s | 2.2 s | 11.7 s |
+| Hopper, 0.5 kg/s | none in 120 s | none |
+| Hopper, 2 kg/s | 67.1 s | 84.6 s |
+| Hopper, 8 kg/s | 16.7 s | 21.1 s |
+
+- **[decision]** The page's leak stops at 10 kg/s, because at 20 kg/s the fire also bent the unlit twin 14 m away. The leak faces away from the twin, so a falling top lands clear of it.
+- **[finding]** Putting the hopper's fire out at 20 s saves it: it still stands at 60 s.
+- **[limit]** Fire does not spread from one tank to another, flames are drawn by the page, and the fire table and material tables are drafts (35.0).
+- **[test]** Passed: the Rust tank fire suite, the Rust suites that use the changed modules and the library tests (194 tests, none failed), and the TypeScript suites for recordings, saves, package, events, sleep, parts, pages and the Heat scenes (689 tests: 681 passed, 0 failed, 8 skipped). Not run: the full suites.

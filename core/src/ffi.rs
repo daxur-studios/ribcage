@@ -226,7 +226,12 @@ use crate::world::{BeamSpec, World};
 ///
 /// 62 lets hot metal crumple further before it breaks and keep that shape when it cools. Each beam's
 /// extra give is saved and hashed with the other heat state, and [`rc_beam_strain_ptr`] reads strain.
-pub const ABI_VERSION: u32 = 62;
+///
+/// 63 lets a hurt tank leak and burn (plan 035, phase 35.2b): `CMD_SET_TANK_FIRE` (99),
+/// `CMD_SET_TANK_FLAME` (100), `CMD_LEAK_TANK` (101), events 32 to 34 and [`rc_tank_fire_ptr`].
+/// Saves carry it, and it is hashed once a tank is tagged; without one, old recordings keep their
+/// hashes.
+pub const ABI_VERSION: u32 = 63;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -260,6 +265,7 @@ pub struct Host {
     /// The last water sample, seven `Real`, filled by [`rc_water_sample`].
     water_out: Vec<Real>,
     wind_out: [Real; 3],
+    fire_out: [Real; 4],
     /// The last search's craft pairs, [`CRAFT_PAIR_REALS`] each, filled by [`rc_craft_pairs`].
     craft_pairs: Vec<Real>,
     /// A step between [`rc_step_begin`] and [`rc_step_finish`], and its tasks' outputs so far.
@@ -292,6 +298,7 @@ impl Host {
             vessel_props: Vec::new(),
             water_out: Vec::new(),
             wind_out: [0.; 3],
+            fire_out: [0.; 4],
             craft_pairs: Vec::new(),
             save: Vec::new(),
             begun: None,
@@ -429,6 +436,26 @@ pub unsafe extern "C" fn rc_temperature_ptr(h: *const Host) -> *const Real {
 pub unsafe extern "C" fn rc_beam_strength_ptr(h: *const Host) -> *const Real {
     let heat = &(*h).world.heat;
     if heat.ever { heat.share.as_ptr() } else { std::ptr::null() }
+}
+
+/// Tank `t`'s fire: `[state, node, lost, burned]`. State 0 is whole, 1 leaking, 2 burning; `node` is
+/// where it leaks from; kg lost through the leak and kg of that burned. Null for a tank never
+/// tagged.
+/// # Safety
+/// A live host. Copy the four values before reusing the host.
+#[no_mangle]
+pub unsafe extern "C" fn rc_tank_fire_ptr(h: *mut Host, t: u32) -> *const Real {
+    let host = &mut *h;
+    let (w, u) = (&host.world, t as usize);
+    let f = &w.fire;
+    if u >= f.spec.len() {
+        return std::ptr::null();
+    }
+    let leaks = f.leak[u] != crate::fire::NO_LEAK;
+    let node = if leaks { w.fuel.nodes[u][f.leak[u] as usize] as Real } else { -1.0 };
+    let state = if f.lit[u] { 2.0 } else if leaks && w.fuel.fuel[u] > 0.0 { 1.0 } else { 0.0 };
+    host.fire_out = [state, node, f.lost[u], f.burned[u]];
+    host.fire_out.as_ptr()
 }
 
 /// Nodes moving heat now: what a heat tick costs.

@@ -3,14 +3,14 @@
  * alone (its indices from zero); `Merger.add` renumbers every index in its command records after
  * what the scene already holds, for every command kind a craft can carry (nodes, beams, segments,
  * thrusters, joints, sliders, wheels, wheel units, aero elements, hull, compartments, collide
- * flags, coarse shapes, break groups).
+ * flags, coarse shapes, break groups, tanks; not feeds).
  * Value: the scale scenes (S1 to S8) can stack hoppers, rovers, arms, towers and trusses without a
  * per-kind special case in each scene; `collision-scenes.ts append` knows too few kinds for them.
  * No file access, no core change: the output is plain command bytes.
  */
 
 import {
-  COMMAND_BYTES, CMD_ADD_HEAT_POINT, CMD_SET_BEAM_HEAT, CMD_SET_HEAT, CMD_SET_HEAT_MATERIAL, CMD_SET_HEAT_POWER, CMD_SET_NODE_HEAT,
+  COMMAND_BYTES, CMD_ADD_HEAT_POINT, CMD_ADD_TANK, CMD_LEAK_TANK, CMD_SET_FUEL, CMD_SET_TANK_EXPLOSIVE, CMD_SET_TANK_FIRE, CMD_SET_TANK_FLAME, CMD_SET_BEAM_HEAT, CMD_SET_HEAT, CMD_SET_HEAT_MATERIAL, CMD_SET_HEAT_POWER, CMD_SET_NODE_HEAT,
   CMD_SET_TEMPERATURE, CMD_SET_THERMAL, CMD_SET_WEATHER,
 } from './commands.ts';
 
@@ -30,9 +30,10 @@ export interface Bases {
   parts: number;
   wheels: number;
   characters: number;
+  tanks: number;
 }
 
-const zero = (): Bases => ({ nodes: 0, beams: 0, segments: 0, thrusters: 0, elements: 0, joints: 0, groups: 0, compartments: 0, parts: 0, wheels: 0, characters: 0 });
+const zero = (): Bases => ({ nodes: 0, beams: 0, segments: 0, thrusters: 0, elements: 0, joints: 0, groups: 0, compartments: 0, parts: 0, wheels: 0, characters: 0, tanks: 0 });
 
 /** Command kinds that carry no index into a craft (ground, air, sleeping, contact settings). */
 const NO_INDEX = new Set([7, 8, 17, 19, 24, 25, 26, 27, 28, 29, 35, 50, CMD_SET_WEATHER, CMD_SET_THERMAL, CMD_SET_HEAT, CMD_SET_HEAT_MATERIAL, CMD_ADD_HEAT_POINT]);
@@ -176,6 +177,24 @@ export class Merger {
         case CMD_SET_TEMPERATURE:
         case CMD_SET_HEAT_POWER:
           seta(node(a));
+          break;
+        case CMD_ADD_TANK:
+          // `b` nodes of tank `a` as [node, share] pairs, or a new tank.
+          if (bb === 0) this.n.tanks++;
+          else {
+            seta(a + b.tanks);
+            for (let i = 0; i < bb; i++) set(2 * i, node(g(2 * i)));
+          }
+          break;
+        case CMD_LEAK_TANK:
+          seta(a + b.tanks);
+          setb(node(bb));
+          break;
+        case CMD_SET_FUEL:
+        case CMD_SET_TANK_EXPLOSIVE:
+        case CMD_SET_TANK_FIRE:
+        case CMD_SET_TANK_FLAME:
+          seta(a + b.tanks);
           break;
         case CMD_SET_BEAM_HEAT:
           // `b` is a heat material, which every craft of a scene shares.

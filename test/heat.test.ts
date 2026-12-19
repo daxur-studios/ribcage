@@ -4,13 +4,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { CommandBatch, NO_HEAT_MATERIAL } from '../src/commands.ts';
-import { Core, EVENT_BREAK, EVENT_MELTED } from '../src/core.ts';
+import { Core, EVENT_BREAK, EVENT_MELTED, EVENT_TANK_FIRE_OUT, EVENT_TANK_LEAK, EVENT_TANK_LIT } from '../src/core.ts';
 import { EVENT_KIND_MAX, EVENT_NAMES } from '../src/events.ts';
 import { prepareFlight } from '../src/flight.ts';
 import { placeCraft } from '../src/landing.ts';
 import { compileCraft } from '../src/parts/assemble.ts';
 import { compileHeat, HEAT_ROW, heatMaterials } from '../src/parts/heat.ts';
 import { MATERIALS } from '../src/parts/material.ts';
+import { tagTankFire } from '../src/propellants.ts';
 import { decodeRecording, encodeRecording, Recorder, replayRecording } from '../src/recording.ts';
 import { Merger } from '../src/scale-merge.ts';
 import { SimHost } from '../src/sim-host.ts';
@@ -125,9 +126,64 @@ test('a bar past its melting point reports it once, breaks, and pausing holds th
   } finally { w.free(); }
 });
 
+test('a tagged tank leaks, lights, reports its fire and goes out when told to', () => {
+  const w = new World(core);
+  try {
+    const b = new CommandBatch();
+    b.setAir(1.225, 8500, [0, 0, 0], 340);
+    for (const x of [0, 1]) b.addNode(x, 0, 0, 0.1, 0.1);
+    b.setHeat({});
+    for (const i of [0, 1]) b.setNodeHeat(i, 4000, 0);
+    b.addTank(5, 5);
+    b.addTankNodes(0, [[0, 0.5], [1, 0.5]]);
+    tagTankFire(b, 0, 'jet', 0.5);
+    b.leakTank(0, true, 1);
+    assert.equal(w.apply(b).rejected, 0);
+    const kinds: number[] = [];
+    const run = (n: number): void => { for (let i = 0; i < n; i++) { w.step(); kinds.push(...w.events().map((e) => e.kind)); } };
+    run(120);
+    const at = w.tankFire(0);
+    assert.equal(at?.state, 'burning');
+    assert.equal(at?.node, 1);
+    assert.ok(Math.abs(at!.burned - 1) < 0.1, `${at!.burned} kg burned in 2 s at 0.5 kg/s`);
+    assert.ok(w.temperatures()[1]! > 300);
+    run(600);
+    assert.deepEqual(kinds, [EVENT_TANK_LEAK, EVENT_TANK_LIT, EVENT_TANK_FIRE_OUT]);
+    assert.equal(w.tankFuel()[0], 0);
+    b.clear();
+    b.clearTankFire(0);
+    assert.equal(w.apply(b).rejected, 0);
+    assert.equal(w.tankFire(0)?.state, 'whole');
+    assert.equal(w.tankFire(7), null);
+  } finally { w.free(); }
+});
+
+test("a merged world keeps each craft's tank and its fire apart", () => {
+  const one = (lit: boolean): CommandBatch => {
+    const b = new CommandBatch();
+    b.addNode(0, 0, 0, 0.1, 0.1);
+    b.addTank(5, 5);
+    b.addTankNodes(0, [[0, 1]]);
+    tagTankFire(b, 0, 'kerolox', 0.5);
+    if (lit) b.leakTank(0, true, 0);
+    return b;
+  };
+  const m = new Merger();
+  m.add(one(false).bytes);
+  m.add(one(true).bytes);
+  const w = new World(core);
+  try {
+    assert.equal(w.apply(CommandBatch.fromBytes(m.bytes())).rejected, 0);
+    for (let i = 0; i < 12; i++) w.step();
+    assert.deepEqual([0, 1].map((t) => w.tankFire(t)?.state), ['whole', 'burning']);
+    assert.equal(w.tankFire(1)?.node, 1);
+  } finally { w.free(); }
+});
+
 test('the event layer names melting, and every part material has a usable table', () => {
-  assert.equal(EVENT_KIND_MAX, EVENT_MELTED);
+  assert.equal(EVENT_KIND_MAX, EVENT_TANK_FIRE_OUT);
   assert.equal(EVENT_NAMES[EVENT_MELTED], 'melted');
+  assert.equal(EVENT_NAMES[EVENT_TANK_LIT], 'tank-lit');
   for (const m of Object.values(MATERIALS)) {
     const s = m.heatStrength;
     assert.equal(s[s.length - 1]![1], 0);

@@ -543,6 +543,18 @@ pub const CMD_SET_BEAM_HEAT: u32 = 96;
 pub const CMD_SET_TEMPERATURE: u32 = 97;
 /// a = node; f = watts put into it (or taken out, below zero) until changed.
 pub const CMD_SET_HEAT_POWER: u32 = 98;
+/// Lets tank `a` leak and burn (ABI 63, plan 035, phase 35.2b; see [`crate::fire`]): `b` = 1, or 3
+/// for a tank that holds its own oxidiser; `f` = leak speed and spark speed (m/s), leak rate
+/// (kg/s), heat landing on the craft per kg burned (J), ignition and cook-off wall temperatures
+/// (K). `b` = 0 clears it and any leak. The flame starts as [`CMD_SET_TANK_FLAME`] gives it.
+/// Rejected for an unknown or burst tank, or a number out of range. Result: 1.
+pub const CMD_SET_TANK_FIRE: u32 = 99;
+/// The flame of tank `a`, already tagged: `f` = reach and rise (m), the fuel's specific heat
+/// (J/(kg·K)), the mixing share of a cook-off (0 bursts, up to 1 blasts). Result: 1.
+pub const CMD_SET_TANK_FLAME: u32 = 100;
+/// Opens a leak in tagged tank `a` at its node `b` (`u32::MAX`: any), lit where it can burn if
+/// `f[0]` is 1 and not if 0. Rejected for a tank that is untagged, burst or empty. Result: 1.
+pub const CMD_LEAK_TANK: u32 = 101;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -1237,6 +1249,29 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             }
             if temperature { w.heat_set_temperature(c.a, v) } else { w.heat_set_power(c.a, v) }
             1
+        }
+        CMD_SET_TANK_FIRE => {
+            let [leak_speed, spark_speed, leak_rate, heat, ignition, cook_off] = c.f;
+            let spec = crate::fire::FireSpec {
+                leak_speed, spark_speed, leak_rate, heat, ignition, cook_off,
+                own_oxidiser: c.b == 3, reach: 1.2, rise: 1.1, specific_heat: 2000.0, cook_mix: 0.0,
+            };
+            let ok = match c.b {
+                0 => w.set_tank_fire(c.a, None),
+                1 | 3 => w.set_tank_fire(c.a, Some(spec)),
+                _ => false,
+            };
+            if ok { 1 } else { REJECTED }
+        }
+        CMD_SET_TANK_FLAME => {
+            let [reach, rise, specific_heat, cook_mix, ..] = c.f;
+            let Some(old) = w.fire.spec.get(c.a as usize).copied().flatten() else { return REJECTED };
+            let spec = crate::fire::FireSpec { reach, rise, specific_heat, cook_mix, ..old };
+            if w.set_tank_fire(c.a, Some(spec)) { 1 } else { REJECTED }
+        }
+        CMD_LEAK_TANK => {
+            let spark = c.f[0] == 1.0;
+            if (spark || c.f[0] == 0.0) && w.leak_tank(c.a, c.b, spark) { 1 } else { REJECTED }
         }
         CMD_SET_AIR => {
             let [rho0, height, wx, wy, wz, sound] = c.f;

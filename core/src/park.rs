@@ -156,6 +156,8 @@ impl World {
             // A tag moves nothing; a tank that bursts or blasts wakes its own nodes when it acts
             // (plan 022, phase 22.3).
             CMD_SET_TANK_EXPLOSIVE | CMD_EXPLODE => {}
+            // A leak wakes its craft when it runs (plan 035, phase 35.2b).
+            CMD_SET_TANK_FIRE | CMD_SET_TANK_FLAME | CMD_LEAK_TANK => {}
             CMD_SET_JOINT_TARGET | CMD_SET_JOINT_LOCK | CMD_SET_JOINT_PIN_BREAK | CMD_SET_JOINT_HURT => {
                 if let Some(ns) = self.joint_nodes.get(c.a as usize) {
                     self.park.pending.push((ns[0], WAKE_JOINT));

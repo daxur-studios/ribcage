@@ -26,6 +26,9 @@ import {
   EVENT_SLEEP,
   EVENT_SPLASH,
   EVENT_SPLIT,
+  EVENT_TANK_FIRE_OUT,
+  EVENT_TANK_LEAK,
+  EVENT_TANK_LIT,
   EVENT_TANK_RUPTURED,
   EVENT_UNPARK,
   EVENT_VESSEL_SEGMENT,
@@ -35,8 +38,8 @@ import {
 } from './core.ts';
 import type { World } from './world.ts';
 
-/** The highest event kind this layer knows (ABI 61). Records of a later kind are kept with no extras. */
-export const EVENT_KIND_MAX = 31;
+/** The highest event kind this layer knows (ABI 63). Records of a later kind are kept with no extras. */
+export const EVENT_KIND_MAX = 34;
 
 /** No node on this event (`GameEvent.node`). */
 export const NO_NODE = 0xffff_ffff;
@@ -75,6 +78,9 @@ export const EVENT_NAMES: readonly string[] = [
   'ground-changed',
   'tank-ruptured',
   'melted',
+  'tank-leak',
+  'tank-lit',
+  'tank-fire-out',
 ];
 
 /**
@@ -380,6 +386,12 @@ export class EventStream {
           break;
         case EVENT_TANK_RUPTURED:
           // The yield, kg of TNT; 0 for a burst.
+          size = value;
+          break;
+        case EVENT_TANK_LEAK:
+        case EVENT_TANK_LIT:
+        case EVENT_TANK_FIRE_OUT:
+          // The hit's speed, the hottest wall in K, or the fuel left in kg.
           size = value;
           break;
         case EVENT_CONTACT_BEGAN:

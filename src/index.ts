@@ -26,6 +26,8 @@ export * from './recording.ts';
 
 // Parts, materials, assembly and the craft file.
 export { compileHeat, heatMaterials, HEAT_ROW, type CompileHeatOptions } from './parts/heat.ts';
+// What each fuel blasts and burns like, for a craft's tanks.
+export { PROPELLANTS, TANK_FIRES, tagTank, tagTankFire, tankYield, type PropellantKind } from './propellants.ts';
 export { MATERIALS, type MaterialId, type PartMaterial } from './parts/material.ts';
 // What a part will cost the core (substeps, mass ratio, gap problems): skills/ribcage/SKILL.md, trap 1.
 export { partBudget, type PartBudget } from './parts/part.ts';

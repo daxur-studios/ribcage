@@ -225,6 +225,8 @@ fn begin_in_air(
     crate::chute::ramp(world);
     // Heat (plan 035): temperatures move and beams weaken or melt before the wakes below and the
     // packing read their strength. No-op until heat is turned on.
+    // Tank fires first: they put their heat into the same tick. No-op with no tank tagged.
+    crate::fire::tick(world, done);
     crate::heat::tick(world, done);
     world.park_before_solve(done);
     world.sleep_before_solve(done, wind);
@@ -1332,6 +1334,26 @@ fn physics_hash_state(world: &World) -> u64 {
             mix(&mut h, e.pending_tank[k] as u64);
             mix_real(&mut h, e.pending_speed[k]);
             mix_real(&mut h, e.pending_mix[k]);
+        }
+    }
+    // Tank fires (plan 035, phase 35.2b), only once a tank has been tagged for one.
+    if world.fire.ever {
+        let f = &world.fire;
+        mix(&mut h, crate::command::CMD_SET_TANK_FIRE as u64);
+        mix(&mut h, f.spec.len() as u64);
+        for t in 0..f.spec.len() {
+            if let Some(s) = &f.spec[t] {
+                mix(&mut h, 1 | (s.own_oxidiser as u64) << 1 | (f.lit[t] as u64) << 2 | (f.sparked[t] as u64) << 3);
+                mix(&mut h, f.leak[t] as u64);
+                for x in [
+                    s.leak_speed, s.spark_speed, s.leak_rate, s.heat, s.ignition, s.cook_off, s.reach, s.rise,
+                    s.specific_heat, s.cook_mix, f.lost[t], f.burned[t], f.full[t],
+                ] {
+                    mix_real(&mut h, x);
+                }
+            } else {
+                mix(&mut h, 0);
+            }
         }
     }
     h

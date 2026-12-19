@@ -14,7 +14,7 @@ import { Checkpoints, heartbeat } from './progress.ts';
 
 const core = await Core.load(new Uint8Array(readFileSync(new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url))));
 const [ROCKET, HOPPER] = ['tall-rocket', 'hopper'].map((n) => readFileSync(new URL(`./fixtures/${n}.craft.json`, import.meta.url), 'utf8')) as [string, string];
-const marks = new Checkpoints(5, 'scenes');
+const marks = new Checkpoints(7, 'scenes');
 
 /** The first craft's fastest node sideways in the 5 s after its first break, m/s, over the last `run`. */
 let fastest = 0;
@@ -70,6 +70,35 @@ test('on a world as hot as Venus the hopper gives way unless the air cools in ti
   const [rocket] = run('planet', ROCKET, 60);
   assert.equal(rocket!.broken, 0);
   assert.ok(rocket!.weakest < 0.2);
+});
+
+test('a slow tank fire brings a rocket down in two long before its tank bursts, and its twin only leaks', () => {
+  const w = new World(core);
+  try {
+    const scene = buildHeatScene('tank', ROCKET, HEAT_RANGE.tank.start);
+    assert.equal(w.apply(scene.setup).rejected, 0);
+    const watch = new HeatWatch(scene);
+    for (let i = 1; i <= 30 * 60; i++) { w.step(); watch.after(w, i); heartbeat(i / 60); }
+    const [hot, cold] = watch.read(w);
+    assert.ok(hot!.firstBreak > 5 && hot!.firstBreak < 25, `first break ${hot!.firstBreak} s`);
+    assert.ok(hot!.drop > 3, `top came down ${hot!.drop} m`);
+    assert.equal(hot!.tank!.burst, -1);
+    assert.equal(w.tankFire(scene.crafts[0]!.tank!.index)?.state, 'burning');
+    // In two: the top of the rocket is no longer joined to its foot.
+    const { nodes, firstNode } = scene.crafts[0]!;
+    const sizes = new Map<number, number>();
+    for (const v of w.vessels().nodeVessel.slice(firstNode, firstNode + nodes)) sizes.set(v, (sizes.get(v) ?? 0) + 1);
+    const big = [...sizes.values()].filter((n) => n > 0.15 * nodes);
+    assert.ok(big.length >= 2, `pieces of ${[...sizes.values()]} nodes`);
+    assert.equal(cold!.broken, 0);
+    assert.ok(Math.abs(cold!.hottest - 15) < 1 && cold!.tank!.fuel < scene.crafts[1]!.tank!.fuel - 50);
+  } finally { w.free(); marks.next('tank'); }
+});
+
+test('putting a tank fire out saves the craft', () => {
+  const [hot] = run('tank', HOPPER, 60, 20);
+  assert.equal(hot!.broken, 0);
+  assert.ok(hot!.drop < 0.2 && hot!.weakest < 0.95 && hot!.tank!.fuel > 400);
 });
 
 test('a rocket that crumples on a very hot world keeps its crushed shape once the air cools', () => {

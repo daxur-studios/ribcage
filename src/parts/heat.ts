@@ -27,6 +27,8 @@ export interface CompileHeatOptions {
   firstBeam?: number;
   /** Multiplies every node's cooling area, for plating the beams do not show. Default 1. */
   exposure?: number;
+  /** Kilograms of fuel counted in each craft node's mass. For tanks given `setTankFire`: the core counts their fuel's heat itself, so it is left out here. */
+  fuel?: ReadonlyMap<number, number>;
 }
 
 /**
@@ -35,7 +37,7 @@ export interface CompileHeatOptions {
  * cools from half the sides of those members, taken as square bars.
  */
 export function compileHeat(batch: CommandBatch, craft: Craft, options: CompileHeatOptions = {}): void {
-  const { firstNode = 0, firstBeam = 0, exposure = 1 } = options;
+  const { firstNode = 0, firstBeam = 0, exposure = 1, fuel } = options;
   const n = craft.nodes.length;
   const mass = new Float64Array(n);
   const heat = new Float64Array(n);
@@ -53,7 +55,7 @@ export function compileHeat(batch: CommandBatch, craft: Craft, options: CompileH
     }
   }
   for (let i = 0; i < n; i++) {
-    if (mass[i]! > 0) batch.setNodeHeat(firstNode + i, (craft.nodes[i]!.mass * heat[i]!) / mass[i]!, area[i]! * exposure);
+    if (mass[i]! > 0) batch.setNodeHeat(firstNode + i, ((craft.nodes[i]!.mass - (fuel?.get(i) ?? 0)) * heat[i]!) / mass[i]!, area[i]! * exposure);
   }
   for (const [k, b] of craft.beams.entries()) batch.setBeamHeat(firstBeam + k, HEAT_ROW[b.material], b.area);
 }

@@ -76,6 +76,10 @@ const BEND_FROM = 0.005;
 /** What a beam is drawn as when the stress colours are switched off. */
 const PLAIN_RGB: readonly [number, number, number] = [150, 156, 168];
 
+/** Most flames drawn at once, and the balls in each. */
+const MAX_FLAMES = 16;
+const FLAME_PUFFS = 28;
+
 export class Stage {
   readonly renderer: WebGPURenderer;
   readonly scene = new Scene();
@@ -552,6 +556,50 @@ export class Stage {
     ring.scale.set(p.r, p.r, 1);
     ring.position.set(p.x - ox, 0.06 - oy, p.z - oz);
     dot.position.set(p.x - ox, p.h - oy, p.z - oz);
+  }
+
+  /** Flames and their smoke, `FLAME_PUFFS` balls each; made on first use. */
+  flameMesh: InstancedMesh | null = null;
+
+  /**
+   * Draws a flame rising from each of `at` (world metres) about `size` metres across, as it stands at
+   * `seconds`: balls that climb, go from yellow to red, then thin out as dark smoke. The same time
+   * gives the same picture.
+   */
+  drawFlames(at: readonly (readonly [number, number, number])[], size: number, seconds: number): void {
+    const count = Math.min(at.length, MAX_FLAMES) * FLAME_PUFFS;
+    if (count === 0) {
+      if (this.flameMesh) this.flameMesh.visible = false;
+      return;
+    }
+    if (!this.flameMesh) {
+      this.flameMesh = new InstancedMesh(new SphereGeometry(1, 10, 8), new MeshBasicNodeMaterial({ transparent: true, opacity: 0.5, depthWrite: false }), MAX_FLAMES * FLAME_PUFFS);
+      this.flameMesh.frustumCulled = false;
+      this.scene.add(this.flameMesh);
+    }
+    const mesh = this.flameMesh;
+    mesh.visible = true;
+    mesh.count = count;
+    const [ox, oy, oz] = this.#origin;
+    this.#q.identity();
+    for (let k = 0; k < count; k++) {
+      const p = at[Math.floor(k / FLAME_PUFFS)]!;
+      const i = k % FLAME_PUFFS;
+      // Every ball loops over 1.6 s, each at its own moment and angle.
+      const age = (seconds / 1.6 + i / FLAME_PUFFS) % 1;
+      const turn = i * 2.4 + 5 * age;
+      const out = size * (0.12 + 0.35 * age);
+      this.#p.set(p[0] - ox + out * Math.cos(turn), p[1] - oy + size * 3.2 * age, p[2] - oz + 0.25 * size + out * Math.sin(turn));
+      // It swells from the leak, then shrinks away before it starts again.
+      const r = size * 0.42 * Math.min(1, 6 * age) * (age < 0.7 ? 0.6 + 0.6 * age : 3.4 * (1 - age));
+      this.#s.set(r, 1.3 * r, r);
+      mesh.setMatrixAt(k, this.#m.compose(this.#p, this.#q, this.#s));
+      if (age < 0.5) this.#c.setRGB(1, 0.85 - 1.3 * age, 0.35 * (1 - 2 * age));
+      else this.#c.setRGB(0.95 - 1.7 * (age - 0.5), 0.2 - 0.2 * (age - 0.5), 0.05);
+      mesh.setColorAt(k, this.#c);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
 
   /** How far the camera sees, metres: the flight scenes need kilometres, the rest keep the default. */

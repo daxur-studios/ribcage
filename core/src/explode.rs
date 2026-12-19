@@ -257,6 +257,7 @@ impl World {
             return;
         }
         let v = impulse / self.explode.skin[t as usize];
+        self.fire_hit(t, i, v);
         if v >= self.explode.rupture_speed[t as usize] {
             self.explode.note(t, v, NATURAL);
         }
@@ -406,16 +407,20 @@ impl World {
 
 /// After an island's copy-back, from its contacts' closing speeds at the step's start: each tagged
 /// tank with a node on a loaded contact closing at its rupture speed or faster ruptures. No-op in a
-/// world with no tag.
+/// world with no tag. A tank tagged for fire may leak from the same contacts ([`crate::fire`]).
 pub(crate) fn island_contacts(world: &mut World, isl: &Island, closing: &Closing) {
-    if !world.explode.ever {
+    if !world.explode.ever && !world.fire.ever {
         return;
     }
     world.explode_lookup();
     let w = |p: u32| isl.node_world[p as usize];
     let hit = |world: &mut World, i: u32, speed: Real| {
-        let t = world.live_tank_of(i);
-        if t != NO_TANK && speed >= world.explode.rupture_speed[t as usize] {
+        let t = world.tank_of(i);
+        if t == NO_TANK {
+            return;
+        }
+        world.fire_hit(t, i, speed);
+        if world.explode.live(t) && speed >= world.explode.rupture_speed[t as usize] {
             world.explode.note(t, speed, NATURAL);
         }
     };
@@ -446,22 +451,30 @@ pub(crate) fn island_contacts(world: &mut World, isl: &Island, closing: &Closing
 
 /// After the step's beam breaks (the solver's and the break groups'): each tagged tank that lost
 /// one of its own beams this step, with its rupture share or more of them now broken, ruptures at
-/// its tear speed. No-op in a world with no tag.
+/// its tear speed. One broken beam is enough to make a tank tagged for fire leak. No-op in a world
+/// with no tag.
 pub(crate) fn after_breaks(world: &mut World) {
-    if !world.explode.ever {
+    if !world.explode.ever && !world.fire.ever {
         return;
     }
     world.explode_lookup();
     let mut touched: Vec<u32> = Vec::new();
+    let mut torn: Vec<(u32, u32)> = Vec::new();
     for e in &world.events {
         if e.kind != EVENT_BREAK || e.index >= world.beam_count() {
             continue;
         }
         let k = e.index as usize;
-        let t = world.live_tank_of(world.beam_a[k]);
+        let t = world.tank_of(world.beam_a[k]);
         if t != NO_TANK && world.tank_of(world.beam_b[k]) == t {
-            touched.push(t);
+            torn.push((t, world.beam_a[k]));
+            if world.explode.live(t) {
+                touched.push(t);
+            }
         }
+    }
+    for (t, i) in torn {
+        world.fire_tear(t, i);
     }
     if touched.is_empty() {
         return;

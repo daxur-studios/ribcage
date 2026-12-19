@@ -6,7 +6,7 @@
  * in the page.
  */
 
-import type { AeroView, ApplyResult, BeamView, BodyView, CoreEvent, CraftPairView, ErosionRow, EstimateView, GroundPatch, SelfStats, HostPtr, JointView, PackedVessel, SegmentProps, SegmentView, SleepView, VesselProps, VesselView, WaterSample } from './core.ts';
+import type { AeroView, ApplyResult, BeamView, BodyView, CoreEvent, CraftPairView, ErosionRow, EstimateView, GroundPatch, SelfStats, HostPtr, JointView, PackedVessel, SegmentProps, SegmentView, SleepView, TankFireState, VesselProps, VesselView, WaterSample } from './core.ts';
 import { Core } from './core.ts';
 import { CommandBatch, DEPTHS_PER_RECORD, REJECTED } from './commands.ts';
 import type { Vec3 } from './render-origin.ts';
@@ -120,6 +120,11 @@ export class World {
   /** Each tank's fuel in kg after the last step (plan 021). */
   tankFuel(): Float64Array {
     return this.#core.tankFuel(this.#h);
+  }
+
+  /** Whether a tank leaks or burns, from where, and what it has lost; null if `setTankFire` never tagged it. */
+  tankFire(tank: number): TankFireState | null {
+    return this.#core.tankFire(this.#h, tank);
   }
 
   /** Switches the stress estimate on or off (read-only; changes no hash, not recorded). */

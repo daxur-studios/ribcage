@@ -186,6 +186,12 @@ export const CMD_SET_NODE_HEAT = 95;
 export const CMD_SET_BEAM_HEAT = 96;
 export const CMD_SET_TEMPERATURE = 97;
 export const CMD_SET_HEAT_POWER = 98;
+/** Lets a tank leak and burn, or clears that (plan 035, phase 35.2b). See `CommandBatch.setTankFire`. */
+export const CMD_SET_TANK_FIRE = 99;
+/** A burning tank's flame, sent by `setTankFire`. */
+export const CMD_SET_TANK_FLAME = 100;
+/** Opens a leak. See `CommandBatch.leakTank`. */
+export const CMD_LEAK_TANK = 101;
 /** No heat material, for `setBeamHeat`. */
 export const NO_HEAT_MATERIAL = 0xffff_ffff;
 
@@ -288,6 +294,32 @@ export interface TankExplosive {
   skin: number;
   /** Share of its own beams that, broken, rupture the tank. */
   share: number;
+}
+
+/** How a tank leaks and burns (plan 035, phase 35.2b); see `CommandBatch.setTankFire`. */
+export interface TankFire {
+  /** Contact speed that opens a leak, m/s. Any broken beam of the tank opens one too. */
+  leakSpeed: number;
+  /** Contact speed that lights the leak it opens, m/s. */
+  sparkSpeed: number;
+  /** Fuel lost through a leak, kg/s. */
+  leakRate: number;
+  /** Heat that lands on the craft per kg burned, J. Most of a flame's heat leaves with the smoke. */
+  heat: number;
+  /** A wall this hot lights a leak, K. */
+  ignition: number;
+  /** A wall this hot, with fuel still behind it, ruptures the tank, K. Needs `setTankExplosive` too. */
+  cookOff: number;
+  /** The tank holds its own oxidiser, so it burns in a vacuum. Never under water. Default false. */
+  ownOxidiser?: boolean;
+  /** Metres round the flame that its heat lands on. Default 1.2. */
+  reach?: number;
+  /** Metres from the leak up to the middle of the flame. Default 1.1. */
+  rise?: number;
+  /** The fuel's specific heat, J/(kg·K): fuel behind a hot wall keeps it cool. Default 2000. */
+  specificHeat?: number;
+  /** The mixing share of a cook-off: 0 bursts the tank, up to 1 blasts it. Default 0. */
+  cookMix?: number;
 }
 
 /** Indexed terrain relative to a double precision, planet-centred anchor in metres. */
@@ -945,6 +977,31 @@ export class CommandBatch {
   /** Watts put into a node from now on, until sent again: a fire, sunlight, a laser. */
   setHeatPower(node: number, watts: number): number {
     return this.#push(CMD_SET_HEAT_POWER, node, 0, [watts]);
+  }
+
+  /**
+   * Lets a tank leak and burn (plan 035, phase 35.2b). A hit or a broken beam opens one leak; a
+   * harder hit, a hot wall or a running engine beside it lights it, and the flame heats the craft
+   * until the fuel runs out. Needs `setHeat` and the craft's `compileHeat` to weaken anything.
+   * Send it again to change the numbers of a live fire. Returns the first of its two records.
+   */
+  setTankFire(tank: number, p: TankFire): number {
+    const first = this.#push(CMD_SET_TANK_FIRE, tank, p.ownOxidiser ? 3 : 1, [p.leakSpeed, p.sparkSpeed, p.leakRate, p.heat, p.ignition, p.cookOff]);
+    this.#push(CMD_SET_TANK_FLAME, tank, 0, [p.reach ?? 1.2, p.rise ?? 1.1, p.specificHeat ?? 2000, p.cookMix ?? 0]);
+    return first;
+  }
+
+  /** Takes a tank's fire away: any leak closes and any flame goes out. */
+  clearTankFire(tank: number): number {
+    return this.#push(CMD_SET_TANK_FIRE, tank, 0, []);
+  }
+
+  /**
+   * Opens a leak in a tank `setTankFire` has tagged, at its node `node` (any of its nodes if left
+   * out), and lights it if `lit` and it can burn there. Rejected for an empty or ruptured tank.
+   */
+  leakTank(tank: number, lit = true, node = 0xffff_ffff): number {
+    return this.#push(CMD_LEAK_TANK, tank, node, [lit ? 1 : 0]);
   }
 
   /**

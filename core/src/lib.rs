@@ -51,6 +51,7 @@ pub mod terrain;
 pub mod thrust;
 pub mod vessel;
 pub mod water;
+pub mod fire;
 pub mod heat;
 pub mod weather;
 pub mod wheel;

@@ -109,6 +109,10 @@ The vessels follow the core's numbering. Before the first split every node is ve
 | 15 contact ended | lower vessel | 0 | lower, higher | none | none |
 | 18 explosion | its front's row (`Core.blasts`, in the step it starts) | yield, kg TNT | the vessel it came from, if any | none | the blast centre |
 | 30 tank ruptured | tank | yield, kg TNT; 0 for a burst, so a positive `minSize` keeps only blasts | none | none | none |
+| 31 melted | beam | temperature of its hotter end, K | end A's; end B's if it differs | end A | beam midpoint |
+| 32 tank leak | tank | speed of the hit that opened it, m/s; 0 if no hit did | none | none | none |
+| 33 tank lit | tank | its hottest wall, K | none | none | none |
+| 34 tank fire out | tank | fuel left, kg; 0 if it burned dry | none | none | none |
 
 Two gaps are known. A breach and a broken joint have no vessel and no place yet, because the core does not yet expose which nodes a compartment or a joint holds. An impact names its vessels as the step began, before any split in that step; the other kinds name them as it ended.
 

@@ -30,6 +30,7 @@
 //! same hash is refused, so a damaged file cannot come back as a different world.
 
 use crate::aero::{Air, Elements};
+use crate::fire::{FireSpec, Fires};
 use crate::heat::{Heat, HeatMaterial};
 use crate::weather::{Breeze, Thermal, Weather};
 use crate::blast::{Blast, Front, Hit};
@@ -267,7 +268,7 @@ codec!(Thermal { base, extent, rise });
 codec!(Weather { breeze, thermal });
 codec!(HeatMaterial { conductivity, flags, strength });
 codec!(Heat {
-    ever, on, air, sky, exchange, emissivity, water, materials, temp, capacity, area, power, material,
+    ever, on, air, sky, exchange, emissivity, water, materials, temp, capacity, soak, area, power, material,
     conductance, share, give, hot, is_hot, wake,
 } skip {
     // Read off the beams again at the next tick.
@@ -277,6 +278,10 @@ codec!(Heat {
     joules = Vec::new(),
     is_touched = Vec::new(),
 });
+codec!(FireSpec {
+    leak_speed, spark_speed, leak_rate, heat, ignition, cook_off, own_oxidiser, reach, rise, specific_heat, cook_mix,
+});
+codec!(Fires { ever, spec, leak, lit, sparked, lost, burned, full });
 codec!(Elements { kind, node_start, node_count, frame, frame_gen, coef, deflection, node, node_gen, weight });
 codec!(Planet { centre, mu, radius, sea_radius, r_min });
 codec!(PlanetPatch { face, u0, v0, du, heights, removed, compaction, pending });
@@ -361,7 +366,7 @@ codec!(World {
     joint_slide_max, joint_spin_target, joint_spin_cap, joint_unit_break, joint_dead,
     joint_units_used, joint_pin_break, joint_pins_used, joint_hurt_force, joint_hurt_widen, joint_hurt_weak, joint_hurtable, joint_hurt, joint_hurts_used, wheel_nodes, wheel_gen, wheel_spec, chars, characters_used, seats_used, assist_work, seg_triggered,
     est, sleep, park, pack, vessel, air, weather, heat, planet, planet_ever, planet_ground, planet_ground_ever, water,
-    hull, aero_el, collide, aero_force, aero_flow, water_wet, teleport, hooks, fuel, chutes, loads, blast, explode,
+    hull, aero_el, collide, aero_force, aero_flow, water_wet, teleport, hooks, fuel, chutes, loads, blast, explode, fire,
     debug_keep_forces, debug_force, debug_env_force,
 } skip {
     // A test's command tape: a loaded world starts with none, as a new one does.

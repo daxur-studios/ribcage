@@ -37,10 +37,10 @@ const whole = (x: number): string => Math.round(x).toLocaleString('en');
 const level = (): number => Number(levelBox.value);
 
 function showLevel(): void {
-  const fire = sceneBox.value === 'fire';
-  el('levelName').textContent = fire ? 'Fire' : 'Air';
-  el('levelText').textContent = fire ? `${(level() / 1000).toFixed(1)} MW` : `${whole(level())} °C`;
-  outButton.textContent = fire ? 'Put it out' : 'Cool the air';
+  const id = sceneBox.value as HeatSceneId;
+  el('levelName').textContent = { fire: 'Fire', planet: 'Air', tank: 'Leak' }[id];
+  el('levelText').textContent = { fire: `${(level() / 1000).toFixed(1)} MW`, planet: `${whole(level())} °C`, tank: `${level().toFixed(1)} kg/s` }[id];
+  outButton.textContent = id === 'planet' ? 'Cool the air' : 'Put it out';
 }
 
 function resetLevel(): void {
@@ -95,13 +95,20 @@ function show(): void {
     rgb.set(heatRgb(Math.max(t[ends[2 * k]!]!, t[ends[2 * k + 1]!]!)), 3 * k);
   }
   stage.drawSnapshot(snap, snap.positions, rgb, world.beamStrains());
+  const flames: [number, number, number][] = [];
+  for (const { tank } of scene?.crafts ?? []) {
+    const f = tank && world.tankFire(tank.index);
+    if (f?.state !== 'burning') continue;
+    flames.push([snap.positions[3 * f.node]!, snap.positions[3 * f.node + 1]!, snap.positions[3 * f.node + 2]!]);
+  }
+  stage.drawFlames(flames, 1.1, steps * DT);
   stage.controls.update();
   stage.render();
   plain.textContent = report();
   status.textContent = [
     `${world.hotCount} of ${world.nodeCount} nodes moving heat, ${world.beamCount} beams, ${cost.toFixed(2)} ms a step.`,
     `Step ${steps}, hash 0x${world.stateHash.toString(16).padStart(16, '0')}.`,
-    'Limits: the fire is a fixed power at the foot of the craft and does not spread. Joints between parts and fuel are not affected by heat yet. Material tables are draft numbers.',
+    'Limits: a fire does not spread from one tank to the next. Joints between parts are not affected by heat yet. Material and fuel tables are draft numbers.',
   ].join('\n');
 }
 
@@ -111,7 +118,8 @@ function report(): string {
     const broke = r.broken === 0 ? 'nothing broken' : `${r.broken} beams broken, the first after ${r.firstBreak.toFixed(1)} s`;
     const melted = r.melted ? `, ${r.melted} melted` : '';
     const drop = r.drop > 0.05 ? `, top down ${r.drop.toFixed(1)} m` : '';
-    return `${r.name}: hottest ${whole(r.hottest)} °C, weakest beam at ${Math.round(100 * r.weakest)}% strength, ${broke}${melted}${drop}.`;
+    const left = r.tank ? ` ${r.tank.burst >= 0 ? `Tank burst after ${r.tank.burst.toFixed(1)} s` : r.tank.out >= 0 ? `Fire out after ${r.tank.out.toFixed(1)} s, ${whole(r.tank.fuel)} kg left` : `${whole(r.tank.fuel)} kg in the tank`}.` : '';
+    return `${r.name}: hottest ${whole(r.hottest)} °C, weakest beam at ${Math.round(100 * r.weakest)}% strength, ${broke}${melted}${drop}.${left}`;
   });
   return [`${(steps * DT).toFixed(1)} s.`, ...lines].join('\n');
 }

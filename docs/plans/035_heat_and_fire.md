@@ -10,7 +10,7 @@ tags: [heat, re-entry, fire, melting, materials, aerodynamics]
 
 # Plan 035: Heat and fire
 
-**Status: 35.1 and 35.2 built 2026-12-19: parts heat up, spread heat, cool, weaken, sag and melt. Hot metal then crumples before it parts and keeps that shape when it cools. The material tables are still drafts (35.0). Tank fires (35.2b) have passed a standalone trial only.** Evidence and decisions in [ER 035](/docs/engineering-records/035_heat_and_fire.md). The roadmap lists heat as after version 1; this plan has no milestone number or weight until the owner places it.
+**Status: 35.1 and 35.2 built 2026-12-19: parts heat up, spread heat, cool, weaken, sag and melt. Hot metal then crumples before it parts and keeps that shape when it cools. The material tables are still drafts (35.0). A tank on any craft can leak, burn, go out and cook off (35.2b).** Evidence and decisions in [ER 035](/docs/engineering-records/035_heat_and_fire.md). The roadmap lists heat as after version 1; this plan has no milestone number or weight until the owner places it.
 
 **TL;DR.**
 - Add one new thing to the core: **a temperature on each node**. Everything else is a source of heat, a way to lose it, or a result of being hot.
@@ -166,7 +166,7 @@ Order: 35.0a, 35.0, 35.1, 35.2, hot air and ground, 35.2b, 35.3, 35.4, 35.4c, th
   - *Observable:* an insulated bar keeps its total heat to 1e-9; a bar heated at one end matches the textbook curve within 2%; a hot bar dropped in water cools faster than in air; a world without heat keeps every hash.
 - [x] **35.2 Hot means weak** (weight 2, **Opus**). Strength tables, the hot yield, melting as a break, waking from rigid, sleep and park.
   - *Observable:* a loaded steel beam heated slowly sags, then parts, within 5% of the temperature its table predicts; live, rigid and parked copies fail within a stated number of steps of each other; unloaded hot craft stay asleep; no energy is added.
-- [ ] **35.2b A small tank fire** (weight 2, **Opus** for the core, **Sonnet** for the page). Leak, light, burn, go out, cook-off, fuel as a heat sink, a Burning tank scene, a narrated video. Moved ahead of re-entry at the owner's request. The rules passed a standalone trial on 2026-12-19 (ER 035); engine wiring, page and video remain.
+- [x] **35.2b A small tank fire** (weight 2, **Opus** for the core, **Sonnet** for the page). Leak, light, burn, go out, cook-off, fuel as a heat sink, a Burning tank scene, a narrated video. Moved ahead of re-entry at the owner's request. Built 2026-12-19 in package 0.28.0 (ER 035).
   - *Observable:* the same craft hit at rising speeds holds, then leaks, then leaks and burns, then bursts; one burning craft runs dry and stands; one weakens and breaks in two under its own load, its tank never bursting; one cooks off, and a fuller tank takes longer to; a fuel-only leak does not burn in vacuum; craft without a leak keep every hash.
 - [ ] **35.3 Re-entry heating** (weight 3, **Opus**). Faces, flow share, nose radius, shadow, heating gain.
   - *Observable:* a sphere's peak heat on three planet sizes agrees with the worked entry in the ER within 5%; a part behind a shield stays cool and heats once the shield is cut away; a craft flies a full entry from orbital speed with heat off and stays whole, which also tests the raised speed limit.
