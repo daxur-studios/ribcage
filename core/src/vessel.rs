@@ -287,6 +287,20 @@ impl World {
             .collect();
         self.vessel_assign_segments(segs);
         self.vessel_divide_bodies();
+        // Pieces that parted at a hot beam, for the next search: what they overlap now is theirs to
+        // keep (rest.rs). Craft spawned inside each other share no beam, so they still ghost.
+        if self.heat.ever && self.collide.self_on() && !born.is_empty() {
+            for k in 0..self.beam_a.len() {
+                if self.beam_flags[k] & crate::world::BEAM_BROKEN == 0 || self.heat.share.get(k).map_or(true, |&s| s >= 1.0) {
+                    continue;
+                }
+                let (u, v) = (self.node_vessel(self.beam_a[k]), self.node_vessel(self.beam_b[k]));
+                let pair = (u.min(v), u.max(v));
+                if u != v && born.iter().any(|b| b.0 == u || b.0 == v) && !self.collide.torn.contains(&pair) {
+                    self.collide.torn.push(pair);
+                }
+            }
+        }
         // One split record per new vessel, then its segments in ascending order.
         for &(v, parent) in &born {
             self.events.push(Event { kind: EVENT_SPLIT, index: v, step, value: parent as Real });

@@ -55,6 +55,17 @@ const SIGMA: Real = 5.670374419e-8;
 const FLOW_SHARE: Real = 1.0 / 32.0;
 /// A parked live beam wakes its craft at this share of its hot strength, before it can yield.
 const PARK_WAKE: Real = 0.9;
+/// How much further a metal beam may be squashed or stretched before it breaks, as a share of its
+/// original length, when it has no strength left. It grows in step with the strength lost, so hot
+/// metal crumples where cold metal snaps. A beam that cools keeps the part it has used.
+pub const HOT_GIVE: Real = 0.35;
+/// A node left with no beams stops touching craft if one of them broke below this share of its
+/// cold strength.
+const GONE_SHARE: Real = 0.5;
+/// Metres: the most a node's collision radius stays once one of its beams has melted. Hull nodes are
+/// made large to seal the gaps between them, and a hull that has melted open has nothing to seal:
+/// left large, its two halves would rest a metre apart on balls nothing draws.
+const RIM_RADIUS: Real = 0.1;
 /// Most strength points in one material.
 pub const MAX_POINTS: usize = 16;
 
@@ -124,6 +135,8 @@ pub struct Heat {
     pub conductance: Vec<Real>,
     /// Per beam: the share of cold strength it has now.
     pub share: Vec<Real>,
+    /// Per beam: extra strain allowed before it breaks ([`HOT_GIVE`]).
+    pub give: Vec<Real>,
     /// Nodes that move heat, in the order they joined.
     pub hot: Vec<u32>,
     pub is_hot: Vec<bool>,
@@ -155,6 +168,7 @@ impl Default for Heat {
             material: Vec::new(),
             conductance: Vec::new(),
             share: Vec::new(),
+            give: Vec::new(),
             hot: Vec::new(),
             is_hot: Vec::new(),
             wake: Vec::new(),
@@ -182,6 +196,7 @@ impl Heat {
         self.material.resize(beams, NO_MATERIAL);
         self.conductance.resize(beams, 0.0);
         self.share.resize(beams, 1.0);
+        self.give.resize(beams, 0.0);
     }
 
     fn join(&mut self, i: usize) {
@@ -271,6 +286,7 @@ impl World {
         h.material[k] = NO_MATERIAL;
         h.conductance[k] = 0.0;
         h.share[k] = 1.0;
+        h.give[k] = 0.0;
         h.stale = true;
     }
 
@@ -283,13 +299,14 @@ impl World {
         }
     }
 
-    /// The strain beam `k` breaks at now. Heat lowers it only for a beam that never yields: one
-    /// that does still stretches as far before it parts.
+    /// The strain beam `k` breaks at now. Heat lowers it for a beam that never yields, and raises it
+    /// by [`Heat::give`] for a metal one.
     #[inline]
     pub fn hot_break(&self, k: usize) -> Real {
         match self.heat.share.get(k) {
             Some(s) if self.yield_strain[k] <= 0.0 => self.break_strain[k] * s,
-            _ => self.break_strain[k],
+            Some(_) => self.break_strain[k] + self.heat.give[k],
+            None => self.break_strain[k],
         }
     }
 
@@ -467,6 +484,17 @@ pub(crate) fn tick(w: &mut World, done: u64) {
             }
             if share != h.share[k] {
                 h.share[k] = share;
+                if w.yield_strain[k] > 0.0 && m.flags & MATERIAL_KEEPS_LOSS == 0 {
+                    // Cooling takes back only the give it has not used, so the new shape holds.
+                    let now = HOT_GIVE * (1.0 - share);
+                    if now < h.give[k] && w.rest0[k] > 0.0 {
+                        let used = (w.rest[k] - w.rest0[k]).abs() / w.rest0[k];
+                        let kept = if used < h.give[k] { used } else { h.give[k] };
+                        h.give[k] = if now > kept { now } else { kept };
+                    } else {
+                        h.give[k] = now;
+                    }
+                }
                 changed.push(k as u32);
             }
         }
@@ -509,6 +537,24 @@ pub(crate) fn tick(w: &mut World, done: u64) {
         }
     }
     h.share = std::mem::take(&mut w.heat.share);
+    // A node whose last beam failed hot has melted away: craft fall through it instead of standing
+    // on a ball nothing draws. It still lands on the ground. A melted beam's far end may be cold.
+    let far = changed.iter().filter(|&&k| h.share[k as usize] <= 0.0).flat_map(|&k| [w.beam_a[k as usize], w.beam_b[k as usize]]);
+    touched.extend(far);
+    for &n in &touched {
+        let i = n as usize;
+        if !w.collide.node_flag(n) {
+            continue;
+        }
+        let beams = &h.beams[h.first[i] as usize..h.first[i + 1] as usize];
+        let bare = beams.iter().all(|&k| w.beam_flags[k as usize] & BEAM_BROKEN != 0);
+        if bare && beams.iter().any(|&k| h.share[k as usize] < GONE_SHARE) {
+            w.collide.unflag_node(n);
+        } else if w.radius[i] > RIM_RADIUS && beams.iter().any(|&k| h.share[k as usize] <= 0.0) {
+            w.radius[i] = RIM_RADIUS;
+            w.collide.rest_purge(n, false);
+        }
+    }
     h.wake.sort_unstable();
     h.wake.dedup();
     w.heat = h;

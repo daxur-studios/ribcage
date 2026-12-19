@@ -191,7 +191,9 @@ fn loaded_beam_parts_where_its_table_says() {
             let got = hang(table, share);
             println!("{name} load {share}: yields {:.0} K, parts {:.0} K, table {want:.0} K", got.yielded, got.parted);
             assert!(got.yielded > 0.0 && got.yielded <= got.parted);
-            assert!((got.parted / want - 1.0).abs() < 0.05);
+            // It starts to give where the table says, then draws out before it parts.
+            assert!((got.yielded / want - 1.0).abs() < 0.02);
+            assert!((got.parted / want - 1.0).abs() < 0.1);
             assert_eq!(got.hash, hang(table, share).hash, "repeat run differs");
         }
     }
@@ -265,6 +267,76 @@ fn melting_breaks_a_beam_once_and_kept_loss_stays() {
     warm(&mut w, 2, 300.0);
     run(&mut w, 1);
     assert!((w.heat.share[1] - 0.47).abs() < 1e-9, "a charred beam recovered");
+}
+
+/// One metal beam squashed far past its cold limit while hot: it does not break, and cooled it keeps
+/// its new length and its strength comes back. The same squash cold breaks it, and so does more of it.
+#[test]
+fn hot_metal_crumples_and_keeps_its_shape() {
+    let squash = |hot: Real, to: Real| {
+        let mut w = World::new();
+        w.add_node(Vec3::ZERO, 0.0, 0.01);
+        w.add_node(Vec3::new(0.0, 1.0, 0.0), 0.1, 0.01);
+        w.add_beam(0, 1, BeamSpec { rest: 1.0, compliance: 1e-6, damping: 200.0, yield_strain: 0.002, break_strain: 0.1 });
+        heat(&mut w, SEALED, 0.0, STEEL, 0);
+        all(&mut w, 1000.0, 0.0, 0.0);
+        warm(&mut w, 0, hot);
+        warm(&mut w, 1, hot);
+        run(&mut w, 1);
+        for n in 1..=120 {
+            w.pos[1].y = 1.0 - (1.0 - to) * n as Real / 120.0;
+            w.vel[1] = Vec3::ZERO;
+            step(&mut w);
+        }
+        w
+    };
+    let broken = |w: &World| w.beam_flags[0] & BEAM_BROKEN != 0;
+    assert!(broken(&squash(290.0, 0.75)), "cold metal took a quarter off");
+    assert!(broken(&squash(1000.0, 0.5)), "hot metal took half off");
+    let mut w = squash(1000.0, 0.75);
+    assert!(!broken(&w), "hot metal snapped");
+    warm(&mut w, 0, 290.0);
+    warm(&mut w, 1, 290.0);
+    run(&mut w, 20);
+    assert!(!broken(&w), "snapped as it cooled");
+    assert_eq!(w.hot_yield(0), 0.002);
+    assert!((w.pos[1].y - 0.75).abs() < 0.01, "sprang back to {}", w.pos[1].y);
+    assert!((w.heat.give[0] - 0.25).abs() < 0.01, "kept {}", w.heat.give[0]);
+    for n in 1..=120 {
+        w.pos[1].y = 0.75 - 0.15 * n as Real / 120.0;
+        w.vel[1] = Vec3::ZERO;
+        step(&mut w);
+    }
+    assert!(broken(&w), "never breaks again once cooled");
+}
+
+/// A bar lies across another. Once the lower one has melted away its nodes hold nothing up; a lower
+/// one that lost its beam cold still does.
+#[test]
+fn melted_away_nodes_hold_nothing_up() {
+    let drop = |melt: bool| {
+        let mut w = World::new();
+        let spec = BeamSpec { rest: 1.0, compliance: 1e-7, damping: 10.0, yield_strain: 0.01, break_strain: 0.1 };
+        for (y, mass) in [(0.0, 0.0), (0.41, 0.1)] {
+            let a = w.add_node(Vec3::new(0.0, y, 0.0), mass, 0.2);
+            let b = w.add_node(Vec3::new(1.0, y, 0.0), mass, 0.2);
+            w.add_beam(a.index, b.index, spec);
+        }
+        assert!(w.set_collide(false, 0, &[0b1111]));
+        heat(&mut w, SEALED, 0.0, STEEL, 0);
+        all(&mut w, 1000.0, 0.0, 0.0);
+        run(&mut w, 1);
+        assert!(w.pos[2].y > 0.35, "not resting: {}", w.pos[2].y);
+        if melt {
+            warm(&mut w, 0, 1500.0);
+        } else {
+            w.delete_beam(0);
+        }
+        run(&mut w, 1);
+        w.pos[2].y
+    };
+    assert!(drop(false) > 0.35, "cold nodes let go");
+    assert!(drop(true) < -1.0, "still held at {}", drop(true));
 }
 
 /// A tank stood on rock, settled for a minute in sleeping mode `mode`.

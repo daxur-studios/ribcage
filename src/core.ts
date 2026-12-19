@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 61;
+export const ABI_VERSION = 62;
 
 /** 32-bit floats per debug-view primitive (`RECORD_F32` in core/src/debug.rs): kind, category, a (3), b (3), radius, value, index, sub. */
 export const DEBUG_RECORD_F32 = 12;
@@ -115,6 +115,7 @@ interface Exports {
   rc_beam_flags_ptr(h: number): number;
   rc_write_beams(h: number): number;
   rc_beam_ratio_ptr(h: number): number;
+  rc_beam_strain_ptr(h: number): number;
   rc_physics_hash(h: number): bigint;
   rc_segment_count(h: number): number;
   rc_seam_count(h: number): number;
@@ -1121,6 +1122,14 @@ export class Core {
       ratio: new Float32Array(mem, ratioPtr, n).slice(),
       flags: new Uint32Array(mem, flagsPtr, n).slice(),
     };
+  }
+
+  /**
+   * A copy of every beam's signed strain, `(length now - length built) / length built`, as of the
+   * last `beams` call: -0.1 is squashed a tenth shorter. A host can draw a squashed beam bent.
+   */
+  beamStrains(h: HostPtr): Float32Array {
+    return new Float32Array(this.#x.memory.buffer, this.#x.rc_beam_strain_ptr(h), this.#x.rc_beam_count(h)).slice();
   }
 
   /** A copy of the node flags, one per node slot. */

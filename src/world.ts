@@ -142,6 +142,14 @@ export class World {
     return this.#core.beamStrengths(this.#h);
   }
 
+  /**
+   * Every beam's signed strain against the length it was built at, as of the last `snapshot` (a copy):
+   * -0.1 is squashed a tenth shorter. Draw a squashed beam bent by this much.
+   */
+  beamStrains(): Float32Array {
+    return this.#core.beamStrains(this.#h);
+  }
+
   /** How many nodes are moving heat now: what a heat tick costs. */
   get hotCount(): number {
     return this.#core.hotCount(this.#h);

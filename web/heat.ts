@@ -94,7 +94,7 @@ function show(): void {
     flags[k] = flags[k]! & ~BEAM_YIELDED;
     rgb.set(heatRgb(Math.max(t[ends[2 * k]!]!, t[ends[2 * k + 1]!]!)), 3 * k);
   }
-  stage.drawSnapshot(snap, snap.positions, rgb);
+  stage.drawSnapshot(snap, snap.positions, rgb, world.beamStrains());
   stage.controls.update();
   stage.render();
   plain.textContent = report();

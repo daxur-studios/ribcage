@@ -268,7 +268,7 @@ codec!(Weather { breeze, thermal });
 codec!(HeatMaterial { conductivity, flags, strength });
 codec!(Heat {
     ever, on, air, sky, exchange, emissivity, water, materials, temp, capacity, area, power, material,
-    conductance, share, hot, is_hot, wake,
+    conductance, share, give, hot, is_hot, wake,
 } skip {
     // Read off the beams again at the next tick.
     first = Vec::new(),
@@ -292,7 +292,7 @@ codec!(SearchStats { features, vessel_pairs, coarse_pairs, kept, candidates, pai
 codec!(Collide {
     ever, node, beam, shape_a, shape_b, shape_radius, shape_vessel, cell_size, ids_stale, pairs,
     stats, contact, touching, ghosts, part, self_mode, rest_kind, rest_a, rest_b, rest_m0,
-    rest_joint, rest_new, active, act_pending, fold_nodes, fold_rest, fold_joint, driven,
+    rest_joint, rest_new, torn, active, act_pending, fold_nodes, fold_rest, fold_joint, driven,
     fold_min_cos, rest_cross_known, rest_cross_any, side,
 });
 codec!(Staged { shift, rot, q });
