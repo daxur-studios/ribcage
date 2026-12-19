@@ -17,7 +17,7 @@ tags: [air, wind, soaring, sailing, parachutes, weather, performance]
 - **See the wind first.** Inspect 3D arrows over the water and through the valley. Then fly an unpowered sailplane in the same rising air.
 - **Parachutes** drift, swing and climb in the [drop tests](../../test/chute-weather.test.ts). The stock hopper lost one line during opening in a steady 6 m/s breeze and settled without the later runaway. The elastic test variant keeps the same nominal breaking load.
 - Fly the [open parafoil](../../web/parafoil.html) with arrows or A/D. Switch off Assist to steer its four sections manually. The deployable chute part still has one drag plate.
-- **Sail boats** were in no plan until now. Hulls, waves, wing forces in air and in water, and hinges exist. A sail, a keel and a rudder as parts do not.
+- **[Harbour winds](../../web/harbour.html)** compares a moving tornado, coastal gusts, an unpowered sailboat and a drifting airship. Try the street at 20% and 100% wind. Only the roofs detach. The boat has a fixed sail and keel. Neither craft has pilot controls yet.
 - Fun first: simple shapes of wind, not a fluid simulation. Simulating air in 3D is last, and may never be needed.
 - A world that does not use local wind keeps today's path and its hash.
 
@@ -148,14 +148,21 @@ The aim is something fun to play in real time, in large open worlds. Where reali
   - [x] Compare unbraked, early, timed and late flares at foot height. Show a repeatable final approach and retain steering under half brakes.
   - *Observable:* the existing parachute recordings keep their hashes; in steady wind the craft settles to the wind's speed within 5% and its fall rate through the air matches the still-air one; rising air slows the fall by its own speed; no energy gain in gusts with slack lines; a landed canopy stops or can be cut.
 - [ ] **34.4 Sail boat** (**Opus** for balance, **Sonnet** for parts, page and video). Needs 34.1 only for gusts and height wind: a first trial can run on today's uniform wind.
+  - [x] Release a sealed hull with fixed sail and keel. Compare crosswind with calm in the [harbour tests](../../test/harbour.test.ts).
   - *First check:* compare hull and rudder resistance at 3 m/s with the 223 N remaining from [the isolated foil trial](../../scripts/air-foil-check.mjs). Then release the whole boat. Measure sideways drift, heel, steering and distance made towards the upwind mark on both tacks. Compare a furled sail and a missing keel with the same ballast.
   - *Observable:* sails downwind and across the wind; cannot sail straight into it; reaches a mark upwind by zigzagging; without the keel it slides sideways and cannot; heels in a gust and comes back; too much sail in a storm breaks the mast; asleep at anchor in calm and awake when wind rises; stays upright in waves at 60 Hz; added cost in the table's limit.
 - [ ] **34.5 Shelter** (**Opus**). Compare direct checks with a coarse grid, as set out in ER 034, and keep the cheaper one that changes what a player does.
   - *Observable:* a sail loses wind behind a cliff; air is calmer behind a building and returns when the building falls; cost measured for both.
 - [ ] **34.6 Storms and towns** (**Opus**). One roof first, then a street, then a town. A travelling tornado, then a hurricane.
+  - [x] Compare calm, weak and full strength on ten beam roofs and three parked cars. Show the same street in coastal gusts with prescribed waves.
+  - [ ] Transfer to fracture supports, expose sheltered objects after failure and measure a sleeping town. Integrate the vortex with core air samples and swept wake checks.
   - *Observable:* a weak wind breaks nothing; a storm lifts a roof whose fixings it overloads and leaves a stronger one; only the threatened part of the town wakes; the town limits in the table hold.
 
-Each of 34.2, 34.4 and 34.6 is complete on its own, so work can stop after any of them.
+- [ ] **34.7 Airships and floating bases**
+  - [x] Compare free ascent and drift with and without wind in a local atmosphere.
+  - [ ] Check neutral buoyancy, ballast, tether overload and gas loss. Compare distant drift on a round planet against continuous stepping through a gust, save and reload.
+
+Each trial can be evaluated independently. The harbour comparison leaves 34.4, 34.6 and 34.7 open.
 
 ## Not in this plan
 

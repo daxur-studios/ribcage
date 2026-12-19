@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Harbour winds · Ribcage</title>
+<link rel="icon" href="./logo.png">
+<script type="importmap">{"imports":{"three/webgpu":"./vendor/three.webgpu.js"}}</script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0d2331;color:#effaf7;font:15px/1.35 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{height:100dvh;display:flex;flex-direction:column}
+header,footer,nav,label,.readout{display:flex;align-items:center;gap:10px}
+header,footer{padding:14px 3%;justify-content:space-between;flex-wrap:wrap}
+h1{font-size:20px;margin:0;letter-spacing:-.5px}
+small{font-size:11px;letter-spacing:2px;color:#8fccc7;font-weight:bold}
+button{font:inherit;font-weight:600;color:inherit;border:1px solid #516775;padding:9px 15px;background:#163546;border-radius:7px;cursor:pointer}
+button[aria-pressed=true],#play{background:#ffbe65;color:#122835;border-color:transparent}
+button:hover{border-color:#fff}
+section{position:relative;flex:1;min-height:0;overflow:hidden}
+canvas{display:block;width:100%;height:100%}
+.readout,#hint{position:absolute;left:3%;background:#0d2331e8;padding:12px 18px;border-radius:9px}
+.readout{top:4%;gap:25px}
+.readout div{display:grid;color:#b5d4d8;font-size:13px}
+b{color:white;font-size:21px}
+#hint{bottom:4%;max-width:94%}
+#play{width:112px}
+input{accent-color:#ffbe65}
+output{min-width:42px}
+@media(max-width:760px){
+header,footer{padding:9px 3%;gap:8px}
+header>div{display:flex;align-items:center;gap:9px}
+small{font-size:9px;letter-spacing:1px}h1{font-size:16px}
+nav{gap:4px}header nav{width:100%}button{padding:8px;font-size:14px;flex:1}
+.readout,#hint{padding:9px 12px;font-size:13px}.readout{gap:18px}.readout div{font-size:11px}b{font-size:17px}
+footer,footer label{font-size:13px;gap:5px}#play{width:90px}input[type=range]{width:105px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><small>RIBCAGE &nbsp; / &nbsp; SEATTLE BAY</small><h1>Harbour winds</h1></div>
+<nav id="tabs"><button>Tornado</button><button>Sailboat</button><button>Storm</button><button>Airship</button></nav>
+</header>
+<section>
+<canvas id="bay"></canvas>
+<div class="readout">
+<div><span id="gauge">Street wind</span><b id="wind"></b></div>
+<div><span id="label"></span><b id="result"></b></div>
+<div><span id="label2"></span><b id="result2"></b></div>
+</div>
+<div id="hint" role="status">Loading the harbour…</div>
+</section>
+<footer>
+<nav><button id="play">Run</button><button id="reset">Reset</button></nav>
+<label>Wind <input type="range" min="0" max="100" value="100" step="5" id="power"><output id="pct">100%</output></label>
+<label><input type="checkbox" id="vectors"> Wind arrows</label>
+<label><input type="checkbox" id="slow"> Half speed</label>
+<span id="time"></span>
+</footer>
+</main>
+<script type="module" src="./harbour.js"></script>
+</body>
+</html>
