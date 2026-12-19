@@ -114,3 +114,19 @@ Append-only. Newest section last.
 - **[finding]** Cost, native, one thread, exclusive, median of nine: one fire adds 1.6 µs a tick with 1,000 nodes and 17 µs with 10,000, at most 0.004% of a step at 10 Hz. It looks at every node each tick, so a craft with many fires should search near the leak only.
 - **[limitation]** Leak, spark, flame and cook-off numbers are tuned for play, not sourced: 0.06 kg/s, with 5% of the heat landing on the craft. The leak rate does not depend on the size of the hole. A leak under water still burns, thin air is only air or no air, and an engine nearby lights a leak only if the caller says so. There is no smoke or flame to see. Not measured in WebAssembly.
 - **[decision]** 35.2b stays open: the engine wiring, the page and the video remain.
+
+## 2026-12-19 — Narrated video of the small tank fire
+
+- **[action]** Added the `fire` explainer: `core/examples/fire_frames.rs` records three copies of the craft from the live solver for 180 s, `web/explainers/fire.html` replays them side by side, and `scripts/explainers/fire.demo.mjs` records the page. Build the web pages first, then run the exporter, then the explainer.
+- **[verification]** The exporter repeats the trial. All three leak and light at the landing.
+
+| Craft | Ending |
+| --- | --- |
+| 3 kg of fuel | fire out at 50.2 s, no beam broken, stands |
+| 12 kg of fuel | first beam breaks at 65.3 s, parts at 153.6 s, 21 beams broken, no burst |
+| 12 kg, cook-off at 600 K | first beam breaks at 65.3 s, tank bursts at 90.2 s, 63 beams broken |
+
+- **[verification]** Final clip 61.1 s; sound level of each segment and stills every 2.5 s checked against the narration. No test suite was run, as no engine or lab code changed.
+- **[finding]** The parting is hard to see: the folded left half stays standing behind the right half. The page outlines the parted piece and labels it.
+- **[limitation]** Flames, smoke and the burst puff are drawn by the page, not simulated. The burst at 90.2 s is later than the 86 s in the cook-off check because that check uses lighter ends, 20 kg each.
+- **[decision]** 35.2b stays open: the engine wiring and a live page remain.
