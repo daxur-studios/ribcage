@@ -174,6 +174,15 @@ impl Heat {
         }
     }
 
+    /// Sets the watts put into node `i`, waking only that node.
+    pub fn set_power(&mut self, i: usize, watts: Real) {
+        self.power[i] = watts;
+        if watts != 0.0 && !self.is_hot[i] {
+            self.is_hot[i] = true;
+            self.hot.push(i as u32);
+        }
+    }
+
     pub fn hot_count(&self) -> usize {
         self.hot.len()
     }

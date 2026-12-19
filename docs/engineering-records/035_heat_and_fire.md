@@ -91,3 +91,26 @@ Append-only. Newest section last.
 - **[action]** Added the `heat` explainer: `core/examples/heat_frames.rs` records both trusses from the live solver, `web/explainers/heat.html` replays them side by side, and `scripts/explainers/heat.demo.mjs` records the page. Build the web pages first, then run the exporter, then the explainer.
 - **[verification]** The exporter repeats the trial: aluminium first breaks at 69.3 s, last at 87.7 s, 17 beams broken; steel 0 broken and unmoved at 736 K after 270 s. At the first break the aluminium is at 589 K with 24% of its strength, while the steel is hotter, at 686 K with 97%. Final clip 56.6 s; sound level and stills of each segment checked. No test suite was run, as no engine or lab code changed.
 - **[limitation]** The wall is only drawn. The scene has no wall or ground to hit, so the aluminium wreck swings through the wall and then falls out of view.
+
+## 2026-12-19 — Standalone trial of the small tank fire
+
+- **[action]** Built the 35.2b rules in the heat lab: `core/experiments/tank_fire.rs` (leak, light, burn, run dry, cook-off) and `core/experiments/burning_craft.rs` (a live craft standing on its belly tank, 160 kg at each end). It reads the engine's hits and breaks, and acts through `set_fuel` and `explode_tank`. No file under `core/src` changed. Checks in `core/tests/tank_fire_trial.rs`; timing added to `core/examples/heat_cost.rs`.
+- **[verification]** `tank_fire_trial`, 6 of 6 pass, and `heat_trial`, 8 of 8, native release. The fuel is 12 kg unless given:
+
+| Check | Result |
+| --- | --- |
+| Dropped at 2, 3.5, 5 and 12 m/s | holds; leaks; leaks and burns; bursts |
+| 3 kg of fuel | burns out at 50 s, no beam broken, stands |
+| 12 kg of fuel | first beam breaks at 65 s, the ends drop 1.36 m, the craft parts at 154 s; the tank never bursts |
+| The same leak in vacuum | never lights, no beam broken, stands |
+| Vacuum, fuel with its own oxidiser | burns |
+| Cook-off at 600 K, 6 and 12 kg | bursts at 62 and 86 s |
+| No leak, with the lab and without it | same state hash after 600 steps |
+| The long fire run twice | same state hash |
+
+- **[finding]** 15 of the 21 beams broken at the parting had no strength left; the other 6 were overloaded. So the craft fails by both melting and load.
+- **[finding]** Folding is the usual end, not parting. In the last tuning scan all nine craft with 12 kg of fuel broke their backs, but only one parted within 180 s: the flame has to reach the top beams as well as the bottom ones. The scene uses that one. A game that wants more craft to part needs a taller or wider flame, or a moving craft.
+- **[finding]** An aluminium tank's wall loses its strength before 900 K, the default cook-off limit, so there the craft breaks first. The cook-off check lowers the limit to 600 K.
+- **[finding]** Cost, native, one thread, exclusive, median of nine: one fire adds 1.6 µs a tick with 1,000 nodes and 17 µs with 10,000, at most 0.004% of a step at 10 Hz. It looks at every node each tick, so a craft with many fires should search near the leak only.
+- **[limitation]** Leak, spark, flame and cook-off numbers are tuned for play, not sourced: 0.06 kg/s, with 5% of the heat landing on the craft. The leak rate does not depend on the size of the hole. A leak under water still burns, thin air is only air or no air, and an engine nearby lights a leak only if the caller says so. There is no smoke or flame to see. Not measured in WebAssembly.
+- **[decision]** 35.2b stays open: the engine wiring, the page and the video remain.
