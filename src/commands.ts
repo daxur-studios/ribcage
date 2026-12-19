@@ -179,6 +179,29 @@ export const CMD_EXPLODE = 88;
 export const CMD_SET_CRATER = 89;
 export const CMD_SET_WEATHER = 90;
 export const CMD_SET_THERMAL = 91;
+export const CMD_SET_HEAT = 92;
+export const CMD_SET_HEAT_MATERIAL = 93;
+export const CMD_ADD_HEAT_POINT = 94;
+export const CMD_SET_NODE_HEAT = 95;
+export const CMD_SET_BEAM_HEAT = 96;
+export const CMD_SET_TEMPERATURE = 97;
+export const CMD_SET_HEAT_POWER = 98;
+/** No heat material, for `setBeamHeat`. */
+export const NO_HEAT_MATERIAL = 0xffff_ffff;
+
+/** What a world's parts cool into (`setHeat`). */
+export interface HeatSurroundings {
+  /** Air temperature, K. Default 288. */
+  air?: number;
+  /** What the sky radiates at under thick air, K. Default: the air. Fades to 288 K as the air thins. */
+  sky?: number;
+  /** Heat the air takes at sea-level density, W/(m²·K). Default 10, still air; a gale is nearer 100. */
+  exchange?: number;
+  /** Share of black-body radiation given off and taken in, 0 to 1. Default 0.85. */
+  emissivity?: number;
+  /** Water temperature, K. Default 288. */
+  water?: number;
+}
 /**
  * Self-collision modes: off (the core's default), on with activation (16.3: damaged, folded and
  * driven parts collide with the rest of their craft; the assembler's default), or every tagged
@@ -878,6 +901,50 @@ export class CommandBatch {
     if (column === null) return this.#push(CMD_SET_THERMAL, 0, 0, []);
     const [x, y, z] = column.base;
     return this.#push(CMD_SET_THERMAL, 1, 0, [x, y, z, column.radius, column.rise]);
+  }
+
+  /**
+   * Switches heat on and says what parts cool into (plan 035). Send it again when the surroundings
+   * change, such as on entering another planet's air. Null pauses heat: temperatures and the
+   * strength they left stay as they are. Nodes and beams take part once `setNodeHeat` and
+   * `setBeamHeat` (or `compileHeat`, for a whole craft) have described them.
+   */
+  setHeat(around: HeatSurroundings | null): number {
+    const air = around?.air ?? 288;
+    return this.#push(CMD_SET_HEAT, around === null ? 0 : 1, 0,
+      [air, around?.sky ?? air, around?.exchange ?? 10, around?.emissivity ?? 0.85, around?.water ?? 288]);
+  }
+
+  /**
+   * Heat material `row` (the next free one, or one to replace): conductivity in W/(m·K) and its
+   * strength table, `[kelvin, share of cold strength]` with temperatures rising and shares never
+   * rising. A last share of 0 is the melting point. `keepsLoss`: strength does not return on
+   * cooling. At most 16 points. Beams read their conductivity when `setBeamHeat` runs.
+   */
+  setHeatMaterial(row: number, m: { conductivity: number; strength: readonly (readonly [number, number])[]; keepsLoss?: boolean }): number {
+    const first = this.#push(CMD_SET_HEAT_MATERIAL, row, m.keepsLoss ? 1 : 0, [m.conductivity]);
+    for (const [kelvin, share] of m.strength) this.#push(CMD_ADD_HEAT_POINT, row, 0, [kelvin, share]);
+    return first;
+  }
+
+  /** A node's heat capacity in J/K (0 takes no part) and the area it cools from, m². */
+  setNodeHeat(node: number, capacity: number, area: number): number {
+    return this.#push(CMD_SET_NODE_HEAT, node, 0, [capacity, area]);
+  }
+
+  /** A beam's heat material row (or `NO_HEAT_MATERIAL`) and the section heat flows through, m². */
+  setBeamHeat(beam: number, row: number, section: number): number {
+    return this.#push(CMD_SET_BEAM_HEAT, beam, row, [section]);
+  }
+
+  /** Sets a node's temperature, K. */
+  setTemperature(node: number, kelvin: number): number {
+    return this.#push(CMD_SET_TEMPERATURE, node, 0, [kelvin]);
+  }
+
+  /** Watts put into a node from now on, until sent again: a fire, sunlight, a laser. */
+  setHeatPower(node: number, watts: number): number {
+    return this.#push(CMD_SET_HEAT_POWER, node, 0, [watts]);
   }
 
   /**

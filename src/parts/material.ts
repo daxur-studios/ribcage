@@ -29,6 +29,18 @@ export interface PartMaterial {
   yieldPa: number | null;
   /** Total strain at which a member breaks. Game values for steel and aluminium (ER 004). */
   breakStrain: number;
+  /** J/(kg·K). */
+  specificHeat: number;
+  /** W/(m·K). */
+  conductivity: number;
+  /**
+   * `[kelvin, share of cold strength]` (plan 035). **[draft numbers]**: steel follows the shape of
+   * the structural fire tables, aluminium a 6061 like alloy, carbon fibre its resin. A last share
+   * of 0 is where the part melts or falls apart.
+   */
+  heatStrength: readonly (readonly [number, number])[];
+  /** Strength lost to heat does not come back on cooling. */
+  keepsHeatLoss: boolean;
 }
 
 /**
@@ -37,9 +49,18 @@ export interface PartMaterial {
  * 600 MPa strength over the scaled modulus (`600e6 / 12e9`), so it breaks at a real force.
  */
 export const MATERIALS: Readonly<Record<MaterialId, PartMaterial>> = {
-  steel: { id: 'steel', youngPa: 200e9, density: 7850, yieldPa: 350e6, breakStrain: 0.1 },
-  aluminium: { id: 'aluminium', youngPa: 70e9, density: 2700, yieldPa: 200e6, breakStrain: 0.08 },
-  carbon: { id: 'carbon', youngPa: 120e9, density: 1600, yieldPa: null, breakStrain: 0.05 },
+  steel: { id: 'steel', youngPa: 200e9, density: 7850, yieldPa: 350e6, breakStrain: 0.1,
+    specificHeat: 490, conductivity: 45, keepsHeatLoss: false,
+    heatStrength: [[673, 1], [773, 0.78], [873, 0.47], [973, 0.23], [1073, 0.11], [1173, 0.06], [1273, 0.04], [1473, 0]],
+  },
+  aluminium: { id: 'aluminium', youngPa: 70e9, density: 2700, yieldPa: 200e6, breakStrain: 0.08,
+    specificHeat: 900, conductivity: 170, keepsHeatLoss: false,
+    heatStrength: [[293, 1], [373, 0.95], [423, 0.91], [473, 0.79], [523, 0.55], [573, 0.31], [623, 0.1], [823, 0]],
+  },
+  carbon: { id: 'carbon', youngPa: 120e9, density: 1600, yieldPa: null, breakStrain: 0.05,
+    specificHeat: 900, conductivity: 5, keepsHeatLoss: true,
+    heatStrength: [[400, 1], [500, 0.5], [700, 0]],
+  },
 };
 
 /** A brittle material's yield strain, as a multiple of its break strain: set past it, never reached. */

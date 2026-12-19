@@ -232,7 +232,7 @@ fn compute(world: &World, est: &mut Estimate) {
 
 /// The force a beam can take before it yields (or breaks, with no yield set), newtons.
 fn yield_force(world: &World, k: usize) -> Real {
-    let strain = if world.yield_strain[k] > 0.0 { world.yield_strain[k] } else { world.break_strain[k] };
+    let strain = if world.yield_strain[k] > 0.0 { world.hot_yield(k) } else { world.hot_break(k) };
     let c = world.compliance[k];
     if !(strain > 0.0) || !(c > 0.0) {
         return 0.0;

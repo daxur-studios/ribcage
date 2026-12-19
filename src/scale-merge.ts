@@ -9,7 +9,10 @@
  * No file access, no core change: the output is plain command bytes.
  */
 
-import { COMMAND_BYTES, CMD_SET_WEATHER, CMD_SET_THERMAL } from './commands.ts';
+import {
+  COMMAND_BYTES, CMD_ADD_HEAT_POINT, CMD_SET_BEAM_HEAT, CMD_SET_HEAT, CMD_SET_HEAT_MATERIAL, CMD_SET_HEAT_POWER, CMD_SET_NODE_HEAT,
+  CMD_SET_TEMPERATURE, CMD_SET_THERMAL, CMD_SET_WEATHER,
+} from './commands.ts';
 
 const NONE = 0xffff_ffff;
 const F = (i: number): number => 16 + 8 * i;
@@ -32,7 +35,7 @@ export interface Bases {
 const zero = (): Bases => ({ nodes: 0, beams: 0, segments: 0, thrusters: 0, elements: 0, joints: 0, groups: 0, compartments: 0, parts: 0, wheels: 0, characters: 0 });
 
 /** Command kinds that carry no index into a craft (ground, air, sleeping, contact settings). */
-const NO_INDEX = new Set([7, 8, 17, 19, 24, 25, 26, 27, 28, 29, 35, 50, CMD_SET_WEATHER, CMD_SET_THERMAL]);
+const NO_INDEX = new Set([7, 8, 17, 19, 24, 25, 26, 27, 28, 29, 35, 50, CMD_SET_WEATHER, CMD_SET_THERMAL, CMD_SET_HEAT, CMD_SET_HEAT_MATERIAL, CMD_ADD_HEAT_POINT]);
 
 export class Merger {
   readonly records: Uint8Array[] = [];
@@ -168,6 +171,15 @@ export class Merger {
         case 38:
           seta(a + b.groups);
           for (let i = 0; i < bb; i++) set(i, g(i) + b.beams);
+          break;
+        case CMD_SET_NODE_HEAT:
+        case CMD_SET_TEMPERATURE:
+        case CMD_SET_HEAT_POWER:
+          seta(node(a));
+          break;
+        case CMD_SET_BEAM_HEAT:
+          // `b` is a heat material, which every craft of a scene shares.
+          seta(a + b.beams);
           break;
         default:
           if (!NO_INDEX.has(kind)) throw new Error(`the merger does not renumber command kind ${kind}`);

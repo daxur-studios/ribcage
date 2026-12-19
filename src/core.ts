@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 60;
+export const ABI_VERSION = 61;
 
 /** 32-bit floats per debug-view primitive (`RECORD_F32` in core/src/debug.rs): kind, category, a (3), b (3), radius, value, index, sub. */
 export const DEBUG_RECORD_F32 = 12;
@@ -86,6 +86,9 @@ interface Exports {
   rc_add_force(h: number, node: number, fx: number, fy: number, fz: number): void;
   rc_step(h: number): number;
   rc_wind_at(h: number, x: number, y: number, z: number): number;
+  rc_temperature_ptr(h: number): number;
+  rc_beam_strength_ptr(h: number): number;
+  rc_hot_count(h: number): number;
   rc_frame_step?(h: number, changed: number, ...components: number[]): number;
   rc_bench_step(h: number): number;
   rc_state_hash(h: number): bigint;
@@ -436,6 +439,11 @@ export const EVENT_GROUND_CHANGED = 29;
  * its yield in kg of TNT, 0 for a burst. A blast's `EVENT_EXPLOSION` follows in the same step.
  */
 export const EVENT_TANK_RUPTURED = 30;
+/**
+ * Heat melted a beam (ABI 61, plan 035): `index` the beam, `value` its hotter end in K. Its own
+ * `EVENT_BREAK` follows in the same step.
+ */
+export const EVENT_MELTED = 31;
 /** Vertices along a side of the ground patch (the flat deform grid or the planet patch). */
 export const PATCH_SIDE = 128;
 /** Patch vertices along a side of an erosion tile (1 m on the flat grid). */
@@ -548,6 +556,8 @@ export const WAKE_FLIGHT = 9;
 export const WAKE_BLAST = 14;
 /** A change of spatial wind could move this parked group. */
 export const WAKE_WIND = 15;
+/** Heat left a beam close to failing under its load, or melted it (plan 035). */
+export const WAKE_HEAT = 16;
 
 /** Numbers per row of the core's blast list (`blast::BLAST_ROW`, ABI 56). */
 export const BLAST_REALS = 14;
@@ -804,6 +814,23 @@ export class Core {
   /** One fixed 60 Hz step; returns the largest substep count any island used. */
   step(h: HostPtr): number {
     return this.#x.rc_step(h);
+  }
+
+  /** A copy of every node's temperature in K; empty until a heat command has run. */
+  temperatures(h: HostPtr): Float64Array {
+    const ptr = this.#x.rc_temperature_ptr(h);
+    return ptr === 0 ? new Float64Array(0) : new Float64Array(this.#x.memory.buffer, ptr, this.#x.rc_node_count(h)).slice();
+  }
+
+  /** A copy of every beam's share of its cold strength, 0 once melted; empty until a heat command has run. */
+  beamStrengths(h: HostPtr): Float64Array {
+    const ptr = this.#x.rc_beam_strength_ptr(h);
+    return ptr === 0 ? new Float64Array(0) : new Float64Array(this.#x.memory.buffer, ptr, this.#x.rc_beam_count(h)).slice();
+  }
+
+  /** Nodes moving heat now. */
+  hotCount(h: HostPtr): number {
+    return this.#x.rc_hot_count(h);
   }
 
   /** Ambient velocity in world axes for the upcoming tick, m/s. */

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ribcage heat</title>
+<link rel="icon" href="./logo.png" type="image/png">
+<link rel="stylesheet" href="./site.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three.webgpu.js",
+    "three/webgpu": "./vendor/three.webgpu.js",
+    "three/tsl": "./vendor/three.tsl.js",
+    "three/addons/": "./vendor/addons/"
+  }
+}
+</script>
+<style>
+  .page-title, #bar, #statusbar { flex:none; }
+  #status { white-space:pre-wrap; }
+  #plain { white-space:pre-line; font-variant-numeric:tabular-nums; }
+  #scale { display:inline-block; width:160px; height:12px; border-radius:6px; }
+</style>
+</head>
+<body>
+<div class="page-title"><h1>Heat</h1><p>Light a fire under a craft or stand it on a hot world. Its beams glow, lose strength, sag and give way. Every beam is live.</p></div>
+<div id="bar">
+  <div class="group"><span>Scene</span><select id="scene"><option value="fire">Fire at the foot</option><option value="planet">Hot world</option></select></div>
+  <div class="group"><span>Craft</span><select id="craft"><option value="tall-rocket">Rocket</option><option value="hopper">Hopper</option></select></div>
+  <div class="group"><span id="levelName">Fire</span><input id="level" type="range" aria-labelledby="levelName"><span id="levelText"></span></div>
+  <div class="group"><button id="out" type="button">Put it out</button><button id="pause" type="button">Pause</button><button id="restart" type="button">Restart</button></div>
+  <div class="group"><span>15 °C</span><span id="scale" role="img" aria-label="Beam colour by temperature"></span><span>1,200 °C</span></div>
+</div>
+<div id="stage"><canvas id="canvas"></canvas></div>
+<div id="statusbar"><div id="plain" role="status">Loading.</div><details id="details"><summary>details</summary><div id="status"></div></details></div>
+<script type="module" src="./heat.js"></script>
+<script type="module">import { writeNav } from "./nav.js"; writeNav("heat");</script>
+</body>
+</html>

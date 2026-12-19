@@ -223,6 +223,9 @@ fn begin_in_air(
     // Chutes (plan 023, phase 23.4): the plates open by one step and the canopies take their size
     // before the air reads them. No-op with no chute.
     crate::chute::ramp(world);
+    // Heat (plan 035): temperatures move and beams weaken or melt before the wakes below and the
+    // packing read their strength. No-op until heat is turned on.
+    crate::heat::tick(world, done);
     world.park_before_solve(done);
     world.sleep_before_solve(done, wind);
     crate::estimate::begin_step(world);
@@ -980,6 +983,34 @@ fn physics_hash_state(world: &World) -> u64 {
         mix_vec(&mut h, t.base);
         mix_real(&mut h, t.extent);
         mix_real(&mut h, t.rise);
+    }
+    // Heat (plan 035, phase 35.1), only once a heat command has run.
+    if world.heat.ever {
+        let t = &world.heat;
+        mix(&mut h, crate::command::CMD_SET_HEAT as u64);
+        mix(&mut h, t.on as u64);
+        for v in [t.air, t.sky, t.exchange, t.emissivity, t.water] {
+            mix_real(&mut h, v);
+        }
+        for m in &t.materials {
+            mix(&mut h, m.flags as u64);
+            mix(&mut h, m.strength.len() as u64);
+            mix_real(&mut h, m.conductivity);
+            for p in &m.strength {
+                mix_real(&mut h, p.0);
+                mix_real(&mut h, p.1);
+            }
+        }
+        for list in [&t.temp, &t.capacity, &t.area, &t.power, &t.conductance, &t.share] {
+            for &v in list.iter() {
+                mix_real(&mut h, v);
+            }
+        }
+        for list in [&t.material, &t.hot] {
+            for &v in list.iter() {
+                mix(&mut h, v as u64);
+            }
+        }
     }
     // Planet (plan 020, phase 20.1), only once `CMD_SET_PLANET` has run: a world that never sent
     // it hashes as before. A flag then the fields, so a removed planet hashes apart from one set.

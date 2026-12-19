@@ -686,8 +686,8 @@ fn pack(world: &World, nodes: &[u32], beams: &[u32], root: u32) -> Island {
         } else {
             world.damping[u]
         });
-        island.yield_strain.push(world.yield_strain[u]);
-        island.break_strain.push(world.break_strain[u]);
+        island.yield_strain.push(world.hot_yield(u));
+        island.break_strain.push(world.hot_break(u));
         island.beam_flags.push(world.beam_flags[u]);
         island.last_lambda.push(world.last_lambda[u]);
     }

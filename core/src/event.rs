@@ -146,6 +146,9 @@ pub const EVENT_GROUND_CHANGED: u32 = 29;
 /// `value` the yield of the blast it made, kg of TNT, or 0 for a burst. Sent at the start of the
 /// step it acts in, before that step's [`EVENT_EXPLOSION`] for its front.
 pub const EVENT_TANK_RUPTURED: u32 = 30;
+/// Heat melted a beam (plan 035, phase 35.2). `index` is the beam, `value` its hotter end in K. Its
+/// own [`EVENT_BREAK`] follows at once, so a host that only reads breaks misses nothing.
+pub const EVENT_MELTED: u32 = 31;
 
 /// One event. `index` is a world index (a beam for yield and break, a node for freeze), never a
 /// packed one.

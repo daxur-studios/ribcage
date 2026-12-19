@@ -333,6 +333,36 @@ skip wind sampling and report zero aerodynamic flow and force while weather
 is enabled. Use `windAt` for ambient conditions there. The pressure threshold
 is a gameplay approximation independent of mass, friction and sail area.
 
+## Heat
+
+Parts can have a temperature. Heat spreads along beams, leaves through the skin into air, sky and
+water, and takes strength away as a beam warms: it sags under its load, then breaks or melts. A
+world that never sends a heat command pays nothing and keeps its hashes.
+
+```ts
+const b = new CommandBatch();
+compileCraft(b, craft, { segments: true });
+heatMaterials(b); // once per world: steel, aluminium and carbon
+compileHeat(b, craft); // per craft; pass firstNode and firstBeam for later ones
+b.setHeat({ air: 737, exchange: 100 }); // a Venus-like surface
+b.setHeatPower(engineNode, 20_000); // watts, until sent again
+world.apply(b);
+world.step();
+const kelvin = world.temperatures(); // per node
+const left = world.beamStrengths(); // per beam, 1 cold to 0 melted
+```
+
+Heat moves ten times a second. `setHeat` is the weather parts cool into; send it when that changes.
+The air's share falls with its density, and the sky fades to 288 K as the air thins, so a craft in
+space cools by glowing alone. Nodes under water lose heat about eighty times faster than in still
+air. `setHeat(null)` pauses everything where it is. `setTemperature` sets a node outright.
+
+A beam's share of strength scales its yield strain, or its break strain when it never yields. Steel
+and aluminium get it back on cooling; carbon does not (`keepsLoss`). At a share of 0 the beam melts:
+`EVENT_MELTED` (`value` in kelvin), then its `EVENT_BREAK`. Parked and sleeping craft cost only
+their hot nodes, and wake (`WAKE_HEAT`) when a loaded beam nears failing. Joints between parts are
+not weakened by heat yet. The material tables are draft numbers.
+
 ## Surface loads and erosion
 
 Exhaust, rotor wash or anything else that pushes on the ground goes in as surface loads (Plan 030).
@@ -514,6 +544,7 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 | 0.23.0 | 58 | Exploding tanks (plan 022, phase 22.3): `CommandBatch.setTankExplosive(tank, p)` (`CMD_SET_TANK_EXPLOSIVE` 87) tags a fuel tank with a TNT equivalence, rupture speed, mixing curve, skin (kg/m²) and tear share; `clearTankExplosive` removes it; `tagTank(batch, tank, kind)` in `src/propellants.ts` tags it from the propellant table (kerolox, hydrolox, jet). A tagged tank ruptures when a contact closes at its rupture speed, a blast's `I / skin` reaches it, or its own beams tear past the share; `explode(tank, mix)` (`CMD_EXPLODE` 88) sets one off. It bursts or blasts from the next step, at most 4 a step in tank order, by a mixing share and a spread hashed from the step and the tank. Event 30 (`EVENT_TANK_RUPTURED`, `index` the tank, `value` the yield in kg TNT, 0 for a burst) comes before its `EVENT_EXPLOSION`. Tags and waiting ruptures are in the save, and in the state hash once a tank is tagged; a world with none hashes as before. Recordings only had their ABI field moved. |
 | 0.24.0 | 59 | Craters (plan 022, phase 22.3b): `CommandBatch.setCrater(row, radiusK, depthRatio, digDepth, density)` (`CMD_SET_CRATER` 89) gives a ground material row a crater law; `setCraterRow(batch, row, material)` writes one of `CRATER_PRESETS` (dry ground from Glasstone and Dolan: a 1 kt surface burst, 5e5 kg of TNT, leaves an 18.3 m radius, half as deep, scaling as W^0.3; mud and snow 1.5 times wider; a pad never). A blast whose front starts while any row craters cuts a bowl into the deform grid or the planet patch that step, sized by the material and height of the ground under its centre: smaller as the blast is raised, none above a cut-off of 137 m at 5e8 kg scaling as W^0.4, clipped to the patch, no rim yet. Its material is in the erosion table's rows after erosion's and in `EVENT_GROUND_CHANGED`'s mass; the parked craft over it wake. `patchRemoved` takes depths to the row's dig depth. The crater rows are in the save, and in the state hash once a row craters; a world with none hashes as before. Recordings only had their ABI field moved. |
 | 0.25.0 | 60 | Spatial wind for ordinary craft. Commands 90 and 91 set weather and a thermal. The wind probe reads the same field as the forces. Saves include both sources. Load older saves with their original build. Recordings without weather keep their physics hashes. |
+| 0.26.0 | 61 | Heat (plan 035): parts have temperatures that spread and cool, and hot beams lose strength, sag and melt. Commands 92 to 98, event 31 (`EVENT_MELTED`), wake reason 16 (`WAKE_HEAT`), `compileHeat` and `heatMaterials` for whole craft, `temperatures()` and `beamStrengths()` to read. Load older saves with their original build. Recordings without heat keep their physics hashes. |
 
 ## Hosting the workers and the wasm
 

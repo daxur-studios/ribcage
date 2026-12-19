@@ -726,6 +726,8 @@ impl World {
     pub(crate) fn sleep_before_solve(&mut self, step: u64, wind: &impl Fn(Vec3) -> Vec3) {
         // Segments a blast reached since the last step (plan 022, phase 22.1): taken every step.
         let blasted = core::mem::take(&mut self.blast.wake);
+        // Segments heat left close to failing, or melted through (plan 035).
+        let heated = core::mem::take(&mut self.heat.wake);
         if !self.sleep.ever {
             return;
         }
@@ -839,6 +841,11 @@ impl World {
                 self.sleep_spread_craft(s as usize, crate::blast::WAKE_BLAST, &mut wake);
             }
         }
+        for s in heated {
+            if (s as usize) < segs {
+                self.sleep_spread(s as usize, crate::heat::WAKE_HEAT, &mut wake);
+            }
+        }
         self.sleep_wake_pass(&wake, step);
     }
 
@@ -878,7 +885,7 @@ impl World {
             if self.node_body[a] != NO_BODY && self.node_body[a] == self.node_body[b] {
                 continue;
             }
-            let strain = if self.yield_strain[k] > 0.0 { self.yield_strain[k] } else { self.break_strain[k] };
+            let strain = if self.yield_strain[k] > 0.0 { self.hot_yield(k) } else { self.hot_break(k) };
             let c = self.compliance[k];
             if !(strain > 0.0) || !(c > 0.0) {
                 continue;

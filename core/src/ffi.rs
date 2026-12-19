@@ -218,7 +218,12 @@ use crate::world::{BeamSpec, World};
 ///
 /// 60 adds optional weather (90), a thermal (91) and a wind probe.
 /// Saves carry both sources. Without either, old recordings keep their hashes.
-pub const ABI_VERSION: u32 = 60;
+///
+/// 61 adds heat (plan 035, phases 35.1 and 35.2): `CMD_SET_HEAT` (92) to
+/// `CMD_SET_HEAT_POWER` (98), `EVENT_MELTED` (31) and the temperature and strength reads. Saves
+/// carry it, and it is hashed once a heat command has run; without one, old recordings keep their
+/// hashes.
+pub const ABI_VERSION: u32 = 61;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -399,6 +404,33 @@ pub unsafe extern "C" fn rc_wind_at(h: *mut Host, x: Real, y: Real, z: Real) -> 
     let v = host.world.wind_field().velocity(Vec3::new(x, y, z));
     host.wind_out = [v.x, v.y, v.z];
     host.wind_out.as_ptr()
+}
+
+/// One `f64` per node slot: its temperature in K. Null until a heat command has run.
+/// # Safety
+/// A live host. Valid until the next step, command or node.
+#[no_mangle]
+pub unsafe extern "C" fn rc_temperature_ptr(h: *const Host) -> *const Real {
+    let heat = &(*h).world.heat;
+    if heat.ever { heat.temp.as_ptr() } else { std::ptr::null() }
+}
+
+/// One `f64` per beam slot: the share of its cold strength heat has left it, 0 once melted. Null
+/// until a heat command has run.
+/// # Safety
+/// A live host. Valid until the next step, command or beam.
+#[no_mangle]
+pub unsafe extern "C" fn rc_beam_strength_ptr(h: *const Host) -> *const Real {
+    let heat = &(*h).world.heat;
+    if heat.ever { heat.share.as_ptr() } else { std::ptr::null() }
+}
+
+/// Nodes moving heat now: what a heat tick costs.
+/// # Safety
+/// A live host.
+#[no_mangle]
+pub unsafe extern "C" fn rc_hot_count(h: *const Host) -> u32 {
+    (*h).world.heat.hot.len() as u32
 }
 
 /// Optional single-host step in a moving frame. The motion is an input, like
@@ -776,9 +808,9 @@ pub unsafe extern "C" fn rc_write_beams(h: *mut Host) -> *const u32 {
             let len = (w.pos[w.beam_b[k] as usize] - w.pos[w.beam_a[k] as usize]).length();
             let total = (len - w.rest0[k]) / w.rest0[k];
             let unit = if w.yield_strain[k] > 0.0 {
-                w.yield_strain[k]
+                w.hot_yield(k)
             } else {
-                w.break_strain[k]
+                w.hot_break(k)
             };
             total / unit
         } else {
