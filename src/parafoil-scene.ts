@@ -2,7 +2,9 @@
 import { CommandBatch } from './commands.ts';
 import { AERO_STRIP } from './parts/aero.ts';
 
-export function parafoil(east = 0) {
+export const footHeight = 0.9;
+
+export function parafoil(east = 0, approach = false) {
   const b = new CommandBatch();
   b.setAir(1.225, 0, [0, 0, 0], 340);
   if (east) b.setWeather({ east, north: 0 });
@@ -15,7 +17,9 @@ export function parafoil(east = 0) {
       pts.push([x - 2.5 * tip, 306 - 1.5 * tip - 0.1 * x, 2.25 * k]);
     }
   }
-  pts.forEach((p, i) => b.addNode(...p, 1 / (i === 0 ? 90 : 1.5), 0.05));
+  // A short, repeatable final approach. Translate the whole release, keeping the same trim run.
+  pts.forEach(([x, y, z], i) => b.addNode(x + (approach ? 480 : 0), y - (approach ? 144 : 0),
+    z + (approach ? 60 : 0), 1 / (i === 0 ? 90 : 1.5), 0.05));
   // Cross-brace the inflated shape. Only links to the payload are ropes.
   let beam = 0;
   for (let i = 1; i < pts.length; i++) {
@@ -39,12 +43,23 @@ export function parafoil(east = 0) {
   return b;
 }
 
-/** A positive input turns toward +Z (right from the chase camera). */
-export function steer(turn: number) {
+/** Fraction of symmetric travel. One fixed 60 Hz tick, 1.2 s for a full pull or release. */
+export function moveBrakes(current: number, demand: number) {
+  const step = 1 / 72;
+  return current + Math.max(-step, Math.min(step, Math.max(0, Math.min(1, demand)) - current));
+}
+
+/** Pull both trailing edges for lift and drag. Keep differential steering authority
+ * even at full pull. Positive turn banks toward +Z (right from the chase camera). */
+export function deflection(section: number, turn: number, brakes: number) {
+  const selected = (section < 2) === (turn > 0);
+  return 0.36 * brakes + (selected ? 0.1 * Math.min(1, Math.abs(turn)) : 0);
+}
+
+export function steer(turn: number, brakes = 0) {
   const b = new CommandBatch();
   for (let e = 0; e < 4; e++) {
-    const selected = (e < 2) === (turn > 0);
-    b.setAeroDeflection(e, selected ? 0.1 * Math.min(1, Math.abs(turn)) : 0);
+    b.setAeroDeflection(e, deflection(e, turn, brakes));
   }
   return b;
 }

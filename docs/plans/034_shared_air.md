@@ -140,6 +140,7 @@ The aim is something fun to play in real time, in large open worlds. Where reali
   - [x] Compare refreshing drag during solver substeps with today's once-per-step force. Check the original lines before tuning damping. Preserve tearing under genuine overload.
   - [x] Fly the open wing interactively in the same air as the headless trial.
   - [x] Check whether a custom arched wing on ropes can glide from rest, make headway into wind and turn both ways.
+  - [x] Compare unbraked, early, timed and late flares at foot height. Show a repeatable final approach and retain steering under half brakes.
   - *Observable:* the existing parachute recordings keep their hashes; in steady wind the craft settles to the wind's speed within 5% and its fall rate through the air matches the still-air one; rising air slows the fall by its own speed; no energy gain in gusts with slack lines; a landed canopy stops or can be cut.
 - [ ] **34.4 Sail boat** (**Opus** for balance, **Sonnet** for parts, page and video). Needs 34.1 only for gusts and height wind: a first trial can run on today's uniform wind.
   - *First check:* compare hull and rudder resistance at 3 m/s with the 223 N remaining from [the isolated foil trial](../../scripts/air-foil-check.mjs). Then release the whole boat. Measure sideways drift, heel, steering and distance made towards the upwind mark on both tacks. Compare a furled sail and a missing keel with the same ballast.

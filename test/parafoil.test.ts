@@ -3,13 +3,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { assistedTurn, bankSine, column, parafoil, steer, trimSteps } from '../src/parafoil-scene.ts';
+import { assistedTurn, bankSine, column, footHeight, moveBrakes, parafoil, steer, trimSteps } from '../src/parafoil-scene.ts';
 import { Core, EVENT_BREAK, EVENT_FREEZE } from '../src/core.ts';
 import { World } from '../src/world.ts';
 import { Checkpoints, heartbeat } from './progress.ts';
 
 const core = await Core.load(readFileSync(new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url)));
-const progress = new Checkpoints(7, 'flights');
+const progress = new Checkpoints(13, 'flights');
 const hz = 60;
 
 function fly(side: -1 | 0 | 1, east = 0) {
@@ -51,6 +51,74 @@ test('opposite control inputs change course in opposite directions and retain gl
   assert.ok(a.heading > 60 && b.heading < -60);
   assert.ok(Math.abs(a.heading + b.heading) < 10);
 });
+
+// Same release and inputs as the browser. Stop at foot height, before any ground impulse.
+function landing(pullAt: number) {
+  progress.next(`brakes at ${pullAt} m`);
+  const w = new World(core);
+  try {
+    assert.equal(w.apply(parafoil(0, true)).rejected, 0);
+    let p = w.positions(), brakes = 0;
+    for (let tick = 0; tick < trimSteps + 20 * hz; tick++) {
+      heartbeat(tick / hz);
+      if (tick >= trimSteps) {
+        brakes = moveBrakes(brakes, brakes || p[1] - footHeight <= pullAt ? 1 : 0);
+        assert.equal(w.apply(steer(assistedTurn(p, 0), brakes)).rejected, 0);
+      }
+      w.step();
+      const q = w.positions();
+      assert.ok(!w.events().some(e => e.kind === EVENT_BREAK || e.kind === EVENT_FREEZE));
+      if (q[1] <= footHeight) {
+        const down = (p[1] - q[1]) * hz;
+        const speed = Math.hypot(q[0] - p[0], q[2] - p[2]) * hz;
+        console.log({ pullAt, down, speed, x: q[0], z: q[2] });
+        assert.ok(Math.abs(q[2] - 60) < 3 && down >= 0);
+        return { down, speed };
+      }
+      p = q;
+    }
+    assert.fail('never reached foot height');
+  } finally { w.free(); }
+}
+
+test('timed flare slows descent and forward travel more than a late pull or no pull', () => {
+  const glide = landing(0), late = landing(2), timed = landing(6.5), early = landing(15);
+  assert.ok(glide.down > 4.5 && glide.speed > 13);
+  assert.ok(timed.down < 2 && timed.speed < 11);
+  assert.ok(late.down > 4 && late.speed > 13 && early.down > 4);
+});
+
+for (const side of [0, 1]) {
+  test(side ? 'steering still works under half brakes' : 'half brakes slow the glide and release restores speed', () => {
+    progress.next(`half brakes, turn ${side}`);
+    const w = new World(core);
+    try {
+      assert.equal(w.apply(parafoil()).rejected, 0);
+      let p = w.positions(), brakes = 0;
+      for (let tick = 0; tick < trimSteps + 16 * hz; tick++) {
+        heartbeat(tick / hz);
+        const elapsed = tick - trimSteps;
+        if (elapsed >= 0) {
+          brakes = moveBrakes(brakes, elapsed < 5 * hz ? 0.5 : 0);
+          const turn = assistedTurn(p, elapsed < 5 * hz ? side : 0);
+          assert.equal(w.apply(steer(turn, brakes)).rejected, 0);
+        }
+        w.step();
+        const q = w.positions();
+        assert.ok(!w.events().some(e => e.kind === EVENT_BREAK || e.kind === EVENT_FREEZE));
+        if (elapsed === 5 * hz - 1 || elapsed === 16 * hz - 1) {
+          const speed = Math.hypot(q[0] - p[0], q[2] - p[2]) * hz;
+          const course = Math.atan2(q[2] - p[2], q[0] - p[0]);
+          console.log({ side, brakes, speed, course });
+          assert.equal(brakes, elapsed < 5 * hz ? 0.5 : 0);
+          if (side) assert.ok(course > 0.25);
+          else assert.ok(Math.abs(course) < 0.05 && (brakes ? speed < 13 : speed > 13.5));
+        }
+        p = q;
+      }
+    } finally { w.free(); }
+  });
+}
 
 for (const side of [-1, 0, 1]) {
   test(side ? `assisted turn ${side} rolls out after release` : 'unpowered pass climbs inside the thermal', () => {

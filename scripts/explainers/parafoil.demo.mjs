@@ -17,6 +17,7 @@ export default defineVideo({
   async ready(page) {
     await page.goto(route);
     await page.waitForFunction(() => document.documentElement.dataset.ready === '1');
+    await page.selectOption('#weather','lift');
   },
   async run({ page, video }) {
     await video.segment('approach', async () => {
