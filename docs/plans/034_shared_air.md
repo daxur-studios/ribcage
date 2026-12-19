@@ -16,6 +16,7 @@ tags: [air, wind, soaring, sailing, parachutes, weather, performance]
 - The local package build supports **optional spatial wind**. [Set weather and a thermal](../research/consumer-api.md#spatial-wind) once. Craft can share the same atmosphere and read different wind at each wing.
 - **See the wind first.** Inspect 3D arrows over the water and through the valley. Then fly an unpowered sailplane in the same rising air.
 - **Parachutes** drift, swing and climb in the [drop tests](../../test/chute-weather.test.ts). The stock lines can tear in a steady 6 m/s breeze. The elastic test variant keeps the same nominal breaking load.
+- An [already open parafoil](../../test/parafoil.test.ts) glides and turns on four wing sections. This is a headless experiment. The deployable chute part still has one drag plate.
 - **Sail boats** were in no plan until now. Hulls, waves, wing forces in air and in water, and hinges exist. A sail, a keel and a rudder as parts do not.
 - Fun first: simple shapes of wind, not a fluid simulation. Simulating air in 3D is last, and may never be needed.
 - A world that does not use local wind keeps today's path and its hash.
@@ -32,7 +33,7 @@ Building fracture and ordinary beam failure have different costs. Games can omit
 | --- | --- | --- |
 | Wings, bodies, plates (`aero.rs`) | Force from `wind − own velocity` at each element | Add more bounded sources |
 | Flight detection (`aero.rs`, `sleep.rs`) | Samples the same field as the forces | Keep this true when adding sources |
-| Parachutes (`chute.rs`, [Plan 023](/docs/plans/023_control_parts.md)) | The canopy is an ordinary plate, so uniform wind already pushes it. An impulse cap keeps it stable while the lines are slack | Inherits local wind. The cap uses the same relative flow, so it stays. Tests are missing: none drops a parachute in wind |
+| Parachutes (`chute.rs`, [Plan 023](/docs/plans/023_control_parts.md)) | One plate samples local air. The impulse cap applies while every line is slack or broken | Check drag work through a reversal with some lines taut. Keep genuine overload failure |
 | Water (`water.rs`, `hull.rs`) | Buoyancy, waves on flat worlds, a round sea without waves. Submerged wing strips already get lift and drag from water, scaled by how much is wet | Keel and rudder are strips under water, the sail is strips above it |
 | Waves | Set by the host | Stay set by the host. A preset may match waves to wind. Wind does not make waves in this plan |
 | Parked and sleeping craft (`park.rs`, `sleep.rs`) | Weather edits check parked elements. Changing the entire atmosphere still wakes every group | Index occupied areas and handle moving sources over a warp interval |
@@ -69,7 +70,7 @@ A glider gains height where air rises faster than it sinks. It needs rising air,
 - Expected with no new code in the canopy: it drifts with the wind, sways in gusts, and comes down slower or climbs in strong rising air.
 - A canopy is one plate, so it reads wind at one place. The pod has its own aerodynamic elements. The lines transmit tension and have no separate drag.
 - Landed in wind, a canopy may drag the craft along. That is right and fun, but needs a **cut lines** action if it never stops.
-- Steerable canopies (paragliders) are a later wing shape, not part of this plan.
+- Keep the round chute for drag. For a steerable parafoil, use multiple lifting sections with their own local air samples, trim and left/right deflections. Start with the [open wing trial](../../test/parafoil.test.ts). A deployable version would need to ramp effective wing area as it opens, separately from control deflection. Avoid counting the same area again on a drag plate.
 
 ### Sail boats
 
@@ -135,7 +136,9 @@ The aim is something fun to play in real time, in large open worlds. Where reali
 - [ ] **34.3 Parachutes in wind** (**Sonnet**). Needs 34.1. Drift, gusts, rising air, landing in wind, cut lines if needed.
   - [x] Compare stock openings in uniform and spatial wind. Preserve the original landing and torn replays.
   - [x] Check drift, descent, climbing in strengthening lift and cutting the lines after touchdown with elastic test lines. Check slack-line drag in gusts with both materials.
-  - [ ] Resolve the stock opening failure. Separate the first line's opening shock from the later oscillation with partially loaded lines. Preserve tearing under genuine overload.
+  - [x] Separate the initial line overload from positive drag work during the later oscillation. See ER 034.
+  - [ ] Compare refreshing drag during solver substeps with today's once-per-step force. Check the original lines before tuning damping. Preserve tearing under genuine overload.
+  - [x] Check whether a custom arched wing on ropes can glide from rest, make headway into wind and turn both ways.
   - *Observable:* the existing parachute recordings keep their hashes; in steady wind the craft settles to the wind's speed within 5% and its fall rate through the air matches the still-air one; rising air slows the fall by its own speed; no energy gain in gusts with slack lines; a landed canopy stops or can be cut.
 - [ ] **34.4 Sail boat** (**Opus** for balance, **Sonnet** for parts, page and video). Needs 34.1 only for gusts and height wind: a first trial can run on today's uniform wind.
   - *First check:* compare hull and rudder resistance at 3 m/s with the 223 N remaining from [the isolated foil trial](../../scripts/air-foil-check.mjs). Then release the whole boat. Measure sideways drift, heel, steering and distance made towards the upwind mark on both tacks. Compare a furled sail and a missing keel with the same ballast.
@@ -149,7 +152,7 @@ Each of 34.2, 34.4 and 34.6 is complete on its own, so work can stop after any o
 
 ## Not in this plan
 
-- Cloth, steerable parachutes, one sail or wing disturbing another's air.
+- Fabric inflation, a deployable parafoil part, one sail or wing disturbing another's air.
 - Rain, clouds and forecasts beyond what shows the player where the wind is.
 - The game's own choices: climate, maps, races, trade winds between ports.
 

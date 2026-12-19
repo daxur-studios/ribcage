@@ -51,6 +51,7 @@ function drop(lines: 'stock' | 'elastic', air: Air, seconds: number) {
     let p = w.positions();
     const x = [p[a]], y = [p[a + 1]];
     const breaks: number[] = [];
+    let firstStretch = 0, maxWork = 0, workStep = -1;
     let peak = 0, slack = 0, maxRatio = 0;
     for (let s = 0; s < seconds * hz; s++) {
       heartbeat(s / hz);
@@ -64,6 +65,19 @@ function drop(lines: 'stock' | 'elastic', air: Air, seconds: number) {
       const { force, flow } = w.aero();
       const f = force.subarray(3 * plate, 3 * plate + 3);
       peak = Math.max(peak, Math.hypot(...f));
+      const next = w.positions();
+      if (air === 'uniform' || air === 'steady') {
+        // The same force is held for the entire step. Its work relative to
+        // steady air uses actual displacements, including any rope reversals.
+        let work = 0;
+        for (const n of nodes) {
+          for (let k = 0; k < 3; k++) {
+            const i = 3 * n + k;
+            work += f[k] * (next[i] - p[i] - (k === 0 ? east / hz : 0)) / nodes.length;
+          }
+        }
+        if (work > maxWork) { maxWork = work; workStep = s; }
+      }
       // Use the same pre-step geometry as the air pass. Equal masses and weights
       // make the effective mass the sum of all nine canopy masses. Check just the
       // air impulse in the local air frame, excluding gravity and rope impulses.
@@ -78,22 +92,26 @@ function drop(lines: 'stock' | 'elastic', air: Air, seconds: number) {
         slack++;
       }
       for (const e of w.events()) {
-        if (e.kind === EVENT_BREAK && e.index >= firstLine && e.index < firstLine + CHUTE_RING) breaks.push(s);
+        if (e.kind === EVENT_BREAK && e.index >= firstLine && e.index < firstLine + CHUTE_RING) {
+          if (!breaks.length) firstStretch = e.value * spec.line;
+          breaks.push(s);
+        }
       }
-      p = w.positions();
+      p = next;
       if ((s + 1) % hz === 0) {
         x.push(p[a]);
         y.push(p[a + 1]);
       }
     }
     assert.ok(clearance(craft, p, field) > 0 && Number.isFinite(peak));
-    console.log({ lines, air, breaks, peak, slack, maxRatio });
+    console.log({ lines, air, breaks, peak, slack, maxRatio, firstStretch });
+    if (air === 'uniform' || air === 'steady') console.log({ maxWork, workStep });
     if (lines === 'elastic') assert.deepEqual(breaks, []);
     if (lines === 'elastic' && air === 'steady') {
       checkLanding(w, craft, field, a, firstLine, seconds);
     }
     if (air === 'thermal') checkClimb(w, a, firstLine, seconds);
-    return { x, y, peak, breaks, slack, maxRatio };
+    return { x, y, peak, breaks, slack, maxRatio, firstStretch, maxWork, workStep };
   } finally { w.free(); }
 }
 
