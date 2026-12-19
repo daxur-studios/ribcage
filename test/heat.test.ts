@@ -101,6 +101,7 @@ test('a bar past its melting point reports it once, breaks, and pausing holds th
     b.addBeam(0, 1, { rest: 1, compliance: 1e-6, damping: 100, yieldStrain: 0.01, breakStrain: 0.1 });
     heatMaterials(b);
     for (const i of [0, 1]) b.setNodeHeat(i, 1000, 0);
+    b.setBeamHeat(0, NO_HEAT_MATERIAL, 0);
     b.setBeamHeat(0, HEAT_ROW.aluminium, 1e-4);
     b.setHeat({});
     for (const i of [0, 1]) b.setTemperature(i, 900);
@@ -121,9 +122,6 @@ test('a bar past its melting point reports it once, breaks, and pausing holds th
     b.setTemperature(0, -1);
     b.setBeamHeat(0, 7, 1e-4);
     assert.equal(w.apply(b).rejected, 3);
-    b.clear();
-    b.setBeamHeat(0, NO_HEAT_MATERIAL, 0);
-    assert.equal(w.apply(b).rejected, 0);
   } finally { w.free(); }
 });
 

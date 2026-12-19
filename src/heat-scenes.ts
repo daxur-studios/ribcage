@@ -19,10 +19,12 @@ export type HeatSceneId = 'fire' | 'planet';
 export const HEAT_SCENE_IDS: readonly HeatSceneId[] = ['fire', 'planet'];
 /** Each scene's slider: the fire's power in kW, or the air's temperature in °C. */
 export const HEAT_RANGE: Readonly<Record<HeatSceneId, { min: number; max: number; start: number; step: number }>> = {
-  fire: { min: 0, max: 20_000, start: 8_000, step: 250 },
+  fire: { min: 0, max: 30_000, start: 20_000, step: 250 },
   planet: { min: 15, max: 900, start: 464, step: 1 },
 };
 export const CELSIUS = 273.15;
+/** W/m²K between the hot world's thick air and a part: ten times a breeze at sea level on Earth. */
+const THICK_AIR = 1000;
 /** Metres between the burning craft and its twin. */
 export const TWIN_GAP = 14;
 /** The fire heats the nodes in this lowest share of the craft's height. */
@@ -83,6 +85,8 @@ export function buildHeatScene(id: HeatSceneId, text: string, level: number): He
   const scene: HeatScene = { id, setup: new CommandBatch(), terrain, crafts, fire };
   const b = new CommandBatch();
   b.setTerrain(2, 2, terrain.x0, terrain.z0, terrain.cell, terrain.friction);
+  // A standing craft parks until heat leaves it too weak for its load, so the cold twin costs little.
+  b.setSleeping('park');
   setLevel(scene, b, level);
   fleet.raw(b.bytes);
   scene.setup = CommandBatch.fromBytes(fleet.bytes());
@@ -92,7 +96,7 @@ export function buildHeatScene(id: HeatSceneId, text: string, level: number): He
 /** Moves the slider while the scene runs. */
 export function setLevel(scene: HeatScene, b: CommandBatch, level: number): void {
   if (scene.id === 'planet') {
-    b.setHeat({ air: level + CELSIUS, exchange: 100 });
+    b.setHeat({ air: level + CELSIUS, exchange: THICK_AIR });
     return;
   }
   b.setHeat({});

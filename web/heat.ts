@@ -72,7 +72,7 @@ function restart(): void {
   rgb = new Uint8Array(3 * world.beamCount);
   const h = scene.crafts[0]!.height;
   const mid = scene.crafts.length > 1 ? (world.positions()[3 * scene.crafts[1]!.firstNode]! / 2) : 0;
-  stage.setView([mid + 0.5 * h, 0.55 * h + 2, 1.5 * h + 8], [mid, 0.45 * h, 0]);
+  stage.setView([mid + 0.4 * h, 0.5 * h + 1, 1.15 * h + 5], [mid, 0.45 * h, 0]);
 }
 
 function step(): void {
