@@ -359,7 +359,7 @@ Proposed 2026-12-17, none placed or weighted. Fun and real-time speed come befor
 
 - Shared air: wind that differs by place and height, for gliders, parachutes, sail boats and storms ([Plan 034](docs/plans/034_shared_air.md), proposed 2026-12-17).
 - Multiplayer (the north star; no decision here should block it).
-- Heat: strength falls with temperature, for re-entry, hot worlds and lava, sunlight and lasers, and fires ([Plan 035](docs/plans/035_heat_and_fire.md), proposed 2026-12-16, not placed or weighted; temperature and hot weakening, 35.1 and 35.2, built 2026-12-19 in package 0.26.0).
+- Heat: strength falls with temperature, for re-entry, hot worlds and lava, sunlight and lasers, and fires ([Plan 035](docs/plans/035_heat_and_fire.md), proposed 2026-12-16, not placed or weighted; temperature and hot weakening, 35.1 and 35.2, built 2026-12-19 in package 0.26.0; crumpling that stays after cooling in 0.27.0).
 - Flowing lava and water share a solver for persistent rivers, eruptions and sleeping sections ([Plan 036](docs/plans/036_flowing_lava.md), three pours verified in the valley lab 2026-12-18, not placed or weighted).
 - Ball fluids that drive gameplay in small contained places.
 - Detail levels for distant craft (the sleeping fleet already costs little, measured in 15.12).

@@ -10,7 +10,7 @@ tags: [heat, re-entry, fire, melting, materials, aerodynamics]
 
 # Plan 035: Heat and fire
 
-**Status: 35.1 and 35.2 built 2026-12-19: parts heat up, spread heat, cool, weaken, sag and melt. The material tables are still drafts (35.0). Tank fires (35.2b) have passed a standalone trial only.** Evidence and decisions in [ER 035](/docs/engineering-records/035_heat_and_fire.md). The roadmap lists heat as after version 1; this plan has no milestone number or weight until the owner places it.
+**Status: 35.1 and 35.2 built 2026-12-19: parts heat up, spread heat, cool, weaken, sag and melt. Hot metal then crumples before it parts and keeps that shape when it cools. The material tables are still drafts (35.0). Tank fires (35.2b) have passed a standalone trial only.** Evidence and decisions in [ER 035](/docs/engineering-records/035_heat_and_fire.md). The roadmap lists heat as after version 1; this plan has no milestone number or weight until the owner places it.
 
 **TL;DR.**
 - Add one new thing to the core: **a temperature on each node**. Everything else is a source of heat, a way to lose it, or a result of being hot.

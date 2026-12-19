@@ -26,6 +26,12 @@
 //! The table is one list for the world, sorted by `(kind, a, b)` as the pairs are, one array per
 //! field; it is hashed while self-collision is set. An entry also applies across vessels after a
 //! split: the overlap a piece left with is ignored until it separates, like a ghost.
+//!
+//! - **Captured at a tear** (plan 035): the first self-on search after a vessel parts at a hot beam
+//!   gives every overlapping pair of the two pieces an entry. A structure crushed before it tore overlaps itself
+//!   along the tear, and the ghost pass would take that for two craft spawned in one place and
+//!   slide them apart at a set speed, whatever the friction. Cold tears still ghost, so worlds
+//!   without heat keep their hashes.
 
 use crate::collide::{canonical, capsule_radius, closest_on_segment, closest_segments, pair_allowed, Collide, NO_PART};
 use crate::joint::{measure, slide_position, JOINT_HINGE, JOINT_SLIDER};
@@ -237,16 +243,16 @@ impl World {
 
     /// The table's update at a self-on search, from its candidates as `(kind, a, b, same vessel)`
     /// in canonical form (module docs). Clears the new marks.
-    pub(crate) fn rest_update(&mut self, cand: &[(u32, u32, u32, bool)]) {
+    pub(crate) fn rest_update(&mut self, cand: &[(u32, u32, u32, bool)], torn: &[(u32, u32)]) {
         let any_new = self.collide.rest_new.iter().any(|&w| w != 0);
-        if self.collide.rest_kind.is_empty() && !any_new {
+        if self.collide.rest_kind.is_empty() && !any_new && torn.is_empty() {
             return;
         }
         // With activation (16.3), a same-vessel entry is only judged when the search could list
         // its pair this step: an intact craft's table rests untouched, and only its cross-vessel
         // entries (left by a split) need a look.
         let lazy = self.collide.activation_on();
-        if lazy && !any_new && !self.collide.any_act() && !self.rest_cross_any() {
+        if lazy && !any_new && torn.is_empty() && !self.collide.any_act() && !self.rest_cross_any() {
             return;
         }
         let touches_new = |w: &World, kind: u32, a: u32, b: u32| {
@@ -259,7 +265,12 @@ impl World {
         for &(kind, a, b, same) in cand {
             let at = self.collide.rest_find(kind, a, b).ok();
             let new = any_new && same && touches_new(self, kind, a, b);
-            if at.is_none() && !new {
+            let tore = !torn.is_empty() && !same && {
+                let ns = crate::island::pair_nodes(self, kind, a, b);
+                let (va, vb) = (self.node_vessel(ns[0]), self.node_vessel(ns[2]));
+                torn.contains(&(va.min(vb), va.max(vb)))
+            };
+            if at.is_none() && !new && !tore {
                 continue;
             }
             if !pair_allowed(self, kind, a, b) {
@@ -271,7 +282,7 @@ impl World {
                     seen[i] = true;
                 }
             }
-            if new && gap < REST_EPS {
+            if (new && gap < REST_EPS) || (tore && gap < 0.0) {
                 add.push((kind, a, b, margin_of(gap), REST_NO_JOINT));
             }
         }

@@ -363,6 +363,23 @@ and aluminium get it back on cooling; carbon does not (`keepsLoss`). At a share 
 their hot nodes, and wake (`WAKE_HEAT`) when a loaded beam nears failing. Joints between parts are
 not weakened by heat yet. The material tables are draft numbers.
 
+Hot steel and aluminium crumple before they part: a beam may change length by up to 35% more than a
+cold one, in step with the strength it has lost. The new length is permanent, so a part crushed hot
+keeps its shape when it cools, and cools without snapping.
+
+```ts
+const strain = world.beamStrains(); // per beam, length change over built length; negative is squashed
+```
+
+The simulation's beams stay straight. To show a squashed beam as bent, draw its built length as a
+curve between its two nodes: for length `L` now and `B` built, a half sine wave of height
+`(2 / π) * sqrt(L * (B - L))` is close. `web/stage3d.ts` does this with eight short cylinders. The
+game picks the look; collisions still use the straight line.
+
+Once a beam melts, the nodes at its ends shrink to a collision radius of at most 0.1 m. A node whose
+beams have all broken, at least one of them below half strength, stops touching craft but still lands
+on the ground. Otherwise wreckage would rest on balls that nothing draws.
+
 ## Surface loads and erosion
 
 Exhaust, rotor wash or anything else that pushes on the ground goes in as surface loads (Plan 030).
@@ -545,6 +562,7 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 | 0.24.0 | 59 | Craters (plan 022, phase 22.3b): `CommandBatch.setCrater(row, radiusK, depthRatio, digDepth, density)` (`CMD_SET_CRATER` 89) gives a ground material row a crater law; `setCraterRow(batch, row, material)` writes one of `CRATER_PRESETS` (dry ground from Glasstone and Dolan: a 1 kt surface burst, 5e5 kg of TNT, leaves an 18.3 m radius, half as deep, scaling as W^0.3; mud and snow 1.5 times wider; a pad never). A blast whose front starts while any row craters cuts a bowl into the deform grid or the planet patch that step, sized by the material and height of the ground under its centre: smaller as the blast is raised, none above a cut-off of 137 m at 5e8 kg scaling as W^0.4, clipped to the patch, no rim yet. Its material is in the erosion table's rows after erosion's and in `EVENT_GROUND_CHANGED`'s mass; the parked craft over it wake. `patchRemoved` takes depths to the row's dig depth. The crater rows are in the save, and in the state hash once a row craters; a world with none hashes as before. Recordings only had their ABI field moved. |
 | 0.25.0 | 60 | Spatial wind for ordinary craft. Commands 90 and 91 set weather and a thermal. The wind probe reads the same field as the forces. Saves include both sources. Load older saves with their original build. Recordings without weather keep their physics hashes. |
 | 0.26.0 | 61 | Heat (plan 035): parts have temperatures that spread and cool, and hot beams lose strength, sag and melt. Commands 92 to 98, event 31 (`EVENT_MELTED`), wake reason 16 (`WAKE_HEAT`), `compileHeat` and `heatMaterials` for whole craft, `temperatures()` and `beamStrengths()` to read. Load older saves with their original build. Recordings without heat keep their physics hashes. |
+| 0.27.0 | 62 | Hot metal crumples before it parts and keeps the shape when it cools; `beamStrains()` reads each beam's length change. Pieces that part at a hot beam while overlapping, with self-collision on, are no longer slid apart at a fixed speed; cold tears are unchanged. A node whose beams have all broken, at least one of them hot, stops touching craft, and a node beside a melted beam shrinks to a 0.1 m collision radius. Load older saves with their original build. |
 
 ## Hosting the workers and the wasm
 

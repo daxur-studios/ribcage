@@ -144,6 +144,9 @@ pub struct Collide {
     /// One bit per node slot: tagged or activated since the last self-on search, whose rest
     /// overlaps that search captures. Hashed while `self_mode` is set.
     pub rest_new: Vec<u64>,
+    /// Not hashed, saved. Vessel pairs `(lower, higher)` that parted at a hot beam in the last split
+    /// check; the next search captures what they overlap ([`crate::rest`], plan 035).
+    pub torn: Vec<(u32, u32)>,
     /// Activation (phase 16.3; [`crate::activate`]), hashed while the mode is [`SELF_ON`]: one bit
     /// per node slot of an active part, the nodes whose parts activate at the next pass, and the
     /// fold table (per entry, three frame nodes per side, the two frames' rest rotation, and the
@@ -261,6 +264,12 @@ impl Collide {
         put(&mut self.rest_new, i, false);
         self.rest_purge(i, false);
         self.act_forget(i);
+    }
+
+    /// Node `i` stops touching craft for good; it keeps its part tag.
+    pub fn unflag_node(&mut self, i: u32) {
+        put(&mut self.node, i, false);
+        self.rest_purge(i, false);
     }
 
     /// Node `i`'s part tag, [`NO_PART`] when untagged.
@@ -415,6 +424,7 @@ impl World {
     }
 
     fn search_with(&mut self, pool: &crate::task::Pool, workers: usize) {
+        let torn = core::mem::take(&mut self.collide.torn);
         let chunks = 4 * workers;
         let mut stats = SearchStats::default();
         let dt = STEP_SECONDS;
@@ -871,7 +881,7 @@ impl World {
                     (kind, a, b, f.vessel == g.vessel)
                 })
                 .collect();
-            self.rest_update(&keys);
+            self.rest_update(&keys, &torn);
         }
         let w: &World = self;
         let mut pairs: Vec<CraftPair> = crate::task::par_chunks(pool, workers, cand.len(), chunks, &|lo, hi| {
@@ -1621,7 +1631,7 @@ impl World {
         // New ghosts.
         for (p, pair) in self.collide.pairs.iter().enumerate() {
             let key = keyed[p];
-            if fresh[p] && pair.gap < -deep && !ghosts.iter().any(|g| g.0 == key) {
+            if fresh[p] && pair.gap + pair.rest < -deep && !ghosts.iter().any(|g| g.0 == key) {
                 if let (Some(ra), Some(rb)) = (lowest(self, key.0), lowest(self, key.1)) {
                     ghosts.push((key, (ra, rb)));
                 }

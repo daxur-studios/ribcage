@@ -223,7 +223,10 @@ use crate::world::{BeamSpec, World};
 /// `CMD_SET_HEAT_POWER` (98), `EVENT_MELTED` (31) and the temperature and strength reads. Saves
 /// carry it, and it is hashed once a heat command has run; without one, old recordings keep their
 /// hashes.
-pub const ABI_VERSION: u32 = 61;
+///
+/// 62 lets hot metal crumple further before it breaks and keep that shape when it cools. Each beam's
+/// extra give is saved and hashed with the other heat state, and [`rc_beam_strain_ptr`] reads strain.
+pub const ABI_VERSION: u32 = 62;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -244,6 +247,8 @@ pub struct Host {
     /// Beam ends (two per beam slot) and strain ratios, filled by [`rc_write_beams`].
     beam_ends: Vec<u32>,
     beam_ratio: Vec<f32>,
+    /// Signed total strain per beam slot, filled by [`rc_write_beams`].
+    beam_strain: Vec<f32>,
     /// Nodes that [`rc_bench_step`] pushes (empty for an ordinary host).
     load_nodes: Vec<u32>,
     /// One segment's mass, centre and inertia, filled by [`rc_segment_props`].
@@ -280,6 +285,7 @@ impl Host {
             results: Vec::new(),
             beam_ends: Vec::new(),
             beam_ratio: Vec::new(),
+            beam_strain: Vec::new(),
             load_nodes,
             segment_props: Vec::new(),
             vessel_ids: Vec::new(),
@@ -800,11 +806,12 @@ pub unsafe extern "C" fn rc_write_beams(h: *mut Host) -> *const u32 {
     let w = &host.world;
     host.beam_ends.clear();
     host.beam_ratio.clear();
+    host.beam_strain.clear();
     for k in 0..w.beam_count() as usize {
         host.beam_ends.push(w.beam_a[k]);
         host.beam_ends.push(w.beam_b[k]);
         let live = w.beam_alive(k as u32) && w.rest0[k] != 0.0;
-        let ratio = if live {
+        let (ratio, strain) = if live {
             let len = (w.pos[w.beam_b[k] as usize] - w.pos[w.beam_a[k] as usize]).length();
             let total = (len - w.rest0[k]) / w.rest0[k];
             let unit = if w.yield_strain[k] > 0.0 {
@@ -812,11 +819,12 @@ pub unsafe extern "C" fn rc_write_beams(h: *mut Host) -> *const u32 {
             } else {
                 w.hot_break(k)
             };
-            total / unit
+            (total / unit, total)
         } else {
-            0.0
+            (0.0, 0.0)
         };
         host.beam_ratio.push(ratio as f32);
+        host.beam_strain.push(strain as f32);
     }
     host.beam_ends.as_ptr()
 }
@@ -830,6 +838,16 @@ pub unsafe extern "C" fn rc_write_beams(h: *mut Host) -> *const u32 {
 #[no_mangle]
 pub unsafe extern "C" fn rc_beam_ratio_ptr(h: *const Host) -> *const f32 {
     (*h).beam_ratio.as_ptr()
+}
+
+/// One `f32` per beam slot, filled by [`rc_write_beams`]: signed total strain,
+/// `(length - rest0) / rest0`; negative is shorter than it was built.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_beam_strain_ptr(h: *const Host) -> *const f32 {
+    (*h).beam_strain.as_ptr()
 }
 
 /// Fills the render buffer with node positions relative to the render origin `(ox, oy, oz)` as

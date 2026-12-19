@@ -69,6 +69,10 @@ const BOX_EDGES: readonly (readonly [number, number])[] = [
 export const BEAM_DRAW_RADIUS = 0.07;
 
 const HIDDEN = new Matrix4().makeScale(0, 0, 0);
+/** Straight pieces in a beam drawn bent. */
+const BEND_PIECES = 8;
+/** A beam squashed less than this is drawn straight. */
+const BEND_FROM = 0.005;
 /** What a beam is drawn as when the stress colours are switched off. */
 const PLAIN_RGB: readonly [number, number, number] = [150, 156, 168];
 
@@ -94,6 +98,8 @@ export class Stage {
   readonly #seaLevel = uniform(0);
   readonly #waterCentre = uniform(new Vector4());
   beamMesh: InstancedMesh | null = null;
+  /** Squashed beams drawn as curves, `BEND_PIECES` short cylinders each; made on first use. */
+  bentMesh: InstancedMesh | null = null;
   nodeMesh: InstancedMesh | null = null;
   /** The skinned panels, and the texture their vertex function reads node positions from. */
   panelMesh: Mesh | null = null;
@@ -117,6 +123,9 @@ export class Stage {
   readonly #q = new Quaternion();
   readonly #s = new Vector3();
   readonly #c = new Color();
+  readonly #bendAt = new Vector3();
+  readonly #bendQ = new Quaternion();
+  readonly #bendAxis = new Vector3();
 
   constructor(canvas: HTMLCanvasElement, forceWebGL: boolean) {
     this.canvas = canvas;
@@ -794,6 +803,8 @@ export class Stage {
   /** One instanced cylinder per beam and one sphere per node, sized for this world. */
   makeInstances(nodes: number, beams: number, nodeRadius: number): void {
     this.#dispose(this.beamMesh);
+    this.#dispose(this.bentMesh);
+    this.bentMesh = null;
     this.#dispose(this.nodeMesh);
     const cyl = new CylinderGeometry(BEAM_DRAW_RADIUS, BEAM_DRAW_RADIUS, 1, 8, 1);
     this.beamMesh = new InstancedMesh(cyl, new MeshStandardMaterial({ roughness: 0.55, metalness: 0.1 }), beams);
@@ -971,6 +982,8 @@ export class Stage {
       this.arrowLines.geometry.dispose();
       this.arrowLines = null;
     }
+    this.#dispose(this.bentMesh);
+    this.bentMesh = null;
     this.#dispose(this.beamMesh);
     this.#dispose(this.nodeMesh);
     this.#dispose(this.panelMesh);
@@ -996,16 +1009,54 @@ export class Stage {
   }
 
   /**
+   * Draws beam `i`, centred at `#p` and turned by `#q`, as half a sine wave between its ends, in
+   * colour `#c`. `squash` is the share of its length lost. Returns the next free piece.
+   */
+  #drawBent(i: number, length: number, squash: number, at: number, beams: number): number {
+    let mesh = this.bentMesh;
+    if (!mesh) {
+      mesh = new InstancedMesh(new CylinderGeometry(BEAM_DRAW_RADIUS, BEAM_DRAW_RADIUS, 1, 8, 1), new MeshStandardMaterial({ roughness: 0.55, metalness: 0.1 }), beams * BEND_PIECES);
+      mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      mesh.setColorAt(0, new Color(1, 1, 1));
+      this.scene.add(mesh);
+      this.bentMesh = mesh;
+    }
+    // A half sine of height h over L is longer than L by about (pi h)^2 / (4 L).
+    const built = length / (1 - Math.min(squash, 0.9));
+    const h = Math.min(0.5 * built, (2 / Math.PI) * Math.sqrt(length * (built - length)));
+    // Each beam bends its own way, the same way every frame.
+    const way = i * 2.399963;
+    const cx = Math.cos(way), cz = Math.sin(way);
+    const dy = length / BEND_PIECES;
+    for (let k = 0; k < BEND_PIECES; k++) {
+      const a = h * Math.sin((Math.PI * k) / BEND_PIECES), b = h * Math.sin((Math.PI * (k + 1)) / BEND_PIECES);
+      const d = b - a;
+      const turn = Math.atan2(d, dy);
+      // Local frame: along the beam is y, the bend is towards (cx, 0, cz).
+      this.#bendAt.set(cx * (a + d / 2), (k + 0.5) * dy - length / 2, cz * (a + d / 2)).applyQuaternion(this.#q).add(this.#p);
+      this.#bendQ.setFromAxisAngle(this.#bendAxis.set(cz, 0, -cx), turn).premultiply(this.#q);
+      this.#s.set(1, Math.hypot(d, dy) * 1.14, 1);
+      mesh.setMatrixAt(at, this.#m.compose(this.#bendAt, this.#bendQ, this.#s));
+      mesh.setColorAt(at++, this.#c);
+    }
+    return at;
+  }
+
+  /**
    * Copies a snapshot's beams and flags, with node positions `positions` (blended between steps),
    * into the instance buffers. With `beamRgb` (three bytes per beam, `beamModeColours`) the beams
    * take those colours instead of the stress ones, except a beam bent past yield, which stays its own colour.
+   * With `strains` (`World.beamStrains`) a squashed beam is drawn as a curve as long as the beam was
+   * built, and a stretched one thinner. Only the picture bends: the beam still acts in a straight line.
    */
-  drawSnapshot(s: Snapshot, positions: Float32Array, beamRgb: Uint8Array | null = null): void {
+  drawSnapshot(s: Snapshot, positions: Float32Array, beamRgb: Uint8Array | null = null, strains: Float32Array | null = null): void {
     const { beamMesh, nodeMesh } = this;
     if (!beamMesh || !nodeMesh) return;
     const { beams, nodeFlags } = s;
     const place = this.#place;
     const n = beams.flags.length;
+    let bent = 0;
     for (let i = 0; i < n; i++) {
       const f = beams.flags[i]!;
       if (!(f & BEAM_ALIVE) || f & BEAM_BROKEN) {
@@ -1015,8 +1066,11 @@ export class Stage {
       placeBeam(positions, beams.ends[i * 2]!, beams.ends[i * 2 + 1]!, place);
       this.#p.set(place.x, place.y, place.z);
       this.#q.set(place.qx, place.qy, place.qz, place.qw);
-      this.#s.set(1, place.length, 1);
-      beamMesh.setMatrixAt(i, this.#m.compose(this.#p, this.#q, this.#s));
+      const strain = strains ? strains[i]! : 0;
+      const thin = strain > 0 ? 1 / Math.sqrt(1 + strain) : 1;
+      this.#s.set(thin, place.length, thin);
+      const bend = strain < -BEND_FROM;
+      beamMesh.setMatrixAt(i, bend ? HIDDEN : this.#m.compose(this.#p, this.#q, this.#s));
       const [r, g, b] =
         beamRgb !== null
           ? f & BEAM_YIELDED
@@ -1028,6 +1082,13 @@ export class Stage {
               ? YIELDED_RGB
               : stressRgb(beams.ratio[i]!);
       beamMesh.setColorAt(i, this.#c.setRGB(r / 255, g / 255, b / 255));
+      if (bend) bent = this.#drawBent(i, place.length, -strain - BEND_FROM, bent, n);
+    }
+    if (this.bentMesh) {
+      this.bentMesh.count = bent;
+      this.bentMesh.visible = beamMesh.visible && bent > 0;
+      this.bentMesh.instanceMatrix.needsUpdate = true;
+      if (this.bentMesh.instanceColor) this.bentMesh.instanceColor.needsUpdate = true;
     }
     beamMesh.instanceMatrix.needsUpdate = true;
     if (beamMesh.instanceColor) beamMesh.instanceColor.needsUpdate = true;

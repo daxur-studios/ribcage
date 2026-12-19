@@ -1001,7 +1001,7 @@ fn physics_hash_state(world: &World) -> u64 {
                 mix_real(&mut h, p.1);
             }
         }
-        for list in [&t.temp, &t.capacity, &t.area, &t.power, &t.conductance, &t.share] {
+        for list in [&t.temp, &t.capacity, &t.area, &t.power, &t.conductance, &t.share, &t.give] {
             for &v in list.iter() {
                 mix_real(&mut h, v);
             }

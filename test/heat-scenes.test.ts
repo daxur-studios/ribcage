@@ -14,14 +14,20 @@ import { Checkpoints, heartbeat } from './progress.ts';
 
 const core = await Core.load(new Uint8Array(readFileSync(new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url))));
 const [ROCKET, HOPPER] = ['tall-rocket', 'hopper'].map((n) => readFileSync(new URL(`./fixtures/${n}.craft.json`, import.meta.url), 'utf8')) as [string, string];
-const marks = new Checkpoints(4, 'scenes');
+const marks = new Checkpoints(5, 'scenes');
+
+/** The first craft's fastest node sideways in the 5 s after its first break, m/s, over the last `run`. */
+let fastest = 0;
 
 function run(id: HeatSceneId, craft: string, seconds: number, coolAt = -1): HeatReading[] {
+  fastest = 0;
   const w = new World(core);
   try {
     const scene = buildHeatScene(id, craft, HEAT_RANGE[id].start);
     assert.equal(w.apply(scene.setup).rejected, 0);
     const watch = new HeatWatch(scene);
+    const hot = scene.crafts[0]!;
+    let was = Float64Array.from(w.positions());
     for (let i = 1; i <= seconds * 60; i++) {
       if (i === coolAt * 60) {
         const b = new CommandBatch();
@@ -30,6 +36,13 @@ function run(id: HeatSceneId, craft: string, seconds: number, coolAt = -1): Heat
       }
       w.step();
       watch.after(w, i);
+      const now = Float64Array.from(w.positions());
+      const first = watch.read(w)[0]!.firstBreak;
+      const since = first < 0 ? -1 : i / 60 - first;
+      if (since >= 0 && since < 5) for (let n = 3 * hot.firstNode; n < 3 * (hot.firstNode + hot.nodes); n += 3) {
+        fastest = Math.max(fastest, 60 * Math.hypot(now[n]! - was[n]!, now[n + 2]! - was[n + 2]!));
+      }
+      was = now;
       heartbeat(i / 60);
     }
     return watch.read(w);
@@ -40,6 +53,8 @@ test('a rocket with a fire at its foot gives way, and its cold twin does not', (
   const [hot, cold] = run('fire', ROCKET, 40);
   assert.ok(hot!.firstBreak > 10 && hot!.firstBreak < 35, `first break ${hot!.firstBreak} s`);
   assert.ok(hot!.drop > 1, `top came down ${hot!.drop} m`);
+  // It crumples where it stands: the melted-off foot is not flung out from under it (4.5 m/s before).
+  assert.ok(fastest < 0.5, `a piece moved sideways at ${fastest} m/s`);
   assert.equal(cold!.broken, 0);
   assert.ok(Math.abs(cold!.drop) < 0.1);
   assert.equal(cold!.weakest, 1);
@@ -55,4 +70,33 @@ test('on a world as hot as Venus the hopper gives way unless the air cools in ti
   const [rocket] = run('planet', ROCKET, 60);
   assert.equal(rocket!.broken, 0);
   assert.ok(rocket!.weakest < 0.2);
+});
+
+test('a rocket that crumples on a very hot world keeps its crushed shape once the air cools', () => {
+  const w = new World(core);
+  try {
+    const scene = buildHeatScene('planet', ROCKET, 600);
+    assert.equal(w.apply(scene.setup).rejected, 0);
+    const watch = new HeatWatch(scene);
+    const at = (seconds: number, from: number): { read: HeatReading; crushed: number } => {
+      for (let i = from * 60 + 1; i <= seconds * 60; i++) {
+        w.step();
+        watch.after(w, i);
+        heartbeat(i / 60);
+      }
+      w.snapshot();
+      return { read: { ...watch.read(w)[0]! }, crushed: w.beamStrains().filter((s) => s < -0.02).length };
+    };
+    at(63, 0);
+    const b = new CommandBatch();
+    setLevel(scene, b, HEAT_RANGE.planet.min);
+    w.apply(b);
+    const warm = at(68, 63);
+    const cold = at(105, 68);
+    assert.ok(warm.crushed > 10, `${warm.crushed} beams crushed`);
+    assert.ok(cold.read.hottest < warm.read.hottest - 150, `${cold.read.hottest} C left`);
+    assert.equal(cold.crushed, warm.crushed);
+    assert.equal(cold.read.broken, warm.read.broken);
+    assert.ok(Math.abs(cold.read.drop - warm.read.drop) < 0.02, `${warm.read.drop} m down, then ${cold.read.drop} m`);
+  } finally { w.free(); marks.next('crumple and cool'); }
 });
