@@ -8,6 +8,13 @@ const DT: f32 = 1.0 / 30.0;
 const G: f32 = 9.81;
 const DRY: f32 = 0.00001;
 
+// On a one-metre face the yield stress divided by density has the
+// same units as the rate of change of discharge. Precompute once per step.
+struct Lava {
+    drag: f32,
+    yield_loss: f32,
+}
+
 struct Field {
     bed: Vec<f32>,
     h: Vec<f32>,
@@ -39,7 +46,7 @@ impl Field {
 
     // Diffusive spreading forgets the last flow. Virtual pipes retain it and
     // accelerate the moving column according to the difference in free surfaces.
-    fn rate(&self, i: usize, j: usize, old: f32, pipes: bool) -> f32 {
+    fn rate(&self, i: usize, j: usize, old: f32, pipes: bool, dt: f32, lava: Option<&Lava>) -> f32 {
         let a = self.bed[i] + self.h[i];
         let b = self.bed[j] + self.h[j];
         let head = (a - b).clamp(-self.h[j], self.h[i]);
@@ -50,19 +57,31 @@ impl Field {
             return 0.;
         }
         let column = (a.max(b) - self.bed[i].max(self.bed[j])).max(0.);
+        if let Some(lava) = lava {
+            if column <= DRY {
+                return 0.;
+            }
+            // Solve viscous drag implicitly, so even a millimetre of lava
+            // can stop without reversing. Yield consumes momentum down to
+            // zero. From rest the threshold is rho * g * depth * |slope|.
+            let push = old + dt * G * head * column;
+            let yielded = (push.abs() - lava.yield_loss).max(0.).copysign(push);
+            let h2 = column * column;
+            return (yielded * h2 / (h2 + lava.drag)).clamp(-16. * self.h[j], 16. * self.h[i]);
+        }
         (old * 0.985 + DT * G * head * column).clamp(-16. * self.h[j], 16. * self.h[i])
     }
 
-    fn spread(&mut self, pipes: bool, gate: &Gate) {
+    fn spread(&mut self, pipes: bool, gate: &Gate, dt: f32, lava: Option<&Lava>) {
         for i in 0..LEN {
             let x = i % N;
             if x + 1 < N && (self.h[i] > 0. || self.h[i + 1] > 0.) && !gate.blocks(i) {
-                self.x[i] = self.rate(i, i + 1, self.x[i], pipes);
+                self.x[i] = self.rate(i, i + 1, self.x[i], pipes, dt, lava);
             } else {
                 self.x[i] = 0.;
             }
             if i + N < LEN && (self.h[i] > 0. || self.h[i + N] > 0.) {
-                self.z[i] = self.rate(i, i + N, self.z[i], pipes);
+                self.z[i] = self.rate(i, i + N, self.z[i], pipes, dt, lava);
             } else {
                 self.z[i] = 0.;
             }
@@ -79,8 +98,8 @@ impl Field {
                 let out = self.x[i].max(0.) + self.z[i].max(0.)
                     - if west { self.x[i - 1].min(0.) } else { 0. }
                     - if north { self.z[i - N].min(0.) } else { 0. };
-                if out * DT > self.h[i] {
-                    let scale = self.h[i] / (out * DT);
+                if out * dt > self.h[i] {
+                    let scale = self.h[i] / (out * dt);
                     if self.x[i] > 0. {
                         self.x[i] *= scale;
                     }
@@ -99,7 +118,7 @@ impl Field {
         for i in 0..LEN {
             let west = if i % N != 0 { self.x[i - 1] } else { 0. };
             let north = if i >= N { self.z[i - N] } else { 0. };
-            self.h[i] = (self.h[i] + DT * (west - self.x[i] + north - self.z[i])).max(0.);
+            self.h[i] = (self.h[i] + dt * (west - self.x[i] + north - self.z[i])).max(0.);
         }
     }
 
@@ -220,8 +239,27 @@ pub extern "C" fn buffer(index: u32) -> *mut f32 {
 pub extern "C" fn advance(model: u32, wall: usize, start: usize, end: usize) {
     let gate = Gate { wall, start, end };
     FIELD.with_borrow_mut(|f| match model {
-        0 => f.spread(false, &gate),
-        1 => f.spread(true, &gate),
+        0 => f.spread(false, &gate, DT, None),
+        1 => f.spread(true, &gate, DT, None),
         _ => f.shallow(&gate),
     });
+}
+
+// Lab only. The caller supplies SI material properties and a fixed timestep.
+#[no_mangle]
+pub extern "C" fn advance_lava(
+    wall: usize,
+    start: usize,
+    end: usize,
+    dt: f32,
+    density: f32,
+    viscosity: f32,
+    strength: f32,
+) {
+    let gate = Gate { wall, start, end };
+    let lava = Lava {
+        drag: dt * 3. * viscosity / density,
+        yield_loss: dt * strength / density,
+    };
+    FIELD.with_borrow_mut(|f| f.spread(true, &gate, dt, Some(&lava)));
 }

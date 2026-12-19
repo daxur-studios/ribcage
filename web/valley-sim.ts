@@ -1,6 +1,13 @@
 /** ER 033. The lab has one metre per cell and a single gate on the east face of column 39. */
 export const N = 128, WALL = 39, LEVEL = 15, HZ = 30;
 export const models = ['Fast spread', 'Virtual pipes', 'Shallow water'];
+export const liquids = ['Water', 'Runny lava', 'Thick lava'];
+// Gameplay presets in kg/m³, Pa·s and Pa. Water keeps the original pipe rule.
+export type Lava = { density:number; viscosity:number; strength:number };
+export const runny: Lava = {density:2700, viscosity:9000, strength:1100};
+export const thick: Lava = {density:2700, viscosity:45000, strength:3200};
+const pours = [undefined, runny, thick];
+
 export type Opening = { offset: number; width: number };
 
 function hill(x: number, z: number) {
@@ -33,10 +40,12 @@ type Solver = {
   memory: WebAssembly.Memory;
   buffer(index: number): number;
   obstacles(): number;
+  advance_lava(wall:number, start:number, end:number, dt:number, density:number, viscosity:number, strength:number):void;
   advance(model: number, wall: number, start: number, end: number): void;
 };
 
 export class Valley {
+  readonly lava?: Lava;
   readonly model: number;
   private readonly wasm: Solver;
   readonly bed: Float32Array;
@@ -47,7 +56,9 @@ export class Valley {
   start = 0;
   end = 0;
 
-  constructor(module: WebAssembly.Module, model: number, bed: Float32Array) {
+  constructor(module: WebAssembly.Module, model: number, bed: Float32Array, lava?: Lava) {
+    if (lava && model!==1) throw Error('Lava requires virtual pipes');
+    this.lava = lava;
     this.model = model;
     this.wasm = new WebAssembly.Instance(module).exports as unknown as Solver;
     const pointers = [0,1,2,3].map(i => this.wasm.buffer(i));
@@ -68,7 +79,16 @@ export class Valley {
       this.depth[i] = i%N<=WALL ? Math.max(0,LEVEL-this.bed[i]) : 0;
   }
 
-  tick() { this.wasm.advance(this.model,WALL,this.start,this.end); }
+  tick() {
+    if (this.lava) this.lavaStep(1/HZ);
+    else this.wasm.advance(this.model,WALL,this.start,this.end);
+  }
+
+  /** Also used for fixed-rate convergence trials. */
+  lavaStep(dt:number) {
+    const {density,viscosity,strength}=this.lava!;
+    this.wasm.advance_lava(WALL,this.start,this.end,dt,density,viscosity,strength);
+  }
 
   /** A and B store face discharges. C stores horizontal cell velocities. */
   current(i: number) {
@@ -85,6 +105,23 @@ export class Valley {
   }
 }
 
+/** Farthest 2 cm front past the wall, deepest downstream cell and
+ * volume-weighted mean speed downstream. Sample outside solver timings. */
+export function flowStats(run:Valley) {
+  let reach=0, depth=0, moving=0, volume=0;
+  for(let i=0;i<N*N;i++) {
+    const h=run.depth[i], distance=i%N-WALL;
+    if(distance<=0 || h===0) continue;
+    volume+=h;
+    depth=Math.max(depth,h);
+    if(h<.02) continue;
+    reach=Math.max(reach,distance);
+    const [x,z]=run.current(i);
+    moving+=h*Math.sqrt(x*x+z*z);
+  }
+  return {reach,depth,speed:volume?moving/volume:0,remaining:run.volume()-volume};
+}
+
 export function stats(times: number[]) {
   const sorted = times.slice().sort((a,b)=>a-b);
   return {
@@ -99,9 +136,9 @@ export class Comparison {
   private snapshots: Float32Array[][] = [];
   readonly costs = models.map(()=>[] as number[]);
   frame = 0;
-  constructor(module: WebAssembly.Module) {
+  constructor(module: WebAssembly.Module, compareLiquids=false) {
     const bed = valleyBed();
-    this.runs = models.map((_,i)=>new Valley(module,i,bed));
+    this.runs = compareLiquids ? pours.map(lava=>new Valley(module,1,bed,lava)) : models.map((_,i)=>new Valley(module,i,bed));
     this.reset({offset:0,width:10});
   }
 

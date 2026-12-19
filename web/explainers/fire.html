@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ribcage explainer: a slow tank fire</title>
+<style>
+  /* Purpose: a 1280x720 explainer page for the small tank fire (plan 035, 35.2b), recorded by
+     scripts/explainers/fire.demo.mjs. It replays the engine's own frames from fire-frames.json, written by
+     core/examples/fire_frames.rs: three copies of one live craft, dropped alike. Beams are at their recorded
+     positions at one scale, coloured by temperature. Hull panels, the tank and the end blocks are filled
+     between the recorded nodes. Flames, smoke and the burst's puff are drawings: they start at the recorded
+     leak and show only while the recorded fire is lit. Playback only interpolates between recorded frames. */
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #0b0e14; overflow: hidden; }
+  canvas { display: block; width: 1280px; height: 720px; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1280" height="720"></canvas>
+<script type="module">
+const g = document.getElementById('c').getContext('2d');
+const C = { bg: '#0b0e14', panel: '#121722', line: '#2b3547', fg: '#f2f5fa', dim: '#a9b4c6', good: '#5fe08a', bad: '#ff6b6b', warn: '#ffb454' };
+const SANS = 'Segoe UI, Arial, Helvetica, sans-serif', MONO = 'Consolas, ui-monospace, monospace';
+const data = await (await fetch('./fire-frames.json')).json();
+const HZ = 1 / data.stepSeconds;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const mix = (p, q, f) => p + (q - p) * f;
+const PW = 400, PY = 150, PH = 400, S = 54, GROUND = PY + PH - 48;
+const TITLES = ['3 kg of fuel', '12 kg of fuel', '12 kg, weaker tank'];
+const X0 = [20, 440, 860];
+const HOT_K = 823; // the top of the colour scale, 550 °C
+
+const tempColor = (k) => {
+  const u = clamp((k - 288) / (HOT_K - 288), 0, 1);
+  const stops = [[0, [61, 165, 255]], [0.45, [255, 225, 74]], [1, [255, 61, 46]]];
+  for (let i = 1; i < stops.length; i++) if (u <= stops[i][0]) {
+    const [u0, a] = stops[i - 1], [u1, b] = stops[i], f = (u - u0) / (u1 - u0);
+    return `rgb(${a.map((v, j) => Math.round(mix(v, b[j], f))).join(',')})`;
+  }
+  return 'rgb(255,61,46)';
+};
+
+// The recorded state of one craft at a simulated second.
+function at(craft, sim) {
+  const F = craft.frames, n = clamp(sim * HZ, 0, F[F.length - 1].n);
+  let lo = 0, hi = F.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (F[m].n <= n) lo = m; else hi = m; }
+  const a = F[lo], b = F[hi], f = clamp((n - a.n) / (b.n - a.n), 0, 1);
+  const lane = (k, s) => a[k].map((v, i) => mix(v, b[k][i], f) * s);
+  return { x: lane('x', 1e-3), y: lane('y', 1e-3), z: lane('z', 1e-3), t: lane('t', 1), flag: a.f, lit: a.l === 1, fuel: mix(a.u, b.u, f), broken: a.b };
+}
+
+const hash = (i, k) => { let h = Math.imul(i + 1, 374761393) ^ Math.imul(k + 1, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+function puff(x, y, r, color, alpha) {
+  const grad = g.createRadialGradient(x, y, 0, x, y, r);
+  grad.addColorStop(0, `rgba(${color},${alpha})`); grad.addColorStop(1, `rgba(${color},0)`);
+  g.fillStyle = grad; g.fillRect(x - r, y - r, 2 * r, 2 * r);
+}
+// Flame and smoke rising from (x, y), on the wall clock so fast playback does not make them flicker.
+function fire(x, y, wall, flame, smoke) {
+  for (let i = 0; i < 22 && smoke > 0.01; i++) {
+    const p = (wall / 3.2 + i / 22) % 1;
+    const sway = (hash(i, 1) - 0.5) * 40 + Math.sin(wall * 0.9 + i) * 8 + p * 34;
+    puff(x + sway * p, y - 80 - p * 230, 16 + p * 46, '120,126,138', 0.2 * smoke * Math.sin(Math.PI * Math.min(1, p * 1.05)));
+  }
+  g.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 120 && flame > 0.01; i++) {
+    const p = (wall / (0.75 + 0.3 * hash(i, 2)) + hash(i, 3)) % 1;
+    const wide = (hash(i, 4) - 0.5) * 62 * Math.sin(Math.PI * Math.min(1, 0.25 + p * 0.75));
+    const heat = p < 0.3 ? '255,196,90' : p < 0.65 ? '255,122,32' : '214,52,16';
+    puff(x + wide + Math.sin(wall * 5 + i) * 3, y - p * 128, 20 * (1 - 0.5 * p), heat, 0.15 * flame * (1 - p * 0.75));
+  }
+  g.globalCompositeOperation = 'source-over';
+}
+function hull(points) {
+  const p = points.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const turn = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (list) => { const h = []; for (const q of list) { while (h.length > 1 && turn(h[h.length - 2], h[h.length - 1], q) <= 0) h.pop(); h.push(q); } h.pop(); return h; };
+  return [...half(p), ...half(p.slice().reverse())];
+}
+const poly = (pts) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); };
+
+const beamIndex = data.craft.map((c) => { const m = new Map(); for (let k = 0; k < c.beams.length / 2; k++) m.set(Math.min(c.beams[2 * k], c.beams[2 * k + 1]) * 1000 + Math.max(c.beams[2 * k], c.beams[2 * k + 1]), k); return m; });
+// The nodes still joined to `from` by whole beams.
+function joined(c, flag, from) {
+  const set = new Set([from]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (let k = 0; k < c.beams.length / 2; k++) {
+      const a = c.beams[2 * k], b = c.beams[2 * k + 1];
+      if (flag[k] !== '2' && set.has(a) !== set.has(b)) { set.add(a); set.add(b); grew = true; }
+    }
+  }
+  return set;
+}
+const glow = [0, 0, 0], haze = [0, 0, 0];
+
+// Playback: from a segment's narration fraction to simulated seconds, so an event happens as it is named.
+const MAPS = [
+  [[0, 0], [0.3, 0], [0.42, 0.25], [1, 5]],
+  [[0, 5], [0.3, 12], [0.72, 50.2], [1, 54]],
+  [[0, 54], [0.55, 64.6], [1, 69.5]],
+  [[0, 69.5], [0.68, 89.6], [0.8, 90.2], [1, 92.5]],
+  [[0, 92.5], [0.35, 136], [0.72, 152.6], [0.86, 153.8], [1, 157]],
+  [[0, 157], [0.6, data.seconds], [1, data.seconds]],
+];
+let phase = 0, length = 10, t0 = performance.now(), frozen = null, last = performance.now();
+const simAt = (ph, u) => {
+  const m = MAPS[ph];
+  for (let i = 1; i < m.length; i++) if (u <= m[i][0]) { const [u0, s0] = m[i - 1], [u1, s1] = m[i]; return mix(s0, s1, (u - u0) / (u1 - u0)); }
+  return m[m.length - 1][1];
+};
+// `seconds` is how long the narration of this segment lasts. The last frame then holds.
+window.showPhase = (i, seconds) => { phase = i; length = seconds; t0 = performance.now(); frozen = null; };
+window.showSim = (sim) => { frozen = sim; };
+
+function status(c, sim, d) {
+  if (c.burst !== null && sim >= c.burst) return ['TANK BURST', C.bad];
+  if (c.split !== null && sim >= c.split) return ['BROKEN IN TWO', C.bad];
+  if (c.broke !== null && sim >= c.broke) return ['BACK BROKEN', C.warn];
+  if (c.out !== null && sim >= c.out) return ['FIRE OUT, STANDING', C.good];
+  return d.lit ? ['BURNING', C.warn] : ['FALLING', C.dim];
+}
+
+function drawCraft(q, sim, wall, dt) {
+  const c = data.craft[q], d = at(c, sim), x0 = X0[q], N = d.x.length;
+  g.fillStyle = C.panel; g.fillRect(x0, PY, PW, PH);
+  g.save(); g.beginPath(); g.rect(x0 + 1, PY + 1, PW - 2, PH - 2); g.clip();
+  g.fillStyle = '#1d2430'; g.fillRect(x0, GROUND - 10, PW, PH);
+  g.strokeStyle = '#4a566d'; g.lineWidth = 2; g.beginPath(); g.moveTo(x0, GROUND - 10); g.lineTo(x0 + PW, GROUND - 10); g.stroke();
+  const px = (x, y, z) => [x0 + PW / 2 - 6 + (x + 0.35 * z) * S, GROUND - (y + 0.2 * z) * S];
+  const P = []; for (let i = 0; i < N; i++) P.push(px(d.x[i], d.y[i], d.z[i]));
+  const whole = (a, b) => d.flag[beamIndex[q].get(Math.min(a, b) * 1000 + Math.max(a, b))] !== '2';
+  const face = (i, lower, upper, fill) => {
+    const a = 4 * i + lower, b = 4 * i + 4 + lower, e = 4 * i + 4 + upper, f = 4 * i + upper;
+    if (!(whole(a, b) && whole(b, e) && whole(e, f) && whole(f, a))) return;
+    poly([P[a], P[b], P[e], P[f]]); g.fillStyle = fill; g.fill();
+  };
+  const ends = (i) => (i === 0 ? 'rgba(150,160,182,0.95)' : i === 11 ? 'rgba(108,150,196,0.95)' : null);
+  for (let i = 0; i < 12; i++) { face(i, 3, 2, 'rgba(70,84,110,0.35)'); face(i, 1, 2, ends(i) ?? 'rgba(128,144,176,0.34)'); }
+  // The belly tank, until it bursts.
+  if (c.burst === null || sim < c.burst) {
+    poly(hull(c.tank.map((i) => P[i]))); g.fillStyle = 'rgba(196,140,72,0.42)'; g.fill();
+    g.strokeStyle = 'rgba(232,176,104,0.8)'; g.lineWidth = 1.5; g.stroke();
+  }
+  for (let i = 0; i < 12; i++) face(i, 0, 1, ends(i) ?? 'rgba(98,114,146,0.34)');
+  // Once parted, the piece that broke off (the one holding the first frame) gets a white outline.
+  const off = c.split !== null && sim >= c.split ? joined(c, d.flag, 0) : null;
+  if (off) {
+    g.strokeStyle = '#fff'; g.lineWidth = 7; g.lineCap = 'round'; g.beginPath();
+    for (let k = 0; k < c.beams.length / 2; k++) if (d.flag[k] !== '2' && off.has(c.beams[2 * k])) { g.moveTo(...P[c.beams[2 * k]]); g.lineTo(...P[c.beams[2 * k + 1]]); }
+    g.stroke();
+  }
+  // Beams, far side first. A broken beam is two short stubs.
+  for (const near of [false, true]) for (let k = 0; k < c.beams.length / 2; k++) {
+    const a = c.beams[2 * k], b = c.beams[2 * k + 1];
+    if ((d.z[a] + d.z[b] < 0) !== near) continue;
+    const [ax, ay] = P[a], [bx, by] = P[b];
+    g.globalAlpha = near ? 1 : 0.55; g.lineWidth = near ? 2.6 : 1.8; g.lineCap = 'round';
+    g.strokeStyle = tempColor(Math.max(d.t[a], d.t[b]));
+    g.beginPath();
+    if (d.flag[k] === '2') {
+      const len = Math.hypot(bx - ax, by - ay) || 1, s = Math.min(0.28 * len, 8) / len;
+      g.moveTo(ax, ay); g.lineTo(mix(ax, bx, s), mix(ay, by, s)); g.moveTo(bx, by); g.lineTo(mix(bx, ax, s), mix(by, ay, s));
+    } else { g.moveTo(ax, ay); g.lineTo(bx, by); }
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+  const ease = (v, to, rate) => (frozen !== null ? to : v + (to - v) * Math.min(1, dt * rate));
+  glow[q] = ease(glow[q], d.lit ? 1 : 0, d.lit ? 4 : 5); haze[q] = ease(haze[q], d.lit ? 1 : 0, 1.2);
+  if (c.leak >= 0) { const [fx, fy] = P[c.leak]; fire(fx, fy, wall, glow[q], haze[q]); }
+  if (c.burst !== null && sim >= c.burst && sim < c.burst + 2) {
+    const age = (sim - c.burst) / 2, [bx, by] = px(0, 0.6, 0);
+    for (let i = 0; i < 16; i++) { const r = (20 + 120 * Math.sqrt(age)) * (0.4 + 0.6 * hash(i, 7)), w = hash(i, 8) * Math.PI; puff(bx + Math.cos(w) * r, by - Math.sin(w) * r * 0.7, 30 + 50 * age, age < 0.18 ? '255,170,80' : '140,132,126', 0.4 * (1 - age)); }
+  }
+  if (off) {
+    const tip = [0, 1, 2, 3].map((i) => P[i]), tx = Math.min(...tip.map((p) => p[0])), ty = Math.max(...tip.map((p) => p[1]));
+    g.textAlign = 'right'; g.font = `700 22px ${SANS}`; g.fillStyle = C.fg; g.fillText('broken off', tx - 28, Math.min(ty, PY + PH - 12));
+  }
+  g.restore();
+  g.strokeStyle = C.line; g.lineWidth = 2; g.strokeRect(x0, PY, PW, PH);
+  const hot = Math.max(...d.t);
+  g.textAlign = 'left'; g.font = `800 36px ${SANS}`; g.fillStyle = C.fg; g.fillText(TITLES[q], x0 + 2, 134);
+  g.font = `700 26px ${SANS}`; g.fillStyle = tempColor(hot); g.fillText(`${Math.round(hot - 273.15)} °C`, x0 + 14, PY + 34);
+  g.font = `600 22px ${SANS}`; g.fillStyle = C.dim; g.fillText('hottest part', x0 + 14, PY + 60);
+  g.textAlign = 'right'; g.font = `700 26px ${SANS}`; g.fillStyle = C.fg; g.fillText(`${d.fuel.toFixed(1)} kg`, x0 + PW - 14, PY + 34);
+  g.font = `600 22px ${SANS}`; g.fillStyle = C.dim; g.fillText('fuel left', x0 + PW - 14, PY + 60);
+  const [word, color] = status(c, sim, d);
+  g.textAlign = 'left'; g.font = `800 36px ${SANS}`; g.fillStyle = color; g.fillText(word, x0 + 2, 594);
+  g.font = `600 24px ${SANS}`; g.fillStyle = d.broken ? C.bad : C.dim; g.fillText(`${d.broken} beam${d.broken === 1 ? '' : 's'} broken`, x0 + 2, 626);
+}
+
+function draw(sim, speed, wall, dt) {
+  g.fillStyle = C.bg; g.fillRect(0, 0, 1280, 720); g.textBaseline = 'alphabetic';
+  g.textAlign = 'left'; g.font = `700 36px ${SANS}`; g.fillStyle = C.fg; g.fillText('Same craft, same hard landing', 22, 56);
+  g.font = `600 22px ${SANS}`; g.fillStyle = C.dim; g.textAlign = 'right'; g.fillText('simulated time', 1000, 26); g.fillText('playback speed', 1258, 26);
+  g.font = `700 38px ${MONO}`; g.fillStyle = C.fg; g.fillText(`${sim.toFixed(1)} s`, 1000, 64);
+  g.font = `700 38px ${SANS}`; g.fillStyle = C.warn; g.fillText(speed, 1258, 64);
+  for (let q = 0; q < 3; q++) drawCraft(q, sim, wall, dt);
+  const lx = 560, lw = 300, ly = 654, grad = g.createLinearGradient(lx, 0, lx + lw, 0);
+  for (let i = 0; i <= 10; i++) grad.addColorStop(i / 10, tempColor(mix(288, HOT_K, i / 10)));
+  g.fillStyle = grad; g.fillRect(lx, ly, lw, 14);
+  g.font = `600 22px ${SANS}`; g.fillStyle = C.fg; g.textAlign = 'right'; g.fillText('Beam temperature   15 °C', lx - 12, ly + 14);
+  g.textAlign = 'left'; g.fillText('550 °C', lx + lw + 12, ly + 14);
+  g.font = `500 21px ${SANS}`; g.fillStyle = C.dim; g.textAlign = 'center';
+  g.fillText('Craft and heat recorded from the live simulation. Flames and smoke are drawn on top. Fire numbers are tuned for play.', 640, 706);
+}
+
+function speedLabel(u) {
+  if (u >= 1) return 'paused';
+  const a = clamp(u - 0.2 / length, 0, 1), b = clamp(u + 0.2 / length, 0, 1);
+  const s = (simAt(phase, b) - simAt(phase, a)) / ((b - a) * length);
+  return s < 0.01 ? 'paused' : s < 0.95 ? `${s.toFixed(1)}x` : `${Math.round(s)}x`;
+}
+function frame() {
+  const now = performance.now(), dt = (now - last) / 1000; last = now;
+  if (frozen !== null) draw(frozen, 'still', now / 1000, dt);
+  else { const u = clamp((now - t0) / 1000 / length, 0, 1); draw(simAt(phase, u), speedLabel(u), now / 1000, dt); }
+  requestAnimationFrame(frame);
+}
+window.__explainerReady = true;
+const q = new URLSearchParams(location.search);
+if (q.has('sim')) window.showSim(Number(q.get('sim')));
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -2,7 +2,7 @@
 // page is built into dist/, then record and render with stop-motion-ui.
 // Value: an explainer of headless work is re-runnable from the repo like any other scenario, while
 // the clip itself stays local in artifacts/.
-// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|blast|blastbare|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes|explosions> [--no-voice] [--skip-build]
+// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|heat|fire|blast|blastbare|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes|explosions> [--no-voice] [--skip-build]
 // Env: STOP_MOTION_CLI (the stop-motion-ui bin) and STOP_MOTION_LIB (its lib/index.mjs) when the
 // package is not installed in this repo; local paths stay in the environment, never in the repo.
 import { runExplainer } from './stages.mjs';
@@ -48,6 +48,15 @@ export const SHORTS = {
       ['force', 'These arrows show the force on the same wing tested at each point. The next step is to fly a glider through this air.'],
     ],
   },
+  liquids: {
+    audio:'liquids', page:'valley.html', out:['artifacts','videos','liquids'],
+    segments:[
+      ['release','One valley, one dam, and the same volume in every run. Watch the water race downhill.'],
+      ['water','Pause ten seconds after the breach. The blue front is already well down the valley.'],
+      ['runny','Switch to runny lava. The deep channel still moves quickly, but the shallow edges drag.'],
+      ['thick','At the very same instant, thick lava piles up near the breach. Watch it advance as more pushes through.'],
+    ],
+  },
   selfcollision: {
     audio: 'self-collision',
     page: 'craft.html',
@@ -90,6 +99,31 @@ export const SHORTS = {
       ['caught', 'The same hit, with a second two hundred tonne booster already caught on the arms. The tower yields thirty one members, each arm five. The caught booster yields thirty, breaks sixteen, and ends on the ground. Reported, not tuned.'],
       ['fall', 'Sixty metres a second, full scale, tower alone. Fifty four tower members yield, sixteen break, and the tower falls. Its head comes down more than fifteen metres.'],
       ['close', 'Slow is a bounce. Fast crushes a stock rammer first. At full scale the tower gives before the rammer. Not shown: a real flight, since the launch is an impulse, and anything beyond the seconds after impact.'],
+    ],
+  },
+  // Plan 035 heat trial. Numbers are the exporter's (core/examples/heat_frames.rs), read 2026-12-19.
+  heat: {
+    audio: 'heat',
+    frameMin: 0.01,
+    segments: [
+      ['cold', 'Two trusses of the same shape and stiffness, each holding the same load. The left one is aluminium, the right one is steel. Now we land them on a world as hot as Venus.'],
+      ['heating', 'The air is four hundred and sixty four degrees. Both metals soak up heat, and as they warm, they lose strength. Aluminium loses it much sooner, even though the steel is the hotter of the two.'],
+      ['break', 'At about sixty nine seconds, the aluminium can\'t hold the load any more. It sags, the beams at the wall snap, and the truss drops and swings. By eighty eight seconds the last links have let go, and the wreck falls away.'],
+      ['steel', 'The steel ends up just as hot, but keeps most of its strength. After four and a half minutes, it has not moved.'],
+      ['close', 'Same shape, same load, same heat. The material decides who survives. Next up: fires, engines and re-entry, on the same heat system.'],
+    ],
+  },
+  // Plan 035 small tank fire. Numbers are the exporter's (core/examples/fire_frames.rs), read 2026-12-19.
+  fire: {
+    audio: 'fire',
+    frameMin: 0.01,
+    segments: [
+      ['drop', 'Here are three copies of one craft, about to land too hard. Nothing explodes. But each one cracks the fuel tank in its belly, and the leaking fuel catches fire.'],
+      ['small', 'The left craft has only three kilograms of fuel. After fifty seconds its fire runs dry, and the craft is still standing.'],
+      ['back', 'The other two have twelve kilograms, so they keep burning. The frame above the flames gets hot and weak. At sixty five seconds, both backs break, and the heavy ends come down.'],
+      ['burst', 'The right hand tank is a weaker one, set to burst at a lower temperature. At ninety seconds its wall gets too hot, and it bursts.'],
+      ['split', 'The middle tank never bursts. Its fire slowly eats through the beams that are left, until, after about two and a half minutes, the folded half breaks off completely.'],
+      ['close', 'One hard landing, three different endings. Splitting in two is still rare. Most of the craft we tried folded and stayed in one piece.'],
     ],
   },
   // Plan 022, phase 22.2b. Tower and nuclear numbers are the dump's (scripts/explainers/blast-frames.ts), read 2026-12-14.

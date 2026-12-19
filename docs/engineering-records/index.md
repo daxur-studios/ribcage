@@ -6,7 +6,7 @@ description: Append-only decisions, findings, and verification evidence.
 
 # Engineering Records
 
-<!-- ae-managed:start id="records-index" sha256="9a31e434b74a271c93da9ab64ad55c81e7b9013829af2f14c208b7f84e8fa94f" -->
+<!-- ae-managed:start id="records-index" sha256="7d8fc0876f9a5c2a88bf4a482154fac805f2eabef3fda5d629d6a9ffb29d825c" -->
 | Record | Plans | Description |
 | --- | --- | --- |
 | [Bootstrap ribcage](/docs/engineering-records/001_bootstrap.md) | [Plan 001](/docs/plans/001_bootstrap.md) | Initial scaffold provenance and verification log for ribcage. |
@@ -44,4 +44,5 @@ description: Append-only decisions, findings, and verification evidence.
 | [Flowing water](/docs/engineering-records/033_flowing_water.md) | — | Exploration - water that flows, pools and surges instead of one analytic sea. Lakes that drain when their wall is blown, floods that push buildings and craft, rivers, tsunamis that run up a beach. Propositions from several agents side by side, then proof-of-concept builds compared by feel. No plan yet. |
 | [Shared air and pressure](/docs/engineering-records/034_shared_air.md) | [Plan 034](/docs/plans/034_shared_air.md) | Exploration of wind, soaring, weather damage, exhaust and venting. Proposes comparable valley, village and coastal trials and a small pressure test. The wind part became Plan 034. |
 | [Heat and fire](/docs/engineering-records/035_heat_and_fire.md) | [Plan 035](/docs/plans/035_heat_and_fire.md) | Evidence and decisions for Plan 035 - node temperatures, hot strength, re-entry heating, heat shields, cook-off and fire, and how each uses a system that already exists. |
+| [Flowing lava](/docs/engineering-records/036_flowing_lava.md) | [Plan 036](/docs/plans/036_flowing_lava.md) | Evidence and decisions for Plan 036 - lava as a second liquid on the flowing water solver, volcanoes, sleeping lava rivers, and how cooling and craft damage join Plan 035. |
 <!-- ae-managed:end -->

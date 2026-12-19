@@ -23,7 +23,7 @@ test('each TypeScript file runs once, with timing tests isolated and browser gro
       }
     }
   }
-  for (const name of ['debug-page', 'effects-all', 'estimate', 'surface-load', 'water-balls', 'fx-rig', 'plane-browser']) {
+  for (const name of ['debug-page', 'effects-all', 'estimate', 'surface-load', 'water-balls', 'fx-rig', 'plane-browser', 'warp-page']) {
     assert(groups.some(g => g.exclusive && g.files.includes('test/' + name + '.test.ts')), name);
   }
 });

@@ -29,6 +29,15 @@ section { display:grid; gap:8px; }
 .model[aria-pressed=true] { background:#153e40; border-color:#72dec8; color:#99f7df; }
 .model::after { content:""; position:absolute; bottom:0; height:3px; width:var(--cost,0%); background:#71b6b2; left:0; }
 #description { min-height:3em; }
+.pours .model { padding:9px; --accent:#67e3ec; }
+.pours .model:nth-of-type(2) { --accent:#ffb654; }
+.pours .model:nth-of-type(3) { --accent:#ff8469; }
+.pours .model[aria-pressed=true] { border-color:var(--accent); color:var(--accent); background:#22393e; }
+.pours .model::after { background:var(--accent); }
+.pours .model output { grid-column:1/-1; font:12px/1.5 var(--font); text-align:left; color:#c4d7db; margin-top:5px; }
+.pours .model output strong { color:var(--accent); }
+.pours #description { min-height:0; }
+.pours #note { line-height:1.4; }
 #note { font-size:12px; }
 .row { display:flex; gap:8px; align-items:center; }
 .row>* { flex:1; min-width:0; }
@@ -103,7 +112,7 @@ input { accent-color:#59cbb6; }
     <a href="?village=compact" title="Half-size models on every fifth lot">10× small</a><a href="?village=town" title="Half-size models on every lot">50× small</a>
     <a href="?village=town&amp;adaptive" title="Half as many water samples on slower debris">50× adaptive</a>
     <a href="?village=fixed">Fixed</a><a href="?village=empty">Empty</a><a href="?">3 models</a>
-    <a href="?river" id="river-link">River</a>
+    <a href="?liquids">Liquids</a><a href="?river" id="river-link">River</a>
   </div>
   <p id="impact" hidden></p>
   <section id="river-actions" hidden>

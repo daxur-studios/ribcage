@@ -1,16 +1,16 @@
 ---
 type: Plan
 title: Shared air
-description: Proposed - one wind that gliders, parachutes, sail boats, flight detection and effects all read. Height wind, gusts and rising air first, then parachutes that drift, then a sail boat, then shelter and storms. Fun before realism, and every phase stays inside a shared real-time budget.
+description: Optional wind, gusts and thermals drive wing sections and parachutes. A glider circles in lift and a steerable parafoil flares. Sailing, shelter and storms remain open.
 timestamp: 2026-12-17T00:00:00.000Z
-status: proposed
+status: active
 record: /docs/engineering-records/034_shared_air.md
 tags: [air, wind, soaring, sailing, parachutes, weather, performance]
 ---
 
 # Plan 034: Shared air
 
-**In experiment 2026-12-18.** [Wind lab](../../web/wind.html) and [Thermal soaring](../../web/soar.html) share a field. An unpowered glider can cross the column or circle in it on autopilot. Select Ridge to fly along a slope and reverse the wind. Shipping the weather settings, player control and a complete boat remain open. See [ER 034](/docs/engineering-records/034_shared_air.md). No milestone number or weight yet.
+**Checkpoint 2026-12-19.** [Wind lab](../../web/wind.html) and [Thermal soaring](../../web/soar.html) share a field. An unpowered glider can cross the column or circle in it on autopilot. Select Ridge to fly along a slope and reverse the wind. The [parafoil](../../web/parafoil.html) supports steering, braking and a landing flare. Parachute work is paused at foot height. See [ER 034](/docs/engineering-records/034_shared_air.md). No milestone number or weight yet.
 
 **TL;DR.**
 - The local package build supports **optional spatial wind**. [Set weather and a thermal](../research/consumer-api.md#spatial-wind) once. Craft can share the same atmosphere and read different wind at each wing.
@@ -71,6 +71,11 @@ A glider gains height where air rises faster than it sinks. It needs rising air,
 - A canopy is one plate, so it reads wind at one place. The pod has its own aerodynamic elements. The lines transmit tension and have no separate drag.
 - Landed in wind, a canopy may drag the craft along. That is right and fun, but needs a **cut lines** action if it never stops.
 - Keep the round chute for drag. For a steerable parafoil, use multiple lifting sections with their own local air samples, trim and left/right deflections. Start with the [open wing trial](../../test/parafoil.test.ts). A deployable version would need to ramp effective wing area as it opens, separately from control deflection. Avoid counting the same area again on a drag plate.
+
+**Deferred after 34.3**
+
+- [ ] Replace the single suspended mass with the real character. Carry the measured speed into ground contact and test recovery, sliding and canopy drag.
+- [ ] Attach parachutes to vessels and vehicles. Start from the existing pod chute, then check off-centre loads, deployment and release under wind.
 
 ### Sail boats
 
