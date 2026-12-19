@@ -132,6 +132,21 @@ export class World {
     return this.#core.aero(this.#h);
   }
 
+  /** Every node's temperature in K (a copy); empty until a heat command has run. */
+  temperatures(): Float64Array {
+    return this.#core.temperatures(this.#h);
+  }
+
+  /** Every beam's share of its cold strength, 1 cold to 0 melted (a copy); empty until a heat command has run. */
+  beamStrengths(): Float64Array {
+    return this.#core.beamStrengths(this.#h);
+  }
+
+  /** How many nodes are moving heat now: what a heat tick costs. */
+  get hotCount(): number {
+    return this.#core.hotCount(this.#h);
+  }
+
   /** Ambient velocity in local world axes at the start of the next step, m/s. */
   windAt(x: number, y: number, z: number): [number, number, number] {
     return this.#core.windAt(this.#h, x, y, z);

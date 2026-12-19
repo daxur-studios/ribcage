@@ -21,6 +21,7 @@ import {
   EVENT_GROUND_CHANGED,
   EVENT_IMPACT,
   EVENT_JOINT_BROKEN,
+  EVENT_MELTED,
   EVENT_PARK,
   EVENT_SLEEP,
   EVENT_SPLASH,
@@ -34,8 +35,8 @@ import {
 } from './core.ts';
 import type { World } from './world.ts';
 
-/** The highest event kind this layer knows (ABI 58). Records of a later kind are kept with no extras. */
-export const EVENT_KIND_MAX = 30;
+/** The highest event kind this layer knows (ABI 61). Records of a later kind are kept with no extras. */
+export const EVENT_KIND_MAX = 31;
 
 /** No node on this event (`GameEvent.node`). */
 export const NO_NODE = 0xffff_ffff;
@@ -73,6 +74,7 @@ export const EVENT_NAMES: readonly string[] = [
   'chute-deployed',
   'ground-changed',
   'tank-ruptured',
+  'melted',
 ];
 
 /**
@@ -161,6 +163,7 @@ function needsOf(kind: number): number {
   switch (kind) {
     case EVENT_YIELD:
     case EVENT_BREAK:
+    case EVENT_MELTED:
       return NEEDS_BEAMS | NEEDS_NODES | NEEDS_POS;
     case EVENT_FREEZE:
     case EVENT_PARK:
@@ -337,7 +340,8 @@ export class EventStream {
       let z = NaN;
       switch (kind) {
         case EVENT_YIELD:
-        case EVENT_BREAK: {
+        case EVENT_BREAK:
+        case EVENT_MELTED: {
           size = Math.abs(value);
           const a = beamEnds![index * 2];
           const b = beamEnds![index * 2 + 1];

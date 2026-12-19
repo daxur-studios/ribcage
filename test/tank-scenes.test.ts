@@ -67,7 +67,7 @@ function scene(build: (b: CommandBatch) => TankLayout): CommandBatch[] {
 }
 
 test('the event layer knows a tank rupture', () => {
-  assert.equal(EVENT_KIND_MAX, EVENT_TANK_RUPTURED);
+  assert.ok(EVENT_KIND_MAX >= EVENT_TANK_RUPTURED);
   assert.equal(EVENT_NAMES[EVENT_TANK_RUPTURED], 'tank-ruptured');
 });
 

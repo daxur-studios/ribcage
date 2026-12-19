@@ -202,7 +202,7 @@ export function measureCopyShare(world: World, steps: number, before: (s: number
  */
 const READS = new Set([
   'events', 'stateHash', 'physicsHash', 'stepCount', 'segments', 'bodies', 'joints', 'aero', 'estimate', 'sleep', 'vessels',
-  'windAt', 'waterSample', 'vesselProps', 'segmentProps', 'nodeCount', 'beamCount', 'compartmentFlooded', 'waterDragCapped', 'positions',
+  'windAt', 'temperatures', 'beamStrengths', 'waterSample', 'vesselProps', 'segmentProps', 'nodeCount', 'beamCount', 'compartmentFlooded', 'waterDragCapped', 'positions',
   'snapshot', 'deformGrid', 'craftPairs', 'selfStats', 'tankFuel', 'packed', 'erosion',
 ]);
 

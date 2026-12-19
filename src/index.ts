@@ -25,6 +25,7 @@ export { CRATER_PRESETS, setCraterRow, type CraterMaterial } from './surface.ts'
 export * from './recording.ts';
 
 // Parts, materials, assembly and the craft file.
+export { compileHeat, heatMaterials, HEAT_ROW, type CompileHeatOptions } from './parts/heat.ts';
 export { MATERIALS, type MaterialId, type PartMaterial } from './parts/material.ts';
 // What a part will cost the core (substeps, mass ratio, gap problems): skills/ribcage/SKILL.md, trap 1.
 export { partBudget, type PartBudget } from './parts/part.ts';

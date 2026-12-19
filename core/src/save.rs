@@ -30,6 +30,7 @@
 //! same hash is refused, so a damaged file cannot come back as a different world.
 
 use crate::aero::{Air, Elements};
+use crate::heat::{Heat, HeatMaterial};
 use crate::weather::{Breeze, Thermal, Weather};
 use crate::blast::{Blast, Front, Hit};
 use crate::explode::Explosives;
@@ -264,6 +265,18 @@ codec!(Air { ever, rho0, scale_height, wind, sound_speed });
 codec!(Breeze { east, north, shear, gust, seed, origin });
 codec!(Thermal { base, extent, rise });
 codec!(Weather { breeze, thermal });
+codec!(HeatMaterial { conductivity, flags, strength });
+codec!(Heat {
+    ever, on, air, sky, exchange, emissivity, water, materials, temp, capacity, area, power, material,
+    conductance, share, hot, is_hot, wake,
+} skip {
+    // Read off the beams again at the next tick.
+    first = Vec::new(),
+    beams = Vec::new(),
+    stale = true,
+    joules = Vec::new(),
+    is_touched = Vec::new(),
+});
 codec!(Elements { kind, node_start, node_count, frame, frame_gen, coef, deflection, node, node_gen, weight });
 codec!(Planet { centre, mu, radius, sea_radius, r_min });
 codec!(PlanetPatch { face, u0, v0, du, heights, removed, compaction, pending });
@@ -347,7 +360,7 @@ codec!(World {
     joint_stiffness, joint_damping, joint_spring_rest, joint_sliders_used, joint_slide_min,
     joint_slide_max, joint_spin_target, joint_spin_cap, joint_unit_break, joint_dead,
     joint_units_used, joint_pin_break, joint_pins_used, joint_hurt_force, joint_hurt_widen, joint_hurt_weak, joint_hurtable, joint_hurt, joint_hurts_used, wheel_nodes, wheel_gen, wheel_spec, chars, characters_used, seats_used, assist_work, seg_triggered,
-    est, sleep, park, pack, vessel, air, weather, planet, planet_ever, planet_ground, planet_ground_ever, water,
+    est, sleep, park, pack, vessel, air, weather, heat, planet, planet_ever, planet_ground, planet_ground_ever, water,
     hull, aero_el, collide, aero_force, aero_flow, water_wet, teleport, hooks, fuel, chutes, loads, blast, explode,
     debug_keep_forces, debug_force, debug_env_force,
 } skip {

@@ -524,6 +524,25 @@ pub const CMD_SET_CRATER: u32 = 89;
 pub const CMD_SET_WEATHER: u32 = 90;
 /// Set or clear the thermal. a = enabled, f = base xyz, extent, signed rise.
 pub const CMD_SET_THERMAL: u32 = 91;
+/// Heat on or off and the surroundings (plan 035, [`crate::heat`]). a = 1 heat moves, 0 everything
+/// keeps its temperature and strength. f = air K, sky K under thick air, air exchange W/(m²·K) at
+/// 1.225 kg/m³, emissivity 0 to 1, water K.
+pub const CMD_SET_HEAT: u32 = 92;
+/// Set or add a heat material, with no strength points. a = row, at most one past the last; b =
+/// flags ([`crate::heat::MATERIAL_KEEPS_LOSS`]); f = conductivity W/(m·K).
+pub const CMD_SET_HEAT_MATERIAL: u32 = 93;
+/// Add a strength point to a heat material, hotter than its last and no stronger. a = row; f = K,
+/// share of cold strength 0 to 1. At most [`crate::heat::MAX_POINTS`].
+pub const CMD_ADD_HEAT_POINT: u32 = 94;
+/// a = node; f = heat capacity J/K of its structure (not its fuel; 0 takes no part), outside area m².
+pub const CMD_SET_NODE_HEAT: u32 = 95;
+/// a = beam; b = heat material row or `u32::MAX` for none; f = metal cross-section m² that carries
+/// heat along it.
+pub const CMD_SET_BEAM_HEAT: u32 = 96;
+/// a = node; f = K.
+pub const CMD_SET_TEMPERATURE: u32 = 97;
+/// a = node; f = watts put into it (or taken out, below zero) until changed.
+pub const CMD_SET_HEAT_POWER: u32 = 98;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -1144,6 +1163,79 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 };
             }
             w.change_weather(next);
+            1
+        }
+        CMD_SET_HEAT => {
+            let [air, sky, exchange, emissivity, water, _] = c.f;
+            let warm = |t: Real| (1.0..=20_000.0).contains(&t);
+            if c.a > 1 || !finite(&c.f) || !warm(air) || !warm(sky) || !warm(water)
+                || !(0.0..=1e5).contains(&exchange) || !(0.0..=1.0).contains(&emissivity) {
+                return REJECTED;
+            }
+            // Read before the arrays are first sized: new nodes start at the air's temperature.
+            let h = &mut w.heat;
+            (h.on, h.air, h.sky, h.exchange, h.emissivity, h.water) = (c.a == 1, air, sky, exchange, emissivity, water);
+            w.heat_ready();
+            1
+        }
+        CMD_SET_HEAT_MATERIAL => {
+            let at = c.a as usize;
+            if !finite(&c.f) || at > w.heat.materials.len() || at >= 256 || c.b > 1 || !(0.0..=1e5).contains(&c.f[0]) {
+                return REJECTED;
+            }
+            w.heat_ready();
+            let m = crate::heat::HeatMaterial { conductivity: c.f[0], flags: c.b, strength: Vec::new() };
+            if at == w.heat.materials.len() {
+                w.heat.materials.push(m);
+            } else {
+                w.heat.materials[at] = m;
+            }
+            1
+        }
+        CMD_ADD_HEAT_POINT => {
+            let [kelvin, share, ..] = c.f;
+            let Some(m) = w.heat.materials.get_mut(c.a as usize) else { return REJECTED };
+            let last = m.strength.last().copied().unwrap_or((0.0, 1.0));
+            if !finite(&c.f) || kelvin <= last.0 || !(0.0..=last.1).contains(&share) || m.strength.len() >= crate::heat::MAX_POINTS {
+                return REJECTED;
+            }
+            m.strength.push((kelvin, share));
+            1
+        }
+        CMD_SET_NODE_HEAT => {
+            let [capacity, area, ..] = c.f;
+            if !finite(&c.f) || !node_ok(w, c.a) || capacity < 0.0 || area < 0.0 {
+                return REJECTED;
+            }
+            w.heat_ready();
+            w.heat.capacity[c.a as usize] = capacity;
+            w.heat.area[c.a as usize] = area;
+            1
+        }
+        CMD_SET_BEAM_HEAT => {
+            if !finite(&c.f) || c.a >= w.beam_count() || !w.beam_alive(c.a) || c.f[0] < 0.0
+                || (c.b != crate::heat::NO_MATERIAL && c.b as usize >= w.heat.materials.len()) {
+                return REJECTED;
+            }
+            w.heat_ready();
+            let k = c.a as usize;
+            let carries = w.heat.materials.get(c.b as usize).map_or(0.0, |m| m.conductivity);
+            w.heat.material[k] = c.b;
+            w.heat.conductance[k] = if w.rest0[k] > 0.0 { carries * c.f[0] / w.rest0[k] } else { 0.0 };
+            w.heat_touch_beam(k);
+            1
+        }
+        CMD_SET_TEMPERATURE | CMD_SET_HEAT_POWER => {
+            let v = c.f[0];
+            let temperature = c.kind == CMD_SET_TEMPERATURE;
+            if !finite(&c.f) || !node_ok(w, c.a) || (temperature && !(0.0..=1e6).contains(&v)) {
+                return REJECTED;
+            }
+            w.heat_ready();
+            if w.heat.capacity[c.a as usize] <= 0.0 {
+                return REJECTED;
+            }
+            if temperature { w.heat_set_temperature(c.a, v) } else { w.heat_set_power(c.a, v) }
             1
         }
         CMD_SET_AIR => {

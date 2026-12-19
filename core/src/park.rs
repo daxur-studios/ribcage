@@ -137,6 +137,9 @@ impl World {
         match c.kind {
             // Spatial wind queues its own pressure-based wakes on edits.
             CMD_SET_WEATHER | CMD_SET_THERMAL => {}
+            // Heat moves nothing by itself; a tick that leaves a loaded beam weak wakes its craft.
+            CMD_SET_HEAT | CMD_SET_HEAT_MATERIAL | CMD_ADD_HEAT_POINT | CMD_SET_NODE_HEAT | CMD_SET_BEAM_HEAT
+            | CMD_SET_TEMPERATURE | CMD_SET_HEAT_POWER => {}
             // Terrain streaming has already queued wakes in the affected windows.
             CMD_PLANET_MESH | CMD_REMOVE_PLANET_MESH => {}
             // Read at the start of the step, or nothing that moves a node.

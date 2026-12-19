@@ -1,16 +1,16 @@
 ---
 type: Plan
 title: Heat and fire
-description: Proposed - every node can carry a temperature. Re-entry, hot worlds, lava, sunlight, lasers, exhaust, explosions and fire put heat in, conduction, radiation, air and water take it out, and a hot beam is a weaker beam, so things sag, melt and break through the failure path that already exists. Heat shields burn away, tanks cook off, parachutes burn, fire spreads by touch and wind.
+description: Every node can carry a temperature. Re-entry, hot worlds, lava, sunlight, lasers, exhaust, explosions and fire put heat in, conduction, radiation, air and water take it out, and a hot beam is a weaker beam, so things sag, melt and break through the failure path that already exists. Heat shields burn away, tanks cook off, parachutes burn, fire spreads by touch and wind.
 timestamp: 2026-12-16T00:00:00.000Z
-status: proposed
+status: active
 record: /docs/engineering-records/035_heat_and_fire.md
 tags: [heat, re-entry, fire, melting, materials, aerodynamics]
 ---
 
 # Plan 035: Heat and fire
 
-**Status: proposed 2026-12-16. A standalone trial passes (2026-12-18); nothing is in the engine yet.** Evidence and decisions in [ER 035](/docs/engineering-records/035_heat_and_fire.md). The roadmap lists heat as after version 1; this plan has no milestone number or weight until the owner places it.
+**Status: 35.1 and 35.2 built 2026-12-19: parts heat up, spread heat, cool, weaken, sag and melt. The material tables are still drafts (35.0). Tank fires (35.2b) have passed a standalone trial only.** Evidence and decisions in [ER 035](/docs/engineering-records/035_heat_and_fire.md). The roadmap lists heat as after version 1; this plan has no milestone number or weight until the owner places it.
 
 **TL;DR.**
 - Add one new thing to the core: **a temperature on each node**. Everything else is a source of heat, a way to lose it, or a result of being hot.
@@ -162,9 +162,9 @@ Order: 35.0a, 35.0, 35.1, 35.2, hot air and ground, 35.2b, 35.3, 35.4, 35.4c, th
   - *Observable:* a table of cost per feature and the largest three named; a stated budget for a 60 Hz game, leaving room for drawing and game code; one command to rerun it.
 - [ ] **35.0 Laws and numbers** (weight 1, **Opus**). Source the strength tables, the entry heating constant, ablator and burn numbers. A small native trial heats one tube and one plate and times the face and shadow pass.
   - *Observable:* a table in the ER with a source per number; the plate reaches the balance temperature worked out by hand within 1%; cost per 1,000 faces stated.
-- [ ] **35.1 Temperature in the core** (weight 2, **Opus**). Node temperature and capacity, conduction, radiation, air and water cooling, the hot list, commands, save, hash.
+- [x] **35.1 Temperature in the core** (weight 2, **Opus**). Node temperature and capacity, conduction, radiation, air and water cooling, the hot list, commands, save, hash.
   - *Observable:* an insulated bar keeps its total heat to 1e-9; a bar heated at one end matches the textbook curve within 2%; a hot bar dropped in water cools faster than in air; a world without heat keeps every hash.
-- [ ] **35.2 Hot means weak** (weight 2, **Opus**). Strength tables, the hot yield, melting as a break, waking from rigid, sleep and park.
+- [x] **35.2 Hot means weak** (weight 2, **Opus**). Strength tables, the hot yield, melting as a break, waking from rigid, sleep and park.
   - *Observable:* a loaded steel beam heated slowly sags, then parts, within 5% of the temperature its table predicts; live, rigid and parked copies fail within a stated number of steps of each other; unloaded hot craft stay asleep; no energy is added.
 - [ ] **35.2b A small tank fire** (weight 2, **Opus** for the core, **Sonnet** for the page). Leak, light, burn, go out, cook-off, fuel as a heat sink, a Burning tank scene, a narrated video. Moved ahead of re-entry at the owner's request. The rules passed a standalone trial on 2026-12-19 (ER 035); engine wiring, page and video remain.
   - *Observable:* the same craft hit at rising speeds holds, then leaks, then leaks and burns, then bursts; one burning craft runs dry and stands; one weakens and breaks in two under its own load, its tank never bursting; one cooks off, and a fuller tank takes longer to; a fuel-only leak does not burn in vacuum; craft without a leak keep every hash.

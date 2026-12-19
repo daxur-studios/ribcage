@@ -295,6 +295,8 @@ pub struct World {
     pub air: crate::aero::Air,
     /// Optional wind sources in addition to the uniform air velocity.
     pub weather: crate::weather::Weather,
+    /// Temperatures, heat materials and hot strengths (plan 035, [`crate::heat`]).
+    pub heat: crate::heat::Heat,
     /// The planet (plan 020, phase 20.1): gravity toward its centre. `None` is the flat world.
     pub planet: Option<crate::planet::Planet>,
     /// Whether `CMD_SET_PLANET` has ever run: from then on the planet is in the state hash.
@@ -486,6 +488,7 @@ impl Default for World {
             vessel: crate::vessel::Vessel::default(),
             air: crate::aero::Air::default(),
             weather: Default::default(),
+            heat: Default::default(),
             planet: None,
             planet_ever: false,
             planet_ground: None,
@@ -558,6 +561,12 @@ impl World {
         let flags = NODE_ALIVE | if inv_mass == 0.0 { NODE_PINNED } else { 0 };
         // A new node has no vessel id until a check gives it one (the 8.4 guarantee).
         self.collide.ids_stale = true;
+        let h = self.fill_node(pos, inv_mass, radius, flags);
+        self.heat_node_reset(h.index);
+        h
+    }
+
+    fn fill_node(&mut self, pos: Vec3, inv_mass: Real, radius: Real, flags: u32) -> Handle {
         if let Some(Reverse(i)) = self.free_nodes.pop() {
             let u = i as usize;
             self.pos[u] = pos;
@@ -617,6 +626,12 @@ impl World {
             "beam endpoints must be distinct live nodes"
         );
         self.collide.ids_stale = true;
+        let h = self.fill_beam(a, b, spec);
+        self.heat_beam_reset(h.index);
+        h
+    }
+
+    fn fill_beam(&mut self, a: u32, b: u32, spec: BeamSpec) -> Handle {
         if let Some(Reverse(i)) = self.free_beams.pop() {
             let u = i as usize;
             self.beam_a[u] = a;
@@ -687,6 +702,7 @@ impl World {
         self.vessel_node_left(i);
         self.vessel_structure_changed();
         self.release_node_segment(i);
+        self.heat_node_reset(i);
         self.free_nodes.push(Reverse(i));
     }
 
@@ -699,6 +715,7 @@ impl World {
         self.beam_group[i as usize] = NO_GROUP;
         self.beam_gen[i as usize] = self.beam_gen[i as usize].wrapping_add(1);
         self.vessel_structure_changed();
+        self.heat_beam_reset(i);
         self.free_beams.push(Reverse(i));
     }
 
