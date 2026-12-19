@@ -159,7 +159,12 @@ async function start(): Promise<void> {
   pauseButton.textContent = paused ? 'Play' : 'Pause';
   show();
 
-  sceneBox.addEventListener('change', () => { resetLevel(); restart(); });
+  sceneBox.addEventListener('change', () => {
+    // The hopper's legs are what Venus heat breaks; the rocket stands there.
+    craftBox.value = sceneBox.value === 'planet' ? 'hopper' : 'tall-rocket';
+    resetLevel();
+    restart();
+  });
   craftBox.addEventListener('change', restart);
   levelBox.addEventListener('input', sendLevel);
   outButton.addEventListener('click', () => { levelBox.value = levelBox.min; sendLevel(); });
@@ -175,6 +180,18 @@ async function start(): Promise<void> {
       for (let i = 0; i < n; i++) step();
       show();
       return plain.textContent ?? '';
+    },
+    /** Starts a scene, runs `skip` seconds of it unseen, then plays on (for the recorder). */
+    play(b: { scene: HeatSceneId; craft: string; level?: number; skip: number; cool?: boolean }): void {
+      sceneBox.value = b.scene;
+      craftBox.value = b.craft;
+      resetLevel();
+      if (b.level !== undefined) levelBox.value = String(b.level);
+      showLevel();
+      restart();
+      for (let i = 0; i < b.skip * 60; i++) step();
+      if (b.cool) outButton.click();
+      owed = then = 0;
     },
     view(from: [number, number, number], to: [number, number, number]): void {
       stage.setView(from, to);

@@ -2,7 +2,7 @@
 // page is built into dist/, then record and render with stop-motion-ui.
 // Value: an explainer of headless work is re-runnable from the repo like any other scenario, while
 // the clip itself stays local in artifacts/.
-// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|heat|fire|blast|blastbare|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes|explosions> [--no-voice] [--skip-build]
+// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|heat|heat-craft|fire|blast|blastbare|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes|explosions> [--no-voice] [--skip-build]
 // Env: STOP_MOTION_CLI (the stop-motion-ui bin) and STOP_MOTION_LIB (its lib/index.mjs) when the
 // package is not installed in this repo; local paths stay in the environment, never in the repo.
 import { runExplainer } from './stages.mjs';
@@ -339,6 +339,22 @@ SHORTS.explosions = {
     ['rocket', 'Six full rocket tanks hit the ground at five to forty metres a second. The slowest holds. At twenty to thirty, they burst with no blast. At thirty five, three quarters of the fuel blasts, and at forty, all of it, like three hundred kilograms of T N T.'],
     ['plane', 'A plane at seventy metres a second is pushed into the ground. Its tank ruptures a third of a second in, and blasts like fourteen kilograms of T N T.'],
     ['close', 'Every scene ends on the same hash in the browser as under Node. With the effects off, the tower comes out exactly the same.'],
+  ],
+};
+
+// Plan 035, 35.1 and 35.2: the Heat page, played live. Numbers are the page's own reports, read 2026-12-19.
+SHORTS['heat-craft'] = {
+  audio: 'heat-craft',
+  page: 'heat.html',
+  frameMin: 0.01,
+  segments: [
+    ['start', 'Heat now works on any craft. Two identical rockets stand side by side. The left one has a fire at its foot. The right one stays cold.'],
+    ['weak', 'The colours are real temperatures from the simulation. As the bottom heats up, its beams lose strength. At about twenty one seconds they can\'t carry the rocket any more, and it starts to come down.'],
+    ['down', 'Nothing here is scripted. Hot beams bend, snap and melt, and the rocket sinks onto its own wreckage. Its cold twin has not moved.'],
+    ['venus', 'Now a small lander on a world as hot as Venus. There is no fire, only thick air at four hundred and sixty four degrees. It soaks through the whole craft, until the legs give way.'],
+    ['cool', 'The same lander again. This time the air cools down after twenty seconds. The beams cool too, and it stays standing.'],
+    ['hotter', 'The rocket can stand on that Venus world. But at six hundred degrees, the whole frame goes soft, and it comes down.'],
+    ['close', 'Next come tank fires on any craft, then re-entry. The material numbers are still drafts, and fire does not spread yet.'],
   ],
 };
 
