@@ -4,6 +4,7 @@ import type { CommandBatch } from './commands.ts';
 import type { ErosionRow } from './core.ts';
 import type { PadJet } from './landing-wash.ts';
 import { compileHeat, heatMaterials } from './parts/heat.ts';
+import { type Guard, PlumeStrike } from './plume-strike.ts';
 import type { Rover } from './parts/rover.ts';
 import { EROSION_PRESETS, SAND, setErosionRow } from './surface.ts';
 import { appendLoad, plumeRadius } from './surface-scene.ts';
@@ -17,6 +18,7 @@ const availablePerKg=1.5e6; // Trial heat available to receivers per kg of spent
 export class ExhaustSite {
   readonly surface:SiteSurface;
   readonly rover:Rover;
+  readonly strike?:PlumeStrike;
   readonly patch=flatTerrain(128,128,-16,-16,.25);
   readonly pending:Float64Array;
   temperatures:Float64Array;
@@ -30,10 +32,12 @@ export class ExhaustSite {
   private joulesPerNewton=0;
   private powered:number[]=[];
 
-  constructor(surface:SiteSurface,rover:Rover) {
+  constructor(surface:SiteSurface,rover:Rover,guard?:Guard) {
     this.surface=surface;
     this.rover=rover;
-    this.pending=new Float64Array(rover.craft.nodes.length);
+    const count=rover.craft.nodes.length;
+    if (guard) this.strike=new PlumeStrike(guard,count,rover.craft.beams.length);
+    this.pending=new Float64Array(this.strike?.nodes??count);
     this.temperatures=new Float64Array(this.pending.length).fill(288);
   }
 
@@ -52,15 +56,20 @@ export class ExhaustSite {
     b.setHeat({});
     heatMaterials(b);
     compileHeat(b,this.rover.craft);
+    this.strike?.setup(b);
   }
 
   impact(b:CommandBatch,jet:PadJet,enabled:boolean,burned:number) {
+    this.strike?.clear();
     this.press=this.radial=this.available=this.joulesPerNewton=0;
     if (!enabled || !jet.engine || jet.axis[1]>=0 || jet.nozzle[1]<=0) return;
     // One height sample on the original intercept. A deeper hole widens
     // the footprint and leaves less wash at rim level on the next tick.
     const floor=heightAt(this.patch,jet.x,jet.z);
     jet.update(jet.nozzle,jet.axis,jet.engine,floor);
+    this.available=burned*availablePerKg;
+    this.joulesPerNewton=this.available/jet.engine;
+    const normal=-jet.axis[1]*jet.engine;
     this.radial=jet.thrust;
     // Reserve 1% of the balance for the small outward shear in the
     // twelve ground disks (each resultant is < 1.004 times its press).
@@ -68,14 +77,24 @@ export class ExhaustSite {
     // The inner four disks of the scripted footprint miss the axis.
     // Put a fifth of the load in a central disk spanning that gap.
     const h=jet.nozzle[1]-floor;
-    appendLoad(b,jet.x,jet.z,h,.8*this.press);
-    b.surfaceLoad({x:jet.x,y:floor,z:jet.z},{x:0,y:-.2*this.press,z:0},.4*plumeRadius(h));
-    this.available=burned*availablePerKg;
-    this.joulesPerNewton=this.available/jet.engine;
+    // Each stopped disk surrenders its whole share, including the
+    // momentum it would otherwise have supplied to the radial flow.
+    const strike=this.strike;
+    const blocked=strike ? (x:number,z:number,share=.8/12)=>
+      strike.intercept(b,jet,x,z,normal*share,normal*share*this.joulesPerNewton,this.pending) : undefined;
+    appendLoad(b,jet.x,jet.z,h,.8*this.press,blocked);
+    if (!blocked?.(0,0,.2))
+      b.surfaceLoad({x:jet.x,y:floor,z:jet.z},{x:0,y:-.2*this.press,z:0},.4*plumeRadius(h));
+    if (strike) {
+      const free=Math.max(0,1-strike.force/normal);
+      this.press*=free;
+      jet.thrust*=free;
+      this.radial=jet.thrust;
+    }
   }
 
   // Heat shares the pressure pass's first intercept. Only the rover
-  // stores heat here. Energy in the ground, walls and escaping gas is
+  // stores radial heat here. Energy in the ground, walls and escaping gas is
   // discarded. Spread a spinning wheel's dose by mass across the wheel.
   heating(b:CommandBatch,step:number,body:{shares:Float64Array;order:number[]},tyres:{load:number}[]) {
     this.absorbed=0;
