@@ -2,7 +2,7 @@
 // twin that only leaks, until it comes in two and the tank bursts, then a lander whose fire is put out
 // in time and one whose fire is not, each played live on the Heat page.
 // Each segment holds as long as its narration clip plus a short tail, read from the wav with ffprobe.
-// Usage: node scripts/explainers/run.mjs tank-fire
+// Usage: node scripts/explainers/run.mjs tank-fire, then trim-waits.mjs on its run directory.
 // Needs: STOP_MOTION_CLI and STOP_MOTION_LIB when the package is not installed here; Chrome (channel 'chrome').
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
