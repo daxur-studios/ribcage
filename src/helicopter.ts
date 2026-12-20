@@ -594,48 +594,120 @@ export interface HeliOptions {
   loss?: 'cut' | 'drive';
 }
 
+/**
+ * A helicopter flight one step at a time, for a page or a run: the world, the recorder and the
+ * hover controller. `cut()` and `stopDrive()` take effect on the next step, so a page can call them
+ * from a key press and stay deterministic in steps.
+ */
+export class HeliSim {
+  readonly h: Helicopter;
+  readonly world: World;
+  readonly ctl: HoverController;
+  readonly home: HeliPose;
+  readonly broken = new Set<number>();
+  pos: Float64Array;
+  tick = 0;
+  breaks = 0;
+  /** Step the cut or drive loss was made at, or −1. */
+  lossStep = -1;
+  #rec: Recorder;
+  #cutPending = false;
+  #drivePending = false;
+  #driveLost = false;
+
+  constructor(core: Core, kind: HeliKind, off?: HoverController['off']) {
+    this.h = prepareHelicopter(kind);
+    this.world = new World(core);
+    this.#rec = new Recorder(this.world);
+    const setup = this.#rec.setup(this.h.flight.setup);
+    if (setup.rejected > 0) {
+      this.world.free();
+      throw new Error(`${setup.rejected} setup records refused`);
+    }
+    this.pos = this.world.positions();
+    this.ctl = new HoverController(this.h, this.pos);
+    if (off) this.ctl.off = off;
+    this.home = poseOf(this.h, this.pos);
+  }
+
+  /** The rotor a drive loss stops: the single's tail rotor, the tandem's rear rotor. */
+  get failing(): Rotor {
+    return this.h.rotors[1]!;
+  }
+
+  /** Breaks every beam into the cut set on the next step: the tail boom or the rear pylon falls away. */
+  cut(): void {
+    this.#cutPending = true;
+  }
+
+  /** Stops the second rotor's drive on the next step and leaves the structure whole. */
+  stopDrive(): void {
+    this.#drivePending = true;
+  }
+
+  step(): void {
+    const { h } = this;
+    const batch = new CommandBatch();
+    let changed = false;
+    const cutBeams: number[] = [];
+    if (this.#cutPending) {
+      const cutSet = new Set(h.cut);
+      for (const [i, b] of h.flight.loaded.craft.beams.entries()) {
+        if (cutSet.has(b.a) !== cutSet.has(b.b) && !this.broken.has(i)) cutBeams.push(i);
+      }
+      for (const b of cutBeams) batch.breakBeam(b);
+    }
+    this.ctl.commands(this.pos, batch, this.tick);
+    this.#rec.step(batch);
+    if (this.#cutPending || this.#drivePending) {
+      if (this.lossStep < 0) this.lossStep = this.tick;
+      changed = true;
+    }
+    for (const b of cutBeams) this.broken.add(b);
+    if (this.#drivePending) this.#driveLost = true;
+    this.#cutPending = this.#drivePending = false;
+    for (const e of this.world.events()) if (e.kind === EVENT_BREAK) {
+      this.breaks++;
+      this.broken.add(e.index);
+      changed = true;
+    }
+    if (changed) for (const r of h.rotors) r.powered = joined(h, this.broken, r.head) && !(this.#driveLost && r === this.failing);
+    this.pos = this.world.positions();
+    this.tick++;
+  }
+
+  /** The recording so far; ends the recorder. */
+  finish(): Recording {
+    return this.#rec.finish();
+  }
+
+  free(): void {
+    this.world.free();
+  }
+}
+
 /** Flies a helicopter: lift off, hover, and (with `cutAt`) lose the tail or a rotor. */
 export function runHelicopter(core: Core, kind: HeliKind, opts: HeliOptions = {}): HeliRun {
   const seconds = opts.seconds ?? 14;
-  const h = prepareHelicopter(kind);
-  const world = new World(core);
+  const sim = new HeliSim(core, kind, opts.off);
+  const { h, home } = sim;
   try {
-    const rec = new Recorder(world);
-    const setup = rec.setup(h.flight.setup);
-    if (setup.rejected > 0) throw new Error(`${setup.rejected} setup records refused`);
-    let pos = world.positions();
-    const ctl = new HoverController(h, pos);
-    if (opts.off) ctl.off = opts.off;
-    const home = poseOf(h, pos);
     const cutStep = opts.cutAt === undefined ? -1 : Math.round(opts.cutAt * 60);
-    const cutSet = new Set(h.cut);
     const drive = opts.loss === 'drive';
-    const cutBeams = drive ? [] : h.flight.loaded.craft.beams.flatMap((b, i) => (cutSet.has(b.a) !== cutSet.has(b.b) ? [i] : []));
-    const failed = h.rotors[1]!;
-    const broken = new Set<number>();
     const track: HeliRun['track'] = [];
     const hover = { maxTiltDeg: 0, maxHeadingDeg: 0, maxDrift: 0, minHeight: Infinity, maxHeight: -Infinity };
     const after = { maxTiltDeg: 0, maxYawRateDeg: 0, turnedDeg: 0, minHeight: Infinity, endHeight: 0 };
     const deg = 180 / Math.PI;
-    let breaks = 0;
     let prevHeading = home.heading;
     let turned = 0;
     const steps = seconds * 60;
     for (let s = 0; s < steps; s++) {
-      const batch = new CommandBatch();
-      if (s === cutStep) for (const b of cutBeams) batch.breakBeam(b);
-      ctl.commands(pos, batch, s);
-      rec.step(batch);
-      let changed = s === cutStep;
-      if (s === cutStep) for (const b of cutBeams) broken.add(b);
-      for (const e of world.events()) if (e.kind === EVENT_BREAK) {
-        breaks++;
-        broken.add(e.index);
-        changed = true;
+      if (s === cutStep) {
+        if (drive) sim.stopDrive();
+        else sim.cut();
       }
-      if (changed) for (const r of h.rotors) r.powered = joined(h, broken, r.head) && !(drive && r === failed);
-      pos = world.positions();
-      const p = poseOf(h, pos);
+      sim.step();
+      const p = poseOf(h, sim.pos);
       let dh = p.heading - prevHeading;
       if (dh > Math.PI) dh -= 2 * Math.PI;
       if (dh < -Math.PI) dh += 2 * Math.PI;
@@ -667,8 +739,8 @@ export function runHelicopter(core: Core, kind: HeliKind, opts: HeliOptions = {}
         opts.onSecond?.(t);
       }
     }
-    return { kind, cutStep, track, hover, after, breaks, hash: world.stateHash, recording: rec.finish() };
+    return { kind, cutStep, track, hover, after, breaks: sim.breaks, hash: sim.world.stateHash, recording: sim.finish() };
   } finally {
-    world.free();
+    sim.free();
   }
 }
