@@ -183,6 +183,30 @@ fn landing_requires_a_fast_closing_contact_and_a_solved_impulse() {
 }
 
 #[test]
+fn fixed_edge_alone_cannot_put_a_released_span_to_sleep() {
+    use beam_core::fracture::contacts::debris::Debris;
+    for x in [0.0, 2.04] {
+        let (mut world, bytes) = slab_and_chip(x);
+        let mut scene = Scene::read(&world, &bytes).unwrap();
+        let mut pairs = Debris::default();
+        pairs.gather(&scene, &world, Vec3::ZERO, false);
+        pairs.solve();
+        pairs.apply_shared(0, &mut world, &mut scene);
+        let mut isl = build_islands(&world).pop().unwrap();
+        scene.prepare(&mut isl);
+        isl.contact_jn.resize(isl.contact_node.len(), 1.0);
+        isl.contact_jn.fill(1.0);
+        // Feed the same quiet contact patch throughout the sleep window.
+        isl.vel.fill(Vec3::ZERO);
+        isl.body_vel[0] = Vec3::ZERO;
+        for _ in 0..12 {
+            scene.settle(&mut isl, 0);
+        }
+        assert_eq!(scene.sleeping(), usize::from(x == 0.0));
+    }
+}
+
+#[test]
 fn an_embedded_overhang_recovers_on_the_entire_supporting_edge() {
     let (world, bytes) = slab_and_chip(2.04);
     let scene = Scene::read(&world, &bytes).unwrap();

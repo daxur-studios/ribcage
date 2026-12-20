@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Landing wash · Ribcage</title>
+<link rel="icon" href="./logo.png">
+<script type="importmap">{"imports":{"three/webgpu":"./vendor/three.webgpu.js"}}</script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0f202d;color:#f2fafc;font:15px/1.4 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{display:flex;flex-direction:column;height:100dvh}
+header,footer,section,nav,label{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer{padding:12px 3%;justify-content:space-between}
+h1{font-size:24px;margin:0;letter-spacing:-.7px}
+small{font-weight:750;color:#8bb7c6;letter-spacing:2px}
+button{font:inherit;font-weight:650;color:inherit;background:#1e3444;border:1px solid #4b6a7a;border-radius:8px;padding:9px 16px;cursor:pointer}
+button:hover{border-color:white}
+button[aria-pressed=true]{color:#0f2739;background:#8de7dc;border-color:transparent}
+#play{color:#182636;background:#ffbf58;min-width:122px;border-color:transparent}
+article{position:relative;flex:1;min-height:300px}
+canvas{width:100%;height:100%;position:absolute;inset:0}
+section{background:#172f40;border-block:1px solid #365464;padding:9px 3%;justify-content:space-between}
+section div{display:grid;color:#bdd1da;font-size:13px}b{font-size:20px;color:white}
+#distance{color:#ffc263}#far{color:#baaeff}
+#hint{position:absolute;left:3%;top:12px;background:#0c1b27df;border-radius:8px;padding:8px 12px;max-width:34%}
+#time{width:110px;color:#b6d5df}
+input{accent-color:#8de7dc}
+label{gap:4px;cursor:pointer}
+select{font:inherit;background:#1e3444;color:white;border:1px solid #4b6a7a;padding:9px;border-radius:8px}
+[hidden]{display:none}
+@media(max-width:720px){
+body{font-size:13px}
+h1{font-size:20px}
+header,footer{gap:8px}
+nav{gap:6px}
+button{padding:8px 9px}#play{min-width:94px}
+header nav:last-child{width:100%}
+header label{width:100%}select{flex:1;padding:6px}
+header nav:last-child button{flex:1}
+section{gap:5px}section div{font-size:10px}b{font-size:14px}
+#hint{top:auto;bottom:6px;max-width:94%}#time{width:auto}
+}
+</style>
+<main>
+<header>
+<div><small>RIBCAGE &nbsp; / &nbsp; AIR LAB</small><h1>Landing wash</h1></div>
+<nav aria-label="Exhaust interaction"><button id="off">Wash off</button><button id="on">Wash on</button></nav>
+<label>Scene &nbsp;<select id="scene"><option value="Panels">Loose panels</option><option value="Yard">Rover &amp; shed</option></select></label>
+<nav><button id="reset">Reset</button><button id="play" disabled>Land rocket</button></nav>
+</header>
+<section>
+<div>Foot clearance<b id="height"></b></div><div>Thrust<b id="thrust"></b></div>
+<div>Fuel<b id="fuel"></b></div><div><span id="metric">Gold average</span><b id="distance"></b></div><div><span id="damage">Violet travel</span><b id="far"></b></div>
+</section>
+<article><canvas id="view"></canvas><div id="hint" role="status">Loading the hopper…</div></article>
+<footer>
+<nav id="masses" aria-label="Mass per panel"><button id="light">6 kg</button><button id="heavy">12 kg</button> per panel</nav>
+<nav id="yard" hidden aria-label="Protection"><button id="Exposed">Exposed</button><button id="Reinforced">Stronger anchors</button><button id="Barriers">Barriers</button></nav>
+<nav>
+<label><input id="arrows" type="checkbox" checked> Flow arrows</label>
+<label><input id="top" type="checkbox"> Overhead</label>
+<label><input id="slow" type="checkbox"> Half speed</label>
+</nav><span id="time"></span>
+</footer>
+</main>
+<script type="module" src="./landing-wash.js"></script>
+</html>

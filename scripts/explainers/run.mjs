@@ -20,6 +20,24 @@ export const SHORTS = {
       ['thick','At the very same instant, thick lava piles up near the breach. Watch it advance as more pushes through.'],
     ],
   },
+  'pad-yard': {
+    audio:'pad-yard', page:'landing-wash.html', out:['artifacts','videos','pad-yard'],
+    segments:[
+      ['control','The hopper lands beside an unpowered rover and a light shed. With wash off, both stay put.'],
+      ['exposed','Switch on exhaust. Watch the rover roll left. Three wall panels break loose, and the roof loses its support.'],
+      ['anchors','Now strengthen just the wall anchors. The shed holds. The rover still rolls nearly three metres.'],
+      ['barriers','These two barriers intercept the exhaust. The same rocket lands, but the rover stays put and the shed survives.'],
+    ],
+  },
+  'landing-wash': {
+    audio:'landing-wash', page:'landing-wash.html', out:['artifacts','videos','landing-wash'],
+    segments:[
+      ['control','First, switch off the push on the panels. The rocket burns fuel and lands. All five panels stay put.'],
+      ['burn','Now repeat the same landing with wash on. Exhaust spreads across the pad and sends the four gold panels outwards.'],
+      ['overhead','Watch from above at half speed. The arrows stop at engine cutoff. The panels keep sliding. Violet stays out of reach.'],
+      ['heavy','Double the mass of each panel. The same burn now moves them just over half a metre.'],
+    ],
+  },
   wash: {
     audio:'wash', page:'wash.html', out:['artifacts','videos','wash'],
     segments:[
