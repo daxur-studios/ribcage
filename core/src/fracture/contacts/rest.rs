@@ -84,6 +84,13 @@ impl Scene {
             return;
         }
         r.ground_only = grounded && !supported;
+        // An upward impulse along one edge is not enough to hold a
+        // released span. When the other wall disappears the span must
+        // still tip under gravity, even after a dozen quiet ticks.
+        if supported && !grounded && !straddles_centre(isl, ground_contacts) {
+            r.ticks = 0;
+            return;
+        }
         let speed2 = isl.vel.iter().fold(0.0, |s: Real, v| {
             let x = v.length_squared();
             if s < x {
@@ -120,4 +127,29 @@ impl Scene {
             *v = *v * retain;
         }
     }
+}
+
+// A necessary condition for balance on fixed supports. Project the loaded
+// contacts along both horizontal axes and the two diagonals. This cheap
+// bound rejects one-sided ledges without building a contact polygon.
+fn straddles_centre(isl: &Island, ground_contacts: usize) -> bool {
+    let mut sides = 0u8;
+    for c in ground_contacts..isl.contact_node.len() {
+        if isl.contact_jn[c] <= 0.0 || isl.contact_normal[c].y <= 0.5 {
+            continue;
+        }
+        let p = isl.pos[isl.contact_node[c] as usize] - isl.body_centre[0];
+        for (i, d) in [p.x, p.z, p.x + p.z, p.x - p.z].into_iter().enumerate() {
+            if d <= 0.003 {
+                sides |= 1 << (2 * i);
+            }
+            if d >= -0.003 {
+                sides |= 2 << (2 * i);
+            }
+        }
+        if sides == u8::MAX {
+            return true;
+        }
+    }
+    false
 }
