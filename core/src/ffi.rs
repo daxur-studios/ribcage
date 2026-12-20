@@ -267,6 +267,7 @@ pub struct Host {
     /// The last water sample, seven `Real`, filled by [`rc_water_sample`].
     water_out: Vec<Real>,
     wind_out: [Real; 3],
+    cylinder_weather: Option<crate::weather::Weather>,
     fire_out: [Real; 4],
     /// The last search's craft pairs, [`CRAFT_PAIR_REALS`] each, filled by [`rc_craft_pairs`].
     craft_pairs: Vec<Real>,
@@ -300,6 +301,7 @@ impl Host {
             vessel_props: Vec::new(),
             water_out: Vec::new(),
             wind_out: [0.; 3],
+            cylinder_weather: None,
             fire_out: [0.; 4],
             craft_pairs: Vec::new(),
             save: Vec::new(),
@@ -486,6 +488,51 @@ pub unsafe extern "C" fn rc_frame_step(
         omega: Vec3::new(wx, wy, wz),
         alpha: Vec3::new(ax, ay, az),
     }.step(&mut host.world, changed != 0)
+}
+
+/// Optional wall-relative wind for a single-host frame. A moving vortex
+/// requires a different path and wake forecast on a periodic wall.
+/// # Safety
+/// A live host between steps. Returns u32::MAX for unsupported worlds.
+#[no_mangle]
+pub unsafe extern "C" fn rc_cylinder_step(
+    h: *mut Host, changed: u32,
+    px: Real, py: Real, pz: Real, gx: Real, gy: Real, gz: Real,
+    wx: Real, wy: Real, wz: Real, ax: Real, ay: Real, az: Real,
+    radius: Real, bearing: Real, along_x: u32,
+) -> u32 {
+    let host = &mut *h;
+    assert!(host.begun.is_none());
+    if host.world.weather.vortex.is_some() || host.world.planet.is_some() {
+        return u32::MAX;
+    }
+    // Command-time pressure checks use the default flat field. In a
+    // cylinder, conservatively invalidate rests after a weather edit.
+    let edited = host.cylinder_weather.replace(host.world.weather) != Some(host.world.weather);
+    let wall = crate::weather::Cylinder { radius, bearing, along_x: along_x != 0 };
+    crate::frame::Frame {
+        pivot: Vec3::new(px, py, pz),
+        residual: Vec3::new(gx, gy, gz),
+        omega: Vec3::new(wx, wy, wz),
+        alpha: Vec3::new(ax, ay, az),
+    }.step_in_cylinder(&mut host.world, changed != 0 || edited, wall)
+}
+
+/// # Safety
+/// Same lifetime as rc_wind_at. Null for unsupported worlds.
+#[no_mangle]
+pub unsafe extern "C" fn rc_cylinder_wind_at(
+    h: *mut Host, x: Real, y: Real, z: Real, px: Real, py: Real, pz: Real,
+    radius: Real, bearing: Real, along_x: u32,
+) -> *const Real {
+    let host = &mut *h;
+    if host.world.weather.vortex.is_some() || host.world.planet.is_some() {
+        return std::ptr::null();
+    }
+    let wall = crate::weather::Cylinder { radius, bearing, along_x: along_x != 0 };
+    let v = wall.field(&host.world, Vec3::new(px, py, pz))(Vec3::new(x, y, z));
+    host.wind_out = [v.x, v.y, v.z];
+    host.wind_out.as_ptr()
 }
 
 /// Install the convex boundaries in the inbox after a failure wave.
@@ -1909,6 +1956,7 @@ pub unsafe extern "C" fn rc_load(h: *mut Host) -> u32 {
     match got {
         Ok(mut w) => {
             w.threads = h.world.threads;
+            h.cylinder_weather = Some(w.weather);
             h.world = w;
             h.ruin = None;
             0

@@ -11,6 +11,22 @@ import { Core } from './core.ts';
 import { CommandBatch, DEPTHS_PER_RECORD, REJECTED } from './commands.ts';
 import type { Vec3 } from './render-origin.ts';
 
+/** A patch of the inner wall. Radius in metres, bearing in radians from
+ * the wall origin to local down, right-handed about the positive axis. */
+export interface CylinderWind {
+  axis: 'x' | 'z';
+  radius: number;
+  bearing: number;
+}
+
+function wallField(wall: CylinderWind): number[] {
+  if ((wall.axis !== 'x' && wall.axis !== 'z') || !(wall.radius > 0) ||
+      !Number.isFinite(wall.radius) || !Number.isFinite(wall.bearing)) {
+    throw new RangeError('Invalid wind cylinder');
+  }
+  return [wall.radius, wall.bearing, Number(wall.axis === 'x')];
+}
+
 /** All vectors in local axes. A co-orbiting frame has zero residual gravity. */
 export interface FrameMotion {
   pivot: Vec3;
@@ -19,10 +35,12 @@ export interface FrameMotion {
   /** Angular velocity (rad/s) and angular acceleration (rad/s²). */
   omega: Vec3;
   alpha: Vec3;
+  /** Sample setWeather and setThermal in wall coordinates around pivot. */
+  cylinder?: CylinderWind;
 }
 
 /** Keep both parts together. The field is the previous tick's input, in
- * pivot, residual, omega, alpha order, or null outside a moving frame. */
+ * pivot, residual, omega, alpha order, optionally followed by radius, bearing and X-axis flag, or null outside a moving frame. */
 export interface FrameSave {
   readonly bytes: Uint8Array;
   readonly field: readonly number[] | null;
@@ -78,7 +96,8 @@ export class World {
    */
   stepInFrame(motion: FrameMotion): number {
     const field = [...motion.pivot, ...motion.residual, ...motion.omega, ...motion.alpha];
-    const changed = !this.#field || field.some((v, i) => v !== this.#field![i]);
+    if (motion.cylinder) field.push(...wallField(motion.cylinder));
+    const changed = this.#field?.length !== field.length || field.some((v, i) => v !== this.#field![i]);
     const n = this.#core.frameStep(this.#h, changed, field);
     this.#field = field;
     return n;
@@ -161,8 +180,9 @@ export class World {
   }
 
   /** Ambient velocity in local world axes at the start of the next step, m/s. */
-  windAt(x: number, y: number, z: number): [number, number, number] {
-    return this.#core.windAt(this.#h, x, y, z);
+  windAt(x: number, y: number, z: number, motion?: Pick<FrameMotion, 'pivot' | 'cylinder'>): [number, number, number] {
+    const wall = motion?.cylinder && [...motion.pivot, ...wallField(motion.cylinder)];
+    return this.#core.windAt(this.#h, x, y, z, wall);
   }
 
   /** The stress estimate after the last step (empty when off). */
@@ -238,7 +258,8 @@ export class World {
    * Validate and copy before replacing either part of the running world. */
   loadInFrame(saved: FrameSave): void {
     const field = saved.field === null ? undefined : Array.from(saved.field);
-    if (field && (field.length !== 12 || !field.every(Number.isFinite))) {
+    const cylinder = field?.length === 15 && field[12] > 0 && (field[14] === 0 || field[14] === 1);
+    if (field && ((!cylinder && field.length !== 12) || !field.every(Number.isFinite))) {
       throw new RangeError('Invalid saved frame motion');
     }
     this.load(saved.bytes);
