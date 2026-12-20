@@ -90,6 +90,9 @@ interface Exports {
   rc_beam_strength_ptr(h: number): number;
   rc_hot_count(h: number): number;
   rc_tank_fire_ptr(h: number, tank: number): number;
+  rc_channel_step?(h: number, changed: number, ...components: number[]): number;
+  rc_channel_sample?(h: number, x: number, y: number, z: number, ...components: number[]): number;
+  rc_river_speed?(speed: number, head: number, depth: number, gravity: number): number;
   rc_cylinder_step?(h: number, changed: number, ...components: number[]): number;
   rc_cylinder_wind_at?(h: number, ...components: number[]): number;
   rc_frame_step?(h: number, changed: number, ...components: number[]): number;
@@ -875,14 +878,38 @@ export class Core {
     return [v[0]!, v[1]!, v[2]!];
   }
 
+  /** One 30 Hz virtual pipe update of a uniform reach. Head is the
+   * maintained drop per metre. Input and result are in m/s. */
+  riverSpeed(speed: number, head: number, depth: number, gravity = 9.81): number {
+    if (!this.#x.rc_river_speed) throw new Error('Rebuild the core for river flow');
+    if (![speed, head, depth, gravity].every(Number.isFinite) ||
+        !(depth > 0) || gravity < 0) throw new RangeError('Invalid river inputs');
+    return this.#x.rc_river_speed(speed, head, depth, gravity);
+  }
+
+  channelSample(h: HostPtr, x: number, y: number, z: number, field: readonly number[]) {
+    if (!this.#x.rc_channel_sample) throw new Error('Rebuild the core for cylinder water');
+    if (field.length !== 18 || ![x, y, z, ...field].every(Number.isFinite)) throw new RangeError('Invalid channel');
+    const ptr = this.#x.rc_channel_sample(h, x, y, z, ...field);
+    if (!ptr) throw new Error('Expected cylinder water with steady spin and no waves');
+    const s = new Float64Array(this.#x.memory.buffer, ptr, 7);
+    return { depth: s[0]!, normal: [s[1]!, s[2]!, s[3]!] as const, velocity: [s[4]!, s[5]!, s[6]!] as const };
+  }
+
   /** Local pivot, residual gravity, angular velocity and angular acceleration, xyz each. */
   frameStep(h: HostPtr, changed: boolean, field: readonly number[]): number {
     if (!this.#x.rc_frame_step) throw new Error('Rebuild the core for moving frames');
     if (!field.every(Number.isFinite)) throw new RangeError('Invalid frame motion');
+    if (field.length === 18 && field[12] > 0) {
+      if (!this.#x.rc_channel_step) throw new Error('Rebuild the core for cylinder water');
+      const n = this.#x.rc_channel_step(h, Number(changed), ...field);
+      if (n === -1) throw new Error('Expected steady cylinder spin without waves, planet or vortex');
+      return n;
+    }
     if (field.length === 15 && field[12] > 0) {
       if (!this.#x.rc_cylinder_step) throw new Error('Rebuild the core for cylindrical wind');
       const n = this.#x.rc_cylinder_step(h, Number(changed), ...field);
-      if (n === -1) throw new Error('Cylindrical wind requires a flat world without a vortex');
+      if (n === -1) throw new Error('Unsupported cylinder water, planet or vortex');
       return n;
     }
     if (field.length !== 12) throw new RangeError('Invalid frame motion');

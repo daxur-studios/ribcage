@@ -245,11 +245,18 @@ pub struct Cylinder {
 }
 
 impl Cylinder {
+    pub(crate) fn axis(self) -> Vec3 {
+        if self.along_x { Vec3::new(1., 0., 0.) } else { Vec3::new(0., 0., 1.) }
+    }
+
+    pub(crate) fn angle(self, radial: Vec3) -> Real {
+        self.bearing + crate::maths::atan2(if self.along_x { -radial.z } else { radial.x }, -radial.y)
+    }
+
     pub(crate) fn field(self, world: &World, pivot: Vec3) -> impl Fn(Vec3) -> Vec3 {
         let wind = world.air.wind;
         let field = world.weather.field(None, Vec3::ZERO, world.step_count);
-        let axis = if self.along_x { Vec3::new(1., 0., 0.) } else { Vec3::new(0., 0., 1.) };
-        let down = Vec3::new(0., -1., 0.);
+        let axis = self.axis();
         move |p| {
             let d: Vec3 = p - pivot;
             let axial = d.dot(axis);
@@ -260,7 +267,7 @@ impl Cylinder {
             }
             let outward = radial / r;
             let east = axis.cross(outward);
-            let angle = self.bearing + crate::maths::atan2(radial.dot(axis.cross(down)), -radial.y);
+            let angle = self.angle(radial);
             let wall = Vec3::new(self.radius * angle, self.radius - r, axial);
             let v = field.sample(wall, Some(TAU * self.radius));
             // At the spin axis there is no unique wall normal.

@@ -33,12 +33,39 @@ impl Frame {
 
     /// Same motion and solve with wall-relative spatial air at each load point.
     pub fn step_in_cylinder(&self, world: &mut World, changed: bool, wall: crate::weather::Cylinder) -> u32 {
+        self.step_in_channel(world, changed, wall, [0.; 3])
+    }
+
+    /// Optional channel input is [east speed, axial speed, half width].
+    pub fn step_in_channel(&self, world: &mut World, changed: bool, wall: crate::weather::Cylinder, flow: [crate::real::Real; 3]) -> u32 {
         assert!(wall.radius.is_finite() && wall.radius > 0. && wall.bearing.is_finite());
         assert!(world.weather.vortex.is_none());
+        if world.water_present() {
+            let Some(sea) = self.sea(world, wall, flow) else { return u32::MAX };
+            world.cylinder_sea = Some(sea);
+        }
         self.prepare(world, changed);
         let wind = wall.field(world, self.pivot);
-        crate::sim::step_in_air(world, crate::task::Substeps::Rule(crate::solver::SubstepRule::DEFAULT),
-            Some(self), &wind).max_substeps
+        let n = crate::sim::step_in_air(world, crate::task::Substeps::Rule(crate::solver::SubstepRule::DEFAULT),
+            Some(self), &wind).max_substeps;
+        world.cylinder_sea = None;
+        n
+    }
+
+    pub(crate) fn sea(&self, world: &World, wall: crate::weather::Cylinder, flow: [crate::real::Real; 3]) -> Option<crate::water::CylinderSea> {
+        let radius = wall.radius - world.water.level;
+        if !world.water_present() || world.water.count != 0 || world.planet.is_some()
+            || radius <= 0. || !radius.is_finite() || self.residual != Vec3::ZERO
+            || self.alpha != Vec3::ZERO || self.omega.cross(wall.axis()) != Vec3::ZERO
+            || flow[2] < 0. || !flow.iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        let gravity = self.omega.length_squared() * radius;
+        if gravity <= 0. || !gravity.is_finite() { return None; }
+        Some(crate::water::CylinderSea {
+            pivot: self.pivot, wall, radius, gravity,
+            east: flow[0], axial: flow[1], half_width: flow[2],
+        })
     }
 
     fn prepare(&self, world: &mut World, changed: bool) {

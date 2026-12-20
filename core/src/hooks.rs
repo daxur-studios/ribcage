@@ -351,7 +351,12 @@ pub fn splash_pass(world: &mut World, step: u64) {
         }
         let p = world.pos[i];
         // Depth below the surface (positive under water) and the water's velocity there.
+        let cylinder = world.cylinder_sea.map(|sea| sea.sample(p));
         let (depth, flow) = match round_depth(&world.planet, p) {
+            None if cylinder.is_some() => {
+                let (d, _, v) = cylinder.unwrap();
+                (d, v)
+            }
             Some(d) => (d, Vec3::ZERO),
             None => {
                 let y = altitude(&world.planet, p);
@@ -371,7 +376,7 @@ pub fn splash_pass(world: &mut World, step: u64) {
         if was == 0 || was == now {
             continue;
         }
-        let up = up_at(&world.planet, p);
+        let up = cylinder.map_or_else(|| up_at(&world.planet, p), |s| s.1);
         let down_speed = -(world.vel[i] - flow).dot(up);
         let entering = now == 2;
         // Through the surface in the direction it crossed; a node pushed across by a wave

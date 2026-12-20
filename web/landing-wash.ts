@@ -4,6 +4,9 @@ import { centreOf } from '../src/landing.ts';
 import { LandingWash, sites } from '../src/landing-wash.ts';
 import { PadYard, type YardMode } from '../src/pad-yard.ts';
 import type { SiteSurface } from '../src/exhaust-site.ts';
+import type { Guard } from '../src/plume-strike.ts';
+import { TANK_FIRES } from '../src/propellants.ts';
+import { strikeView } from './strike-view.ts';
 import { exhaustView } from './exhaust-view.ts';
 import { panelSize, type Vector } from '../src/wash.ts';
 
@@ -27,13 +30,16 @@ async function start() {
   const sun=new T.DirectionalLight(0xffedce,2.5);
   sun.position.set(-4,9,5);
   scene.add(sun,new T.HemisphereLight(0xe3f4ff,0x9aaab3,1.8));
+  const selector=el('scene') as HTMLSelectElement;
   function resize() {
     const w=canvas.clientWidth,h=canvas.clientHeight, top=checked('top');
     renderer.setSize(w,h,false);
-    const height=Math.max(top?16:14,22*h/w), width=height*w/h;
+    const close=selector.value==='Strike' && !checked('wide');
+    const height=close?Math.max(4.6,5.5*h/w):Math.max(top?16:14,22*h/w), width=height*w/h;
     Object.assign(camera,{left:-width/2,right:width/2,top:height/2,bottom:-height/2});
-    camera.position.set(0,top?34:16,top?.01:28);
-    camera.lookAt(0,top?0:4.35,0);
+    if (close && !top) camera.position.set(6,9,28);
+    else camera.position.set(0,top?34:16,top?.01:28);
+    camera.lookAt(0,top?0:close?1.4:4.35,0);
     camera.updateProjectionMatrix();
   }
   addEventListener('resize',resize);
@@ -70,6 +76,7 @@ async function start() {
   shape.holes.push(opening);
   const apron=mesh(scene,new T.ShapeGeometry(shape,48),0x435968,[0,0,0]);
   apron.rotation.x=-Math.PI/2;
+  const podView=strikeView(scene);
   const siteView=exhaustView(scene,el('relief') as HTMLCanvasElement);
   ring(8.46,.07,steel);
   ring(6.5,.035,0x9ab4bd);
@@ -209,39 +216,69 @@ async function start() {
       el('cut').textContent=(s.depth*100).toFixed(1)+' cm';
       el('eroded').textContent=Math.round(s.mass)+' kg';
       el('temp').textContent=(Math.max(...s.temperatures)-273.15).toFixed(1)+' °C';
+      if (s.strike) {
+        const r=s.strike;
+        podView.draw(r,y.tick,checked('arrows'));
+        const kn=(n:number)=>(n/1000).toFixed(1)+' kN';
+        const open=r.strips.filter(t=>t.open).length;
+        el('distance').textContent=r.strips.length?open+' / 3':'None';
+        el('far').textContent=r.burning?'Burning':'Leaking';
+        el('temp').textContent=Math.round(r.temperature)+' K';
+        el('peak').textContent=Math.round(r.peak)+' K';
+        el('ignition').textContent=TANK_FIRES.jet.ignition+' K';
+        el('burnt').textContent=r.burned.toFixed(2)+' kg';
+        el('shield').textContent=kn(r.force-r.tankForce);
+        el('load').textContent=kn(r.tankForce);
+        el('down').textContent=kn(s.press);
+        el('side').textContent=kn(s.radial);
+        el('hint').textContent=!enabled?'Control · Exhaust coupling off. The leak stays cold.':
+          r.burning?'The hot tank lit the leak. Fuel keeps burning after cutoff.':
+          open?'The centre strip melted. The jet can now reach the tank.':
+          r.strips.length?'White dots mark direct hits. Each strip turns red as it heats up.':
+          'The tank starts with a cold leak. Watch for ignition at 500 K.';
+        return;
+      }
       el('hint').textContent=!enabled?'Control · Exhaust pressure, heating and erosion are off.':
         y.mode==='Barriers'?'Barriers shield the rover and shed. The ground still takes the jet.':
         s.surface==='Sand'?'Dust tracks eroded sand. Orange wheels show warming.':
         'The hard pad resists erosion. Watch the wheels warm as the rover rolls.';
     }
   }
-  const selector=el('scene') as HTMLSelectElement;
+  let guard:Guard='Bare';
   const sceneName=new URLSearchParams(location.search).get('scene');
   if (sceneName==='yard') selector.value='Yard';
   if (sceneName==='site') selector.value='Site';
+  if (sceneName==='strike') selector.value='Strike';
   let mode:YardMode='Exposed';
   let surface:SiteSurface='Sand';
   let h:LandingWash|PadYard, running=false,kg=6, enabled=true, debt=0,last=0;
   function reset() {
     h?.free();
-    const site=selector.value==='Site',yard=selector.value!=='Panels';
+    const strike=selector.value==='Strike';
+    const site=selector.value==='Site'||strike,yard=selector.value!=='Panels';
+    resize();
+    podView.rig.visible=strike;
+    el('telemetry').hidden=el('guards').hidden=!strike;
     floor.position.y=site?-.35:-.19;
     grid.position.y=site?-.19:0;
     pad.visible=shadow.visible=inner.visible=!site;
     siteView.bed.visible=siteView.spray.visible=apron.visible=site;
-    for (const id of ['surface','heat','sand','profile']) el(id).hidden=!site;
+    el('heat').hidden=el('sand').hidden=!site;
+    el('profile').hidden=el('surface').hidden=!site||strike;
+    el('sensor').textContent=strike?'Tank wall':'Rover peak';
     el('tank').hidden=site;
     yardGroup.visible=el('masses').hidden=yard;
     panelGroup.visible=el('yard').hidden=!yard;
-    el('metric').textContent=yard?'Rover travel':'Gold average';
-    el('damage').textContent=yard?'Loose parts':'Violet travel';
-    h=yard?new PadYard(core,hopper,mode,site?surface:undefined):new LandingWash(core,hopper,100,kg);
+    if (strike) el('yard').hidden=true;
+    el('metric').textContent=strike?'Melted':yard?'Rover travel':'Gold average';
+    el('damage').textContent=strike?'Fuel':yard?'Loose parts':'Violet travel';
+    h=strike?new PadYard(core,hopper,'Exposed','Sand',guard):yard?new PadYard(core,hopper,mode,site?surface:undefined):new LandingWash(core,hopper,100,kg);
     h.enabled=enabled;
     running=false;
     debt=0;
     play.textContent='Land rocket';
-    for (const id of ['on','off','light','heavy','Exposed','Reinforced','Barriers','Sand','Slab']) {
-      const active=id===surface || id===mode || id===(enabled?'on':'off') || id===(kg===6?'light':'heavy');
+    for (const id of ['on','off','light','heavy','Exposed','Reinforced','Barriers','Sand','Slab','Bare','Thin','Aluminium','Steel']) {
+      const active=id===guard || id===surface || id===mode || id===(enabled?'on':'off') || id===(kg===6?'light':'heavy');
       el(id).setAttribute('aria-pressed',String(active));
     }
     draw();
@@ -264,7 +301,9 @@ async function start() {
     flame.visible=jet.engine>0;
     flame.position.copy(rocket.position);
     flame.quaternion.setFromUnitVectors(up,direction.negate());
-    flame.scale.y=Math.min(flame.position.y,jet.engine/13000)*(1-.035*Math.sin(tick*2));
+    const strike=h instanceof PadYard?h.site?.strike:undefined;
+    const stop=strike?.hits.at(-1)?.y??0;
+    flame.scale.y=Math.min(flame.position.y-stop,jet.engine/13000)*(1-.035*Math.sin(tick*2));
     arrows.forEach((a,i)=>{
       const angle=i*Math.PI/6,r=1.3+Math.floor(i/12)*1.34;
       a.position.set(jet.x+r*Math.sin(angle),.18,jet.z+r*Math.cos(angle));
@@ -303,6 +342,9 @@ async function start() {
       'Watch the four gold panels as the hopper descends.';
   }
   selector.onchange=reset;
+  for (const key of ['Bare','Thin','Aluminium','Steel'] as const)
+    el(key).onclick=()=>{guard=key;reset()};
+  el('wide').onchange=()=>{resize();draw()};
   for (const key of ['Sand','Slab'] as const) el(key).onclick=()=>{surface=key;reset()};
   for (const key of ['Exposed','Reinforced','Barriers'] as const)
     el(key).onclick=()=>{mode=key;reset()};

@@ -374,6 +374,40 @@ A changed patch or weather setting conservatively wakes rests. Use saveInFrame
 and keep supplying motion after load. This optional extension needs matching
 Wasm. It excludes planet gravity, moving vortices and worker steps.
 
+### Water inside a spinning cylinder
+
+Call `batch.setWater(0, 1000)` for fresh water at the reference radius. A
+positive level moves the surface inward. Use the same motion as for wind.
+Supply steady, nonzero spin about the declared axis, zero residual and
+zero angular acceleration. The cylinder excludes waves and planet gravity.
+Use the matching Wasm and the single-host step.
+
+```ts
+// Every second physics tick, integrate a uniform open reach at 30 Hz.
+// A pump maintains 8 cm of head per metre with equal inflow and outflow.
+speed = core.riverSpeed(speed, 0.08, 2, 9.8);
+const wet = { ...motion, cylinder: { ...motion.cylinder,
+  current: { east: speed, axial: 0, halfWidth: 8 } } };
+const sample = world.cylinderWaterAt(x, y, z, wet);
+world.stepInFrame(wet);
+```
+
+Speed is in m/s. Store it alongside the frame when saving. Without a
+current the water co-rotates. The optional half width in metres tapers
+flow over the outer quarter of each bank. The channel passes through
+bearing zero at axial zero. Oblique channels are local to the patch
+within half a turn of this origin. This is a single virtual pipe face
+with maintained depth, without a varying bed, erosion or feedback from
+the boat. Hosts may supply speeds from another reach instead.
+
+The probe returns signed depth (positive underwater), inward normal
+and fluid velocity in solver axes. The flat water reader does not know
+the frame. Closed compartments use tangent planes at their centroids
+and surface gravity equal to angular speed squared times water radius.
+Keep compartments short compared with the radius. Use wetted aero
+elements to couple the hull to the flow. No extra force or spin speed
+should be added. Terrain contacts and shore limits belong to the host.
+
 ## Heat
 
 Parts can have a temperature. Heat spreads along beams, leaves through the skin into air, sky and

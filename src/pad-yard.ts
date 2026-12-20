@@ -6,6 +6,7 @@ import { type Core, EVENT_FREEZE } from './core.ts';
 import { ROVER_PARAMS } from './ground-scenes.ts';
 import { HopperBurn, type PadJet } from './landing-wash.ts';
 import { ExhaustSite, type SiteSurface } from './exhaust-site.ts';
+import type { Guard } from './plume-strike.ts';
 import { compileRover, rover } from './parts/rover.ts';
 import { corners, density, faces, type Vector } from './wash.ts';
 import { World } from './world.ts';
@@ -192,7 +193,7 @@ export class PadYard extends HopperBurn {
     return r;
   }
 
-  constructor(core:Core,hopper:string,mode:YardMode,surface?:SiteSurface) {
+  constructor(core:Core,hopper:string,mode:YardMode,surface?:SiteSurface,guard?:Guard) {
     super(core,hopper);
     this.mode=mode;
     this.vehicle=new World(core);
@@ -202,7 +203,7 @@ export class PadYard extends HopperBurn {
     if (this.rubble.apply(b).rejected) throw Error('Rejected yard floor');
     if (surface) {
       b.clear();
-      this.site=new ExhaustSite(surface,this.chassis);
+      this.site=new ExhaustSite(surface,this.chassis,guard);
       this.site.ground(b);
     }
     compileRover(b,this.chassis);
@@ -278,6 +279,7 @@ export class PadYard extends HopperBurn {
     this.site?.read(this.vehicle,this.tick+1);
     if (this.vehicle.events().some(e=>e.kind===EVENT_FREEZE)) throw Error('Frozen rover');
     this.wheelPose=this.vehicle.positions();
+    if (this.site?.strike) this.site.strike.read(this.vehicle,this.site.temperatures,this.wheelPose);
     this.car.pose(this.wheelPose);
     for (const t of this.tyres) t.pose(this.wheelPose);
     this.fracture();

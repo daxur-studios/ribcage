@@ -152,6 +152,10 @@ Roadmap checks (a third of the milestone each): "rock, sand, mud and snow feel d
 - [x] Is the in-flight cost on a free climbing rocket large enough to warrant releasing barely loaded segments in flight (7.7 measures; a later decision)? Not yet. The climb costs what all-live costs: 11 substeps and 0.94 ms per step with nothing asleep, against 0.89 all-live and 0.12 for the same rocket asleep on its clamp. That is about 6% of a 60 Hz frame for one 147-node rocket. Keep the rule, and revisit only when a scene with several craft in flight is over budget (ER 007, phase 7.7).
 - [x] Does the plane's ~17% cost with loaded wings recur with loaded hulls, and what is it? No. It is the sleep state: with air zero 5.3 plane segments sleep on average, and with sleeping off the gap is about 3%. The raft shows no unexplained cost (ER 007, phase 7.11).
 
+## Rotating frame follow-up
+
+- [x] Support a steady cylindrical free surface, a wall-relative current and a floating hull on the far wall. Compare with still water and reversed flow. See [ER 007](../engineering-records/007_ground_and_water.md#spinning-cylinders).
+
 ## Open risks
 
 - **Explicit water on light nodes.** Measured and resolved in 7.6: with buoyancy one step ahead, the uniform pressure of closed compartments taken off and the drag impulse cap, water adds no energy from 0 to 150 m/s entry at the budget's substeps (buoyancy rate at most 0.5). Below the budget's substeps (8 forced) it gains, so the budget bound is a real limit. Costs: about 1.8% implied heave damping, and deep water no longer squeezes a hull (it matters only for crush, not in this milestone).
