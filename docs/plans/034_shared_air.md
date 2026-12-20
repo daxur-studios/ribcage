@@ -119,6 +119,18 @@ The aim is something fun to play in real time, in large open worlds. Where reali
 | **Separate** | Pressure in cabins and tanks, floating bases on gas planets, pushing air from rotors and exhaust | Large each | Own plan when wanted. Pressure has working experiments in ER 034 |
 | **Maybe never** | 3D air simulation, wind that makes waves | Very large | Only if a player would notice |
 
+### Three possible next demos
+
+Suggested order by cost to a useful first result. Each can start independently. The estimates cover the first demo only.
+
+| First demo | Already working | Work to reach the demo | Later work |
+| --- | --- | --- | --- |
+| 1. Tower blast in a crosswind · small | [Timed shock](../../core/src/blast.rs), tower damage and [smoke](../../src/effects/explosion.ts) | Replay the same blast in calm and reversed winds. Drift small groups of smoke puffs on fixed ticks from birth. Keep the shock centred on the blast. Verify identical damage with effects off. | Give each target one owner when bridging the [city wave](../../src/city-waves.ts) and core. Test shielding and a window broken by the front. |
+| 2. Hover over loose panels · medium | [Delivered thrust](../../core/src/thrust.rs), [scripted ground erosion](../../src/surface-scene.ts), dust and sleeping bodies | Use a bounded stream behind a propeller or rotor. Show arrows, a light panel, a shielded twin and an off-axis sleeper. Turn the source and cut power. Check that intercepted momentum stays within the source budget. | Feed actual fuel-limited thrust and gimbal direction into a rocket plume. Divide direct hits between craft, terrain and escaping exhaust. In vacuum direct exhaust still hits a plate while ambient wash disappears. Share the footprint with [heat](035_heat_and_fire.md), with separate thermal accounting. |
+| 3. Breach a moving cabin · large | [Fixed cabin with a character](../../web/decompression.html), gas transfer, blocked openings and a simplified tank test | Track a real hull opening, gas mass, occupant movement and vessel recoil. Compare an open hatch, a broken window and equal pressure. Check total momentum and save/load during venting. | Load a deformable shell from the pressure difference. Compare sealed and vented tanks on return to dense air. Demonstrate actual buckling before claiming implosion. |
+
+Share the source position, tick, reach and wake checks where physical loads need them. Sample air freely for instruments and effects. Apply each physical impulse once. A visual smoke trail should never wake a body.
+
 ## Phases
 
 - [ ] **34.0 Busy scene and budget.** Record the shared baseline once. Reuse it if already available.
@@ -161,7 +173,8 @@ The aim is something fun to play in real time, in large open worlds. Where reali
   - [x] Integrate one moving vortex with core air samples and swept wake checks. Test the sail, suspended wing and a crossing between ticks among 1,000 parked stations.
   - [x] Measure the 200-house town in the [browser comparison](../../scripts/air-budget.mjs). Host loads took 0.4 ms and the whole step 1.2 ms at p95, excluding drawing.
   - [x] Compare tornado and hurricane on 10 and 200 houses. Measure contact geometry rebuilds separately. At 200 houses the hurricane released 570 panels and the whole step took 7.5 ms at p95 without drawing.
-  - [ ] Reduce hurricane load cost from 2.1 ms towards 1 ms at p95. Compare against the same releases and final hash.
+  - [x] Narrow shelter searches and reuse corner velocities. The paired hurricane comparison reached 1.5 ms p95 with all 720 hashes and 570 releases unchanged.
+  - [ ] Compare batched wind probes against the same corner loads. Aim for 1 ms p95 and check the whole step stays below 8 ms across runs. The wider comparison measured 1.7 and 8.0 ms.
   - [ ] Check storm crossings during time warp.
   - *Observable:* a weak wind breaks nothing; a storm lifts a roof whose fixings it overloads and leaves a stronger one; only the threatened part of the town wakes; the town limits in the table hold.
 

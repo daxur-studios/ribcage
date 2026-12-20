@@ -163,6 +163,35 @@ test('standing walls shelter the interior until they fail, in either direction',
   }
 });
 
+test('shelter cells match all standing walls across wind reversals and demolition',()=>{
+  const h=new Harbour(core,'Hurricane',1,true), site=h.street!;
+  try {
+    function check() {
+      for (const x of [-31.5,-25,-22.5,-18,-3.5,0,4.5,13.5,22.5,25,31.5]) {
+        for (const z of [-13.5,-9,-7,-4.5,0,4.5,7,9,13.5]) {
+          for (const u of [-12,0,12]) for (const w of [-5,0,5]) {
+            const speed=Math.hypot(u,w);
+            let distance=9;
+            for (const p of site.pieces) {
+              if (p.kind!=='wall' || p.start>=0) continue;
+              const alongZ=p.size[0]>p.size[2], normal=alongZ?w:u;
+              if (!normal) continue;
+              const t=(alongZ?z-p.origin[2]:x-p.origin[0])/normal;
+              const offset=alongZ?x-t*u-p.origin[0]:z-t*w-p.origin[2];
+              if (t>0 && Math.abs(offset)<=p.size[alongZ?0:2]/2) distance=Math.min(distance,t*speed);
+            }
+            const scale=.25+distance/12;
+            assert.deepEqual(site.sheltered(x,1,z,[u,2,w]),[u*scale,2,w*scale]);
+          }
+        }
+      }
+    }
+    check();
+    assert.ok(site.load(()=>[60,0,-60])>0);
+    check();
+  } finally { h.world.free(); }
+});
+
 test('weak winds leave the fracture street intact, full gusts damage it',()=>{
   for (const mode of ['Tornado','Storm'] as const) for (const strength of [0,.2]) {
     const a=street(mode,strength);

@@ -10,7 +10,10 @@ type Sample = (x:number, y:number, z:number) => Point;
 export type StreetOptions = { town?: boolean; alwaysSample?: boolean };
 export const vortexRadius = 28;
 const shadow = 9;
+const cell = shadow/2;
+type Wall = { panel:Panel; x:number; z:number; alongZ:boolean; half:number };
 const pitchX = 10, pitchZ = 14, firstZ = -7;
+const wallReachX = 3.5, wallReachZ = 2.5;
 // Corner bits in harbour order X, Z, Y. Winding faces outwards.
 const faces = [4,0,1,3,2, 4,4,6,7,5, 4,0,4,5,1, 4,2,3,7,6, 4,0,2,6,4, 4,1,5,7,3];
 
@@ -37,9 +40,11 @@ export class FractureStreet {
   private alwaysSample: boolean;
   private geometry: Uint32Array;
   private installed = 0;
-  // Each probe cell holds just the walls a short ray could reach. Entries
-  // point at live panels so a failure opens its shadow immediately.
-  private shadows = new Map<number,Map<number,Panel[]>>();
+  // Four lists per cell, one for each horizontal wind quadrant.
+  private shadows: Wall[][];
+  private stride: number;
+  private left: number;
+  private top: number;
 
   constructor(world:World, {town=false,alwaysSample=false}:StreetOptions={}) {
     this.world=world;
@@ -47,6 +52,12 @@ export class FractureStreet {
     this.rows=town?10:2;
     this.firstX=town?-90:-20;
     this.alwaysSample=alwaysSample;
+    const mx=shadow+wallReachX, mz=shadow+wallReachZ;
+    this.left=Math.floor((this.firstX-mx)/cell);
+    this.top=Math.floor((firstZ-mz)/cell);
+    this.stride=Math.floor((this.firstX+(this.columns-1)*pitchX+mx)/cell)-this.left+1;
+    const height=Math.floor((firstZ+(this.rows-1)*pitchZ+mz)/cell)-this.top+1;
+    this.shadows=Array.from({length:4*this.stride*height},()=>[]);
     const part = (kind:Body['kind'],origin:Point,size:Point,kg:number,reinforced=false):Panel => {
       const p={kind,origin,size,kg,reinforced,start:-1,ties:[]};
       this.pieces.push(p);
@@ -84,7 +95,10 @@ export class FractureStreet {
     b.makeRigid(first/8);
     if (this.world.apply(b).rejected) throw Error('Failed street release');
     this.moving.push(p);
-    if (p.kind==='wall') this.wallsLost++;
+    if (p.kind==='wall') {
+      this.wallsLost++;
+      this.indexShadow(p,true);
+    }
     if (p.kind==='roof') this.roofsLost++;
   }
 
@@ -107,16 +121,24 @@ export class FractureStreet {
     this.installed=this.moving.length;
   }
 
-  private indexShadow(p:Panel) {
-    const low=(j:number)=>Math.floor((p.origin[j]-p.size[j]/2-shadow)/shadow);
-    const high=(j:number)=>Math.floor((p.origin[j]+p.size[j]/2+shadow)/shadow);
-    for (let z=low(2);z<=high(2);z++) {
-      let row=this.shadows.get(z);
-      if (!row) this.shadows.set(z,row=new Map());
-      for (let x=low(0);x<=high(0);x++) {
-        let walls=row.get(x);
-        if (!walls) row.set(x,walls=[]);
-        walls.push(p);
+  // Extend the wall bounds downwind only. Remove a fallen wall from the
+  // same lists after the whole street has seen the pre-failure geometry.
+  private indexShadow(p:Panel,remove=false) {
+    const [x,,z]=p.origin, alongZ=p.size[0]>p.size[2];
+    const half=p.size[alongZ?0:2]/2, dx=alongZ?half:0, dz=alongZ?0:half;
+    const wall={panel:p,x,z,alongZ,half};
+    for (let q=0;q<4;q++) {
+      const x0=Math.floor((x-dx-(q&1?shadow:0))/cell)-this.left;
+      const x1=Math.floor((x+dx+(q&1?0:shadow))/cell)-this.left;
+      const z0=Math.floor((z-dz-(q&2?shadow:0))/cell)-this.top;
+      const z1=Math.floor((z+dz+(q&2?0:shadow))/cell)-this.top;
+      for (let row=z0;row<=z1;row++) for (let col=x0;col<=x1;col++) {
+        const walls=this.shadows[4*(row*this.stride+col)+q];
+        if (remove) {
+          const i=walls.findIndex(w=>w.panel===p);
+          if (i<0) throw Error('Missing shelter wall');
+          walls.splice(i,1);
+        } else walls.push(wall);
       }
     }
   }
@@ -125,10 +147,10 @@ export class FractureStreet {
   // by the wall extents so a boundary can reach a wall before its centre.
   // Row-major order preserves the exhaustive solver's release order.
   private *near(x:number,z:number,reach:number) {
-    const left=Math.max(0,Math.ceil((x-reach-3.5-this.firstX)/pitchX));
-    const right=Math.min(this.columns-1,Math.floor((x+reach+3.5-this.firstX)/pitchX));
-    const top=Math.max(0,Math.ceil((z-reach-2.5-firstZ)/pitchZ));
-    const bottom=Math.min(this.rows-1,Math.floor((z+reach+2.5-firstZ)/pitchZ));
+    const left=Math.max(0,Math.ceil((x-reach-wallReachX-this.firstX)/pitchX));
+    const right=Math.min(this.columns-1,Math.floor((x+reach+wallReachX-this.firstX)/pitchX));
+    const top=Math.max(0,Math.ceil((z-reach-wallReachZ-firstZ)/pitchZ));
+    const bottom=Math.min(this.rows-1,Math.floor((z+reach+wallReachZ-firstZ)/pitchZ));
     for (let row=top;row<=bottom;row++) for (let col=left;col<=right;col++) {
       yield this.houses[row*this.columns+col];
     }
@@ -137,25 +159,29 @@ export class FractureStreet {
   // Short upwind ray through standing wall planes. No persistent wake.
   // The closest obstruction reduces horizontal speed, fading out over 9 m.
   sheltered(x:number,y:number,z:number,flow:Point):Point {
-    const [u,v,w]=flow;
+    const u=flow[0], w=flow[2];
     if (y>3.4 || (!u && !w)) return flow;
-    const walls=this.shadows.get(Math.floor(z/shadow))?.get(Math.floor(x/shadow));
-    if (!walls) return flow;
-    const speed=Math.hypot(u,w);
-    if (speed<.01) return flow;
-    let distance=shadow;
-    for (const p of walls) {
-      if (p.start>=0) continue;
-      const alongZ=p.size[0]>p.size[2], normal=alongZ?w:u;
+    const col=Math.floor(x/cell)-this.left, row=Math.floor(z/cell)-this.top;
+    const index=4*(row*this.stride+col)+(u<0?1:0)+(w<0?2:0);
+    if (col<0 || col>=this.stride || index<0 || index>=this.shadows.length) return flow;
+    const walls=this.shadows[index];
+    // All intersections on this ray have the same speed. Convert only
+    // the nearest hit to metres, and skip the norm entirely on misses.
+    let nearest=Infinity;
+    for (let i=0;i<walls.length;i++) {
+      const p=walls[i];
+      const normal=p.alongZ?w:u;
       if (!normal) continue;
-      const t=(alongZ?z-p.origin[2]:x-p.origin[0])/normal;
-      if (t<=0 || t*speed>=distance) continue;
-      const offset=alongZ?x-t*u-p.origin[0]:z-t*w-p.origin[2];
-      if (Math.abs(offset)<=p.size[alongZ?0:2]/2) distance=t*speed;
+      const t=(p.alongZ?z-p.z:x-p.x)/normal;
+      if (t<=0 || t>=nearest) continue;
+      const offset=p.alongZ?x-t*u-p.x:z-t*w-p.z;
+      if (Math.abs(offset)<=p.half) nearest=t;
     }
-    if (distance===shadow) return flow;
+    if (nearest===Infinity) return flow;
+    const speed=Math.hypot(u,w), distance=nearest*speed;
+    if (speed<.01 || distance>=shadow) return flow;
     const scale=.25+distance/12;
-    return [u*scale,v,w*scale];
+    return [u*scale,flow[1],w*scale];
   }
 
   // Check every standing member against the same pre-failure geometry.
@@ -173,7 +199,7 @@ export class FractureStreet {
         const p=panels[i];
         if (p.start>=0) continue;
         this.tested++;
-        const [u,v,w]=sample(...p.origin);
+        const [u,v,w]=sample(p.origin[0],p.origin[1],p.origin[2]);
         const factor=p.reinforced?6:1;
         if (i===4) {
           // Net uplift after dead weight, N. Roof pressure includes suction.

@@ -225,33 +225,34 @@ export class Harbour {
       const roof = body.kind === 'roof', ship = body.kind === 'ship';
       const n = roof && !this.street ? 4 : 8;
       const tied = roof && !this.detached(body);
+      const q = .5*1.225/n;
+      const area = ship ? 36 : roof ? 13 : body.kind === 'wall' ? 9 : 5;
       for (let i = body.start; i < body.start+n; i++) {
-        const k = i*3, y = this.p[k+1];
-        const flow = this.wind(this.p[k], y, this.p[k+2]);
-        for (let j = 0; j < 3; j++) flow[j] -= 60*(this.p[k+j]-this.previous[k+j]);
-        const [u,v,w] = flow;
-        const q = .5*1.225/n;
-        // Effective drag areas in m². Attached roof suction disappears on
-        // release. Loose panels continue to exchange momentum with the air.
-        const drag = q*Math.hypot(u,v,w)*(ship ? 36 : roof ? 13 : body.kind === 'wall' ? 9 : 5);
-        const lift = tied ? q*.75*35*(u*u+w*w) : 0;
-        // Fixed displacement, including lifting gas in the total mass.
-        const buoyancy = ship ? 1010*1.225*Math.exp(-y/8500)*9.81/n : 0;
+        const k=i*3, x=this.p[k], y=this.p[k+1], z=this.p[k+2];
+        const vx=60*(x-this.previous[k]), vy=60*(y-this.previous[k+1]), vz=60*(z-this.previous[k+2]);
         let dry=1;
-        if (this.street && this.p[k+2]<-14 && y<0) {
-          const water=this.world.waterSample(this.p[k],this.p[k+2]);
+        if (this.street && z<-14 && y<0) {
+          const water=this.world.waterSample(x,z);
           const wet=Math.min(1,(water.height-y+.15)/.3);
           if (wet>0) {
             // Approximate timber flotation and damp relative to the wave.
             // A flooded car sinks. Only the dry fraction still feels wind.
             this.wet.add(body);
             const mass=body.kg/n*wet;
-            const force=(j:number)=>mass*5*(water.velocity[j]-60*(this.p[k+j]-this.previous[k+j]));
-            b.addForce(i,force(0),force(1)+mass*9.81*(body.kind==='car'?.3:2),force(2));
+            const a=water.velocity, up=mass*9.81*(body.kind==='car'?.3:2);
+            b.addForce(i,mass*5*(a[0]-vx),mass*5*(a[1]-vy)+up,mass*5*(a[2]-vz));
             dry=1-wet;
+            if (!dry) continue;
           }
         }
-        if (dry) b.addForce(i,dry*drag*u,dry*drag*v*(body.kind === 'car' ? 1.6 : 1)+lift+buoyancy,dry*drag*w);
+        const flow=this.wind(x,y,z);
+        const u=flow[0]-vx, v=flow[1]-vy, w=flow[2]-vz;
+        // Attached roof suction disappears on release.
+        const drag=q*Math.hypot(u,v,w)*area;
+        const lift=tied ? q*.75*35*(u*u+w*w) : 0;
+        // Fixed displacement, including lifting gas in the total mass.
+        const buoyancy=ship ? 1010*1.225*Math.exp(-y/8500)*9.81/n : 0;
+        b.addForce(i,dry*drag*u,dry*drag*v*(body.kind === 'car' ? 1.6 : 1)+lift+buoyancy,dry*drag*w);
       }
     }
     if (this.town || this.mode === 'Airship') this.apply(b);
