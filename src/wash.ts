@@ -11,7 +11,12 @@ export const panelSize:Vector = [.9,.94,.36];
 export const barrier:Vector = [-1,1,0];
 export const shieldSize:Vector = [2,2,.12];
 const faces = [4,0,1,3,2, 4,4,6,7,5, 4,0,4,5,1, 4,2,3,7,6, 4,0,2,6,4, 4,1,5,7,3];
-const mass = 12, density = 1.225;
+export const density = 1.225;
+
+export interface Stream {
+  readonly thrust:number;
+  sample(x:number,y:number,z:number):Vector;
+}
 
 export class WashSource {
   mode: WashMode = 'Propeller';
@@ -72,25 +77,23 @@ function corners(centre:Vector,size:Vector,r:number) {
   return out;
 }
 
-// The mount holds the source fixed. Only the panels are dynamic.
-export class WashStand {
+// A flat deck of sleeping targets, shared by the stand and landing trials.
+export class PanelDeck {
   readonly world: World;
-  readonly source = new WashSource();
-  readonly forces = new Float64Array(panels.length*8*3);
+  readonly forces:Float64Array;
   private batch = new CommandBatch();
   private previous:Float64Array;
   private start:Vector[];
   p:Float64Array;
   tick=0;
   delivered=0;
-  constructor(core:Core, mode:WashMode, shield=true) {
-    this.source.mode=mode;
-    this.source.shield=shield;
+  constructor(core:Core, sites:readonly [number,number][], shield=false, mass=12) {
+    this.forces=new Float64Array(sites.length*24);
     const w=this.world=new World(core), b=this.batch, geometry:number[]=[];
     b.setTerrain(3,3,-100,-100,100,.48);
     const r=.055;
-    for (const [id,x] of panels.entries()) {
-      const a=corners([x,panelSize[1]/2,1.45],panelSize,r);
+    for (const [id,[x,z]] of sites.entries()) {
+      const a=corners([x,panelSize[1]/2,z],panelSize,r);
       b.addSegment(NO_SEGMENT,SEG_NEVER_LIVE,0,0);
       for (let i=0;i<8;i++) {
         b.addNode(a[i*3],a[i*3+1],a[i*3+2],8/mass,r);
@@ -102,10 +105,10 @@ export class WashStand {
     if (shield) geometry.push(0xffffffff,8,6,...new Uint32Array(corners(barrier,shieldSize,0).buffer),...faces);
     if (w.apply(b).rejected) throw Error('Invalid stand');
     core.ruinGeometry(w.host,Uint32Array.from(geometry));
-    // Start with three settled bodies. Any subsequent wake is observable.
-    for (let i=0;i<60 && this.sleeping<panels.length;i++) this.solve();
+    // Start with settled bodies. Any subsequent wake is observable.
+    for (let i=0;i<60 && this.sleeping<sites.length;i++) this.solve();
     this.previous=this.p=w.positions();
-    this.start=panels.map((_,id)=>this.centre(id));
+    this.start=sites.map((_,id)=>this.centre(id));
   }
   get sleeping() {return this.world.core.ruinSleeping(this.world.host)}
   private solve() {
@@ -123,15 +126,15 @@ export class WashStand {
     const [x,,z]=this.centre(id);
     return Math.hypot(x-this.start[id][0],z-this.start[id][2]);
   }
-  step() {
+  advance(source:Stream) {
     const b=this.batch, f=this.forces, p=this.p;
     b.clear();
     f.fill(0);
     let demand=0;
     // Each corner takes an eighth of the effective area. Use the
     // approach speed along the stream, with no suction behind it.
-    if (this.source.thrust) for (let i=0;i<p.length;i+=3) {
-      const v=this.source.sample(p[i],p[i+1],p[i+2]);
+    if (source.thrust) for (let i=0;i<p.length;i+=3) {
+      const v=source.sample(p[i],p[i+1],p[i+2]);
       const speed=Math.hypot(...v);
       if (!speed) continue;
       let along=0;
@@ -140,7 +143,7 @@ export class WashStand {
       demand+=load;
       for (let j=0;j<3;j++) f[i+j]=v[j]*load/speed;
     }
-    const share=demand>this.source.thrust ? this.source.thrust/demand : 1;
+    const share=demand>source.thrust ? source.thrust/demand : 1;
     this.delivered=demand*share;
     for (let i=0;i<f.length;i+=3) {
       if (f[i] || f[i+1] || f[i+2]) {
@@ -156,4 +159,14 @@ export class WashStand {
     this.p=this.world.positions();
     this.tick++;
   }
+}
+
+export class WashStand extends PanelDeck {
+  readonly source = new WashSource();
+  constructor(core:Core, mode:WashMode, shield=true) {
+    super(core,panels.map(x=>[x,1.45]),shield);
+    this.source.mode=mode;
+    this.source.shield=shield;
+  }
+  step() { this.advance(this.source); }
 }
