@@ -13,6 +13,8 @@ const flow=32; // kg/s at full throttle
 // or second direct hit. Density converts momentum flux to the equivalent
 // speed used by PanelDeck, including on an airless pad.
 export class PadJet implements Stream {
+  readonly reach=6.5;
+  readonly depth=1.4;
   nozzle:Vector=[0,0,0];
   axis:Vector=[0,-1,0];
   engine=0;
@@ -36,9 +38,9 @@ export class PadJet implements Stream {
 
   sample(x:number,y:number,z:number):Vector {
     const dx=x-this.x,dz=z-this.z,r=Math.hypot(dx,dz);
-    if (!this.thrust || r>=6.5 || r<.001 || y<0 || y>=1.4) return [0,0,0];
-    const flux=this.thrust/(2*Math.PI*Math.max(1,r)*1.4);
-    const speed=Math.sqrt(2*flux/density)*(1-(y/1.4)**2)*Math.min(1,6.5-r);
+    if (!this.thrust || r>=this.reach || r<.001 || y<0 || y>=this.depth) return [0,0,0];
+    const flux=this.thrust/(2*Math.PI*Math.max(1,r)*this.depth);
+    const speed=Math.sqrt(2*flux/density)*(1-(y/this.depth)**2)*Math.min(1,this.reach-r);
     return [speed*dx/r,0,speed*dz/r];
   }
 }
@@ -61,10 +63,9 @@ function readBurn(w:World,tail:number,jet:PadJet,origin:Vector) {
   jet.update(origin,[0,-1,0],0);
 }
 
-export class LandingWash {
+export class HopperBurn {
   readonly flight;
   readonly rocket:World;
-  readonly deck:PanelDeck;
   readonly jet=new PadJet();
   private readonly batch=new CommandBatch();
   private readonly tail:number;
@@ -76,7 +77,7 @@ export class LandingWash {
   touchdown:number|null=null;
   enabled=true;
 
-  constructor(core:Core,hopper:string,fuel=100,panelKg=6) {
+  constructor(core:Core,hopper:string,fuel=100) {
     const flight=this.flight=prepareDrop(hopper,PAD,Math.sqrt(2*GRAVITY*5));
     const craft=flight.loaded.craft,b=flight.setup;
     const {tail,head}=craft.thrusters[0];
@@ -94,7 +95,6 @@ export class LandingWash {
     this.p=w.positions();
     this.height=clearance(craft,this.p,flight.field);
     this.dryMass=craft.nodes.reduce((sum,n)=>sum+n.mass,0);
-    this.deck=new PanelDeck(core,sites,false,panelKg);
   }
 
   step(gimbal=0) {
@@ -117,9 +117,24 @@ export class LandingWash {
     this.height=clearance(this.flight.loaded.craft,this.p,this.flight.field);
     this.speed=60*(origin[1]-this.p[k+1]);
     if (this.touchdown===null && this.height<=.001) this.touchdown=this.speed;
+  }
+
+  free() { this.rocket.free(); }
+}
+
+export class LandingWash extends HopperBurn {
+  readonly deck:PanelDeck;
+  get tick() { return this.deck.tick; }
+  constructor(core:Core,hopper:string,fuel=100,panelKg=6) {
+    super(core,hopper,fuel);
+    this.deck=new PanelDeck(core,sites,false,panelKg);
+  }
+
+  override step(gimbal=0) {
+    super.step(gimbal);
     this.deck.advance(this.enabled ? this.jet : off);
   }
 
-  free() { this.rocket.free(); this.deck.world.free(); }
+  override free() { super.free(); this.deck.world.free(); }
 }
 const off:Stream={thrust:0,sample:()=>[0,0,0]};

@@ -10,7 +10,7 @@ export const panels = [-1.1,1.1,5.6];
 export const panelSize:Vector = [.9,.94,.36];
 export const barrier:Vector = [-1,1,0];
 export const shieldSize:Vector = [2,2,.12];
-const faces = [4,0,1,3,2, 4,4,6,7,5, 4,0,4,5,1, 4,2,3,7,6, 4,0,2,6,4, 4,1,5,7,3];
+export const faces = [4,0,1,3,2, 4,4,6,7,5, 4,0,4,5,1, 4,2,3,7,6, 4,0,2,6,4, 4,1,5,7,3];
 export const density = 1.225;
 
 export interface Stream {
@@ -70,7 +70,7 @@ export class WashSource {
   }
 }
 
-function corners(centre:Vector,size:Vector,r:number) {
+export function corners(centre:Vector,size:Vector,r:number) {
   const out=new Float64Array(24);
   for (let i=0;i<8;i++) for (let j=0;j<3;j++)
     out[3*i+j]=centre[j]+(i & [1,4,2][j]?1:-1)*(size[j]/2-r);

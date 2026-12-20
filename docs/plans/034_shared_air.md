@@ -136,7 +136,8 @@ Share the source position, tick, reach and wake checks where physical loads need
 - [x] [Smoke in a crosswind](../../web/explosions.html?scene=tower&wind=10&paused=1). Play, then reverse the wind while smoke is rising. The smoke slider changes the visual probe only. Compare the tower damage with effects off.
 - [x] [Engine wash stand](../../web/wash.html). Adjust power and aim. Compare propeller, rotor and rocket with the shield on and off. Try vacuum and check the sleeping count. Changing the shield resets the panels.
 - [x] [Landing wash](../../web/landing-wash.html). Connect the moving hopper to the stand's panel forces using delivered thrust after fuel and gimbal updates. Check partial fuel, cutoff and the same landing with wash disabled. Keep exhaust separate from ambient wind.
-- [ ] Test overlapping targets, direct hits and terrain together. Allocate thrust once across receivers, with shelter and a separate heat budget. Provide per-engine readings before generalising beyond the hopper.
+- [x] [Rover and shed](../../web/landing-wash.html?scene=yard). Divide redirected exhaust among the nearest exposed faces. Compare light anchors, reinforced anchors, barriers and wash off. Check wheel motion, lost supports, roof drop, rear exposure and cutoff.
+- [ ] Combine direct hits, redirected wash and terrain with a single thrust budget and a separate heat budget. Provide per-engine readings before generalising beyond the hopper. Check long roof overhangs against thin supports.
 
 ## Phases
 

@@ -2,6 +2,7 @@ import * as T from 'three/webgpu';
 import { Core } from '../src/core.ts';
 import { centreOf } from '../src/landing.ts';
 import { LandingWash, sites } from '../src/landing-wash.ts';
+import { PadYard, type YardMode } from '../src/pad-yard.ts';
 import { panelSize, type Vector } from '../src/wash.ts';
 
 const el=(id:string)=>document.getElementById(id)!;
@@ -107,32 +108,108 @@ async function start() {
     scene.add(a);
     return a;
   });
+  const panelGroup=group(),yardGroup=group();
   const targets=sites.map(([x,z],id)=>{
-    const g=group(), colour=id===4?violet:gold;
+    const g=new T.Group(), colour=id===4?violet:gold;
+    panelGroup.add(g);
     box(g,panelSize,[0,0,0],colour);
     for (const side of [-1,1]) box(g,[.08,.95,.38],[side*.32,0,0],dark);
     box(g,[.36,.09,.38],[0,0,0],ivory);
-    box(scene,[1,.013,.48],[x,.015,z],colour);
-    const track=box(scene,[.046,.01,1],[x,.02,z],colour);
+    box(panelGroup,[1,.013,.48],[x,.015,z],colour);
+    const track=box(panelGroup,[.046,.01,1],[x,.02,z],colour);
     return {g,track,x,z};
   });
 
-  let h:LandingWash, running=false,kg=6, enabled=true, debt=0,last=0;
+  const cab=new T.Group(), wheels=Array.from({length:4},()=>new T.Group());
+  yardGroup.add(cab,...wheels);
+  const parking=box(yardGroup,[2.8,.014,1.95],[0,.016,0],0x354755);
+  for (const s of [-1,1]) box(parking,[2.8,.01,.045],[0,.012,s*.96],gold);
+  box(cab,[2,.5,1.2],[0,0,0],gold);
+  box(cab,[1.06,.44,1.04],[-.25,.45,0],dark);
+  box(cab,[.94,.28,1.07],[-.25,.47,0],0x61b9cf);
+  box(cab,[1.02,.07,1.09],[-.25,.68,0],ivory);
+  box(cab,[.11,.3,1.09],[-.22,.47,0],dark);
+  for (const s of [-1,1]) {
+    box(cab,[.07,.12,.25],[s,.11,.38],s>0?0xe54f2d:ivory);
+    box(cab,[.07,.12,.25],[s,.11,-.38],s>0?0xe54f2d:ivory);
+  }
+  for (const wheel of wheels) {
+    cylinder(wheel,.45,.45,.29,0,dark).rotation.x=Math.PI/2;
+    cylinder(wheel,.25,.25,.31,0,steel).rotation.x=Math.PI/2;
+    box(wheel,[.08,.43,.32],[0,0,0],ivory);
+  }
+  const sections:T.Group[]=[];
+  function drawYard(y:PadYard) {
+    const orient=(g:T.Group,t:PadYard['car'])=>{
+      g.position.set(...t.center);
+      g.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(
+        new V(...t.axes[0]),new V(...t.axes[1]),new V(...t.axes[2])));
+    };
+    orient(cab,y.car);
+    parking.position.x=y.car.rest[0];
+    y.tyres.forEach((t,i)=>{
+      const g=wheels[i];
+      g.position.set(...t.center);
+      const rim=new V().fromArray(y.wheelPose,3*y.chassis.wheels[i].hinge[5]).sub(g.position);
+      g.rotation.z=Math.atan2(rim.y,rim.x);
+    });
+    const pieces=[...y.shed,...y.barriers];
+    pieces.forEach((t,i)=>{
+      if (!sections[i]) {
+        const g=sections[i]=new T.Group();
+        yardGroup.add(g);
+        const [x,ht,z]=t.size,roof=t.kind==='roof',barrier=t.kind==='barrier';
+        box(g,t.size,[0,0,0],roof?0x237f91:barrier?0x4a6073:ivory);
+        if (roof) {
+          for (const dz of [-.55,0,.55]) box(g,[x,.04,.05],[0,ht/2,dz],mint);
+          box(g,[x,.12,z+.01],[0,0,0],mint);
+        } else {
+          for (const sign of [-1,1]) box(g,[x+.02,ht,.06],[0,0,sign*(z/2-.04)],steel);
+          box(g,[x+.025,.24,z],[0,ht*.27,0],barrier?gold:0x167e91);
+          if (barrier) {
+            box(g,[x+.05,.04,z],[0,ht/2,0],gold);
+            for (let j=-4;j<=4;j++) {
+              box(g,[x+.04,.27,.15],[0,ht*.27,j*.44],dark).rotation.x=.42;
+              box(g,[x+.06,.05,.18],[0,ht/2,j*.44],dark);
+            }
+          }
+        }
+      }
+      orient(sections[i],t);
+    });
+    sections.forEach((g,i)=>g.visible=i<pieces.length);
+    el('distance').textContent=y.travel.toFixed(2)+' m';
+    el('far').textContent=y.lost+' / '+y.shed.length;
+    el('hint').textContent=!enabled?'Control run · The wheels are free. Exhaust forces are off.':
+      y.mode==='Barriers'?'The barriers intercept the exhaust before it reaches either target.':
+      y.mode==='Reinforced'?'Stronger anchors hold the walls. The rover is still exposed.':
+      y.lost?'The wall anchors failed. Watch the roof lose its support.':
+      'The rover has no drive input. Watch the near wall of the shed.';
+  }
+  const selector=el('scene') as HTMLSelectElement;
+  if (new URLSearchParams(location.search).get('scene')==='yard') selector.value='Yard';
+  let mode:YardMode='Exposed';
+  let h:LandingWash|PadYard, running=false,kg=6, enabled=true, debt=0,last=0;
   function reset() {
     h?.free();
-    h=new LandingWash(core,hopper,100,kg);
+    const yard=selector.value==='Yard';
+    yardGroup.visible=el('masses').hidden=yard;
+    panelGroup.visible=el('yard').hidden=!yard;
+    el('metric').textContent=yard?'Rover travel':'Gold average';
+    el('damage').textContent=yard?'Loose parts':'Violet travel';
+    h=yard?new PadYard(core,hopper,mode):new LandingWash(core,hopper,100,kg);
     h.enabled=enabled;
     running=false;
     debt=0;
     play.textContent='Land rocket';
-    for (const id of ['on','off','light','heavy']) {
-      const active=id===(enabled?'on':'off') || id===(kg===6?'light':'heavy');
+    for (const id of ['on','off','light','heavy','Exposed','Reinforced','Barriers']) {
+      const active=id===mode || id===(enabled?'on':'off') || id===(kg===6?'light':'heavy');
       el(id).setAttribute('aria-pressed',String(active));
     }
     draw();
   }
   function draw() {
-    const {jet,p,deck}=h, craft=h.flight.loaded.craft;
+    const {jet,p,tick}=h, craft=h.flight.loaded.craft;
     const {tail,head}=craft.thrusters[0];
     const pos=(i:number)=>new V().fromArray(p,3*i);
     rocket.position.copy(pos(tail));
@@ -149,17 +226,28 @@ async function start() {
     flame.visible=jet.engine>0;
     flame.position.copy(rocket.position);
     flame.quaternion.setFromUnitVectors(up,direction.negate());
-    flame.scale.y=Math.min(flame.position.y,jet.engine/13000)*(1-.035*Math.sin(deck.tick*2));
+    flame.scale.y=Math.min(flame.position.y,jet.engine/13000)*(1-.035*Math.sin(tick*2));
     arrows.forEach((a,i)=>{
       const angle=i*Math.PI/6,r=1.3+Math.floor(i/12)*1.34;
       a.position.set(jet.x+r*Math.sin(angle),.18,jet.z+r*Math.cos(angle));
       const v=new V(...jet.sample(a.position.x,.18,a.position.z));
       a.visible=enabled && checked('arrows') && v.length()>1;
       if (!a.visible) return;
-      const length=Math.min(1.18,v.length()*.034);
+      const reach=h instanceof PadYard?h.reach(Math.sin(angle),Math.cos(angle),.18):jet.reach;
+      const length=Math.min(1.18,v.length()*.034,reach-r);
+      if (length<.08) {a.visible=false;return}
       a.setDirection(v.normalize());
       a.setLength(length,.38*length,.22*length);
     });
+    el('height').textContent=Math.max(0,h.height).toFixed(2)+' m';
+    el('fuel').textContent=h.fuel.toFixed(1)+' kg';
+    el('thrust').textContent=(jet.engine/1000).toFixed(1)+' kN';
+    el('time').textContent=(tick/60).toFixed(2)+' / 5.00 s';
+    if (h instanceof PadYard) drawYard(h);
+    else drawPanels(h);
+    renderer.render(scene,camera);
+  }
+  function drawPanels({deck,jet,touchdown}:LandingWash) {
     targets.forEach(({g,track,x,z},id)=>{
       const at=(i:number)=>new V().fromArray(deck.p,id*24+3*i);
       const side=at(1).sub(at(0)).normalize(), vertical=at(4).sub(at(0)).normalize();
@@ -169,18 +257,16 @@ async function start() {
       track.rotation.y=Math.atan2(g.position.x-x,g.position.z-z);
       track.scale.z=deck.travel(id);
     });
-    el('height').textContent=Math.max(0,h.height).toFixed(2)+' m';
-    el('fuel').textContent=h.fuel.toFixed(1)+' kg';
-    el('thrust').textContent=(jet.engine/1000).toFixed(1)+' kN';
     el('distance').textContent=([0,1,2,3].reduce((s,i)=>s+deck.travel(i),0)/4).toFixed(2)+' m';
     el('far').textContent=deck.travel(4).toFixed(2)+' m';
-    el('time').textContent=(deck.tick/60).toFixed(2)+' / 5.00 s';
     el('hint').textContent=!enabled?'Control run · The rocket burns fuel with panel forces disabled.':
-      h.touchdown!==null && !jet.engine?'Engine off · Gold lines show travel from the starting marks.':
+      touchdown!==null && !jet.engine?'Engine off · Gold lines show travel from the starting marks.':
       jet.thrust?'Exhaust spreads across the pad. Violet sits beyond its reach.':
       'Watch the four gold panels as the hopper descends.';
-    renderer.render(scene,camera);
   }
+  selector.onchange=reset;
+  for (const key of ['Exposed','Reinforced','Barriers'] as const)
+    el(key).onclick=()=>{mode=key;reset()};
   el('on').onclick=()=>{enabled=true; reset()};
   el('off').onclick=()=>{enabled=false; reset()};
   el('light').onclick=()=>{kg=6; reset()};
@@ -190,15 +276,15 @@ async function start() {
   el('top').onchange=()=>{resize();draw()};
   addEventListener('resize',draw);
   play.onclick=()=>{
-    if (h.deck.tick===300) reset();
+    if (h.tick===300) reset();
     running=!running;
     play.textContent=running?'Pause':'Resume';
   };
   function frame(now:number) {
     if (running) {
       debt+=Math.min((now-last)*.06,6)*(checked('slow')?.5:1);
-      while (debt>=1 && h.deck.tick<300) {h.step(); debt--}
-      if (h.deck.tick===300) {running=false;play.textContent='Replay'}
+      while (debt>=1 && h.tick<300) {h.step(); debt--}
+      if (h.tick===300) {running=false;play.textContent='Replay'}
       draw();
     }
     last=now;

@@ -26,6 +26,8 @@ section div{display:grid;color:#bdd1da;font-size:13px}b{font-size:20px;color:whi
 #time{width:110px;color:#b6d5df}
 input{accent-color:#8de7dc}
 label{gap:4px;cursor:pointer}
+select{font:inherit;background:#1e3444;color:white;border:1px solid #4b6a7a;padding:9px;border-radius:8px}
+[hidden]{display:none}
 @media(max-width:720px){
 body{font-size:13px}
 h1{font-size:20px}
@@ -33,6 +35,7 @@ header,footer{gap:8px}
 nav{gap:6px}
 button{padding:8px 9px}#play{min-width:94px}
 header nav:last-child{width:100%}
+header label{width:100%}select{flex:1;padding:6px}
 header nav:last-child button{flex:1}
 section{gap:5px}section div{font-size:10px}b{font-size:14px}
 #hint{top:auto;bottom:6px;max-width:94%}#time{width:auto}
@@ -41,16 +44,18 @@ section{gap:5px}section div{font-size:10px}b{font-size:14px}
 <main>
 <header>
 <div><small>RIBCAGE &nbsp; / &nbsp; AIR LAB</small><h1>Landing wash</h1></div>
-<nav aria-label="Panel interaction"><button id="off">Wash off</button><button id="on">Wash on</button></nav>
+<nav aria-label="Exhaust interaction"><button id="off">Wash off</button><button id="on">Wash on</button></nav>
+<label>Scene &nbsp;<select id="scene"><option value="Panels">Loose panels</option><option value="Yard">Rover &amp; shed</option></select></label>
 <nav><button id="reset">Reset</button><button id="play" disabled>Land rocket</button></nav>
 </header>
 <section>
 <div>Foot clearance<b id="height"></b></div><div>Thrust<b id="thrust"></b></div>
-<div>Fuel<b id="fuel"></b></div><div>Gold average<b id="distance"></b></div><div>Violet travel<b id="far"></b></div>
+<div>Fuel<b id="fuel"></b></div><div><span id="metric">Gold average</span><b id="distance"></b></div><div><span id="damage">Violet travel</span><b id="far"></b></div>
 </section>
 <article><canvas id="view"></canvas><div id="hint" role="status">Loading the hopper…</div></article>
 <footer>
-<nav aria-label="Mass per panel"><button id="light">6 kg</button><button id="heavy">12 kg</button> per panel</nav>
+<nav id="masses" aria-label="Mass per panel"><button id="light">6 kg</button><button id="heavy">12 kg</button> per panel</nav>
+<nav id="yard" hidden aria-label="Protection"><button id="Exposed">Exposed</button><button id="Reinforced">Stronger anchors</button><button id="Barriers">Barriers</button></nav>
 <nav>
 <label><input id="arrows" type="checkbox" checked> Flow arrows</label>
 <label><input id="top" type="checkbox"> Overhead</label>
