@@ -7,7 +7,7 @@
  */
 
 import type { CommandBatch } from '../commands.ts';
-import type { Craft } from './assemble.ts';
+import type { Part } from './part.ts';
 import { MATERIALS, type MaterialId } from './material.ts';
 
 /** The heat material row each part material takes. A host's own rows go after these. */
@@ -36,7 +36,7 @@ export interface CompileHeatOptions {
  * specific heat of the members that meet there, so an engine or a full tank end warms slowly. It
  * cools from half the sides of those members, taken as square bars.
  */
-export function compileHeat(batch: CommandBatch, craft: Craft, options: CompileHeatOptions = {}): void {
+export function compileHeat(batch: CommandBatch, craft: Part, options: CompileHeatOptions = {}): void {
   const { firstNode = 0, firstBeam = 0, exposure = 1, fuel } = options;
   const n = craft.nodes.length;
   const mass = new Float64Array(n);

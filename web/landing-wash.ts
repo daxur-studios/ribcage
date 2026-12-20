@@ -3,6 +3,8 @@ import { Core } from '../src/core.ts';
 import { centreOf } from '../src/landing.ts';
 import { LandingWash, sites } from '../src/landing-wash.ts';
 import { PadYard, type YardMode } from '../src/pad-yard.ts';
+import type { SiteSurface } from '../src/exhaust-site.ts';
+import { exhaustView } from './exhaust-view.ts';
 import { panelSize, type Vector } from '../src/wash.ts';
 
 const el=(id:string)=>document.getElementById(id)!;
@@ -53,14 +55,26 @@ async function start() {
   function ring(r:number,width:number,colour:number) {
     const o=mesh(scene,new T.RingGeometry(r-width,r,128),colour,[0,.008,0]);
     o.rotation.x=-Math.PI/2;
+    return o;
   }
-  box(scene,[130,.3,130],[0,-.19,0],0x213844);
-  scene.add(new T.GridHelper(90,45,0x48626f,0x324e5c));
-  cylinder(scene,8.6,8.6,.05,-.025,0x435968);
+  const floor=box(scene,[130,.3,130],[0,-.19,0],0x213844);
+  const grid=new T.GridHelper(90,45,0x48626f,0x324e5c);
+  scene.add(grid);
+  const pad=cylinder(scene,8.6,8.6,.05,-.025,0x435968);
+  const shape=new T.Shape(),opening=new T.Path();
+  shape.absarc(0,0,8.6,0,Math.PI*2,false);
+  opening.moveTo(-1.5,-1.5);
+  opening.lineTo(-1.5,1.5);
+  opening.lineTo(1.5,1.5);
+  opening.lineTo(1.5,-1.5);
+  shape.holes.push(opening);
+  const apron=mesh(scene,new T.ShapeGeometry(shape,48),0x435968,[0,0,0]);
+  apron.rotation.x=-Math.PI/2;
+  const siteView=exhaustView(scene,el('relief') as HTMLCanvasElement);
   ring(8.46,.07,steel);
   ring(6.5,.035,0x9ab4bd);
   ring(2.95,.11,ivory);
-  ring(1.5,.04,steel);
+  const inner=ring(1.5,.04,steel);
   for (let i=0;i<64;i++) {
     const a=i*Math.PI/32;
     box(scene,[.14,.02,i%4?.28:.62],[8*Math.sin(a),.01,8*Math.cos(a)],i%4?steel:gold).rotation.y=a;
@@ -133,11 +147,13 @@ async function start() {
     box(cab,[.07,.12,.25],[s,.11,.38],s>0?0xe54f2d:ivory);
     box(cab,[.07,.12,.25],[s,.11,-.38],s>0?0xe54f2d:ivory);
   }
-  for (const wheel of wheels) {
-    cylinder(wheel,.45,.45,.29,0,dark).rotation.x=Math.PI/2;
+  const rims=wheels.map(wheel=>{
+    const rim=cylinder(wheel,.45,.45,.29,0,dark);
+    rim.rotation.x=Math.PI/2;
     cylinder(wheel,.25,.25,.31,0,steel).rotation.x=Math.PI/2;
     box(wheel,[.08,.43,.32],[0,0,0],ivory);
-  }
+    return rim;
+  });
   const sections:T.Group[]=[];
   function drawYard(y:PadYard) {
     const orient=(g:T.Group,t:PadYard['car'])=>{
@@ -152,6 +168,8 @@ async function start() {
       g.position.set(...t.center);
       const rim=new V().fromArray(y.wheelPose,3*y.chassis.wheels[i].hinge[5]).sub(g.position);
       g.rotation.z=Math.atan2(rim.y,rim.x);
+      const temp=y.site?.temperatures[y.chassis.wheels[i].nodes[0]]??288;
+      rims[i].material.color.setHex(dark).lerp(new T.Color(0xff5125),Math.min(1,Math.max(0,(temp-288)/8)));
     });
     const pieces=[...y.shed,...y.barriers];
     pieces.forEach((t,i)=>{
@@ -185,25 +203,45 @@ async function start() {
       y.mode==='Reinforced'?'Stronger anchors hold the walls. The rover is still exposed.':
       y.lost?'The wall anchors failed. Watch the roof lose its support.':
       'The rover has no drive input. Watch the near wall of the shed.';
+    if (y.site) {
+      const s=y.site;
+      siteView.draw(s,y.tick,y.barriers.length>0);
+      el('cut').textContent=(s.depth*100).toFixed(1)+' cm';
+      el('eroded').textContent=Math.round(s.mass)+' kg';
+      el('temp').textContent=(Math.max(...s.temperatures)-273.15).toFixed(1)+' °C';
+      el('hint').textContent=!enabled?'Control · Exhaust pressure, heating and erosion are off.':
+        y.mode==='Barriers'?'Barriers shield the rover and shed. The ground still takes the jet.':
+        s.surface==='Sand'?'Dust tracks eroded sand. Orange wheels show warming.':
+        'The hard pad resists erosion. Watch the wheels warm as the rover rolls.';
+    }
   }
   const selector=el('scene') as HTMLSelectElement;
-  if (new URLSearchParams(location.search).get('scene')==='yard') selector.value='Yard';
+  const sceneName=new URLSearchParams(location.search).get('scene');
+  if (sceneName==='yard') selector.value='Yard';
+  if (sceneName==='site') selector.value='Site';
   let mode:YardMode='Exposed';
+  let surface:SiteSurface='Sand';
   let h:LandingWash|PadYard, running=false,kg=6, enabled=true, debt=0,last=0;
   function reset() {
     h?.free();
-    const yard=selector.value==='Yard';
+    const site=selector.value==='Site',yard=selector.value!=='Panels';
+    floor.position.y=site?-.35:-.19;
+    grid.position.y=site?-.19:0;
+    pad.visible=shadow.visible=inner.visible=!site;
+    siteView.bed.visible=siteView.spray.visible=apron.visible=site;
+    for (const id of ['surface','heat','sand','profile']) el(id).hidden=!site;
+    el('tank').hidden=site;
     yardGroup.visible=el('masses').hidden=yard;
     panelGroup.visible=el('yard').hidden=!yard;
     el('metric').textContent=yard?'Rover travel':'Gold average';
     el('damage').textContent=yard?'Loose parts':'Violet travel';
-    h=yard?new PadYard(core,hopper,mode):new LandingWash(core,hopper,100,kg);
+    h=yard?new PadYard(core,hopper,mode,site?surface:undefined):new LandingWash(core,hopper,100,kg);
     h.enabled=enabled;
     running=false;
     debt=0;
     play.textContent='Land rocket';
-    for (const id of ['on','off','light','heavy','Exposed','Reinforced','Barriers']) {
-      const active=id===mode || id===(enabled?'on':'off') || id===(kg===6?'light':'heavy');
+    for (const id of ['on','off','light','heavy','Exposed','Reinforced','Barriers','Sand','Slab']) {
+      const active=id===surface || id===mode || id===(enabled?'on':'off') || id===(kg===6?'light':'heavy');
       el(id).setAttribute('aria-pressed',String(active));
     }
     draw();
@@ -265,6 +303,7 @@ async function start() {
       'Watch the four gold panels as the hopper descends.';
   }
   selector.onchange=reset;
+  for (const key of ['Sand','Slab'] as const) el(key).onclick=()=>{surface=key;reset()};
   for (const key of ['Exposed','Reinforced','Barriers'] as const)
     el(key).onclick=()=>{mode=key;reset()};
   el('on').onclick=()=>{enabled=true; reset()};
@@ -283,7 +322,11 @@ async function start() {
   function frame(now:number) {
     if (running) {
       debt+=Math.min((now-last)*.06,6)*(checked('slow')?.5:1);
-      while (debt>=1 && h.tick<300) {h.step(); debt--}
+      while (debt>=1 && h.tick<300) {
+        h.step();
+        if (h instanceof PadYard && h.site) siteView.emit(h.site,h.tick);
+        debt--;
+      }
       if (h.tick===300) {running=false;play.textContent='Replay'}
       draw();
     }

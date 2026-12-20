@@ -23,6 +23,11 @@ section{background:#172f40;border-block:1px solid #365464;padding:9px 3%;justify
 section div{display:grid;color:#bdd1da;font-size:13px}b{font-size:20px;color:white}
 #distance{color:#ffc263}#far{color:#baaeff}
 #hint{position:absolute;left:3%;top:12px;background:#0c1b27df;border-radius:8px;padding:8px 12px;max-width:34%}
+aside{position:absolute;right:3%;top:12px;background:#0c1b27ef;border-radius:10px;padding:12px 15px;width:210px}
+aside strong{float:right;color:#ffd697}
+#relief{position:static;display:block;width:100%;height:auto;margin:10px 0}
+#legend{font-size:12px;color:#bbced9}
+#temp{color:#ff987e}
 #time{width:110px;color:#b6d5df}
 input{accent-color:#8de7dc}
 label{gap:4px;cursor:pointer}
@@ -39,23 +44,29 @@ header label{width:100%}select{flex:1;padding:6px}
 header nav:last-child button{flex:1}
 section{gap:5px}section div{font-size:10px}b{font-size:14px}
 #hint{top:auto;bottom:6px;max-width:94%}#time{width:auto}
+aside{font-size:11px;width:138px;padding:7px}#relief{margin:5px 0}#legend{font-size:10px}
+section{justify-content:space-evenly}#yard button{padding:6px}footer{gap:6px}
 }
 </style>
 <main>
 <header>
 <div><small>RIBCAGE &nbsp; / &nbsp; AIR LAB</small><h1>Landing wash</h1></div>
 <nav aria-label="Exhaust interaction"><button id="off">Wash off</button><button id="on">Wash on</button></nav>
-<label>Scene &nbsp;<select id="scene"><option value="Panels">Loose panels</option><option value="Yard">Rover &amp; shed</option></select></label>
+<label>Scene &nbsp;<select id="scene"><option value="Panels">Loose panels</option><option value="Yard">Rover &amp; shed</option><option value="Site">Hot exhaust</option></select></label>
 <nav><button id="reset">Reset</button><button id="play" disabled>Land rocket</button></nav>
 </header>
 <section>
 <div>Foot clearance<b id="height"></b></div><div>Thrust<b id="thrust"></b></div>
-<div>Fuel<b id="fuel"></b></div><div><span id="metric">Gold average</span><b id="distance"></b></div><div><span id="damage">Violet travel</span><b id="far"></b></div>
+<div id="tank">Fuel<b id="fuel"></b></div><div><span id="metric">Gold average</span><b id="distance"></b></div><div><span id="damage">Violet travel</span><b id="far"></b></div>
+<div id="heat" hidden>Rover peak<b id="temp"></b></div><div id="sand" hidden>Sand lost<b id="eroded"></b></div>
 </section>
-<article><canvas id="view"></canvas><div id="hint" role="status">Loading the hopper…</div></article>
+<article><canvas id="view"></canvas><div id="hint" role="status">Loading the hopper…</div>
+<aside hidden id="profile">Deepest cut <strong id="cut"></strong><canvas id="relief" width="360" height="144"></canvas>
+<div id="legend">3 m slice · depth ×10</div></aside></article>
 <footer>
 <nav id="masses" aria-label="Mass per panel"><button id="light">6 kg</button><button id="heavy">12 kg</button> per panel</nav>
 <nav id="yard" hidden aria-label="Protection"><button id="Exposed">Exposed</button><button id="Reinforced">Stronger anchors</button><button id="Barriers">Barriers</button></nav>
+<nav id="surface" hidden aria-label="Landing surface"><button id="Sand">Sand</button><button id="Slab">Hard pad</button></nav>
 <nav>
 <label><input id="arrows" type="checkbox" checked> Flow arrows</label>
 <label><input id="top" type="checkbox"> Overhead</label>

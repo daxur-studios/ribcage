@@ -22,13 +22,13 @@ export class PadJet implements Stream {
   x=0;
   z=0;
 
-  update(nozzle:Vector,axis:Vector,newtons:number) {
+  update(nozzle:Vector,axis:Vector,newtons:number,groundY=0) {
     this.nozzle=nozzle;
     this.axis=axis;
     this.engine=newtons;
     this.thrust=0;
-    if (!newtons || axis[1]>=0 || nozzle[1]<=0) return;
-    const d=-nozzle[1]/axis[1];
+    if (!newtons || axis[1]>=0 || nozzle[1]<=groundY) return;
+    const d=(groundY-nozzle[1])/axis[1];
     this.x=nozzle[0]+axis[0]*d;
     this.z=nozzle[2]+axis[2]*d;
     // Trial coefficients for a flat hard surface. At most 52% turns

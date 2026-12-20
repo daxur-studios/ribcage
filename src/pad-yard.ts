@@ -5,6 +5,7 @@ import { CommandBatch, NO_SEGMENT, SEG_NEVER_LIVE } from './commands.ts';
 import { type Core, EVENT_FREEZE } from './core.ts';
 import { ROVER_PARAMS } from './ground-scenes.ts';
 import { HopperBurn, type PadJet } from './landing-wash.ts';
+import { ExhaustSite, type SiteSurface } from './exhaust-site.ts';
 import { compileRover, rover } from './parts/rover.ts';
 import { corners, density, faces, type Vector } from './wash.ts';
 import { World } from './world.ts';
@@ -25,6 +26,7 @@ class Receiver {
   readonly center:Vector;
   readonly axes:Vector[]=[[1,0,0],[0,1,0],[0,0,1]];
   readonly force=new Float64Array(24);
+  readonly shares=new Float64Array(8);
   readonly order:number[];
   first=-1;
   moment=0;
@@ -80,6 +82,7 @@ class Receiver {
     const [u,v,w]=this.axes.map((a,j)=>Math.min(1,Math.max(0,.5+(dot(a,point)-dot(a,this.center))/this.size[j])));
     for (let i=0;i<8;i++) {
       const share=n*(i&1?u:1-u)*(i&4?v:1-v)*(i&2?w:1-w);
+      this.shares[i]+=share;
       this.force[i*3]+=share*d[0];
       this.force[i*3+2]+=share*d[2];
     }
@@ -134,6 +137,7 @@ function distribute(jet:PadJet,targets:Receiver[],enabled:boolean) {
   for (const t of targets) {
     t.load=t.moment=0;
     t.force.fill(0);
+    t.shares.fill(0);
   }
   if (!enabled || !jet.thrust) return 0;
   const cap=jet.thrust/(bands*sectors),dy=jet.depth/bands;
@@ -172,6 +176,7 @@ export class PadYard extends HopperBurn {
   private readonly targets:Receiver[];
   private readonly commands=new CommandBatch();
   readonly mode:YardMode;
+  readonly site?:ExhaustSite;
   tick=0;
   delivered=0;
   wheelPose:Float64Array;
@@ -187,7 +192,7 @@ export class PadYard extends HopperBurn {
     return r;
   }
 
-  constructor(core:Core,hopper:string,mode:YardMode) {
+  constructor(core:Core,hopper:string,mode:YardMode,surface?:SiteSurface) {
     super(core,hopper);
     this.mode=mode;
     this.vehicle=new World(core);
@@ -195,7 +200,13 @@ export class PadYard extends HopperBurn {
     const b=this.commands;
     b.setTerrain(3,3,-100,-100,100,.48);
     if (this.rubble.apply(b).rejected) throw Error('Rejected yard floor');
+    if (surface) {
+      b.clear();
+      this.site=new ExhaustSite(surface,this.chassis);
+      this.site.ground(b);
+    }
     compileRover(b,this.chassis);
+    this.site?.materials(b);
     for (const {hinge} of this.chassis.wheels)
       b.addWheel(hinge[3],hinge[4],tyreRadius,.12,.012);
     if (this.vehicle.apply(b).rejected) throw Error('Rejected rover');
@@ -253,14 +264,18 @@ export class PadYard extends HopperBurn {
   }
 
   override step(gimbal=0) {
+    const fuel=this.site ? this.rocket.tankFuel()[0] : this.fuel;
     super.step(gimbal);
-    this.delivered=distribute(this.jet,this.targets,this.enabled);
     const b=this.commands,w=this.rubble;
     b.clear();
+    this.site?.impact(b,this.jet,this.enabled,fuel-this.fuel);
+    this.delivered=distribute(this.jet,this.targets,this.enabled);
+    this.site?.heating(b,this.tick+1,this.car,this.tyres);
     this.car.send(b);
     for (const t of this.tyres) t.send(b);
     if (b.count && this.vehicle.apply(b).rejected) throw Error('Rejected chassis force');
     this.vehicle.step();
+    this.site?.read(this.vehicle,this.tick+1);
     if (this.vehicle.events().some(e=>e.kind===EVENT_FREEZE)) throw Error('Frozen rover');
     this.wheelPose=this.vehicle.positions();
     this.car.pose(this.wheelPose);
