@@ -11,7 +11,7 @@
 
 import {
   COMMAND_BYTES, CMD_ADD_HEAT_POINT, CMD_ADD_TANK, CMD_LEAK_TANK, CMD_SET_FUEL, CMD_SET_TANK_EXPLOSIVE, CMD_SET_TANK_FIRE, CMD_SET_TANK_FLAME, CMD_SET_BEAM_HEAT, CMD_SET_HEAT, CMD_SET_HEAT_MATERIAL, CMD_SET_HEAT_POWER, CMD_SET_NODE_HEAT,
-  CMD_SET_TEMPERATURE, CMD_SET_THERMAL, CMD_SET_WEATHER,
+  CMD_SET_TEMPERATURE, CMD_SET_THERMAL, CMD_SET_VORTEX, CMD_SET_WEATHER,
 } from './commands.ts';
 
 const NONE = 0xffff_ffff;
@@ -36,7 +36,7 @@ export interface Bases {
 const zero = (): Bases => ({ nodes: 0, beams: 0, segments: 0, thrusters: 0, elements: 0, joints: 0, groups: 0, compartments: 0, parts: 0, wheels: 0, characters: 0, tanks: 0 });
 
 /** Command kinds that carry no index into a craft (ground, air, sleeping, contact settings). */
-const NO_INDEX = new Set([7, 8, 17, 19, 24, 25, 26, 27, 28, 29, 35, 50, CMD_SET_WEATHER, CMD_SET_THERMAL, CMD_SET_HEAT, CMD_SET_HEAT_MATERIAL, CMD_ADD_HEAT_POINT]);
+const NO_INDEX = new Set([7, 8, 17, 19, 24, 25, 26, 27, 28, 29, 35, 50, CMD_SET_WEATHER, CMD_SET_THERMAL, CMD_SET_VORTEX, CMD_SET_HEAT, CMD_SET_HEAT_MATERIAL, CMD_ADD_HEAT_POINT]);
 
 export class Merger {
   readonly records: Uint8Array[] = [];

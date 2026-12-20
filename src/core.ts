@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 63;
+export const ABI_VERSION = 64;
 
 /** 32-bit floats per debug-view primitive (`RECORD_F32` in core/src/debug.rs): kind, category, a (3), b (3), radius, value, index, sub. */
 export const DEBUG_RECORD_F32 = 12;
@@ -446,7 +446,7 @@ export const EVENT_TANK_RUPTURED = 30;
  * `EVENT_BREAK` follows in the same step.
  */
 export const EVENT_MELTED = 31;
-/** A tank began to leak (ABI 63, plan 035, phase 35.2b): `index` the tank, `value` the hit's speed in m/s, 0 if no hit did it. */
+/** A tank began to leak (ABI 64, plan 035, phase 35.2b): `index` the tank, `value` the hit's speed in m/s, 0 if no hit did it. */
 export const EVENT_TANK_LEAK = 32;
 /** A leaking tank caught fire: `index` the tank, `value` its hottest wall in K. */
 export const EVENT_TANK_LIT = 33;

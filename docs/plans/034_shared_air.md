@@ -1,7 +1,7 @@
 ---
 type: Plan
 title: Shared air
-description: Optional wind, gusts and thermals drive wing sections and parachutes. A glider circles in lift and a steerable parafoil flares. Sailing, shelter and storms remain open.
+description: Optional wind, gusts, thermals and a moving vortex drive wings, parachutes and sails. Harbour winds tests damage to a street, drifting vehicles and a floating airship.
 timestamp: 2026-12-17T00:00:00.000Z
 status: active
 record: /docs/engineering-records/034_shared_air.md
@@ -13,11 +13,12 @@ tags: [air, wind, soaring, sailing, parachutes, weather, performance]
 **Checkpoint 2026-12-19.** [Wind lab](../../web/wind.html) and [Thermal soaring](../../web/soar.html) share a field. An unpowered glider can cross the column or circle in it on autopilot. Select Ridge to fly along a slope and reverse the wind. The [parafoil](../../web/parafoil.html) supports steering, braking and a landing flare. Parachute work is paused at foot height. See [ER 034](/docs/engineering-records/034_shared_air.md). No milestone number or weight yet.
 
 **TL;DR.**
-- The local package build supports **optional spatial wind**. [Set weather and a thermal](../research/consumer-api.md#spatial-wind) once. Craft can share the same atmosphere and read different wind at each wing.
+- The local package build supports **optional spatial wind**. [Set weather, a thermal or a moving vortex](../research/consumer-api.md#spatial-wind) once. Craft can share the same atmosphere and read different wind at each wing.
 - **See the wind first.** Inspect 3D arrows over the water and through the valley. Then fly an unpowered sailplane in the same rising air.
 - **Parachutes** drift, swing and climb in the [drop tests](../../test/chute-weather.test.ts). The stock hopper lost one line during opening in a steady 6 m/s breeze and settled without the later runaway. The elastic test variant keeps the same nominal breaking load.
 - Fly the [open parafoil](../../web/parafoil.html) with arrows or A/D. Switch off Assist to steer its four sections manually. The deployable chute part still has one drag plate.
-- **Sail boats** were in no plan until now. Hulls, waves, wing forces in air and in water, and hinges exist. A sail, a keel and a rudder as parts do not.
+- **[Harbour winds](../../web/harbour.html)** compares a moving tornado, coastal gusts, a hurricane, an unpowered sailboat and a drifting airship. Try the street at 20% and 100% wind. Turn off Breakable walls for the earlier beam roofs and cars. The boat has a fixed sail and keel. Neither craft has pilot controls yet.
+- **Hurricane** compresses a crossing into 12 seconds. Turn on Wind arrows and watch them reverse after the eye at 6 seconds. Waves keep moving through the lull. Storm uses preset waves for comparison.
 - Fun first: simple shapes of wind, not a fluid simulation. Simulating air in 3D is last, and may never be needed.
 - A world that does not use local wind keeps today's path and its hash.
 
@@ -25,7 +26,7 @@ tags: [air, wind, soaring, sailing, parachutes, weather, performance]
 
 Choose local weather independently of aerodynamics. A game can use still air for flight, set a uniform wind, or opt into spatial weather. Only the last option needs a field. With no field, keep the existing air pass and skip source storage, sampling and weather wake checks. With no debug view, allocate no arrow buffers. Verify the disabled path against the same replay and browser workload before shipping.
 
-Building fracture and ordinary beam failure have different costs. Games can omit the building model today. Making beams stronger still runs their failure checks. A future switch for automatic beam damage must preserve deliberate separation such as staging. Temperature is a separate opt-in proposal in Plan 035.
+Building fracture and ordinary beam failure have different costs. Games can omit the building model today. Making beams stronger still runs their failure checks. A future switch for automatic beam damage must preserve deliberate separation such as staging. Temperature is a separate opt-in feature in Plan 035.
 
 ## How it fits what exists
 
@@ -36,7 +37,7 @@ Building fracture and ordinary beam failure have different costs. Games can omit
 | Parachutes (`chute.rs`, [Plan 023](/docs/plans/023_control_parts.md)) | One plate samples local air. The impulse cap applies while every line is slack or broken | Check drag work through a reversal with some lines taut. Keep genuine overload failure |
 | Water (`water.rs`, `hull.rs`) | Buoyancy, waves on flat worlds, a round sea without waves. Submerged wing strips already get lift and drag from water, scaled by how much is wet | Keel and rudder are strips under water, the sail is strips above it |
 | Waves | Set by the host | Stay set by the host. A preset may match waves to wind. Wind does not make waves in this plan |
-| Parked and sleeping craft (`park.rs`, `sleep.rs`) | Weather edits check parked elements. Changing the entire atmosphere still wakes every group | Index occupied areas and handle moving sources over a warp interval |
+| Parked and sleeping craft (`park.rs`, `sleep.rs`) | Weather edits check parked elements. A moving vortex schedules crossings. Changing the entire atmosphere still wakes every group | Index occupied areas and handle moving sources over a warp interval |
 | Spawning a craft (`compileAero` in `src/parts/aero.ts`) | `aero: 'world'` keeps the atmosphere. Legacy `true` resets it to still Earth air | Use world air for all weather scenes |
 | Heat and fire ([Plan 035](/docs/plans/035_heat_and_fire.md)) | Uses today's air | Uses this read once it lands. Neither plan waits for the other |
 | Flowing water ([ER 033](/docs/engineering-records/033_flowing_water.md)) | Experiment only | Separate. River currents would push a boat through the same "water velocity" that waves use |
@@ -118,6 +119,18 @@ The aim is something fun to play in real time, in large open worlds. Where reali
 | **Separate** | Pressure in cabins and tanks, floating bases on gas planets, pushing air from rotors and exhaust | Large each | Own plan when wanted. Pressure has working experiments in ER 034 |
 | **Maybe never** | 3D air simulation, wind that makes waves | Very large | Only if a player would notice |
 
+### Three possible next demos
+
+Suggested order by cost to a useful first result. Each can start independently. The estimates cover the first demo only.
+
+| First demo | Already working | Work to reach the demo | Later work |
+| --- | --- | --- | --- |
+| 1. Tower blast in a crosswind · small | [Timed shock](../../core/src/blast.rs), tower damage and [smoke](../../src/effects/explosion.ts) | Replay the same blast in calm and reversed winds. Drift small groups of smoke puffs on fixed ticks from birth. Keep the shock centred on the blast. Verify identical damage with effects off. | Give each target one owner when bridging the [city wave](../../src/city-waves.ts) and core. Test shielding and a window broken by the front. |
+| 2. Hover over loose panels · medium | [Delivered thrust](../../core/src/thrust.rs), [scripted ground erosion](../../src/surface-scene.ts), dust and sleeping bodies | Use a bounded stream behind a propeller or rotor. Show arrows, a light panel, a shielded twin and an off-axis sleeper. Turn the source and cut power. Check that intercepted momentum stays within the source budget. | Feed actual fuel-limited thrust and gimbal direction into a rocket plume. Divide direct hits between craft, terrain and escaping exhaust. In vacuum direct exhaust still hits a plate while ambient wash disappears. Share the footprint with [heat](035_heat_and_fire.md), with separate thermal accounting. |
+| 3. Breach a moving cabin · large | [Fixed cabin with a character](../../web/decompression.html), gas transfer, blocked openings and a simplified tank test | Track a real hull opening, gas mass, occupant movement and vessel recoil. Compare an open hatch, a broken window and equal pressure. Check total momentum and save/load during venting. | Load a deformable shell from the pressure difference. Compare sealed and vented tanks on return to dense air. Demonstrate actual buckling before claiming implosion. |
+
+Share the source position, tick, reach and wake checks where physical loads need them. Sample air freely for instruments and effects. Apply each physical impulse once. A visual smoke trail should never wake a body.
+
 ## Phases
 
 - [ ] **34.0 Busy scene and budget.** Record the shared baseline once. Reuse it if already available.
@@ -148,14 +161,28 @@ The aim is something fun to play in real time, in large open worlds. Where reali
   - [x] Compare unbraked, early, timed and late flares at foot height. Show a repeatable final approach and retain steering under half brakes.
   - *Observable:* the existing parachute recordings keep their hashes; in steady wind the craft settles to the wind's speed within 5% and its fall rate through the air matches the still-air one; rising air slows the fall by its own speed; no energy gain in gusts with slack lines; a landed canopy stops or can be cut.
 - [ ] **34.4 Sail boat** (**Opus** for balance, **Sonnet** for parts, page and video). Needs 34.1 only for gusts and height wind: a first trial can run on today's uniform wind.
+  - [x] Release a sealed hull with fixed sail and keel. Compare crosswind with calm in the [harbour tests](../../test/harbour.test.ts).
   - *First check:* compare hull and rudder resistance at 3 m/s with the 223 N remaining from [the isolated foil trial](../../scripts/air-foil-check.mjs). Then release the whole boat. Measure sideways drift, heel, steering and distance made towards the upwind mark on both tacks. Compare a furled sail and a missing keel with the same ballast.
   - *Observable:* sails downwind and across the wind; cannot sail straight into it; reaches a mark upwind by zigzagging; without the keel it slides sideways and cannot; heels in a gust and comes back; too much sail in a storm breaks the mast; asleep at anchor in calm and awake when wind rises; stays upright in waves at 60 Hz; added cost in the table's limit.
 - [ ] **34.5 Shelter** (**Opus**). Compare direct checks with a coarse grid, as set out in ER 034, and keep the cheaper one that changes what a player does.
   - *Observable:* a sail loses wind behind a cliff; air is calmer behind a building and returns when the building falls; cost measured for both.
 - [ ] **34.6 Storms and towns** (**Opus**). One roof first, then a street, then a town. A travelling tornado, then a hurricane.
+  - [x] Compare calm, weak and full strength on ten beam roofs and three parked cars. Show the same street in coastal gusts with prescribed waves.
+  - [x] Transfer the street to fracture supports. Check both roof pull-out and loss of support. Expose sheltered objects after wall failure and compare costs with beam roofs.
+  - [x] Compare 1,000 standing panels with sampling every panel. The [town trial](../../scripts/harbour-town.mjs) matches each release and physics tick. Full wind took 1.011 ms for host loads and 3.454 ms for the whole step at p95 without drawing.
+  - [x] Integrate one moving vortex with core air samples and swept wake checks. Test the sail, suspended wing and a crossing between ticks among 1,000 parked stations.
+  - [x] Measure the 200-house town in the [browser comparison](../../scripts/air-budget.mjs). Host loads took 0.4 ms and the whole step 1.2 ms at p95, excluding drawing.
+  - [x] Compare tornado and hurricane on 10 and 200 houses. Measure contact geometry rebuilds separately. At 200 houses the hurricane released 570 panels and the whole step took 7.5 ms at p95 without drawing.
+  - [x] Narrow shelter searches and reuse corner velocities. The paired hurricane comparison reached 1.5 ms p95 with all 720 hashes and 570 releases unchanged.
+  - [ ] Compare batched wind probes against the same corner loads. Aim for 1 ms p95 and check the whole step stays below 8 ms across runs. The wider comparison measured 1.7 and 8.0 ms.
+  - [ ] Check storm crossings during time warp.
   - *Observable:* a weak wind breaks nothing; a storm lifts a roof whose fixings it overloads and leaves a stronger one; only the threatened part of the town wakes; the town limits in the table hold.
 
-Each of 34.2, 34.4 and 34.6 is complete on its own, so work can stop after any of them.
+- [ ] **34.7 Airships and floating bases**
+  - [x] Compare free ascent and drift with and without wind in a local atmosphere.
+  - [ ] Check neutral buoyancy, ballast, tether overload and gas loss. Compare distant drift on a round planet against continuous stepping through a gust, save and reload.
+
+Each trial can be evaluated independently. The harbour comparison leaves 34.4, 34.6 and 34.7 open.
 
 ## Not in this plan
 

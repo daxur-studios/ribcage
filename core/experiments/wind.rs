@@ -57,6 +57,7 @@ pub extern "C" fn sample(
         None
     };
     let weather = Weather {
+        vortex: None,
         breeze: Some(Breeze { east: speed * e, north: speed * n, shear: 0.5, gust, seed, origin: Vec3::ZERO }),
         thermal: Some(Thermal {
             base: Vec3::new(if planet.is_some() { -shift } else { 0. }, 0., 0.),

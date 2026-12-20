@@ -50,7 +50,7 @@ fn nonsense_is_rejected_and_the_rest_still_applies() {
         beam(0, 9, 1.0),                                                     // rejected: no such node
         beam(0, 1, 0.0),                                                     // rejected: zero rest length
         beam(0, 1, 1.0),                                                     // ok: beam 0
-        rec(99, 0, 0, [0.0; 6]),                                             // rejected: unknown kind
+        rec(u32::MAX, 0, 0, [0.0; 6]),                                       // rejected: unknown kind
         rec(0, 0, 0, [0.0; 6]),                                              // rejected: zeroed record
         rec(CMD_ADD_FORCE, 0, 0, [Real::INFINITY, 0.0, 0.0, 0.0, 0.0, 0.0]), // rejected
         rec(CMD_DELETE_BEAM, 5, 0, [0.0; 6]),                                // rejected: no such beam

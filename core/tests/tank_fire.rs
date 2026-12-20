@@ -262,6 +262,25 @@ fn a_fire_survives_a_save() {
     assert_eq!(state_hash(&w), state_hash(&back));
 }
 
+/// Fire and a passing storm are told apart (both were once command 99), run together and save together.
+#[test]
+fn a_fire_and_a_storm_share_a_world() {
+    let mut w = craft(&S);
+    apply(&mut w, &[cmd(CMD_SET_VORTEX, 1, 28000, &[-8.0, 0.0, 0.0, 30.0, 10.0, 2.0])]);
+    assert!(w.weather.vortex.is_some() && w.fire.spec[0].is_some());
+    for _ in 0..600 {
+        step(&mut w);
+    }
+    assert!(w.fire.lit[0]);
+    let mut back = World::load(&w.save()).expect("loads");
+    for _ in 0..600 {
+        step(&mut w);
+        step(&mut back);
+    }
+    assert!(back.weather.vortex.is_some());
+    assert_eq!(state_hash(&w), state_hash(&back));
+}
+
 /// A parked craft wakes to leak, then sleeps again once its tank is dry.
 #[test]
 fn a_leak_wakes_a_parked_craft() {

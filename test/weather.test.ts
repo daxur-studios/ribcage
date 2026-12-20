@@ -7,6 +7,7 @@ import { Core, EVENT_UNPARK, NODE_PARKED, WAKE_WIND } from '../src/core.ts';
 import { prepareFlight } from '../src/flight.ts';
 import { placeCraft } from '../src/landing.ts';
 import { compileCraft } from '../src/parts/assemble.ts';
+import { parafoil } from '../src/parafoil-scene.ts';
 import { decodeRecording, encodeRecording, Recorder, replayRecording } from '../src/recording.ts';
 import { Merger } from '../src/scale-merge.ts';
 import { SimHost, stepWithLanes } from '../src/sim-host.ts';
@@ -58,6 +59,61 @@ test('two ordinary hoppers share the weather, with only one inside the column', 
     assert.deepEqual(w.windAt(0, 50, 0), [0, 0, 1]);
     const tape = decodeRecording(encodeRecording(recorder.finish()));
     assert.ok(replayRecording(() => new World(core), tape).ok);
+  } finally { w.free(); }
+});
+
+test('a moving vortex adds to the wind on the near station only and replays', () => {
+  const w = new World(core);
+  try {
+    const b = new CommandBatch();
+    for (const i of [0, 1]) {
+      b.addNode(i * 100, 10, 0, 1, 1);
+      b.addNode(i * 100, 9, 0, 0, 0);
+      b.addAeroElement(1, [1, 1, 0, 1, 0]);
+      b.addAeroNode(i, 2 * i, 1);
+      b.setAeroFrame(i, [2 * i + 1, 2 * i]);
+    }
+    b.setAir(1.2, 0, [0, 0, 1], 340);
+    b.setWeather({east: 4, north: 0});
+    b.setThermal({base: [0, 0, 0], radius: 60, rise: 7});
+    b.setVortex({base: [-8, 0, 0], radius: 28, speed: 30, east: 10});
+    const recorder = new Recorder(w, 1);
+    assert.equal(recorder.setup(b).rejected, 0);
+    const near = w.windAt(0, 10, 0);
+    assert.ok(near[0] < 0 && near[1] > 7 && near[2] === 31);
+    recorder.step();
+    const {flow, force} = w.aero();
+    assert.deepEqual(Array.from(flow), [...near, 4, 0, 1]);
+    assert.ok(force[2]! > force[5]!);
+    for (let i = 0; i < 15; i++) recorder.step();
+    const clear = new CommandBatch();
+    clear.setVortex(null);
+    recorder.step(clear);
+    assert.deepEqual(w.windAt(0, 10, 0), [4, 7, 1]);
+    assert.ok(replayRecording(() => new World(core), decodeRecording(encodeRecording(recorder.finish()))).ok);
+  } finally { w.free(); }
+});
+
+test('the four suspended parafoil strips each see their own part of a moving vortex', () => {
+  const w = new World(core);
+  try {
+    const setup = parafoil();
+    setup.setVortex({base: [0, 300, 0], radius: 28, speed: 20, north: 3});
+    assert.equal(w.apply(setup).rejected, 0);
+    const p = w.positions();
+    const expected = [];
+    for (let e = 0; e < 4; e++) {
+      const centre: [number, number, number] = [0, 0, 0];
+      for (let n = 1 + e*2; n < 5 + e*2; n++) {
+        for (let k = 0; k < 3; k++) centre[k] += p[3*n+k] * .25;
+      }
+      expected.push(...w.windAt(...centre));
+    }
+    w.step();
+    const {flow, force} = w.aero();
+    assert.deepEqual(Array.from(flow), expected);
+    assert.ok(flow[0]! > 0 && flow[9]! < 0);
+    assert.notEqual(force[1], force[10]);
   } finally { w.free(); }
 });
 
@@ -118,8 +174,14 @@ test('same weather on the ordinary step, split step and mid-gust save as core/te
   let tasks = 0;
   try {
     for (const w of [a, split]) assert.equal(w.apply(b).rejected, 0);
-    for (let i = 0; i < 60; i++) {
-      if (i === 23) split.load(a.save());
+    for (let i = 0; i < 120; i++) {
+      if (i === 60) {
+        assert.equal(a.stateHash, 0xaf8df6ca320c74a6n);
+        const storm = new CommandBatch();
+        storm.setVortex({base: [-8, 0, 0], radius: 28, speed: 30, east: 10, north: 2});
+        for (const w of [a, split]) assert.equal(w.apply(storm).rejected, 0);
+      }
+      if (i === 23 || i === 83) split.load(a.save());
       const probe = a.windAt(8, 50, 0);
       assert.deepEqual(split.windAt(8, 50, 0), probe);
       a.step();
@@ -134,7 +196,7 @@ test('same weather on the ordinary step, split step and mid-gust save as core/te
       assert.equal(split.stateHash, a.stateHash);
     }
     assert.ok(tasks > 0);
-    assert.equal(a.stateHash, 0xaf8df6ca320c74a6n);
+    assert.equal(a.stateHash, 0x16a27dba74f2fe1bn);
   } finally { a.free(); split.free(); lane.free(); }
 });
 
@@ -160,7 +222,42 @@ test('radial up and tangent wind survive a planet rebase, with no antipodal colu
   } finally { w.free(); }
 });
 
-test('invalid edits are atomic, and removing both layers recovers the untouched hash', () => {
+test('a vortex starts on the command tick, turns with the planet and survives a mid-track reload', () => {
+  const w = new World(core), copy = new World(core);
+  try {
+    const b = new CommandBatch();
+    const r = 6_371_000;
+    b.setPlanet({ centre: [-r, 0, 0], radius: r, g0: 9.81 });
+    assert.equal(w.apply(b).rejected, 0);
+    for (let i = 0; i < 20; i++) w.step();
+    b.clear();
+    b.setVortex({base: [0, 0, 0], radius: 28, speed: 10, east: 6, north: 3});
+    const fleet = new Merger();
+    fleet.add(b.bytes);
+    assert.equal(w.apply(CommandBatch.fromBytes(fleet.bytes())).rejected, 0);
+    assert.deepEqual(w.windAt(0, 0, 0), [7, 0, 0]);
+    assert.deepEqual(w.windAt(-2*r, 0, 0), [0, 0, 0]);
+    assert.deepEqual(w.windAt(400, 0, 0), [0, 0, 0]);
+    for (let i = 0; i < 60; i++) {
+      if (i === 23) copy.load(w.save());
+      w.step();
+      if (i >= 23) {
+        copy.step();
+        assert.equal(copy.stateHash, w.stateHash);
+        assert.deepEqual(copy.windAt(0, 0, 0), w.windAt(0, 0, 0));
+      }
+    }
+    assert.deepEqual(w.windAt(0, -6, -3), [7, 0, 0]);
+    const side = w.windAt(0, -14, -3);
+    assert.equal(side[2], 10);
+    b.clear();
+    b.shiftGround([-1024, 2048, 0]);
+    assert.equal(w.apply(b).rejected, 0);
+    assert.deepEqual(w.windAt(-1024, 2048-14, -3), side);
+  } finally { w.free(); copy.free(); }
+});
+
+test('invalid edits are atomic, and removing all layers recovers the untouched hash', () => {
   const w = new World(core);
   try {
     const initial = w.stateHash;
@@ -168,15 +265,20 @@ test('invalid edits are atomic, and removing both layers recovers the untouched 
     b.setWeather({ east: 3, north: 0, gust: 2 });
     b.setThermal({ base: [0, 0, 0], radius: 0, rise: 10 });
     b.setThermal({ base: [NaN, 0, 0], radius: 60, rise: 10 });
-    assert.equal(w.apply(b).rejected, 3);
+    assert.throws(() => b.setVortex({base:[0,0,0], radius:NaN, speed:10}), RangeError);
+    b.setVortex({base:[0,0,0], radius:28, speed:-1});
+    b.setVortex({base:[0,0,0], radius:28, speed:10, north:Infinity});
+    assert.equal(w.apply(b).rejected, 5);
     assert.equal(w.stateHash, initial);
     b.clear();
     b.setWeather({ east: 3, north: 0 });
+    b.setVortex({base:[0,0,0], radius:28, speed:10});
     b.setThermal({ base: [0, 0, 0], radius: 60, rise: 7 });
     assert.equal(w.apply(b).rejected, 0);
     assert.notEqual(w.stateHash, initial);
     b.clear();
     b.setWeather(null);
+    b.setVortex(null);
     b.setThermal(null);
     assert.equal(w.apply(b).rejected, 0);
     assert.equal(w.stateHash, initial);

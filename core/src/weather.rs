@@ -29,15 +29,110 @@ pub struct Thermal {
     pub rise: Real,
 }
 
+/// One local storm moving in the tangent plane at its initial centre.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Vortex {
+    pub base: Vec3,
+    pub radius: Real,
+    pub speed: Real,
+    pub east: Real,
+    pub north: Real,
+    pub start: u64,
+}
+
+struct Track {
+    storm: Vortex,
+    axis: Vec3,
+    travel: Vec3,
+    centre: Vec3,
+}
+
+impl Vortex {
+    fn track(self, planet: &Option<Planet>, tick: u64) -> Track {
+        let axis = up_at(planet, self.base);
+        let east = Vec3::new(0., 0., -1.).cross(axis);
+        // At a pole use the prime meridian to fix the local bearing.
+        let east = if east.length_squared() < 1e-20 {
+            Vec3::new(0., 1., 0.).cross(axis)
+        } else {
+            east
+        };
+        let east = east / east.length();
+        let travel = east * self.east + axis.cross(east) * self.north;
+        let seconds = tick.saturating_sub(self.start) as Real / crate::STEP_HZ as Real;
+        Track {
+            storm: self,
+            axis,
+            travel,
+            centre: self.base + travel * seconds,
+        }
+    }
+}
+
+impl Track {
+    fn velocity(&self, p: Vec3, up: Vec3) -> Vec3 {
+        let radius = self.storm.radius;
+        let offset = p - self.centre;
+        let height = offset.dot(self.axis);
+        let radial = offset - self.axis * height;
+        let r2 = radial.length_squared();
+        if r2 >= radius * radius || height.abs() >= 12. * radius || self.axis.dot(up) <= 0. {
+            return Vec3::ZERO;
+        }
+        // Solid rotation inside the eye wall, falling speed beyond it.
+        // Scale the original 28 m harbour profile with the storm radius.
+        let unit = radius / 28.;
+        let r = r2.sqrt();
+        let fade = (2. - height.abs() / (6. * radius)).min(1.);
+        let v = self.storm.speed * fade * ((radius - r) / (12. * unit)).min(1.);
+        let eye = 8. * unit;
+        let spin = v * eye / r2.max(eye * eye);
+        let lift = 0.7 * v * (1. - r / (17. * unit)).max(0.);
+        (radial.cross(self.axis) - radial * 0.32) * spin + self.axis * lift
+    }
+
+    // First interval touching the disk, even when both endpoints miss it.
+    // Use the original base so rebuilding after a load gives the same tick.
+    fn crossing(&self, p: Vec3, up: Vec3, now: u64) -> Option<u64> {
+        let offset = p - self.storm.base;
+        let height = offset.dot(self.axis);
+        let radius = self.storm.radius;
+        if height.abs() >= 12. * radius || self.axis.dot(up) <= 0. {
+            return None;
+        }
+        let radial = offset - self.axis * height;
+        let speed = self.travel.length();
+        let along = self.travel / speed;
+        let distance = radial.dot(along);
+        let side2 = (radial - along * distance).length_squared();
+        if side2 >= radius * radius {
+            return None;
+        }
+        let half = (radius * radius - side2).sqrt();
+        let scale = crate::STEP_HZ as Real / speed;
+        if distance + half <= 0.
+            || (distance + half) * scale <= now.saturating_sub(self.storm.start) as Real
+        {
+            return None;
+        }
+        Some(
+            self.storm
+                .start
+                .saturating_add(((distance - half) * scale) as u64),
+        )
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Weather {
     pub breeze: Option<Breeze>,
     pub thermal: Option<Thermal>,
+    pub vortex: Option<Vortex>,
 }
 
 impl Weather {
     pub fn enabled(&self) -> bool {
-        self.breeze.is_some() || self.thermal.is_some()
+        self.breeze.is_some() || self.thermal.is_some() || self.vortex.is_some()
     }
 
     pub(crate) fn shift(&mut self, delta: Vec3) {
@@ -47,6 +142,9 @@ impl Weather {
         if let Some(t) = &mut self.thermal {
             t.base = t.base + delta;
         }
+        if let Some(v) = &mut self.vortex {
+            v.base = v.base + delta;
+        }
     }
 
     pub fn field(self, planet: Option<Planet>, wind: Vec3, tick: u64) -> Field {
@@ -55,7 +153,9 @@ impl Weather {
         });
         let axis = self.thermal.map_or(Vec3::ZERO, |t| up_at(&planet, t.base));
         Field {
-            weather: self,
+            breeze: self.breeze,
+            thermal: self.thermal,
+            track: self.vortex.map(|v| v.track(&planet, tick)),
             planet,
             wind,
             phase,
@@ -65,7 +165,9 @@ impl Weather {
 }
 
 pub struct Field {
-    weather: Weather,
+    breeze: Option<Breeze>,
+    thermal: Option<Thermal>,
+    track: Option<Track>,
     planet: Option<Planet>,
     wind: Vec3,
     phase: Real,
@@ -95,7 +197,7 @@ impl Field {
     pub fn velocity(&self, p: Vec3) -> Vec3 {
         let up = up_at(&self.planet, p);
         let mut v = self.wind;
-        if let Some(b) = self.weather.breeze {
+        if let Some(b) = self.breeze {
             let fixed = p - self.planet.map_or(b.origin, |body| body.centre);
             let h = self.planet.map_or(fixed.y, |_| altitude(&self.planet, p));
             let east = Vec3::new(0., 0., -1.).cross(up);
@@ -112,8 +214,11 @@ impl Field {
             };
             v = v + (east * b.east + north * b.north) * (shear * (1. + gust));
         }
-        if let Some(t) = self.weather.thermal {
+        if let Some(t) = self.thermal {
             v = v + up * self.column(p, up, t);
+        }
+        if let Some(track) = &self.track {
+            v = v + track.velocity(p, up);
         }
         v
     }
@@ -140,13 +245,73 @@ impl World {
         rho * (velocity.length() + swing) * swing >= REST_PRESSURE
     }
 
-    // Only explicit settings changes inspect parked elements. The normal
+    // Forecast once per track or new rest. Pop due nodes in a stable order
+    // before parking propagates wakes. No wind probes on the intervening ticks.
+    pub(crate) fn vortex_wakes(&mut self) {
+        let Some(v) = self.weather.vortex else { return };
+        if !self.park.on || self.air.rho0 == 0. || v.speed == 0. || (v.east == 0. && v.north == 0.)
+        {
+            return;
+        }
+        if self.park.wake_all != 0 {
+            self.park.crossings = None;
+            return;
+        }
+        let now = self.step_count;
+        if self.park.crossings.is_none() {
+            let track = v.track(&self.planet, now);
+            if track.travel.length_squared() == 0. {
+                return;
+            }
+            // Bound the change even if a background gust peaks just as the
+            // vortex arrives. Swirl, inflow and lift together are below 1.3 V.
+            let ambient = self.air.wind.length()
+                + self.weather.thermal.map_or(0., |t| t.rise.abs())
+                + self.weather.breeze.map_or(0., |b| {
+                    (b.east.abs() + b.north.abs()) * (1. + b.shear.max(0.)) * (1. + b.gust)
+                });
+            let swing = 1.3 * v.speed;
+            let mut due = Vec::new();
+            let el = &self.aero_el;
+            for e in 0..el.kind.len() {
+                let s = el.node_start[e] as usize;
+                let nodes = &el.node[s..s + el.node_count[e] as usize];
+                if !nodes.iter().any(|&n| self.node_parked(n)) {
+                    continue;
+                }
+                let Some(st) = self.element_state(e) else {
+                    continue;
+                };
+                if self.air.density(st.py) * swing * (ambient + swing) < REST_PRESSURE {
+                    continue;
+                }
+                let up = up_at(&self.planet, st.pos);
+                if let Some(tick) = track.crossing(st.pos, up, now) {
+                    for &n in nodes {
+                        if self.node_parked(n) {
+                            due.push((tick, n));
+                        }
+                    }
+                }
+            }
+            due.sort_unstable_by(|a, b| b.cmp(a));
+            due.dedup();
+            self.park.crossings = Some(due);
+        }
+        let due = self.park.crossings.as_mut().unwrap();
+        while due.last().is_some_and(|&(t, _)| t <= now) {
+            self.park.pending.push((due.pop().unwrap().1, WAKE_WIND));
+        }
+    }
+
+    // Explicit settings changes inspect parked elements. The normal
     // park pass propagates each request to its connected group before solve.
     pub(crate) fn change_weather(&mut self, next: Weather) {
         if self.weather == next {
             return;
         }
         let before = self.wind_field();
+        self.park.crossings = None;
         let changed_breeze = self.weather.breeze != next.breeze;
         self.weather = next;
         if !self.park.on || self.park.wake_all != 0 || self.air.rho0 == 0. {

@@ -6,6 +6,7 @@ import { CRATER_PRESETS, setCraterRow } from '../src/surface.ts';
 import { buildPlaneCrash } from '../src/tank-scenes.ts';
 import { preparePlaneFlight } from '../src/plane-flight.ts';
 import { World } from '../src/world.ts';
+import { Harbour } from '../src/harbour-scene.ts';
 
 const status = document.getElementById('status')!;
 const steps=90;
@@ -128,9 +129,42 @@ async function measure() {
     if(result.hash!==flights[mode].hash) throw Error('Flight replay mismatch');
     flightTimes[mode].push(...result.costs);
   }
+  // Same streets and fixed ticks. Time the geometry upload separately
+  // from contact detection and solving, only on steps with a release.
+  function storm(mode:'Tornado'|'Hurricane',town:boolean) {
+    const loads:number[]=[], whole:number[]=[], releases:number[]=[], rebuilds:number[]=[];
+    let hash:bigint|undefined, outcome;
+    for (let pass=0;pass<3;pass++) {
+      const h=new Harbour(core,mode,1,{town}), timing={loadsMs:0,rebuildMs:0};
+      try {
+        const site=h.street!;
+        for (let i=0;i<720;i++) {
+          const before=site.moving.length, start=performance.now();
+          h.step(timing);
+          const elapsed=performance.now()-start;
+          if (pass) {
+            loads.push(timing.loadsMs);
+            whole.push(elapsed);
+            if (site.moving.length!==before) {
+              releases.push(elapsed);
+              rebuilds.push(timing.rebuildMs);
+            }
+          }
+        }
+        hash??=h.world.stateHash;
+        if (hash!==h.world.stateHash || !site.wallsLost || !h.lost || !h.wet.size)
+          throw Error(mode+' workload or replay failed');
+        outcome={panels:site.pieces.length-3,walls:site.wallsLost,roofs:h.lost,wet:h.wet.size,
+          hash:hash.toString(16),steps:whole.length,rebuilds:rebuilds.length};
+      } finally { h.world.free(); }
+    }
+    return {mode,...outcome,ms:{loads:stats(loads),step:stats(whole),
+      releaseStep:stats(releases),geometry:stats(rebuilds)}};
+  }
+  const storms=[storm('Tornado',false),storm('Hurricane',false),storm('Tornado',true),storm('Hurricane',true)];
   status.textContent='hash 0x'+hash;
   document.getElementById('results')!.textContent=JSON.stringify({
-    stepsPerMode:steps*3, flightSteps:steps*6, facts, ms:{
+    stepsPerMode:steps*3, flightSteps:steps*6, facts, storms, ms:{
       flightOff:stats(flightTimes[0]),flightZero:stats(flightTimes[1]),flightWind:stats(flightTimes[2]),
       crashAndBlast:stats(times[0]),withCrater:stats(times[1]),
       withCraterAndWater:stats(times[2]),sampleWingPoints:field(Math.min(facts.elements,405)),sample405:field(405)},

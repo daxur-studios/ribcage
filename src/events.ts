@@ -38,7 +38,7 @@ import {
 } from './core.ts';
 import type { World } from './world.ts';
 
-/** The highest event kind this layer knows (ABI 63). Records of a later kind are kept with no extras. */
+/** The highest event kind this layer knows (ABI 64). Records of a later kind are kept with no extras. */
 export const EVENT_KIND_MAX = 34;
 
 /** No node on this event (`GameEvent.node`). */

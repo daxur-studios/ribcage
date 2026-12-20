@@ -95,6 +95,8 @@ pub struct Park {
     pub pending: Vec<(u32, u32)>,
     /// A wake of every parked island asked for since the last step (its reason), or 0.
     pub wake_all: u32,
+    /// Derived from parked element positions and the moving storm. Latest tick first.
+    pub(crate) crossings: Option<Vec<(u64, u32)>>,
 }
 
 impl World {
@@ -136,7 +138,7 @@ impl World {
         }
         match c.kind {
             // Spatial wind queues its own pressure-based wakes on edits.
-            CMD_SET_WEATHER | CMD_SET_THERMAL => {}
+            CMD_SET_WEATHER | CMD_SET_THERMAL | CMD_SET_VORTEX => {}
             // Heat moves nothing by itself; a tick that leaves a loaded beam weak wakes its craft.
             CMD_SET_HEAT | CMD_SET_HEAT_MATERIAL | CMD_ADD_HEAT_POINT | CMD_SET_NODE_HEAT | CMD_SET_BEAM_HEAT
             | CMD_SET_TEMPERATURE | CMD_SET_HEAT_POWER => {}
@@ -268,6 +270,7 @@ impl World {
             return;
         }
         self.park_size();
+        self.vortex_wakes();
         let n = self.pos.len();
         let mut all = core::mem::take(&mut self.park.wake_all);
         if !self.park.on || !self.sleep.on {
@@ -449,6 +452,7 @@ impl World {
                 first = first.min(i);
                 count += 1;
             }
+            self.park.crossings = None;
             self.events.push(Event { kind: EVENT_PARK, index: first, step, value: count as Real });
             isl.skipped = true;
         }

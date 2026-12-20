@@ -32,7 +32,7 @@
 use crate::aero::{Air, Elements};
 use crate::fire::{FireSpec, Fires};
 use crate::heat::{Heat, HeatMaterial};
-use crate::weather::{Breeze, Thermal, Weather};
+use crate::weather::{Breeze, Thermal, Vortex, Weather};
 use crate::blast::{Blast, Front, Hit};
 use crate::explode::Explosives;
 use crate::body::SpinForm;
@@ -259,13 +259,14 @@ codec!(Sleep {
     on, ever, primed, asleep, live_steps, quiet_steps, damp_left, ratio, ref_measured,
     ref_estimate, settle_left, throttle, near, pushed, flying, flight_ever, afloat, checks,
 });
-codec!(Park { on, ever, still, last, pending, wake_all } skip { rest = Vec::new() });
+codec!(Park { on, ever, still, last, pending, wake_all } skip { rest = Vec::new(), crossings = None });
 codec!(Pack { ever, list });
 codec!(Vessel { ever, of, seg, torn, next, pending, checks });
 codec!(Air { ever, rho0, scale_height, wind, sound_speed });
 codec!(Breeze { east, north, shear, gust, seed, origin });
 codec!(Thermal { base, extent, rise });
-codec!(Weather { breeze, thermal });
+codec!(Vortex { base, radius, speed, east, north, start });
+codec!(Weather { breeze, thermal, vortex });
 codec!(HeatMaterial { conductivity, flags, strength });
 codec!(Heat {
     ever, on, air, sky, exchange, emissivity, water, materials, temp, capacity, soak, area, power, material,

@@ -227,11 +227,13 @@ use crate::world::{BeamSpec, World};
 /// 62 lets hot metal crumple further before it breaks and keep that shape when it cools. Each beam's
 /// extra give is saved and hashed with the other heat state, and [`rc_beam_strain_ptr`] reads strain.
 ///
-/// 63 lets a hurt tank leak and burn (plan 035, phase 35.2b): `CMD_SET_TANK_FIRE` (99),
-/// `CMD_SET_TANK_FLAME` (100), `CMD_LEAK_TANK` (101), events 32 to 34 and [`rc_tank_fire_ptr`].
+/// 63 adds a moving vortex (99). Saves include its start tick and track.
+///
+/// 64 lets a hurt tank leak and burn (plan 035, phase 35.2b): `CMD_SET_TANK_FIRE` (100),
+/// `CMD_SET_TANK_FLAME` (101), `CMD_LEAK_TANK` (102), events 32 to 34 and [`rc_tank_fire_ptr`].
 /// Saves carry it, and it is hashed once a tank is tagged; without one, old recordings keep their
 /// hashes.
-pub const ABI_VERSION: u32 = 63;
+pub const ABI_VERSION: u32 = 64;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
