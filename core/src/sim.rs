@@ -291,6 +291,8 @@ fn begin_in_air(
     }
     // Parked islands are skipped too; islands at rest on the ground park (phase 20.3).
     world.park_islands(&mut islands, done);
+    // An island parked whole is packed as its node list alone (phase 38.2); it must be skipped.
+    debug_assert!(islands.iter().all(|isl| isl.skipped || isl.pos.len() == isl.node_world.len()));
     profile.build = sw.lap();
     Begun { islands, loose_bodies, substeps, done, craft_pairs, search_nanos, profile }
 }

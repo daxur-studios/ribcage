@@ -3,7 +3,7 @@
 // browser runs it. Each block is a one-bay aluminium truss cube, 0.8 m and 150 kg (8 nodes, its own vessel), live beams that
 // bend and break. Needs `pnpm build:wasm`.
 // Usage: ae queue run --exclusive --label "ribcage busy-field cost" -- node --experimental-strip-types scripts/busy-field-cost.mjs [counts...]
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -62,6 +62,11 @@ function field(count) {
 function run(count, index) {
   console.log(JSON.stringify({ type: 'progress', done: index, total: COUNTS.length, unit: 'fields', message: `field of ${count}` }));
   const f = field(count);
+  // BUSY_DUMP=1 saves the setup commands for the native profile (core/examples/busy_field_profile.rs).
+  if (process.env.BUSY_DUMP) {
+    mkdirSync(join(root, 'artifacts', 'busy-field'), { recursive: true });
+    writeFileSync(join(root, 'artifacts', 'busy-field', `setup-${MODE}-${count}.bin`), f.setup);
+  }
   const w = new World(core);
   const res = w.apply({ bytes: f.setup, count: f.setup.byteLength / COMMAND_BYTES });
   if (res.rejected !== 0) throw new Error(`setup refused ${res.rejected}`);
