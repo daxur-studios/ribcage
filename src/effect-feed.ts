@@ -28,8 +28,9 @@ export interface FeedExtras {
 }
 
 /** The frame input after the world's last step, with the step's blast rows when there are any (22.5). Read calls only. */
-export function readFrameInput(world: World, extras?: FeedExtras): FrameInput {
-  const ground = readGround(world, extras);
+export function readFrameInput(world: World, extras?: FeedExtras, windAt?: FrameInput['windAt']): FrameInput {
+  let ground = readGround(world, extras);
+  if (windAt) ground = { ...ground, windAt };
   const blasts = world.core.blasts(world.host);
   return frameInput(Number(world.stepCount), world.positions(), world.events(), world.vessels(), world.craftPairs(), readVesselProps(world), blasts.length ? { ...ground, blasts } : ground);
 }

@@ -358,6 +358,7 @@ export class Stage {
   #blastStep = uniform(0);
   /** The pool version and render origin of the last upload: the records go up again only when either changes. */
   #blastUploaded = '';
+  #blastDrift = -1;
 
   /**
    * The TSL versions of puffAt, chunkAt and ringAt (`puffAtF32`, `chunkAtF32` and `ringAtF32` are their CPU
@@ -458,10 +459,15 @@ export class Stage {
     const rings = this.blastRingMesh;
     if (!puffs || !chunks || !rings) return;
     const key = `${fx.version} ${this.#origin.join(' ')}`;
+    if (key !== this.#blastUploaded || this.#blastDrift !== fx.driftVersion) {
+      this.#blastDrift = fx.driftVersion;
+      const positions = puffs.geometry.getAttribute('blsP0') as BufferAttribute;
+      this.#setRelative(positions, fx.p0);
+      positions.needsUpdate = true;
+    }
     if (key !== this.#blastUploaded) {
       this.#blastUploaded = key;
       const a = puffs.geometry;
-      this.#setRelative(a.getAttribute('blsP0') as BufferAttribute, fx.p0);
       (a.getAttribute('blsV0') as BufferAttribute).array.set(fx.v0);
       const born = (a.getAttribute('blsBorn') as BufferAttribute).array as Float32Array;
       const life = (a.getAttribute('blsLife') as BufferAttribute).array as Float32Array;
@@ -471,7 +477,7 @@ export class Stage {
         life.set([fx.end[i]!, fx.drag[i]!, fx.size0[i]!, fx.grow[i]!], 4 * i);
         kind[i] = fx.kind[i]!;
       }
-      for (const n of ['blsP0', 'blsV0', 'blsBorn', 'blsLife', 'blsKind']) (a.getAttribute(n) as BufferAttribute).needsUpdate = true;
+      for (const n of ['blsV0', 'blsBorn', 'blsLife', 'blsKind']) (a.getAttribute(n) as BufferAttribute).needsUpdate = true;
       const c = chunks.geometry;
       this.#setRelative(c.getAttribute('bchP0') as BufferAttribute, fx.cp0);
       (c.getAttribute('bchV0') as BufferAttribute).array.set(fx.cv0);

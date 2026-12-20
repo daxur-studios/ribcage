@@ -38,6 +38,7 @@ function nodeHash(id: ExplosionSceneId): string {
 
 test("each scene on the page ends on Node's hash, and the tower with the effects off too", { skip, timeout: 900_000 }, async () => {
   const runs: [ExplosionSceneId, string][] = [...EXPLOSION_SCENE_IDS.map((id): [ExplosionSceneId, string] => [id, '']), ['tower', '&fx=0']];
+  runs.push(['tower','&wind=10'],['tower','&wind=-10']);
   const marks = new Checkpoints(runs.length, 'scenes');
   for (const [id, more] of runs) {
     const dom = await pageDom(`scene=${id}&jump=1${more}`, { page: 'explosions', timeoutMs: 300_000 });
