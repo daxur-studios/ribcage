@@ -27,6 +27,10 @@ b{color:white;font-size:21px}
 #play{width:112px}
 [hidden]{display:none}
 #wallGauge{color:#ffcf88}
+#crossing{position:absolute;bottom:4%;left:3%;width:min(94%,400px);background:#0d2331eb;border-radius:9px;padding:12px 18px}
+#crossing div{display:flex;justify-content:space-between;color:#b5d4d8;font-size:13px}
+#crossing strong{color:#ffcf88}
+#crossing svg{display:block;width:100%;height:36px;margin-top:6px}
 input{accent-color:#ffbe65}
 output{min-width:42px}
 @media(max-width:760px){
@@ -34,6 +38,7 @@ header,footer{padding:9px 3%;gap:8px}
 header>div{display:flex;align-items:center;gap:9px}
 small{font-size:9px;letter-spacing:1px}h1{font-size:16px}
 nav{gap:4px}header nav{width:100%}button{padding:8px;font-size:14px;flex:1}
+header nav button{padding:8px 2px;font-size:clamp(11px,3.35vw,14px)}
 .readout,#hint{padding:9px 12px;font-size:13px}.readout{gap:12px;max-width:94%}.readout div{font-size:11px}b{font-size:17px}
 footer,footer label{font-size:13px;gap:5px}#play{width:90px}input[type=range]{width:105px}
 }
@@ -43,7 +48,7 @@ footer,footer label{font-size:13px;gap:5px}#play{width:90px}input[type=range]{wi
 <main>
 <header>
 <div><small>RIBCAGE &nbsp; / &nbsp; SEATTLE BAY</small><h1>Harbour winds</h1></div>
-<nav id="tabs"><button>Tornado</button><button>Sailboat</button><button>Storm</button><button>Airship</button></nav>
+<nav id="tabs"><button>Tornado</button><button>Sailboat</button><button>Storm</button><button>Airship</button><button>Hurricane</button></nav>
 </header>
 <section>
 <canvas id="bay"></canvas>
@@ -54,6 +59,14 @@ footer,footer label{font-size:13px;gap:5px}#play{width:90px}input[type=range]{wi
 <div id="wallGauge" hidden>Walls loose<b id="walls"></b></div>
 </div>
 <div id="hint" role="status">Loading the harbour…</div>
+<div id="crossing" hidden>
+<div><strong id="phase"></strong><span>12 s crossing · wind speed</span></div>
+<svg viewBox="0 0 360 36" preserveAspectRatio="none" aria-hidden="true">
+<path d="M0 34H360 M120 0V34 M180 0V34 M240 0V34" fill="none" stroke="#426374"/>
+<polyline id="trace" fill="none" stroke="#ffbe65" stroke-width="2"/>
+<circle id="tip" r="3" fill="#fff"/>
+</svg>
+</div>
 </section>
 <footer>
 <nav><button id="play">Run</button><button id="reset">Reset</button></nav>

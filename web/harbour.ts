@@ -58,6 +58,14 @@ async function start() {
   channel.add(wake);
   let models: ((sim:Harbour)=>void)[] = [];
   const end = 720;
+  const trace:string[]=[];
+  function traceWind() {
+    const speed=Math.hypot(...h.world.windAt(0,6,0));
+    const x=h.tick/2, y=33-speed*.41;
+    trace.push(x+','+y.toFixed(2));
+    $('tip').setAttribute('cx',String(x));
+    $('tip').setAttribute('cy',String(y));
+  }
   function reset(mode:Trial) {
     h?.world.free();
     h = new Harbour(core,mode,+input('power').value/100,input('fracture').checked);
@@ -70,6 +78,10 @@ async function start() {
     if (!streetView.children.length && h.town) street(streetView,h.bodies.filter(b=>b.kind==='roof'));
     $('structures').hidden=!h.town;
     $('wallGauge').hidden=!h.street;
+    $('crossing').hidden=mode!=='Hurricane';
+    $('hint').hidden=mode==='Hurricane';
+    trace.length=0;
+    if (mode==='Hurricane') traceWind();
     streetView.visible=h.town;
     channel.visible=mode==='Sailboat';
     const sky=h.town?0x8ea8bd:0x98d9fa;
@@ -81,8 +93,8 @@ async function start() {
     horizon.position.y=h.town?-2.4:-.025;
     const boat=mode==='Sailboat';
     $('label').textContent=h.street?'Roofs loose':h.town?'Roofs off':'East';
-    $('label2').textContent=h.town?'Car travel':boat?'Drift':'Height';
-    $('gauge').textContent=h.town?'Peak on street':boat?'At sail':'At envelope';
+    $('label2').textContent=mode==='Hurricane' && h.street?'Hit water':h.town?'Car travel':boat?'Drift':'Height';
+    $('gauge').textContent=mode==='Hurricane'?'Wind now':h.town?'Peak on street':boat?'At sail':'At envelope';
     $('hint').textContent=h.street?'Teal houses are reinforced. Switch off breakable walls to compare.':h.town?'Teal roofs have stronger ties. Try 20% wind and compare.':
       boat?'Fixed sail and keel · The wind blows across the boat.':'Free flight · Buoyancy lifts the hull as the wind carries it east.';
     draw();
@@ -91,7 +103,8 @@ async function start() {
   function weather(t:number) {
     const s=h.strength;
     puff.visible=h.mode==='Tornado' && s>0;
-    rain.visible=h.mode==='Storm' && s>0;
+    const hurricane=h.mode==='Hurricane';
+    rain.visible=(h.mode==='Storm' || hurricane) && s>0;
     if (puff.visible) {
       for (let i=0;i<puff.count;i++) {
         const f=(i/320+t*.22*s)%1, y=f*34;
@@ -107,26 +120,29 @@ async function start() {
     }
     if (rain.visible) {
       dummy.scale.setScalar(1);
-      dummy.rotation.z=.65;
+      const [u,,w]=h.world.windAt(0,6,0);
+      rain.count=hurricane?Math.round(900*Math.min(1,Math.abs(w)/42)):900;
+      dummy.quaternion.setFromUnitVectors(new V(0,1,0),new V(-u,25,-w).normalize());
       for (let i=0;i<rain.count;i++) {
         const y=(i*53.13+500-t*25)%22;
-        dummy.position.set(36*Math.sin(i*343)-y*.76,y,22*Math.cos(i*14));
+        dummy.position.set(36*Math.sin(i*343)-(y-10)*u/25,y,32*Math.cos(i*14)-(y-10)*w/25);
         dummy.updateMatrix();
         rain.setMatrixAt(i,dummy.matrix);
       }
-      dummy.rotation.z=0;
+      dummy.rotation.set(0,0,0);
       rain.instanceMatrix.needsUpdate=true;
     }
+    const levelAt=(x:number,z:number)=>h.mode==='Storm'||hurricane?h.world.waterSample(x,z).height:h.town?-1.4:0;
     const p=water.getAttribute('position');
     for (let i=0;i<p.count;i++) {
       const x=p.getX(i),z=p.getZ(i)+sea.position.z;
-      const level=h.mode==='Storm'?h.world.waterSample(x,z).height:h.town?-1.4:0;
+      const level=levelAt(x,z);
       p.setY(i,level+.023*Math.sin(x*2+z*3+t*2));
     }
     p.needsUpdate=true;
     for (let i=0;i<glints.count;i++) {
       const x=boatX(i),z=sea.position.z+42*Math.sin(i*9.1);
-      const level=h.mode==='Storm'?h.world.waterSample(x,z).height:h.town?-1.4:0;
+      const level=levelAt(x,z);
       dummy.position.set(x,level+.03,z);
       dummy.scale.set((h.town?1:.4)*(.6+.55*Math.sin(i+t*2)),.018,.065);
       dummy.updateMatrix();
@@ -141,8 +157,9 @@ async function start() {
   function draw() {
     const [x,y,z]=h.centreOf(h.bodies[0]), t=h.tick/60;
     const boat=h.mode==='Sailboat';
-    const focus=h.town?new V(h.mode==='Storm'?0:Math.max(-17,Math.min(17,h.centre*.65)),4,0):new V(x,y+(boat?1.65:-2),z);
-    const offset=h.town?new V(4,28,38):boat?new V(4,3.4,9):new V(12,6,37);
+    const hurricane=h.mode==='Hurricane';
+    const focus=h.town?new V(h.mode==='Tornado'?Math.max(-17,Math.min(17,h.centre*.65)):0,4,hurricane?-3:0):new V(x,y+(boat?1.65:-2),z);
+    const offset=hurricane?new V(11,32,40):h.town?new V(4,28,38):boat?new V(4,3.4,9):new V(12,6,37);
     camera.position.copy(focus).addScaledVector(offset,Math.max(1,(h.town?1.23:.88)/camera.aspect));
     camera.lookAt(focus);
     models.forEach(fn=>fn(h));
@@ -174,11 +191,15 @@ async function start() {
       dummy.rotation.y=0;
       wake.instanceMatrix.needsUpdate=true;
     }
-    const speed=h.town?h.peak:Math.hypot(...h.wind(x,boat?2.5:y,z));
+    const speed=hurricane?Math.hypot(...h.world.windAt(0,6,0)):h.town?h.peak:Math.hypot(...h.wind(x,boat?2.5:y,z));
+    if (hurricane) {
+      $('trace').setAttribute('points',trace.join(' '));
+      $('phase').textContent=!h.strength?'Calm':Math.abs(t-6)<.6?'Eye':t<6?'Onshore wind':'Offshore wind';
+    }
     $('wind').textContent=speed.toFixed(1)+' m/s';
     if (h.street) $('walls').textContent=h.street.wallsLost+' / 40';
     $('result').textContent=h.town?h.lost+' / 10':x.toFixed(1)+' m';
-    $('result2').textContent=(h.town?h.travel:boat?z:y).toFixed(1)+' m';
+    $('result2').textContent=hurricane && h.street?String(h.wet.size):(h.town?h.travel:boat?z:y).toFixed(1)+' m';
     $('time').textContent=t.toFixed(1)+' / 12 s';
     $('play').textContent=running?'Pause':h.tick===end?'Replay':h.tick?'Resume':'Run';
     renderer.render(scene,camera);
@@ -209,7 +230,11 @@ async function start() {
     before=now;
     if (running) {
       debt+=dt*(input('slow').checked?30:60);
-      while (debt>=1 && h.tick<end) { h.step(); debt--; }
+      while (debt>=1 && h.tick<end) {
+        h.step();
+        if (h.mode==='Hurricane') traceWind();
+        debt--;
+      }
       if (h.tick===end) running=false;
       draw();
     }

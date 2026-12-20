@@ -90,7 +90,7 @@ test('the envelope rises in still air and drifts in wind', () => {
   assert.ok(east > 40 && height > 30);
 });
 
-function street(mode:'Tornado'|'Storm', strength:number) {
+function street(mode:'Tornado'|'Storm'|'Hurricane', strength:number) {
   const h=new Harbour(core,mode,strength,true), site=h.street!;
   try {
     const track=[];
@@ -109,6 +109,40 @@ function street(mode:'Tornado'|'Storm', strength:number) {
       wet:h.wet.size, travel:h.travel, height, track};
   } finally { h.world.free(); }
 }
+
+test('hurricane wind reverses through a calm eye while the incoming sea persists',()=>{
+  const h=new Harbour(core,'Hurricane',1,true);
+  try {
+    const advance=(tick:number)=>{
+      while (h.tick<tick) h.step();
+      return h.world.windAt(0,6,0);
+    };
+    assert.ok(advance(240)[2]>45);
+    assert.ok(h.onshore>.6 && h.offshore===0);
+    assert.ok(Math.hypot(...advance(360))<1e-8);
+    const first=h.street!.wallsLost;
+    assert.ok(first>0 && h.lost===8 && h.onshore>.5);
+    assert.ok(Math.hypot(...h.world.waterSample(0,-30).velocity)>.1);
+    assert.ok(advance(480)[2]<-45);
+    assert.ok(h.offshore>.5 && h.onshore>.2);
+    assert.ok(h.street!.wallsLost>first);
+    advance(720);
+    assert.ok(h.wet.size>0);
+  } finally { h.world.free(); }
+});
+
+test('the hurricane repeats, spares reinforced houses and scales down to still water',()=>{
+  const a=street('Hurricane',1);
+  assert.deepEqual(street('Hurricane',1),a);
+  const weak=street('Hurricane',.2);
+  assert.equal(weak.walls+weak.roofs,0);
+  const calm=new Harbour(core,'Hurricane',0,true);
+  try {
+    for (let i=0;i<720;i++) calm.step();
+    assert.equal(calm.world.waterSample(0,-30).height,-1.4);
+    assert.equal(calm.onshore+calm.offshore+calm.lost+calm.street!.wallsLost,0);
+  } finally { calm.world.free(); }
+});
 
 test('standing walls shelter the interior until they fail, in either direction',()=>{
   for (const sign of [-1,1]) {

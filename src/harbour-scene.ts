@@ -6,7 +6,7 @@ import { AERO_STRIP } from './parts/aero.ts';
 import { FractureStreet, type StreetOptions, vortexRadius } from './harbour-fracture.ts';
 import { World } from './world.ts';
 
-export type Trial = 'Tornado' | 'Sailboat' | 'Storm' | 'Airship';
+export type Trial = 'Tornado' | 'Sailboat' | 'Storm' | 'Airship' | 'Hurricane';
 export type Point = [number, number, number];
 export type Body = {
   kind: 'wall' | 'roof' | 'car' | 'boat' | 'ship';
@@ -27,13 +27,16 @@ export class Harbour {
   peak = 0;
   travel = 0;
   wet = new Set<Body>();
+  // Amplitudes in metres. Opposing trains overlap through the eye.
+  onshore = 0;
+  offshore = 0;
   broken = new Set<number>();
   private forces = new CommandBatch();
   p: Float64Array;
   previous: Float64Array;
   private readonly track = { base: [-43, 0, 0] as const, radius: vortexRadius, east: 10 };
   get centre() { return this.track.base[0] + this.tick / 60 * this.track.east; }
-  get town() { return this.mode === 'Tornado' || this.mode === 'Storm'; }
+  get town() { return this.mode === 'Tornado' || this.mode === 'Storm' || this.mode === 'Hurricane'; }
   get lost() { return this.street?.roofsLost ?? this.bodies.filter(body => body.kind === 'roof' && this.detached(body)).length; }
 
   detached(body: Body) {
@@ -74,6 +77,7 @@ export class Harbour {
     b.setAir(1.225, 0, [0,0,0], 340);
     if (mode === 'Tornado' && strength) b.setVortex({...this.track, speed: 78 * strength});
     if (this.town) {
+      if (mode === 'Hurricane') this.hurricane();
       if (fracture) {
         // The quay ends at z = -14. Drop to the bed beyond it so debris
         // can fall into the bay instead of skating across invisible land.
@@ -155,6 +159,31 @@ export class Harbour {
     if (this.world.apply(b).rejected) throw Error('Rejected harbour commands');
   }
 
+  // A straight crossing over a patch small relative to the hurricane.
+  // Signed distance in eyewall radii. Only the weather clock is compressed.
+  // Apply before sampling the sea so the water, street and arrows all see
+  // the same gust. Fixed directions and world tick preserve wave phases.
+  private hurricane() {
+    const r = (360-this.tick)/120;
+    const speed = 54*this.strength*r/Math.max(1,r*r);
+    const b = this.forces;
+    b.clear();
+    b.setWeather({east:-.32*speed,north:-speed,gust:.22,shear:.25,seed:27});
+    this.apply(b);
+    const [, ,w] = this.world.windAt(0,1,-30);
+    const grow = (height:number,wind:number) => {
+      const target = Math.min(.95,Math.max(0,wind)/60);
+      return height+(target-height)/(target>height ? 36 : 150);
+    };
+    this.onshore = grow(this.onshore,w);
+    this.offshore = grow(this.offshore,-w);
+    b.clear();
+    b.setWater(-1.4);
+    b.addWave(-.32,1,19,this.onshore,.6);
+    b.addWave(.32,-1,14,this.offshore,.5);
+    this.apply(b);
+  }
+
   wind(x: number, y: number, z: number): Point {
     const flow = this.world.windAt(x,y,z);
     return this.street?.sheltered(x,y,z,flow) ?? flow;
@@ -181,7 +210,7 @@ export class Harbour {
   // Optional host timing includes support failures, new rigid bodies,
   // wet-corner loads, command submission and street probes. Contact
   // geometry rebuilds and the rigid solve count towards the whole step.
-  step(timing?: {loadsMs:number}) {
+  step(timing?: {loadsMs:number; rebuildMs?:number}) {
     const begin=timing ? performance.now() : 0;
     const b = this.forces;
     b.clear();
@@ -227,7 +256,8 @@ export class Harbour {
     }
     if (this.town || this.mode === 'Airship') this.apply(b);
     const loaded=timing ? performance.now() : 0;
-    if (this.street) this.street.step();
+    if (timing) timing.rebuildMs=0;
+    if (this.street) this.street.step(timing);
     else this.world.step();
     for (const e of this.world.events()) {
       if (e.kind === EVENT_FREEZE) throw Error('Harbour instability');
@@ -237,6 +267,7 @@ export class Harbour {
     this.previous = this.p;
     this.p = this.world.positions();
     const solved=timing ? performance.now() : 0;
+    if (this.mode==='Hurricane') this.hurricane();
     this.measure();
     if (timing) timing.loadsMs=(loaded-begin)+(performance.now()-solved);
   }

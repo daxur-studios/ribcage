@@ -205,8 +205,12 @@ export class FractureStreet {
     return failed.length;
   }
 
-  step() {
-    if (this.installed!==this.moving.length) this.contacts();
+  step(timing?: {rebuildMs?:number}) {
+    if (this.installed!==this.moving.length) {
+      const start=timing ? performance.now() : 0;
+      this.contacts();
+      if (timing) timing.rebuildMs=performance.now()-start;
+    }
     const {core,host}=this.world;
     core.debrisContacts([{host,x:0,z:0,turn:false}]);
     core.ruinStep(host);

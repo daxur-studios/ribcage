@@ -17,7 +17,8 @@ tags: [air, wind, soaring, sailing, parachutes, weather, performance]
 - **See the wind first.** Inspect 3D arrows over the water and through the valley. Then fly an unpowered sailplane in the same rising air.
 - **Parachutes** drift, swing and climb in the [drop tests](../../test/chute-weather.test.ts). The stock hopper lost one line during opening in a steady 6 m/s breeze and settled without the later runaway. The elastic test variant keeps the same nominal breaking load.
 - Fly the [open parafoil](../../web/parafoil.html) with arrows or A/D. Switch off Assist to steer its four sections manually. The deployable chute part still has one drag plate.
-- **[Harbour winds](../../web/harbour.html)** compares a moving tornado, coastal gusts, an unpowered sailboat and a drifting airship. Try the street at 20% and 100% wind. Turn off Breakable walls for the earlier beam roofs and cars. The boat has a fixed sail and keel. Neither craft has pilot controls yet.
+- **[Harbour winds](../../web/harbour.html)** compares a moving tornado, coastal gusts, a hurricane, an unpowered sailboat and a drifting airship. Try the street at 20% and 100% wind. Turn off Breakable walls for the earlier beam roofs and cars. The boat has a fixed sail and keel. Neither craft has pilot controls yet.
+- **Hurricane** compresses a crossing into 12 seconds. Turn on Wind arrows and watch them reverse after the eye at 6 seconds. Waves keep moving through the lull. Storm uses preset waves for comparison.
 - Fun first: simple shapes of wind, not a fluid simulation. Simulating air in 3D is last, and may never be needed.
 - A world that does not use local wind keeps today's path and its hash.
 
@@ -159,7 +160,9 @@ The aim is something fun to play in real time, in large open worlds. Where reali
   - [x] Compare 1,000 standing panels with sampling every panel. The [town trial](../../scripts/harbour-town.mjs) matches each release and physics tick. Full wind took 1.011 ms for host loads and 3.454 ms for the whole step at p95 without drawing.
   - [x] Integrate one moving vortex with core air samples and swept wake checks. Test the sail, suspended wing and a crossing between ticks among 1,000 parked stations.
   - [x] Measure the 200-house town in the [browser comparison](../../scripts/air-budget.mjs). Host loads took 0.4 ms and the whole step 1.2 ms at p95, excluding drawing.
-  - [ ] Measure contact rebuilds separately as the town grows. Compare a broad hurricane with the local tornado and check storm crossings during time warp.
+  - [x] Compare tornado and hurricane on 10 and 200 houses. Measure contact geometry rebuilds separately. At 200 houses the hurricane released 570 panels and the whole step took 7.5 ms at p95 without drawing.
+  - [ ] Reduce hurricane load cost from 2.1 ms towards 1 ms at p95. Compare against the same releases and final hash.
+  - [ ] Check storm crossings during time warp.
   - *Observable:* a weak wind breaks nothing; a storm lifts a roof whose fixings it overloads and leaves a stronger one; only the threatened part of the town wakes; the town limits in the table hold.
 
 - [ ] **34.7 Airships and floating bases**
