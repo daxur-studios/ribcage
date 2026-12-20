@@ -49,7 +49,7 @@
 use crate::event::{Event, EVENT_COMPARTMENT_BREACHED};
 use crate::real::{Real, Vec3};
 use crate::planet::{altitude, down_gravity, up_at};
-use crate::water::{round_depth, ITERATIONS};
+use crate::water::ITERATIONS;
 use crate::world::World;
 
 /// How far ahead, in steps, buoyancy reads the positions by default ([`World::buoyancy_lead`]):
@@ -330,8 +330,8 @@ impl World {
             }
             // Phase 20.2: gravity at the opening along the local down; phase 20.5: on a planet, the
             // depth under the round sea.
-            let g = down_gravity(&self.planet, centre);
-            let d = match round_depth(&self.planet, centre) {
+            let g = self.cylinder_sea.map_or_else(|| down_gravity(&self.planet, centre), |s| s.gravity);
+            let d = match self.curved_depth(centre) {
                 Some(d) => d,
                 None => self.water.sample(centre.x, centre.z, 0.0, step).height - altitude(&self.planet, centre),
             };
@@ -390,7 +390,8 @@ pub fn apply_buoyancy_with(world: &mut World, iterations: u32) {
             return;
         }
     }
-    let g_flat = down_gravity(&None, Vec3::ZERO);
+    let g_flat = world.cylinder_sea.map_or_else(|| down_gravity(&None, Vec3::ZERO), |s| s.gravity);
+    let curved = planet.is_some() || world.cylinder_sea.is_some();
     let step = world.step_count;
     let lead = world.buoyancy_lead * crate::STEP_SECONDS;
     let tris = world.hull.a.len();
@@ -401,9 +402,9 @@ pub fn apply_buoyancy_with(world: &mut World, iterations: u32) {
     };
     // With a planet: each compartment's area-weighted centroid and summed area, from the same
     // predicted corners the depths use.
-    let mut comp_c = vec![Vec3::ZERO; if planet.is_some() { comps } else { 0 }];
-    let mut comp_a = vec![0.0 as Real; if planet.is_some() { comps } else { 0 }];
-    if planet.is_some() {
+    let mut comp_c = vec![Vec3::ZERO; if curved { comps } else { 0 }];
+    let mut comp_a = vec![0.0 as Real; if curved { comps } else { 0 }];
+    if curved {
         for t in 0..tris {
             let c = world.hull.compartment[t];
             if c == NO_COMPARTMENT || c as usize >= comps || !world.hull_tri_live(t) {
@@ -447,6 +448,12 @@ pub fn apply_buoyancy_with(world: &mut World, iterations: u32) {
         let p = [at(nodes[0]), at(nodes[1]), at(nodes[2])];
         let centroid = (p[0] + p[1] + p[2]) / 3.0;
         let (normal, plane) = match planet {
+            None if world.cylinder_sea.is_some() => {
+                // One tangent per compartment keeps pressure balanced, as on a planet.
+                let over = if c < comps && comp_a[c] > 0.0 { comp_c[c] } else { centroid };
+                let (depth, up, _) = world.cylinder_sea.unwrap().sample(over);
+                (up, over + up * depth)
+            }
             None => {
                 let s = world.water.sample_with(centroid.x, centroid.z, 0.0, step, iterations);
                 (s.normal, Vec3::new(centroid.x, s.height, centroid.z))

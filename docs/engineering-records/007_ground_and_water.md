@@ -343,3 +343,9 @@ Every run floats at a draft of 0.0409 m with |vy| at or below 1e-9 m/s. Onset ag
 - Currents and wind-driven waves set by the host; shallow-water waves near shore.
 - Splashes, wakes, spray and dust (milestone 9, visual only).
 - Left open from 7.9 and 7.10: a one-holed raft rolls to 81 degrees in the reference sea and the pod floats inverted; the card's own sin and cos output is not read back by a test.
+
+## Spinning cylinders
+
+- **[decision]** 2026-12-20. Reuse the moving frame. The instantaneous sea lives only during the step. Positive depth is outward, pressure uses the inward normal at each compartment and the surface centrifugal acceleration. Wetted stations see wall-relative flow. Flooding, cooling, splash direction and afloat checks read the same geometry. See the [consumer guide](../research/consumer-api.md#water-inside-a-spinning-cylinder).
+- **[scope]** A uniform channel uses one face of the valley virtual pipe rule at 30 Hz, with fixed depth and replenishment. No changing bed, waves, variable spin, feedback from hull displacement or worker path. Keep flow speed with the host state. No save or recording byte layout changes.
+- **[verification]** Release Wasm, package and web builds, typecheck and [cylinder-water](../../test/cylinder-water.test.ts), cylinder-wind, valley-river, station, water, water-scenes, heat, game-hooks, recording, package-version and world-save passed. Native release water, water_drag, hull, flood, raft, moving_frame, world_save, game_hooks, heat, sleep, planet and weather passed. All 59 recordings matched after using the planet reader to restore omitted terrain in compressed fixtures. The opposite-wall float stayed up, moved with either sign of current and resumed from the saved frame. Full suites and individual cylinder damage and cooling cases remain unchecked.

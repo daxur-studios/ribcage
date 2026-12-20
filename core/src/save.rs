@@ -376,6 +376,8 @@ codec!(World {
     task_order = Default::default(),
     // Threads kept between steps: the loading process starts its own.
     pool = Default::default(),
+    // The host supplies the rotating water surface again each step.
+    cylinder_sea = None,
     // The debug energy monitor: not state; a loaded world starts its own.
     energy_monitor = Default::default(),
 });
