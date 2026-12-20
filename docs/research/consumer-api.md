@@ -81,6 +81,12 @@ view.update(origin);
 - Beams are drawn between node pairs; `placeBeam(positions, a, b, out)` gives the centre, the quaternion turning +Y onto the beam and its length for a unit cylinder. Keep two position copies and `lerpPositions(prev, curr, alpha, out)` between fixed steps. Copies taken with different origins must be shifted to one origin first.
 - Numbers are in metres, kilograms, seconds; +Y is up.
 
+## Reading individual engines
+
+Call `world.trackEngines(true)` before stepping. After each step, `world.engineBurns()` returns one copy per thruster in index order. Each row gives the start-of-step tail position `nozzle` in metres, the vector `exhaust` in newtons opposite the delivered push after fuel and gimbal, and `fuelKg` drawn by that engine this step. Ignore the position for zero force. An unfed thruster can push with zero fuel. The last partial burn is included even when a flameout event arrives that tick.
+
+The readout is opt-in and absent from hashes, saves and recordings. Turning it off or loading a save clears it. Re-enable it after loading. These optional exports require a core built with engine readings. A game applying exhaust to another world should record the resulting force and heat commands there.
+
 ## Far scenes and the render origin
 
 Added in package 0.4.0 (Plan 015). The core computes in 64 bits around the world origin and never shifts itself; the render origin lives only in the reads that cast to 32 bits, and never changes the state or the hash.

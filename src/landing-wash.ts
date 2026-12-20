@@ -1,7 +1,7 @@
 // Plan 034. The hopper flies independently. The exhaust that reaches a
 // hard pad can spend part of its momentum pushing loose panels outwards.
 import { CommandBatch } from './commands.ts';
-import { type Core, DEBUG, DEBUG_RECORD_F32, EVENT_FREEZE } from './core.ts';
+import { type Core, EVENT_FREEZE } from './core.ts';
 import { clearance, GRAVITY, PAD, partNodes, prepareDrop } from './landing.ts';
 import { density, PanelDeck, type Stream, type Vector } from './wash.ts';
 import { World } from './world.ts';
@@ -45,24 +45,6 @@ export class PadJet implements Stream {
   }
 }
 
-// This fixture has one dedicated thruster. No host force or second engine
-// acts on its tail. The applied force channel excludes aero and weight.
-// Rust splits the actual post-fuel, post-slew force evenly across the ends.
-// Use the kN value for magnitude, since displayed arrow length is capped.
-function readBurn(w:World,tail:number,jet:PadJet,origin:Vector) {
-  const a=w.core.writeDebugView(w.host,DEBUG.forces,origin);
-  for (let i=0;i<a.length;i+=DEBUG_RECORD_F32) {
-    if (a[i+10]!==tail || a[i+11]!==0) continue;
-    const x=a[i+2]-a[i+5],y=a[i+3]-a[i+6],z=a[i+4]-a[i+7];
-    const len=Math.hypot(x,y,z);
-    if (len) {
-      jet.update(origin,[x/len,y/len,z/len],2000*a[i+9]);
-      return;
-    }
-  }
-  jet.update(origin,[0,-1,0],0);
-}
-
 export class HopperBurn {
   readonly flight;
   readonly rocket:World;
@@ -72,6 +54,7 @@ export class HopperBurn {
   private readonly dryMass:number;
   p:Float64Array;
   fuel:number;
+  burned=0;
   height:number;
   speed=0;
   touchdown:number|null=null;
@@ -90,7 +73,7 @@ export class HopperBurn {
     b.addFeed(0,flow,[0]);
     const w=this.rocket=new World(core);
     if (w.apply(b).rejected) { w.free(); throw Error('Invalid hopper setup'); }
-    core.writeDebugView(w.host,DEBUG.forces);
+    w.trackEngines(true);
     this.fuel=fuel;
     this.p=w.positions();
     this.height=clearance(craft,this.p,flight.field);
@@ -111,7 +94,10 @@ export class HopperBurn {
     if (w.apply(b).rejected) throw Error('Invalid engine command');
     w.step();
     if (w.events().some(e=>e.kind===EVENT_FREEZE)) throw Error('Unstable hopper');
-    readBurn(w,this.tail,this.jet,origin);
+    const {nozzle,exhaust:[x,y,z],fuelKg}=w.engineBurns()[0];
+    const n=Math.sqrt(x*x+y*y+z*z);
+    this.jet.update(n?nozzle:origin,n?[x/n,y/n,z/n]:[0,-1,0],n);
+    this.burned=fuelKg;
     this.p=w.positions();
     this.fuel=w.tankFuel()[0];
     this.height=clearance(this.flight.loaded.craft,this.p,this.flight.field);

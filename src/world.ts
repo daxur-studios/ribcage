@@ -7,7 +7,7 @@
  */
 
 import type { AeroView, ApplyResult, BeamView, BodyView, CoreEvent, CraftPairView, ErosionRow, EstimateView, GroundPatch, SelfStats, HostPtr, JointView, PackedVessel, SegmentProps, SegmentView, SleepView, TankFireState, VesselProps, VesselView, WaterSample } from './core.ts';
-import { Core } from './core.ts';
+import { Core, type EngineBurn } from './core.ts';
 import { CommandBatch, DEPTHS_PER_RECORD, REJECTED } from './commands.ts';
 import type { Vec3 } from './render-origin.ts';
 
@@ -134,6 +134,17 @@ export class World {
   /** Joint angles and drive torques after the last step (plan 005, phase 5.5). */
   joints(): JointView {
     return this.#core.joints(this.#h);
+  }
+
+  /** Opt in before stepping. Disabled by default and after loading a save. */
+  trackEngines(enabled: boolean): void {
+    this.#core.trackEngines(this.#h, enabled);
+  }
+
+  /** A copy per thruster, or [] without a captured step. Start position (m),
+   * delivered exhaust (N) after fuel and gimbal, and fuel used this tick. */
+  engineBurns(): EngineBurn[] {
+    return this.#core.engineBurns(this.#h);
   }
 
   /** Each tank's fuel in kg after the last step (plan 021). */

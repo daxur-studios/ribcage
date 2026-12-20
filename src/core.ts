@@ -16,6 +16,14 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  */
 export const ABI_VERSION = 64;
 
+/** Last step, in thruster order. Exhaust points opposite to the push on
+ * the craft. Nozzle position is meaningful only for nonzero output. */
+export interface EngineBurn {
+  nozzle: [number, number, number];
+  exhaust: [number, number, number];
+  fuelKg: number;
+}
+
 /** 32-bit floats per debug-view primitive (`RECORD_F32` in core/src/debug.rs): kind, category, a (3), b (3), radius, value, index, sub. */
 export const DEBUG_RECORD_F32 = 12;
 
@@ -144,6 +152,9 @@ interface Exports {
   rc_joint_count(h: number): number;
   rc_tank_count(h: number): number;
   rc_tank_fuel_ptr(h: number): number;
+  rc_track_engines?(h: number, enabled: number): void;
+  rc_burn_count?(h: number): number;
+  rc_burn_ptr?(h: number): number;
   rc_joint_angle_ptr(h: number): number;
   rc_joint_torque_ptr(h: number): number;
   rc_joint_peak_ptr(h: number): number;
@@ -1224,6 +1235,24 @@ export class Core {
       torque: new Float64Array(mem, x.rc_joint_torque_ptr(h), n).slice(),
       peak: new Float64Array(mem, x.rc_joint_peak_ptr(h), n).slice(),
     };
+  }
+
+  trackEngines(h: HostPtr, enabled: boolean): void {
+    if (!this.#x.rc_track_engines) throw new Error('Rebuild the core for engine readings');
+    this.#x.rc_track_engines(h, Number(enabled));
+  }
+
+  engineBurns(h: HostPtr): EngineBurn[] {
+    const x = this.#x;
+    if (!x.rc_burn_count || !x.rc_burn_ptr) throw new Error('Rebuild the core for engine readings');
+    const n = x.rc_burn_count(h);
+    if (!n) return [];
+    const a = new Float64Array(x.memory.buffer, x.rc_burn_ptr(h), 7 * n);
+    const burns: EngineBurn[] = [];
+    for (let i = 0; i < a.length; i += 7) {
+      burns.push({ nozzle: [a[i], a[i+1], a[i+2]], exhaust: [a[i+3], a[i+4], a[i+5]], fuelKg: a[i+6] });
+    }
+    return burns;
   }
 
   /** Each tank's fuel in kg after the last step (plan 021), as a copy. */

@@ -356,6 +356,9 @@ pub struct World {
     pub energy_monitor: crate::energy_monitor::EnergyMonitor,
     pub debug_force: Vec<Vec3>,
     pub debug_env_force: Vec<Vec3>,
+    /// Optional last-step output, indexed by thruster. Nozzle xyz (m),
+    /// exhaust force xyz (N) and fuel drawn (kg). Never simulation input.
+    pub engine_burns: Option<Vec<[Real; 7]>>,
 }
 
 impl Default for World {
@@ -515,6 +518,7 @@ impl Default for World {
             debug_keep_forces: false,
             energy_monitor: crate::energy_monitor::EnergyMonitor::default(),
             debug_force: Vec::new(),
+            engine_burns: None,
             debug_env_force: Vec::new(),
         }
     }

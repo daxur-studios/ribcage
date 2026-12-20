@@ -10,10 +10,9 @@ import { EROSION_PRESETS, SAND, setErosionRow } from './surface.ts';
 import { appendLoad, plumeRadius } from './surface-scene.ts';
 import { compileTerrain, flatTerrain, heightAt } from './terrain.ts';
 import type { World } from './world.ts';
+import { availablePerKg, ExhaustHeat, heatEvery } from './exhaust-heat.ts';
 
 export type SiteSurface='Sand'|'Slab';
-const heatEvery=6; // core/src/heat.rs, HEAT_EVERY
-const availablePerKg=1.5e6; // Trial heat available to receivers per kg of spent fuel, J/kg.
 
 export class ExhaustSite {
   readonly surface:SiteSurface;
@@ -30,14 +29,15 @@ export class ExhaustSite {
   available=0; // J this step
   absorbed=0; // J into the rover this step
   private joulesPerNewton=0;
-  private powered:number[]=[];
+  private readonly heat:ExhaustHeat;
 
   constructor(surface:SiteSurface,rover:Rover,guard?:Guard) {
     this.surface=surface;
     this.rover=rover;
     const count=rover.craft.nodes.length;
     if (guard) this.strike=new PlumeStrike(guard,count,rover.craft.beams.length);
-    this.pending=new Float64Array(this.strike?.nodes??count);
+    this.heat=new ExhaustHeat(this.strike?.nodes??count);
+    this.pending=this.heat.pending;
     this.temperatures=new Float64Array(this.pending.length).fill(288);
   }
 
@@ -111,19 +111,7 @@ export class ExhaustSite {
         for (const k of wheel.nodes) deposit(k,tyres[i].load*nodes[k].mass/kg);
       });
     }
-    // setHeatPower persists. Average even a one-step pulse over the
-    // exact interval the solver integrates, then explicitly clear it.
-    if (step%heatEvery===0 && this.pending.some(j=>j>0)) {
-      this.pending.forEach((j,i)=>{
-        if (!j) return;
-        b.setHeatPower(i,j*60/heatEvery);
-        this.powered.push(i);
-      });
-      this.pending.fill(0);
-    } else if (this.powered.length) {
-      for (const i of this.powered) b.setHeatPower(i,0);
-      this.powered.length=0;
-    }
+    this.heat.send(b,step);
   }
 
   read(w:World,step:number) {

@@ -32,6 +32,7 @@ copyFileSync(join(root, 'web', 'parafoil.html'), join(dist, 'web', 'parafoil.htm
 copyFileSync(join(root, 'web', 'harbour.html'), join(dist, 'web', 'harbour.html'));
 copyFileSync(join(root, 'web', 'wash.html'), join(dist, 'web', 'wash.html'));
 copyFileSync(join(root, 'web', 'landing-wash.html'), join(dist, 'web', 'landing-wash.html'));
+copyFileSync(join(root, 'web', 'plume-crossing.html'), join(dist, 'web', 'plume-crossing.html'));
 copyFileSync(join(root, 'web', 'air-budget.html'), join(dist, 'web', 'air-budget.html'));
 // ER 033 runs independently of the shipped beam-core ABI.
 execFileSync('rustc', ['--edition=2021', '--crate-type=cdylib', '-O', '-C', 'strip=symbols', '--target', 'wasm32-unknown-unknown',

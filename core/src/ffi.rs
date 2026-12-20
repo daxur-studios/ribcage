@@ -1149,6 +1149,38 @@ pub unsafe extern "C" fn rc_body_mass_ptr(h: *const Host) -> *const Real {
     (*h).world.body_mass.as_ptr()
 }
 
+/// Opt in before stepping. Turning off drops the output buffer.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_track_engines(h: *mut Host, enabled: u32) {
+    let out = &mut (*h).world.engine_burns;
+    if enabled == 0 {
+        *out = None;
+    } else {
+        out.get_or_insert_with(Vec::new);
+    }
+}
+
+/// Count captured at the last step, independent of later commands.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_burn_count(h: *const Host) -> u32 {
+    (*h).world.engine_burns.as_ref().map_or(0, |rows| rows.len() as u32)
+}
+
+/// Seven consecutive reals per thruster, see [`World::engine_burns`].
+///
+/// # Safety
+/// `h` is a live host pointer. Copy before mutating the host.
+#[no_mangle]
+pub unsafe extern "C" fn rc_burn_ptr(h: *const Host) -> *const Real {
+    (*h).world.engine_burns.as_ref().map_or(std::ptr::null(), |rows| rows.as_ptr().cast())
+}
+
 /// Number of tanks (never removed, so an index is stable; plan 021, phase 21.1).
 ///
 /// # Safety

@@ -139,7 +139,8 @@ Share the source position, tick, reach and wake checks where physical loads need
 - [x] [Rover and shed](../../web/landing-wash.html?scene=yard). Divide redirected exhaust among the nearest exposed faces. Compare light anchors, reinforced anchors, barriers and wash off. Check wheel motion, lost supports, roof drop, rear exposure and cutoff.
 - [x] [Hot exhaust](../../web/landing-wash.html?scene=site). Split the hopper's downward thrust between terrain and redirected wash. Share the pressure rays with a separate fuel-based heat budget. Compare the rover and shed over a hard pad and erodible sand, behind barriers and with coupling off.
 - [x] [Direct strike](../../web/landing-wash.html?scene=strike). Take direct hits out of both ground pressure and redirected wash. Compare guard melt, ignition of a leaking tank and erosion on the same landing.
-- [ ] Provide per-engine readings before generalising beyond the hopper. Compare off-centre hits on moving parts and shield deflection. Check long roof overhangs against thin supports.
+- [x] [Engine readings](../../docs/research/consumer-api.md#reading-individual-engines) after fuel and gimbal, including a shared tail and tank. Compare off-centre hits on the [moving rover](../../web/plume-crossing.html) with either engine and both. Check wheel shielding, turning moment, heat, replay and cost.
+- [ ] Combine moving parts and ground in one first-hit pass. Test deflection from a moving shield and reject distant parts before tracing. Check long roof overhangs against thin supports.
 
 ## Phases
 
