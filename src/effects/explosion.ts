@@ -3,7 +3,7 @@
  * frame's blast list) gives a flash, a fireball, a smoke column (a mushroom cloud for big yields), thrown
  * debris and a shock ring at the front's radius (22.2b). Flash, fireball and smoke are puffs in one
  * bounded pool and debris are chunks in another. Each is a spawn record whose place at any step is a
- * closed form (`puffAt`, `chunkAt`), so the shader needs one uniform: the core's step. The ring is set
+ * closed form (`puffAt`, `chunkAt`), with optional wind translating smoke origins each tick. The ring is set
  * each frame from the radius the core gives for the front, cut to where the front meets the ground.
  * Value: a blast reads as one at every size, from a 1 kg charge to a 1 kt burst, and the layer stays
  * one-way: it reads the frame input and nothing reads it. Seeds come from the step and the vessel (the
@@ -247,6 +247,8 @@ export class ExplosionEffect implements Effect {
   blastsSpawned = 0;
   /** Bumped whenever a pool changes, so a page uploads only then. */
   version = 0;
+  /** Wind only changes puff origins. Leave chunk and lifetime buffers on the GPU. */
+  driftVersion = 0;
   lastStep = -1;
   dropped = 0;
   missed = 0;
@@ -279,6 +281,7 @@ export class ExplosionEffect implements Effect {
 
   update(f: FrameInput): void {
     if (f.step <= this.lastStep) return;
+    const previous = this.lastStep;
     this.lastStep = f.step;
     let count = 0;
     for (const e of f.events) {
@@ -297,7 +300,29 @@ export class ExplosionEffect implements Effect {
       this.#spawn(f, row, step, e.index);
       count++;
     }
+    if (f.windAt && this.blastsSpawned) this.#drift(previous, f.step, f.windAt);
     this.#rings(f);
+  }
+
+  // Sample at the rising puff, including its accumulated drift. A sparse
+  // feed approximates the gap with one sample, never before puff birth.
+  #drift(previous: number, step: number, wind: NonNullable<FrameInput['windAt']>): void {
+    let moved = false;
+    for (let i = 0; i < this.puffPool; i++) {
+      if (this.kind[i] !== SMOKE && this.kind[i] !== CAP) continue;
+      const born = this.born[i], start = Math.max(previous, born);
+      if (start >= step || step - born >= this.end[i] * 60) continue;
+      const k = i * 3, dt = (step - start) / 60;
+      const s = (1 - Math.exp(-this.drag[i] * ((start - born) / 60))) / this.drag[i];
+      const [x, y, z] = wind(this.p0[k] + this.v0[k] * s,
+        this.p0[k+1] + this.v0[k+1] * s, this.p0[k+2] + this.v0[k+2] * s);
+      if (x === 0 && y === 0 && z === 0) continue;
+      this.p0[k] += x * dt;
+      this.p0[k+1] += y * dt;
+      this.p0[k+2] += z * dt;
+      moved = true;
+    }
+    if (moved) this.driftVersion++;
   }
 
   /** The row an event names, or the first with its yield if the list moved within a frame of many steps. */

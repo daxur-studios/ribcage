@@ -14,6 +14,8 @@ import type { CoreBlast, CoreEvent, CraftPairView, VesselProps, VesselView } fro
 export interface FrameInput {
   /** The core's step count after the step this frame shows. Effects are driven by this, never by the wall clock. */
   readonly step: number;
+  /** Optional local velocity in m/s. Read synchronously during the fixed step. */
+  readonly windAt?: (x:number, y:number, z:number) => readonly [number, number, number];
   /** Node positions in metres, three numbers per node slot (a copy). */
   readonly positions: Readonly<Float64Array>;
   /** The events of the step (breaks, yields, wakes, contacts), in the core's order. */
@@ -48,6 +50,7 @@ export interface DeformRead {
 
 /** The ground and water reads of a frame (9.6). */
 export interface GroundReads {
+  windAt?: FrameInput['windAt'];
   sea?: PackedSea;
   deform?: DeformRead;
   soft?: (x: number, z: number) => boolean;

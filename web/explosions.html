@@ -19,6 +19,8 @@
 <style>
   .page-title, #bar, #statusbar { flex:none; }
   #status { white-space:pre-wrap; }
+  #wind { accent-color:#6ee4ce; width:108px }
+  #drift { color:#88e6d7; min-width:76px; font-variant-numeric:tabular-nums }
 </style>
 </head>
 <body>
@@ -28,6 +30,7 @@
   <div class="group"><span>Yield</span><input id="yield" type="range" min="0" max="100" step="1" value="100"><span id="yieldText">500 t</span></div>
   <div class="group"><label><input id="fx" type="checkbox" checked> Effects</label> <label><input id="slow" type="checkbox"> Slow motion</label></div>
   <div class="group"><button id="pause" type="button">Pause</button><button id="restart" type="button">Restart</button></div>
+  <div class="group"><label for="wind">Smoke wind</label><input id="wind" type="range" min="-18" max="18" value="0"><output id="drift" for="wind">Calm</output><button id="reverse">Reverse</button></div>
 </div>
 <div id="stage"><canvas id="canvas"></canvas></div>
 <div id="statusbar"><div id="plain" role="status">Loading.</div><details id="details"><summary>details</summary><div id="status"></div></details></div>

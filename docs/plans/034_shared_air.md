@@ -131,6 +131,10 @@ Suggested order by cost to a useful first result. Each can start independently. 
 
 Share the source position, tick, reach and wake checks where physical loads need them. Sample air freely for instruments and effects. Apply each physical impulse once. A visual smoke trail should never wake a body.
 
+### Demo checkpoints
+
+- [x] [Smoke in a crosswind](../../web/explosions.html?scene=tower&wind=10&paused=1). Play, then reverse the wind while smoke is rising. The smoke slider changes the visual probe only. Compare the tower damage with effects off.
+
 ## Phases
 
 - [ ] **34.0 Busy scene and budget.** Record the shared baseline once. Reuse it if already available.

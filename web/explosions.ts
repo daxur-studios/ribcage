@@ -51,6 +51,12 @@ const sceneBox = el<HTMLSelectElement>('scene');
 const yieldBox = el<HTMLInputElement>('yield');
 const yieldText = el('yieldText');
 const fxBox = el<HTMLInputElement>('fx');
+const windBox = el<HTMLInputElement>('wind');
+function windLabel() {
+  const speed = windBox.valueAsNumber;
+  el('drift').textContent = speed ? `${speed > 0 ? '→' : '←'} ${Math.abs(speed)} m/s` : 'Calm';
+  el<HTMLButtonElement>('reverse').disabled = !speed;
+}
 const slowBox = el<HTMLInputElement>('slow');
 /** Slow motion plays a quarter of a step per frame's worth of time; the steps themselves are unchanged. */
 const SLOW_RATE = 0.25;
@@ -149,7 +155,15 @@ function step(): void {
   crash?.after(events);
   if (scene.crater && world.groundChanged()) groundDirty = true;
   // The effects only read: the same hash with them on or off.
-  if (layer?.enabled) layer.frame(readFrameInput(world, scene.crater ? {} : undefined));
+  if (layer?.enabled) {
+    // Add a smoke-only crosswind to the local probe. Tower plates still
+    // see the same blast and air in every comparison.
+    const east = windBox.valueAsNumber, w = world;
+    layer.frame(readFrameInput(w, scene.crater ? {} : undefined, (x,y,z) => {
+      const [u,v,r] = w.windAt(x,y,z);
+      return [u+east,v,r];
+    }));
+  }
   if (steps === scene.steps) endHash = `0x${world.stateHash.toString(16).padStart(16, '0')}`;
 }
 
@@ -209,6 +223,7 @@ function setView(s: ExplosionScene): void {
     const last = CRASH_SPACING * (s.tanks.length - 1);
     stage.setView([last + 45, 16, 40], [last - 90, 0, 0]);
   } else if (s.id === 'plane') stage.setView([65, 20, 30], [0, 2, 58]); // the dive at the right, the slide to the left
+  else if (windBox.valueAsNumber) stage.setView([0, 20, 74], [0, 18, 0]);
   else stage.setView([32, 11, 32], [-4, 7, 0]);
 }
 
@@ -363,6 +378,17 @@ async function start(): Promise<void> {
   if (query.has('yield') && Number.isFinite(asked) && asked > 0 && !isCrashScene(sceneBox.value as ExplosionSceneId)) yieldKg = roundYield(asked);
   if (query.get('fx') === '0') fxBox.checked = false;
   if (query.get('slow') === '1') slowBox.checked = true;
+  windBox.value = query.get('wind') ?? '0';
+  windLabel();
+  windBox.oninput = windLabel;
+  el('reverse').onclick = () => {
+    windBox.valueAsNumber *= -1;
+    windLabel();
+  };
+  if (query.get('paused') === '1') {
+    paused = true;
+    pauseButton.textContent = 'Play';
+  }
   setYieldBox();
   restart();
   // `?jump=1` runs the scene to its end before the first frame.

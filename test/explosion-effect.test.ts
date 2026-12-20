@@ -62,6 +62,40 @@ test('the effect reads the core event number for an explosion', () => {
   assert.equal(EVENT_EXPLOSION, CORE_EVENT_EXPLOSION);
 });
 
+test('wind follows rising smoke from birth, including caps, without moving the front or debris', () => {
+  const fx = new ExplosionEffect(), calm = new ExplosionEffect();
+  const rows = [row(0,1,0,400,15), row(50,1,0,MUSHROOM_KG,20)];
+  const input = frame(1, rows, [0,1]);
+  for (const pool of [fx,calm]) pool.update(input);
+  let high = 0;
+  for (let step=2;step<=360;step++) {
+    const f = frame(step, rows);
+    calm.update(f);
+    fx.update({...f, windAt(_x,y) {
+      high = Math.max(high,y);
+      return [step<=180 ? 6 : -6, 0, 0];
+    }});
+    fx.update({...f, windAt:()=>assert.fail('repeated step moved smoke')});
+  }
+  assert.ok(high>30);
+  assert.deepEqual(fx.ringCentre,calm.ringCentre);
+  assert.deepEqual(fx.ringRadius,calm.ringRadius);
+  assert.deepEqual(fx.cp0,calm.cp0);
+  assert.deepEqual(fx.v0,calm.v0);
+  const kinds = new Set<number>();
+  for (let i=0;i<fx.puffsSpawned;i++) {
+    const born=fx.born[i], k=3*i;
+    const smoke=fx.kind[i]===SMOKE || fx.kind[i]===CAP;
+    const drift=smoke ? (2*Math.max(0,180-born)-Math.max(0,360-born))/10 : 0;
+    if (drift) kinds.add(fx.kind[i]);
+    assert.ok(Math.abs(fx.p0[k]-calm.p0[k]-drift)<1e-9);
+    assert.equal(fx.p0[k+1],calm.p0[k+1]);
+    assert.equal(fx.p0[k+2],calm.p0[k+2]);
+  }
+  assert.deepEqual(kinds,new Set([SMOKE,CAP]));
+  fx.update({...frame(5000,[]),windAt:()=>assert.fail('expired puff sampled')});
+});
+
 test('the look grows with the yield, and a mushroom cloud from 50 t of TNT', () => {
   const yields = [1, 10, 100, 400, 5e3, MUSHROOM_KG, KILOTON];
   const looks = yields.map(blastLook);
@@ -237,7 +271,10 @@ function runScene(build: (b: CommandBatch) => void, steps: number, action: (b: C
       for (const e of w.events()) if (e.kind === CORE_EVENT_EXPLOSION) events++;
       if (layer && fx) {
         const t0 = performance.now();
-        const f = readFrameInput(w);
+        const f = readFrameInput(w, undefined, (x,y,z) => {
+          const [u,v,r] = w.windAt(x,y,z);
+          return [u+6,v,r];
+        });
         layer.frame(f);
         const ms = performance.now() - t0;
         total += ms;
