@@ -134,6 +134,8 @@ Share the source position, tick, reach and wake checks where physical loads need
 ### Demo checkpoints
 
 - [x] [Smoke in a crosswind](../../web/explosions.html?scene=tower&wind=10&paused=1). Play, then reverse the wind while smoke is rising. The smoke slider changes the visual probe only. Compare the tower damage with effects off.
+- [x] [Engine wash stand](../../web/wash.html). Adjust power and aim. Compare propeller, rotor and rocket with the shield on and off. Try vacuum and check the sleeping count. Changing the shield resets the panels.
+- [ ] Connect a moving engine to the stand model using delivered thrust after fuel and gimbal updates. Check partial fuel, cutoff, overlapping targets and terrain. Keep direct exhaust distinct from ambient wind.
 
 ## Phases
 
