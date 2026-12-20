@@ -27,6 +27,21 @@ impl Frame {
     /// A field change invalidates both existing rests and runs approaching rest.
     /// Motion of the frame in inertial space by itself never counts as a change.
     pub fn step(&self, world: &mut World, changed: bool) -> u32 {
+        self.prepare(world, changed);
+        crate::sim::step_in_frame(world, self)
+    }
+
+    /// Same motion and solve with wall-relative spatial air at each load point.
+    pub fn step_in_cylinder(&self, world: &mut World, changed: bool, wall: crate::weather::Cylinder) -> u32 {
+        assert!(wall.radius.is_finite() && wall.radius > 0. && wall.bearing.is_finite());
+        assert!(world.weather.vortex.is_none());
+        self.prepare(world, changed);
+        let wind = wall.field(world, self.pivot);
+        crate::sim::step_in_air(world, crate::task::Substeps::Rule(crate::solver::SubstepRule::DEFAULT),
+            Some(self), &wind).max_substeps
+    }
+
+    fn prepare(&self, world: &mut World, changed: bool) {
         assert!(world.planet.is_none(), "a frame supplies its own gravity");
         assert!(self.pivot.is_finite() && self.residual.is_finite()
             && self.omega.is_finite() && self.alpha.is_finite());
@@ -34,7 +49,6 @@ impl Frame {
             world.park.wake_all = crate::park::WAKE_COMMAND;
             world.park.still.fill(0);
         }
-        crate::sim::step_in_frame(world, self)
     }
 
     /// After command wakes, before packing. Applying at each mass point supplies

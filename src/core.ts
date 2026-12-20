@@ -90,6 +90,8 @@ interface Exports {
   rc_beam_strength_ptr(h: number): number;
   rc_hot_count(h: number): number;
   rc_tank_fire_ptr(h: number, tank: number): number;
+  rc_cylinder_step?(h: number, changed: number, ...components: number[]): number;
+  rc_cylinder_wind_at?(h: number, ...components: number[]): number;
   rc_frame_step?(h: number, changed: number, ...components: number[]): number;
   rc_bench_step(h: number): number;
   rc_state_hash(h: number): bigint;
@@ -862,9 +864,13 @@ export class Core {
   }
 
   /** Ambient velocity in world axes for the upcoming tick, m/s. */
-  windAt(h: HostPtr, x: number, y: number, z: number): [number, number, number] {
+  windAt(h: HostPtr, x: number, y: number, z: number, wall?: readonly number[]): [number, number, number] {
     if (![x, y, z].every(Number.isFinite)) throw new RangeError('Invalid wind probe position');
-    const ptr = this.#x.rc_wind_at(h, x, y, z);
+    if (wall && (wall.length !== 6 || !wall.every(Number.isFinite) || wall[3] <= 0))
+      throw new RangeError('Invalid wind cylinder');
+    if (wall && !this.#x.rc_cylinder_wind_at) throw new Error('Rebuild the core for cylindrical wind');
+    const ptr = wall ? this.#x.rc_cylinder_wind_at!(h, x, y, z, ...wall) : this.#x.rc_wind_at(h, x, y, z);
+    if (!ptr) throw new Error('Cylindrical wind requires a flat world without a vortex');
     const v = new Float64Array(this.#x.memory.buffer, ptr, 3);
     return [v[0]!, v[1]!, v[2]!];
   }
@@ -872,7 +878,14 @@ export class Core {
   /** Local pivot, residual gravity, angular velocity and angular acceleration, xyz each. */
   frameStep(h: HostPtr, changed: boolean, field: readonly number[]): number {
     if (!this.#x.rc_frame_step) throw new Error('Rebuild the core for moving frames');
-    if (field.length !== 12 || !field.every(Number.isFinite)) throw new RangeError('Invalid frame motion');
+    if (!field.every(Number.isFinite)) throw new RangeError('Invalid frame motion');
+    if (field.length === 15 && field[12] > 0) {
+      if (!this.#x.rc_cylinder_step) throw new Error('Rebuild the core for cylindrical wind');
+      const n = this.#x.rc_cylinder_step(h, Number(changed), ...field);
+      if (n === -1) throw new Error('Cylindrical wind requires a flat world without a vortex');
+      return n;
+    }
+    if (field.length !== 12) throw new RangeError('Invalid frame motion');
     return this.#x.rc_frame_step(h, Number(changed), ...field);
   }
 

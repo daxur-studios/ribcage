@@ -195,6 +195,12 @@ impl Field {
     }
 
     pub fn velocity(&self, p: Vec3) -> Vec3 {
+        self.sample(p, None)
+    }
+
+    // A cylinder unwraps to the same flat field in (east, height, axial)
+    // metres. Only the east coordinate repeats. Uniform wind stays local.
+    fn sample(&self, p: Vec3, circumference: Option<Real>) -> Vec3 {
         let up = up_at(&self.planet, p);
         let mut v = self.wind;
         if let Some(b) = self.breeze {
@@ -209,18 +215,57 @@ impl Field {
             let gust = if b.gust == 0. {
                 0.
             } else {
-                let along = (fixed.x * 0.031 + fixed.z * 0.017) % TAU;
+                // Fit whole wavelengths around the wall so both sides agree.
+                let k = circumference.map_or(0.031, |c| (0.031 * c / TAU).round() * TAU / c);
+                let along = (fixed.x * k + fixed.z * 0.017) % TAU;
                 b.gust * sin(along - self.phase)
             };
             v = v + (east * b.east + north * b.north) * (shear * (1. + gust));
         }
-        if let Some(t) = self.thermal {
+        if let Some(mut t) = self.thermal {
+            if let Some(c) = circumference {
+                t.base.x += ((p.x - t.base.x) / c).round() * c;
+            }
             v = v + up * self.column(p, up, t);
         }
         if let Some(track) = &self.track {
             v = v + track.velocity(p, up);
         }
         v
+    }
+}
+
+/// Wall coordinates for a rotating local patch. Positive bearing is a
+/// right-handed turn about the positive axis from the downward ray.
+#[derive(Clone, Copy)]
+pub struct Cylinder {
+    pub radius: Real,
+    pub bearing: Real,
+    pub along_x: bool,
+}
+
+impl Cylinder {
+    pub(crate) fn field(self, world: &World, pivot: Vec3) -> impl Fn(Vec3) -> Vec3 {
+        let wind = world.air.wind;
+        let field = world.weather.field(None, Vec3::ZERO, world.step_count);
+        let axis = if self.along_x { Vec3::new(1., 0., 0.) } else { Vec3::new(0., 0., 1.) };
+        let down = Vec3::new(0., -1., 0.);
+        move |p| {
+            let d: Vec3 = p - pivot;
+            let axial = d.dot(axis);
+            let radial = d - axis * axial;
+            let r = radial.length();
+            if r == 0. {
+                return wind;
+            }
+            let outward = radial / r;
+            let east = axis.cross(outward);
+            let angle = self.bearing + crate::maths::atan2(radial.dot(axis.cross(down)), -radial.y);
+            let wall = Vec3::new(self.radius * angle, self.radius - r, axial);
+            let v = field.sample(wall, Some(TAU * self.radius));
+            // At the spin axis there is no unique wall normal.
+            wind + (east * v.x - outward * v.y + axis * v.z) * (r / self.radius * 1000.).min(1.)
+        }
     }
 }
 

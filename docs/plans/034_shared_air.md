@@ -151,6 +151,7 @@ Share the source position, tick, reach and wake checks where physical loads need
   - [x] Add world-owned weather, a probe and a thermal. Match native and split WebAssembly steps after loading a save.
   - [x] Test light gusts and a local wake on 1,000 parked single-mass stations.
   - [x] Check that a thermal wakes a complete parked vehicle without waking a second. Replay all 59 prior recordings to their hashes.
+  - [x] Wrap thermals and gusts around an inner wall and sample them through the moving frame and wind probe. See [ER 034](../engineering-records/034_shared_air.md).
   - [ ] Avoid walking every parked element on edits. Check moving sources during warp.
   - *Observable:* with local wind off, every committed recording keeps its hash; with it on, one hash on 1, 2 and 8 threads and in WebAssembly, also after save and load; two wing tips in different air get different loads; 1,000 parked craft stay asleep in changing light wind; added cost measured against the table.
   - *Debug and scale checks:* show the wind view before flight tuning. Match selected probes to the physics samples across an origin shift and a longitude seam. Check local up near a pole. Vary camera, arrow density and visibility without changing hashes or waking sleepers. A gust crossing entirely within a warp interval wakes the exposed group in time.

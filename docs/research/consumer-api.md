@@ -348,6 +348,32 @@ schedule after weather edits, rebasing, loading or a new rest. A crossing
 between samples can wake a group. Forces still use the start of each tick,
 so a narrow vortex can pass between samples without delivering an impulse.
 
+### Wind on the inside of a cylinder
+
+Pass the same motion to the probe and the single-host step. Install the weather once
+as above. Each aerodynamic element samples the field in its current patch.
+
+```ts
+const motion = {
+  pivot: [0, 500, 0], omega: [0, 0, -0.14], alpha: [0, 0, 0], residual: [0, 0, 0],
+  cylinder: { axis: 'z', radius: 500, bearing: 0 },
+} as const;
+const localWind = world.windAt(0, 50, 0, motion);
+world.stepInFrame(motion);
+```
+
+The pivot is on the spin axis. Bearing measures the patch's local down ray
+from a fixed wall origin in radians, right-handed about positive X or Z.
+Update it when rotating the local basis. A thermal base is now [east arc
+metres at the reference radius, inward height, axial metres from pivot].
+East follows increasing bearing, north follows the negative axis. The core
+wraps distances and fits whole gust wavelengths around the wall. Spatial
+wind fades over the last 0.1% of radius at the axis. Uniform setAir wind
+remains in solver axes. Use constant density for this local atmosphere.
+A changed patch or weather setting conservatively wakes rests. Use saveInFrame
+and keep supplying motion after load. This optional extension needs matching
+Wasm. It excludes planet gravity, moving vortices and worker steps.
+
 ## Heat
 
 Parts can have a temperature. Heat spreads along beams, leaves through the skin into air, sky and

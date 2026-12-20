@@ -134,7 +134,7 @@ pub fn step_with_wind(world: &mut World, wind: impl Fn(Vec3) -> Vec3) -> u32 {
     step_in_air(world, Substeps::Rule(SubstepRule::DEFAULT), None, &wind).max_substeps
 }
 
-fn step_in_air(world: &mut World, substeps: Substeps, frame: Option<&crate::frame::Frame>, wind: &impl Fn(Vec3) -> Vec3) -> StepStats {
+pub(crate) fn step_in_air(world: &mut World, substeps: Substeps, frame: Option<&crate::frame::Frame>, wind: &impl Fn(Vec3) -> Vec3) -> StepStats {
     crate::clock::DAMP_NANOS.store(0, std::sync::atomic::Ordering::Relaxed);
     let mut begun = begin_in_air(world, substeps, frame, None, wind);
     let outs = {
