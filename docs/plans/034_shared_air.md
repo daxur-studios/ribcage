@@ -137,7 +137,9 @@ Share the source position, tick, reach and wake checks where physical loads need
 - [x] [Engine wash stand](../../web/wash.html). Adjust power and aim. Compare propeller, rotor and rocket with the shield on and off. Try vacuum and check the sleeping count. Changing the shield resets the panels.
 - [x] [Landing wash](../../web/landing-wash.html). Connect the moving hopper to the stand's panel forces using delivered thrust after fuel and gimbal updates. Check partial fuel, cutoff and the same landing with wash disabled. Keep exhaust separate from ambient wind.
 - [x] [Rover and shed](../../web/landing-wash.html?scene=yard). Divide redirected exhaust among the nearest exposed faces. Compare light anchors, reinforced anchors, barriers and wash off. Check wheel motion, lost supports, roof drop, rear exposure and cutoff.
-- [ ] Combine direct hits, redirected wash and terrain with a single thrust budget and a separate heat budget. Provide per-engine readings before generalising beyond the hopper. Check long roof overhangs against thin supports.
+- [x] [Hot exhaust](../../web/landing-wash.html?scene=site). Split the hopper's downward thrust between terrain and redirected wash. Share the pressure rays with a separate fuel-based heat budget. Compare the rover and shed over a hard pad and erodible sand, behind barriers and with coupling off.
+- [x] [Direct strike](../../web/landing-wash.html?scene=strike). Take direct hits out of both ground pressure and redirected wash. Compare guard melt, ignition of a leaking tank and erosion on the same landing.
+- [ ] Provide per-engine readings before generalising beyond the hopper. Compare off-centre hits on moving parts and shield deflection. Check long roof overhangs against thin supports.
 
 ## Phases
 

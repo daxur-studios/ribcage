@@ -97,7 +97,8 @@ export function phaseAt(n: number): string {
 export const plumeRadius = (h: number): number => 0.75 + 0.5 * h;
 
 /** Appends the load's 12 samples, the footprint a consuming game sends for one engine. */
-export function appendLoad(batch: CommandBatch, x: number, z: number, h: number, force: number): void {
+export function appendLoad(batch: CommandBatch, x: number, z: number, h: number, force: number,
+  intercepted?: (ox: number, oz: number) => boolean): void {
   const R = plumeRadius(h);
   const r = R / SQRT12;
   const per = force / 12;
@@ -106,6 +107,7 @@ export function appendLoad(batch: CommandBatch, x: number, z: number, h: number,
       if ((i === 0 || i === 3) && (j === 0 || j === 3)) continue;
       const ox = GRID[i]!;
       const oz = GRID[j]!;
+      if (intercepted?.(ox, oz)) continue;
       batch.surfaceLoad({ x: x + R * ox, y: 0, z: z + R * oz }, { x: OUTWARD * per * ox, y: -per, z: OUTWARD * per * oz }, r);
     }
   }

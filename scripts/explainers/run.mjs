@@ -20,6 +20,23 @@ export const SHORTS = {
       ['thick','At the very same instant, thick lava piles up near the breach. Watch it advance as more pushes through.'],
     ],
   },
+  'plume-strike': {
+    audio:'plume-strike', page:'landing-wash.html', out:['artifacts','videos','plume-strike'],
+    segments:[
+      ['Bare','This fuel tank already leaks. The rocket heats the wall until the leak catches fire. Watch it keep burning after cutoff.'],
+      ['Thin','Now add four millimetres of aluminium. The dots mark direct hits. The middle strip melts away, exposing the tank just long enough to ignite the leak.'],
+      ['Aluminium','One extra millimetre buys a little time. The shield still fails, but the tank stops five degrees short of ignition.'],
+      ['Steel','With steel, all three strips hold. Watch the shield take the full thrust. The tank stays cold and much less sand blows away.'],
+    ],
+  },
+  'exhaust-site': {
+    audio:'exhaust-site', page:'landing-wash.html', out:['artifacts','videos','exhaust-site'],
+    segments:[
+      ['slab','The rocket lands on a hard pad. The exhaust rolls the rover and knocks down the shed. The pad stays flat.'],
+      ['sand','Now expose the sand. The graph shows the cut, ten times deeper for clarity. Watch the wheels turn orange as they warm by eight degrees.'],
+      ['protected','Barriers block the sideways flow. The rover stays cool and the shed stands. The same jet still cuts nearly ten centimetres into the sand.'],
+    ],
+  },
   'pad-yard': {
     audio:'pad-yard', page:'landing-wash.html', out:['artifacts','videos','pad-yard'],
     segments:[

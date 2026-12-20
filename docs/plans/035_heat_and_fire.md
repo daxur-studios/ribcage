@@ -180,6 +180,11 @@ Order: 35.0a, 35.0, 35.1, 35.2, hot air and ground, 35.2b, 35.3, 35.4, 35.4c, th
   - *Observable:* a leg left in a plume softens and folds; an empty tank ruptures before a full one under the same heat; a tank dented in a crash that would hold when cool bursts when heated, before an undented one; one explosion can set off a second tank by heat with the blast turned off.
 - [ ] **35.6 Fire** (weight 3, **Opus**). Burnable mass, spread, wind, air and water, wood as a material, the cap.
   - *Observable:* a timber frame burns through and falls; a loaded steel tower over a fire buckles while an unloaded one stands; fire runs faster downwind and upward; water puts it out; it will not burn in vacuum.
+  - *Parked 2026-12-20, larger than first planned.* Before it starts:
+    - **Ground that burns.** The ground material table (Plan 007: per-cell ids, today rock, sand, mud and snow) needs burn columns, and new grounds such as dry grass, brush and concrete. Ground fire should spread cell by cell on a grid like the flowing water lab, sleeping where nothing burns. Plan this as its own piece.
+    - **Buildings of mixed materials,** where timber parts burn and break while concrete and steel only heat. The town fire experiment is the place to try it.
+    - **Speed.** Each tank flame now looks at every node in the world, ten times a second. Spreading fire needs a lookup of nearby nodes and a cap first.
+    - **Links to finish here:** wind fanning flames, explosions lighting what is near, fuel from a burst tank burning where it lands, and flowing water (outside the World today) putting fire out. Steam, cracking on sudden cooling and blasts under water are later.
 - [ ] **35.7 Join the town, finish** (weight 2, **Sonnet**, **Opus** for the bridge). Craft fire lights town timber and the reverse, through events passed by the host. The Fire scene, a save taken mid-fire, the consumer guide, cost sweep, a narrated video.
   - *Observable:* a crashed burning craft lights a wooden house; a burning house heats a parked craft; a save taken mid-fire continues to the same hash; heat costs under 10% of the step for one craft in entry.
 
