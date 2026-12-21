@@ -11,10 +11,12 @@ import { Core, type EngineBurn } from './core.ts';
 import { CommandBatch, DEPTHS_PER_RECORD, REJECTED } from './commands.ts';
 import type { Vec3 } from './render-origin.ts';
 
-/** A patch of the inner wall. Radius in metres, bearing in radians from
+/** A patch of the cylinder. Radius in metres, bearing in radians from
  * the wall origin to local down, right-handed about the positive axis. */
 export interface CylinderWind {
   axis: 'x' | 'z';
+  /** Defaults to inside. Outside reverses height and lift, not frame gravity. */
+  side?: 'inside' | 'outside';
   radius: number;
   bearing: number;
   /** Wall-relative m/s. Centreline runs through bearing zero at axial zero.
@@ -27,7 +29,10 @@ function wallField(wall: CylinderWind): number[] {
       !Number.isFinite(wall.radius) || !Number.isFinite(wall.bearing)) {
     throw new RangeError('Invalid wind cylinder');
   }
-  return [wall.radius, wall.bearing, Number(wall.axis === 'x')];
+  if (wall.side !== undefined && wall.side !== 'inside' && wall.side !== 'outside')
+    throw new RangeError('Invalid cylinder side');
+  if (wall.side === 'outside' && wall.current) throw new RangeError('Cylinder water requires the inside');
+  return [wall.radius, wall.bearing, Number(wall.axis === 'x') + (wall.side === 'outside' ? 2 : 0)];
 }
 
 /** All vectors in local axes. A co-orbiting frame has zero residual gravity. */
@@ -38,7 +43,7 @@ export interface FrameMotion {
   /** Angular velocity (rad/s) and angular acceleration (rad/s²). */
   omega: Vec3;
   alpha: Vec3;
-  /** Sample setWeather and setThermal in wall coordinates around pivot. */
+  /** Sample weather, thermals and vortices in wall coordinates around pivot. */
   cylinder?: CylinderWind;
 }
 
@@ -219,6 +224,12 @@ export class World {
     return this.#core.windAt(this.#h, x, y, z, wall);
   }
 
+  /** Density in kg/m³ at the same point and in the same frame as windAt. */
+  airDensityAt(x: number, y: number, z: number, motion?: Pick<FrameMotion, 'pivot' | 'cylinder'>): number {
+    const wall = motion?.cylinder && [...motion.pivot, ...wallField(motion.cylinder)];
+    return this.#core.airDensityAt(this.#h, x, y, z, wall);
+  }
+
   /** The stress estimate after the last step (empty when off). */
   estimate(): EstimateView {
     return this.#core.estimate(this.#h);
@@ -292,11 +303,14 @@ export class World {
    * Validate and copy before replacing either part of the running world. */
   loadInFrame(saved: FrameSave): void {
     const field = saved.field === null ? undefined : Array.from(saved.field);
-    const cylinder = (field?.length === 15 || (field?.length === 18 && field[17] >= 0)) && field[12] > 0 && (field[14] === 0 || field[14] === 1);
+    const cylinder = field && field[12] > 0 && Number.isInteger(field[14]) && field[14] >= 0 &&
+      ((field.length === 15 && field[14] <= 3) || (field.length === 18 && field[17] >= 0 && field[14] <= 1));
     if (field && ((!cylinder && field.length !== 12) || !field.every(Number.isFinite))) {
       throw new RangeError('Invalid saved frame motion');
     }
+    if (cylinder) this.#core.requireWallAir();
     this.load(saved.bytes);
+    if (cylinder) this.#core.restoreWallAir(this.#h, [...field.slice(0, 3), ...field.slice(12, 15)]);
     this.#field = field;
   }
 

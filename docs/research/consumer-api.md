@@ -305,7 +305,7 @@ Upload only when the window changes. The mesh and its lookup are reused on every
 ## Spatial wind
 
 Set the atmosphere once with `setAir` or keep the defaults. Compile each craft with
-`aero: 'world'` to keep that atmosphere. Two independently optional sources add
+`aero: 'world'` to keep that atmosphere. Three independently optional sources add
 to the uniform velocity. Send commands when settings change. The world saves
 them and advances the gust phase on its own 60 Hz clock.
 
@@ -322,7 +322,8 @@ const relative = world.aero().flow;
 `windAt(x,y,z)` returns ambient xyz velocity in m/s for the upcoming step.
 The worker read is `client.read('windAt', x, y, z)`. Each active dry element
 uses its weighted position. Its reported flow subtracts its own velocity.
-Density and sound speed still come from the atmosphere. Vacuum gives no force.
+Read local density in kg/m³ with `world.airDensityAt(x,y,z)`. The atmosphere
+sets sound speed. Vacuum gives no force.
 
 East is +X and north is −Z on flat ground. On a planet they follow the tangent
 plane with a smooth reduction near the poles. Shear adds a fraction of the
@@ -337,9 +338,14 @@ starts a local tornado on the command tick. It adds swirl, inward flow and lift
 to all three sources above. Radius is the outer edge in metres (0.1 to 100,000,
 rounded to millimetres). Peak swirl speed is 0 to 500 m/s at two sevenths of
 the radius. The column fades between six and twelve radii from the base along
-its axis. East and north default to zero and accept ±500 m/s each. The centre
-travels in the initial tangent plane. Replace the track for turns or long trips
-around a planet. Use `setVortex(null)` to clear it. Building shelter in the
+its axis. East and north default to zero and accept ±500 m/s each. On flat
+ground the centre travels in a straight line. On a planet the initial heading
+defines a great circle at the base's distance from the centre. Speed and
+footprint use arc metres at that radius. Lift is radial at the receiver. A
+base at the planet centre has no track. The maximum effective storm radius
+on a curved surface is half a circumference. This replaces the old tangent
+path on planets. Recheck existing planetary storm recordings on this build.
+Use `setVortex(null)` to clear it. Building shelter in the
 harbour is applied by the host after sampling and is local to that scene.
 
 With parking enabled, editing weather checks parked aerodynamic elements
@@ -365,20 +371,36 @@ const motion = {
   cylinder: { axis: 'z', radius: 500, bearing: 0 },
 } as const;
 const localWind = world.windAt(0, 50, 0, motion);
+const density = world.airDensityAt(0, 50, 0, motion);
 world.stepInFrame(motion);
 ```
 
 The pivot is on the spin axis. Bearing measures the patch's local down ray
 from a fixed wall origin in radians, right-handed about positive X or Z.
-Update it when rotating the local basis. A thermal base is now [east arc
+Update it when rotating the local basis. A thermal or vortex base is now [east arc
 metres at the reference radius, inward height, axial metres from pivot].
 East follows increasing bearing, north follows the negative axis. The core
 wraps distances and fits whole gust wavelengths around the wall. Spatial
 wind fades over the last 0.1% of radius at the axis. Uniform setAir wind
-remains in solver axes. Use constant density for this local atmosphere.
-A changed patch or weather setting conservatively wakes rests. Use saveInFrame
-and keep supplying motion after load. This optional extension needs matching
-Wasm. It excludes planet gravity, moving vortices and worker steps.
+remains in solver axes. Storms can cross the seam repeatedly while moving
+along the axis. Nonzero scale height now uses height from the wall for loads,
+flight detection, cooling, fires and parked pressure checks. Use zero scale
+height for constant density. This is a gameplay profile for a rotating habitat.
+
+Changing the patch or frame motion wakes rests. Editing only the weather
+checks individual parked loads. Keep the previous motion with `saveInFrame()`
+and `loadInFrame(saved)`, especially when editing weather before resuming.
+Native hosts call `restore_air_wall` after loading. Supply motion every step.
+Use a matching single-host Wasm build. Planet gravity and worker stepping
+are excluded in these frames.
+
+### Wind on the outside of a cylinder
+
+Set `cylinder.side` to `'outside'` to measure height and lift away from the
+axis. The default is `'inside'`. Bearing and axial coordinates stay the same.
+This option controls air only. Set frame motion and local gravity separately.
+The engine does not add attraction to the exterior, ground contacts or an
+outer sea. Try the [curved air comparison](../../web/curved-air.html).
 
 ### Water inside a spinning cylinder
 

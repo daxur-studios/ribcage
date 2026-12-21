@@ -372,7 +372,7 @@ impl World {
 
     fn heat_around(&self, h: &Heat, i: usize, wet: bool) -> Around {
         let p = self.pos[i];
-        let up = crate::planet::altitude(&self.planet, p);
+        let up = self.air_height(p);
         if wet && self.heat_under_water(i) {
             return (h.water, WATER_EXCHANGE, h.water);
         }

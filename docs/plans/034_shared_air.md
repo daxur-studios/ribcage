@@ -14,6 +14,7 @@ tags: [air, wind, soaring, sailing, parachutes, weather, performance]
 
 **TL;DR.**
 - The local package build supports **optional spatial wind**. [Set weather, a thermal or a moving vortex](../research/consumer-api.md#spatial-wind) once. Craft can share the same atmosphere and read different wind at each wing.
+- [Curved air](../../web/curved-air.html) follows one storm around a planet, the inside of a habitat and an outer wall. Watch the force at the top sensor reverse.
 - **See the wind first.** Inspect 3D arrows over the water and through the valley. Then fly an unpowered sailplane in the same rising air.
 - **Parachutes** drift, swing and climb in the [drop tests](../../test/chute-weather.test.ts). The stock hopper lost one line during opening in a steady 6 m/s breeze and settled without the later runaway. The elastic test variant keeps the same nominal breaking load.
 - Fly the [open parafoil](../../web/parafoil.html) with arrows or A/D. Switch off Assist to steer its four sections manually. The deployable chute part still has one drag plate.
@@ -157,7 +158,7 @@ Share the source position, tick, reach and wake checks where physical loads need
   - [x] Check that a thermal wakes a complete parked vehicle without waking a second. Replay all 59 prior recordings to their hashes.
   - [x] Wrap thermals and gusts around an inner wall and sample them through the moving frame and wind probe. See [ER 034](../engineering-records/034_shared_air.md).
   - [x] [Compare 1,000 active stations](../../scripts/weather-domains.mjs) in uniform and spatial wind over flat terrain, a sphere and a rotating inner wall.
-  - [ ] Keep curved storm tracks, local density and wake checks in the engine. Test a full cylinder circuit and long planetary tracks before offering them to games. Treat an exterior wall as a separate choice of gravity and up.
+  - [x] Keep curved storm tracks, local density and wake checks in the engine. Test a full cylinder circuit and long planetary tracks. Exterior air has its own up direction. Gravity stays with the frame.
   - [ ] Avoid walking every parked element on edits. Check moving sources during warp.
   - *Observable:* with local wind off, every committed recording keeps its hash; with it on, one hash on 1, 2 and 8 threads and in WebAssembly, also after save and load; two wing tips in different air get different loads; 1,000 parked craft stay asleep in changing light wind; added cost measured against the table.
   - *Debug and scale checks:* show the wind view before flight tuning. Match selected probes to the physics samples across an origin shift and a longitude seam. Check local up near a pole. Vary camera, arrow density and visibility without changing hashes or waking sleepers. A gust crossing entirely within a warp interval wakes the exposed group in time.

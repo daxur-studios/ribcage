@@ -260,7 +260,7 @@ pub(crate) fn tick(w: &mut World, done: u64) {
             continue; // frozen or packed: the leak waits with its craft
         }
 
-        let thick = w.air.density(crate::planet::altitude(&w.planet, w.pos[n])) / EXCHANGE_DENSITY;
+        let thick = w.air.density(w.air_height(w.pos[n])) / EXCHANGE_DENSITY;
         let can = !w.heat_under_water(n) && (s.own_oxidiser || thick >= THIN_AIR);
         let sparked = std::mem::take(&mut w.fire.sparked[t]);
         if !can {

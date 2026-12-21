@@ -247,14 +247,36 @@ test('a vortex starts on the command tick, turns with the planet and survives a 
         assert.deepEqual(copy.windAt(0, 0, 0), w.windAt(0, 0, 0));
       }
     }
-    assert.deepEqual(w.windAt(0, -6, -3), [7, 0, 0]);
+    // The eye has travelled sqrt(45) metres along the surface. Its
+    // vertical velocity now has small Y and Z components in world axes.
+    const angle = Math.sqrt(45) / r;
+    const eye = w.windAt(0, -6, -3);
+    assert.ok(Math.hypot(eye[0]-7*Math.cos(angle), eye[1]+42/r, eye[2]+21/r) < 1e-9);
     const side = w.windAt(0, -14, -3);
-    assert.equal(side[2], 10);
+    const lift = 7 * (1 - 8/17);
+    assert.ok(Math.abs(side[2] - (10 - lift*3/r)) < 1e-9);
     b.clear();
     b.shiftGround([-1024, 2048, 0]);
     assert.equal(w.apply(b).rejected, 0);
     assert.deepEqual(w.windAt(-1024, 2048-14, -3), side);
   } finally { w.free(); copy.free(); }
+});
+
+test('a planetary storm crosses both poles and returns with radial lift and no ghost eye', () => {
+  const w = new World(core), b = new CommandBatch();
+  try {
+    const r = 100;
+    b.setPlanet({centre: [0, 0, 0], radius: r, g0: 9.81});
+    b.setVortex({base: [0, r, 0], radius: 12, speed: 30, north: Math.PI*r});
+    assert.equal(w.apply(b).rejected, 0);
+    for (let t = 0; t <= 240; t++) {
+      const a = Math.PI * t / 60, c = Math.cos(a), s = -Math.sin(a);
+      const [x, y, z] = w.windAt(0, 110*c, 110*s);
+      assert.ok(Math.hypot(x, y-21*c, z-21*s) < 1e-9);
+      assert.deepEqual(w.windAt(0, -110*c, -110*s), [0, 0, 0]);
+      w.step();
+    }
+  } finally { w.free(); }
 });
 
 test('invalid edits are atomic, and removing all layers recovers the untouched hash', () => {

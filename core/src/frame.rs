@@ -38,16 +38,23 @@ impl Frame {
 
     /// Optional channel input is [east speed, axial speed, half width].
     pub fn step_in_channel(&self, world: &mut World, changed: bool, wall: crate::weather::Cylinder, flow: [crate::real::Real; 3]) -> u32 {
+        self.step_at_wall(world, changed, wall, false, flow)
+    }
+
+    /// Outside the wall, height increases away from the axis. The moving
+    /// frame still owns gravity. Only the interior supports a free surface.
+    pub fn step_at_wall(&self, world: &mut World, changed: bool, wall: crate::weather::Cylinder, outside: bool, flow: [crate::real::Real; 3]) -> u32 {
         assert!(wall.radius.is_finite() && wall.radius > 0. && wall.bearing.is_finite());
-        assert!(world.weather.vortex.is_none());
         if world.water_present() {
+            if outside { return u32::MAX; }
             let Some(sea) = self.sea(world, wall, flow) else { return u32::MAX };
             world.cylinder_sea = Some(sea);
         }
         self.prepare(world, changed);
-        let wind = wall.field(world, self.pivot);
+        world.cylinder_air = Some(crate::weather::Wall { cylinder: wall, pivot: self.pivot, outside });
+        let field = world.wind_field();
         let n = crate::sim::step_in_air(world, crate::task::Substeps::Rule(crate::solver::SubstepRule::DEFAULT),
-            Some(self), &wind).max_substeps;
+            Some(self), &|p| field.velocity(p)).max_substeps;
         world.cylinder_sea = None;
         n
     }

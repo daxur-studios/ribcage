@@ -103,6 +103,8 @@ interface Exports {
   rc_river_speed?(speed: number, head: number, depth: number, gravity: number): number;
   rc_cylinder_step?(h: number, changed: number, ...components: number[]): number;
   rc_cylinder_wind_at?(h: number, ...components: number[]): number;
+  rc_restore_air_wall?(h: number, ...components: number[]): void;
+  rc_air_density_at?(h: number, ...components: number[]): number;
   rc_frame_step?(h: number, changed: number, ...components: number[]): number;
   rc_bench_step(h: number): number;
   rc_state_hash(h: number): bigint;
@@ -882,11 +884,30 @@ export class Core {
     if (![x, y, z].every(Number.isFinite)) throw new RangeError('Invalid wind probe position');
     if (wall && (wall.length !== 6 || !wall.every(Number.isFinite) || wall[3] <= 0))
       throw new RangeError('Invalid wind cylinder');
-    if (wall && !this.#x.rc_cylinder_wind_at) throw new Error('Rebuild the core for cylindrical wind');
+    if (wall) this.requireWallAir();
     const ptr = wall ? this.#x.rc_cylinder_wind_at!(h, x, y, z, ...wall) : this.#x.rc_wind_at(h, x, y, z);
-    if (!ptr) throw new Error('Cylindrical wind requires a flat world without a vortex');
+    if (!ptr) throw new Error('Cylindrical wind requires a frame without a planet');
     const v = new Float64Array(this.#x.memory.buffer, ptr, 3);
     return [v[0]!, v[1]!, v[2]!];
+  }
+
+  requireWallAir(): void {
+    if (!this.#x.rc_restore_air_wall || !this.#x.rc_cylinder_wind_at)
+      throw new Error('Rebuild the core for cylindrical wind');
+  }
+
+  restoreWallAir(h: HostPtr, wall: readonly number[]): void {
+    this.#x.rc_restore_air_wall!(h, ...wall);
+  }
+
+  airDensityAt(h: HostPtr, x: number, y: number, z: number, wall?: readonly number[]): number {
+    if (!this.#x.rc_air_density_at) throw new Error('Rebuild the core for local air density');
+    const patch = wall ?? [0, 0, 0, 0, 0, 0];
+    if (patch.length !== 6 || ![x, y, z, ...patch].every(Number.isFinite) || (wall && patch[3] <= 0))
+      throw new RangeError('Invalid air probe');
+    const density = this.#x.rc_air_density_at(h, x, y, z, ...patch);
+    if (Number.isNaN(density)) throw new Error('Cylindrical air requires a frame without a planet');
+    return density;
   }
 
   /** One 30 Hz virtual pipe update of a uniform reach. Head is the
@@ -912,15 +933,17 @@ export class Core {
     if (!this.#x.rc_frame_step) throw new Error('Rebuild the core for moving frames');
     if (!field.every(Number.isFinite)) throw new RangeError('Invalid frame motion');
     if (field.length === 18 && field[12] > 0) {
+      this.requireWallAir();
       if (!this.#x.rc_channel_step) throw new Error('Rebuild the core for cylinder water');
       const n = this.#x.rc_channel_step(h, Number(changed), ...field);
-      if (n === -1) throw new Error('Expected steady cylinder spin without waves, planet or vortex');
+      if (n === -1) throw new Error('Expected steady cylinder spin without waves or planet');
       return n;
     }
     if (field.length === 15 && field[12] > 0) {
+      this.requireWallAir();
       if (!this.#x.rc_cylinder_step) throw new Error('Rebuild the core for cylindrical wind');
       const n = this.#x.rc_cylinder_step(h, Number(changed), ...field);
-      if (n === -1) throw new Error('Unsupported cylinder water, planet or vortex');
+      if (n === -1) throw new Error('Unsupported cylinder water or planet');
       return n;
     }
     if (field.length !== 12) throw new RangeError('Invalid frame motion');
