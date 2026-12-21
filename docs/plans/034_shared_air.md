@@ -143,6 +143,7 @@ Share the source position, tick, reach and wake checks where physical loads need
 - [x] [Engine readings](../../docs/research/consumer-api.md#reading-individual-engines) after fuel and gimbal, including a shared tail and tank. Compare off-centre hits on the [moving rover](../../web/plume-crossing.html) with either engine and both. Check wheel shielding, turning moment, heat, replay and cost.
 - [x] [Moving deflector](../../web/plume-deflector.html). Combine moving parts and a hard pad in one first-hit pass. Reject distant parts, turn exhaust along the plate and compare loose panels with the plate clear, sweeping and tipped either way.
 - [x] [Deflector over sand](../../web/plume-deflector.html?sand). Follow a changing surface, melt the thin shield under a sustained burn and compare against a moving shield.
+- [x] [U-shaped duct](../../web/plume-duct.html). Compare one turn, eight shields and a missing shield. Check upward force, support reaction, heat, reach, cutoff and step cost.
 - [ ] Check long roof overhangs against thin supports separately.
 
 ## Phases

@@ -5,9 +5,18 @@ import { readFileSync } from 'node:fs';
 import { Core } from '../src/core.ts';
 import { PlumeCrossing } from '../src/plume-crossing.ts';
 import { Deflector, sweep } from '../src/plume-deflector.ts';
+import { PlumeDuct } from '../src/plume-duct.ts';
 
 const core=await Core.load(readFileSync(new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm',import.meta.url)));
 function trial(id) {
+  if (process.argv.includes('--duct')) {
+    const s=new PlumeDuct(core,id);
+    return {
+      step() { s.step(); return s.loaded>0; },
+      hash:()=>[s.stand.stateHash,s.rig.stateHash],
+      free:()=>s.free(),
+    };
+  }
   if (typeof id==='string') {
     const sand=process.argv.includes('--sand');
     const s=new Deflector(core,id==='off'?'open':id==='thin'?'right':id,
@@ -32,7 +41,8 @@ function trial(id) {
     free:()=>s.free(),
   };
 }
-const ids=process.argv.includes('--sand')?['off','open','sweep','right','thin']:
+const ids=process.argv.includes('--duct')?['single','full','gap']:
+  process.argv.includes('--sand')?['off','open','sweep','right','thin']:
   process.argv.includes('--deflector')?['off','open','sweep','right']:[0,1,2];
 const cases=ids.map(id=>({id,all:[],contact:[],hash:null}));
 let done=0;

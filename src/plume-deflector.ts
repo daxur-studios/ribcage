@@ -110,6 +110,17 @@ class SandPad extends HardPad {
 }
 
 export const nozzleY=3.6, power=16000, duration=240;
+export function fixedEngine(core:Core,x:number,y:number) {
+  const stand=new World(core),b=new CommandBatch();
+  b.addNode(x,y,0,0,.03);
+  b.addNode(x,y+.6,0,0,.03);
+  b.addThruster(0,1,power);
+  b.addTank(30,30);
+  b.addFeed(0,6.4,[0]);
+  if (stand.apply(b).rejected) throw Error('Rejected engine');
+  stand.trackEngines(true);
+  return stand;
+}
 const shape={radius:.16,spread:.11,reach:7};
 const kg=60, height=1.65;
 const plate=[[-.86,-.85],[.86,-.85],[.86,.85],[-.86,.85]];
@@ -153,14 +164,7 @@ export class Deflector {
     const b=this.batch;
     this.carriage=this.offset=settings[mode].offset;
     this.tilt=settings[mode].tilt;
-    this.stand=new World(core);
-    b.addNode(0,nozzleY,0,0,.03);
-    b.addNode(0,nozzleY+.6,0,0,.03);
-    b.addThruster(0,1,power);
-    b.addTank(30,30);
-    b.addFeed(0,6.4,[0]);
-    if (this.stand.apply(b).rejected) throw Error('Rejected engine');
-    this.stand.trackEngines(true);
+    this.stand=fixedEngine(core,0,nozzleY);
     this.shield=new World(core);
     b.clear();
     if (options.sand) {

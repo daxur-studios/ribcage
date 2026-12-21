@@ -11,13 +11,14 @@ export type Triangle=[number,number,number]; // world node indices
 export interface PlumePart {
   name:string;
   triangles:Triangle[];
-  // Fraction of the tangential component retained, 0..1. One turn only.
+  // Fraction of the tangential component retained on each strike, 0..1.
   deflect?:number;
 }
 export interface Nozzle {
   radius:number; // m at exit
   spread:number; // m of radius per m downstream
-  reach:number;  // m along axis
+  reach:number;  // m along axis, then remaining metres along the path
+  maxTurns?:number; // 0..16, default 1. The next hit absorbs the remainder.
 }
 export interface Trace {
   origin:Vector;
@@ -58,15 +59,18 @@ function intersect(p:Float64Array,o:Vector,d:Vector,tri:Triangle,hit:Vector,min:
   if (Math.abs(det)<1e-12) return false;
   const l=o[0]-p[a],m=o[1]-p[a+1],n=o[2]-p[a+2];
   const s=(l*u+m*v+n*w)/det;
-  if (s<0 || s>1) return false;
+  // A sliding ray lands exactly on the next panel's edge. Admit roundoff
+  // there, without giving a node negative heat or changing primary hits.
+  const eps=min>0?1e-10:0;
+  if (s< -eps || s>1+eps) return false;
   const q=m*z-n*y,r=n*x-l*z,h=l*y-m*x;
   const t=(d[0]*q+d[1]*r+d[2]*h)/det;
-  if (t<0 || s+t>1) return false;
+  if (t< -eps || s+t>1+eps) return false;
   const distance=(i*q+j*r+k*h)/det;
   if (!(distance>min && distance<hit[0])) return false;
   hit[0]=distance;
-  hit[1]=s;
-  hit[2]=t;
+  hit[1]=eps?Math.max(0,Math.min(1,s)):s;
+  hit[2]=eps?Math.max(0,Math.min(1-hit[1],t)):t;
   return true;
 }
 
@@ -118,6 +122,8 @@ export class DirectPlume {
   // sample carries an equal share of axial momentum and fuel heat.
   // Returns the fraction first hitting a part, before any deflection.
   cast(p:Float64Array,burn:EngineBurn,shape:Nozzle,traces?:Trace[],floor?:PlumeFloor) {
+    const turns=shape.maxTurns??1;
+    if (!Number.isInteger(turns) || turns<0 || turns>16) throw RangeError('Expected 0 to 16 plume turns');
     this.candidates=0;
     const [x,y,z]=burn.exhaust;
     const thrust=Math.sqrt(x*x+y*y+z*z);
@@ -145,8 +151,8 @@ export class DirectPlume {
       }
       let o=origin,d=dir,remaining=shape.reach,f=incident,j=dose;
       let previous:Triangle|undefined;
-      for (let leg=0;leg<2;leg++) {
-        const turned=leg===1;
+      for (let leg=0;leg<=turns;leg++) {
+        const turned=leg>0;
         const ground=floor?.intersect?.(o,d,remaining) ??
           (floor && d[1]<0 ? (floor.y-o[1])/d[1] : Infinity);
         let part=ground>=0 && ground<remaining ? -2 : -1;
@@ -168,10 +174,13 @@ export class DirectPlume {
         if (part===-2) floor!.receive(at,f,j,shape.reach-remaining+hit[0],turned);
         if (!winner) break;
         if (!turned) stopped++;
-        const keep=turned?0:Math.min(1,this.parts[part].deflect??0);
+        const keep=leg===turns?0:Math.min(1,this.parts[part].deflect??0);
         const out:Vector=keep>0?tangent(p,winner,f,keep):[0,0,0];
-        const fraction=keep>0?Math.min(1,Math.hypot(...out)*disk.length/thrust):0;
-        const carry=fraction>1e-8 ? fraction : 0;
+        // Compare the cutoff to the original sample. Heat follows the
+        // fraction of this leg's momentum left after the turn.
+        const magnitude=keep>0?Math.hypot(...out):0;
+        const residual=magnitude*disk.length/thrust;
+        const carry=residual>1e-8 ? Math.min(1,turned?magnitude/Math.hypot(...f):residual) : 0;
         const reaction=carry?along(f,out,-1):f;
         this.loads[part]+=!turned && !carry?thrust/disk.length:Math.hypot(...reaction);
         // Preserve moment by applying the reaction at the contact point.
