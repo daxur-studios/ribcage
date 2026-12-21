@@ -64,4 +64,5 @@ fn main() {
         ms(sum.forces), ms(sum.fuel), ms(sum.search), ms(sum.touch), ms(sum.build), ms(sum.tasks), ms(sum.merge), ms(sum.after),
         islands as f64 / timed as f64, state_hash(&world)
     );
+    println!("search {:?}", world.craft_search_stats());
 }

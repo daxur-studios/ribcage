@@ -142,17 +142,18 @@ fn compute(world: &World, est: &mut Estimate) {
     }
     // A beam from a segment node to a node with no segment (or a pinned one) is outside too:
     // its spring force is taken off, so it does not show up as seam load.
+    // Per node, whether it counts as inside a segment, worked out once (phase 38.2).
+    let inside: Vec<bool> = (0..world.pos.len()).map(|n| world.node_segment[n] != NO_SEGMENT && world.inv_mass[n] != 0.0).collect();
     for k in 0..world.beam_a.len() {
         if world.beam_flags[k] & BEAM_ALIVE == 0 || world.beam_flags[k] & BEAM_BROKEN != 0 {
             continue;
         }
         let (a, b) = (world.beam_a[k] as usize, world.beam_b[k] as usize);
-        let (sa, sb) = (world.node_segment[a], world.node_segment[b]);
-        let ins = |n: usize, s: u32| s != NO_SEGMENT && world.inv_mass[n] != 0.0;
-        let (ia, ib) = (ins(a, sa), ins(b, sb));
+        let (ia, ib) = (inside[a], inside[b]);
         if ia == ib {
             continue;
         }
+        let (sa, sb) = (world.node_segment[a], world.node_segment[b]);
         let d = world.pos[b] - world.pos[a];
         let len = d.length();
         if !(len > 0.0) {
@@ -177,9 +178,9 @@ fn compute(world: &World, est: &mut Estimate) {
         }
     }
 
-    // The seams' beams, gathered in beam order.
+    // The seams' beams, gathered in beam order; with no seam there is nothing to gather (phase 38.2).
     let mut beams: Vec<Vec<u32>> = vec![Vec::new(); seams];
-    for k in 0..world.beam_a.len() {
+    for k in 0..if seams > 0 { world.beam_a.len() } else { 0 } {
         if world.beam_flags[k] & BEAM_ALIVE == 0 || world.beam_flags[k] & BEAM_BROKEN != 0 {
             continue;
         }
