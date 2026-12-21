@@ -51,13 +51,14 @@ interface Strip {
 }
 
 /** The airframe: five fuselage frames, two strut-braced wings, a tail, a tricycle gear and the engine. */
-function airframe(): { params: CustomParams; strips: Strip[]; feet: string[]; frames: string[][] } {
+function airframe(): { params: CustomParams; strips: Strip[]; feet: string[]; frames: string[][]; skins: string[][] } {
   const f = new Frame();
   const A = 0.0005;
   const T = 0.0003;
   /** Wing members: carbon, stiff and brittle, so a wing that hits something snaps. */
   const C = 0.00012;
   const corners = ['tl', 'tr', 'br', 'bl'];
+  const skins: string[][] = [];
   /** Every pair between two sections, and each section's own ring and diagonals. */
   const bay = (a: string[], b: string[], area: number, material?: 'carbon') => {
     for (const p of a) for (const q of b) f.m(p, q, area, material);
@@ -70,7 +71,11 @@ function airframe(): { params: CustomParams; strips: Strip[]; feet: string[]; fr
   const frames = shape.map(([x, h, m], k) => corners.map((c) => f.p(`f${k}${c}`, [x, SHAFT + (c[0] === 't' ? h : -h), c[1] === 'l' ? -h : h], m)));
   for (const [k, r] of frames.entries()) {
     ring(r, k > 2 ? T : A);
-    if (k > 0) bay(frames[k - 1]!, r, k > 2 ? T : A);
+    if (k > 0) {
+      const q = frames[k - 1]!;
+      bay(q, r, k > 2 ? T : A);
+      for (let j = 0; j < 4; j++) skins.push([q[j]!, q[(j + 1) % 4]!, r[(j + 1) % 4]!, r[j]!]);
+    }
   }
   // The engine: a block inside the firewall bay and the propeller hub ahead of it.
   f.p('eng', [1.0, SHAFT, 0], 70);
@@ -101,6 +106,8 @@ function airframe(): { params: CustomParams; strips: Strip[]; feet: string[]; fr
       ring(here, C, 'carbon');
       bay(prev, here, C, 'carbon');
       const outer = k === stationZ.length - 1;
+      skins.push([prev[0]!, here[0]!, here[2]!, prev[2]!]);
+      if (k > 1) skins.push([prev[1]!, here[1]!, here[3]!, prev[3]!]);
       // Three parts front to one rear puts the lift at a quarter chord.
       const nodes = [...prev, ...here].map((point, i) => ({ point, weight: i % 4 < 2 ? 3 : 1 }));
       // The incidence is read between the booms of the outer section; span runs so that lift is +y.
@@ -116,6 +123,7 @@ function airframe(): { params: CustomParams; strips: Strip[]; feet: string[]; fr
   const tailplane = (id: string, tipFront: V3, tipRear: V3, area: number, aspectRatio: number, control: 'elevator' | 'rudder', root: [string, string], side: number) => {
     const a = f.p(`${id}f`, tipFront, 7);
     const b = f.p(`${id}r`, tipRear, 7);
+    skins.push([root[0], a, b, root[0]]);
     f.m(a, b, T);
     for (const c of last) {
       f.m(a, c, T);
@@ -137,6 +145,7 @@ function airframe(): { params: CustomParams; strips: Strip[]; feet: string[]; fr
     strips,
     feet: ['gn', 'gl', 'gr'],
     frames,
+    skins,
   };
 }
 
@@ -191,6 +200,8 @@ export class PropPlaneSim {
   readonly scene: RotorScene | null;
   readonly mass: number;
   readonly broken = new Set<number>();
+  /** Quads of nodes (a triangle repeats one) that make the plane's outer skin, for drawing. */
+  readonly skins: number[][];
   readonly terrain: Terrain;
   /** Engine demand while held, 0 to 1. */
   throttle = 0;
@@ -217,6 +228,7 @@ export class PropPlaneSim {
     const ids = new Map(frame.params.points.map((p, i) => [p.id, nodes[i]!]));
     const node = (id: string) => ids.get(id)!;
     this.#strips = frame.strips;
+    this.skins = frame.skins.map((q) => q.map(node));
     this.#frames = frame.frames.map((r) => r.map(node));
     this.mass = craft.nodes.reduce((a, n) => a + n.mass, 0);
     const setup = this.flight.setup;

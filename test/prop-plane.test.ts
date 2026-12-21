@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { Core } from '../src/core.ts';
-import { crowdRound, PROP_BLAST_SPOTS, type CrowdMember } from '../src/helipad.ts';
+import { CRASH_CROWD, CRASH_DIVE, crowdRound, PROP_BLAST_SPOTS, type CrowdMember } from '../src/helipad.ts';
 import { PROP_CRUISE, PropPlaneSim } from '../src/prop-plane.ts';
 import { replayRecording } from '../src/recording.ts';
 import { findHits, type RotorFrame } from '../src/rotor.ts';
@@ -128,12 +128,11 @@ test('the propeller hits a person in its path and shatters', (t) => {
 
 test('flown into the ground, it shatters its propeller, breaks up and bowls people over', (t) => {
   const crowd: CrowdMember[] = [];
-  const spots = [{ kind: 'human' as const, x: 66, z: 1 }, { kind: 'crate' as const, x: 68, z: 0 }, { kind: 'human' as const, x: 45, z: 1.5 }, { kind: 'human' as const, x: 95, z: 6 }];
-  const sim = new PropPlaneSim(core, { mode: 'fly', x: -100, height: 40, scene: crowdRound(spots, crowd, true) });
+  const sim = new PropPlaneSim(core, { mode: 'fly', x: CRASH_DIVE.x, height: CRASH_DIVE.height, scene: crowdRound(CRASH_CROWD, crowd, true) });
   try {
     const w = new Watch(sim, crowd);
     for (let s = 0; s < 60 * 7; s++) {
-      if (s === 30) sim.slope = -0.5;
+      if (s === CRASH_DIVE.step) sim.slope = CRASH_DIVE.slope;
       w.step();
     }
     const far = sim.rig.farthestPiece(sim.rig.strikes[0]?.point ?? [0, 0, 0]);

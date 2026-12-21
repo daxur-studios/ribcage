@@ -1,9 +1,10 @@
 // Plan 039, phases 39.8 and 39.9: people and loose things round a helipad, behind a propeller and on
 // a crash site, for the rotor wash and blade strikes.
 import { type RotorSceneBuilder, type SceneBody } from './rotor-rig.ts';
-import { addCat } from './parts/cat.ts';
+import { addCat, type Cat } from './parts/cat.ts';
 import { addDamage, HUMAN_DAMAGE } from './parts/damage.ts';
 import { addHuman } from './parts/human.ts';
+import type { Walker } from './parts/walker.ts';
 
 /** Where each stands from the pad's centre, metres: the human and the box to the side, the cat in front, a second human far off. */
 export const HELIPAD_SPOTS = { human: 7, cat: 5, crate: 4, far: 35 } as const;
@@ -24,6 +25,8 @@ export interface CrowdSpot {
 export interface CrowdMember extends CrowdSpot {
   nodes: number[];
   head: number;
+  /** The human or cat as built, for drawing; none for a box. */
+  walker: Walker | Cat | null;
 }
 
 /**
@@ -57,7 +60,7 @@ export function crowdRound(spots: readonly CrowdSpot[], into: CrowdMember[] = []
           }
         }
         add(crate, CRATE.mass, s * s);
-        into.push({ ...spot, nodes: crate, head: -1 });
+        into.push({ ...spot, nodes: crate, head: -1, walker: null });
         continue;
       }
       const where = { x: spot.x, y: 0, z: spot.z };
@@ -67,7 +70,7 @@ export function crowdRound(spots: readonly CrowdSpot[], into: CrowdMember[] = []
         if (collide) addDamage(batch, human, HUMAN_DAMAGE);
         add([...human.torso, human.head], HUMAN.mass, HUMAN.area);
       } else add(walker.torso, CAT.mass, CAT.area);
-      into.push({ ...spot, nodes: walker.torso, head: human?.head ?? -1 });
+      into.push({ ...spot, nodes: walker.torso, head: human?.head ?? -1, walker });
       next.node += walker.nodeCount;
       next.segment += walker.segmentCount;
       next.joint += walker.jointCount;
@@ -103,6 +106,26 @@ export function helipadScene(into: Partial<Helipad> = {}, members: CrowdMember[]
     return scene;
   };
 }
+
+/** On the page's helipad: people, a cat and boxes close enough to feel the wash. */
+export const PAD_CROWD: readonly CrowdSpot[] = [
+  { kind: 'human', x: 7, z: 0 },
+  { kind: 'human', x: -6, z: -6 },
+  { kind: 'cat', x: 1, z: 6 },
+  { kind: 'crate', x: -4, z: 3 },
+  { kind: 'crate', x: 4, z: -4 },
+  { kind: 'crate', x: 5, z: 5 },
+];
+
+/** Where the diving plane of `CRASH_DIVE` slides, and one person off to the side. */
+export const CRASH_CROWD: readonly CrowdSpot[] = [
+  { kind: 'human', x: 66, z: 1 },
+  { kind: 'crate', x: 68, z: 0 },
+  { kind: 'human', x: 45, z: 1.5 },
+  { kind: 'human', x: 95, z: 6 },
+];
+/** The dive that ends there: the air start, and the step and climb angle the pilot pushes over to. */
+export const CRASH_DIVE = { x: -100, height: 40, step: 30, slope: -0.5 } as const;
 
 /** Behind a held plane at x = 0: a human and a box in the blast, and a human beside the nose, out of it. */
 export const PROP_BLAST_SPOTS: readonly CrowdSpot[] = [

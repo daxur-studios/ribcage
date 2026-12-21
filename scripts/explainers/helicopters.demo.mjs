@@ -1,5 +1,5 @@
-// Plan 039, phase 39.5: the helicopter page recorded. Each segment checks the page reached the
-// state its narration describes before it ends.
+// Plan 039, phase 39.10: the rotors page recorded. Each segment checks the page reached the state its
+// narration describes before it ends.
 import { fileURLToPath } from 'node:url';
 const { defineVideo } = await import(process.env.STOP_MOTION_LIB ?? '@daxur-studios/stop-motion-ui');
 const route = '/web/helicopters.html';
@@ -11,7 +11,7 @@ export default defineVideo({
     command: [process.execPath, fileURLToPath(new URL('../serve.mjs', import.meta.url)), '5197'],
     url: baseURL + route, reuseExistingServer: false,
   },
-  segments: ['single', 'cut', 'drive', 'tandem', 'pylon'].map((id) => ({
+  segments: ['wash', 'cut', 'tandem', 'blast', 'lowpass', 'crash'].map((id) => ({
     id, audio: '../../artifacts/videos/helicopters/audio/' + id + '.wav', narration: id, caption: id,
   })),
   async ready(page) {
@@ -22,37 +22,49 @@ export default defineVideo({
     const click = (id) => video.click(page.locator('#' + id));
     const read = async (id) => parseFloat(await page.locator('#' + id).textContent());
     const until = (id, min) => page.waitForFunction(([id, min]) => parseFloat(document.getElementById(id).textContent) >= min, [id, min], { timeout: 60000 });
-    async function hover(seconds) {
+    const shattered = () => page.waitForFunction(() => document.getElementById('spin').textContent === 'Shattered', null, { timeout: 60000 });
+    /** Runs on for some seconds of the scene's own time. */
+    const further = async (seconds) => until('time', await read('time') + seconds);
+    await video.segment('wash', async () => {
       await click('play');
-      await until('time', seconds);
-      if (await read('height') < 9 || await read('tilt') > 5) throw Error('Not hovering');
-    }
-    await video.segment('single', async () => { await hover(10); });
+      await until('time', 1);
+      if (await read('wash') < 50) throw Error('No wash at lift-off');
+      await until('time', 6);
+      if (await read('height') < 8) throw Error('Not climbing');
+    });
     await video.segment('cut', async () => {
       await click('cut');
-      const at = await read('time');
-      await until('tilt', 30);
-      if (await read('breaks') < 1 || await read('time') > at + 3) throw Error('Tail cut did not upset it');
-      await until('time', at + 6);
-    });
-    await video.segment('drive', async () => {
-      await click('reset');
-      await hover(9);
-      await click('drive');
-      const at = await read('time');
-      await until('time', at + 7);
-      if (await read('turned') < 180 || await read('height') < 8) throw Error('Tail rotor stop did not spin it');
+      await shattered();
+      await further(2);
+      if (await read('breaks') < 5) throw Error('The crash broke too little');
     });
     await video.segment('tandem', async () => {
       await click('tandem');
-      await hover(10);
-    });
-    await video.segment('pylon', async () => {
+      await click('play');
+      await until('time', 5);
       await click('cut');
-      const at = await read('time');
-      await until('tilt', 45);
-      if (await read('time') > at + 3) throw Error('Pylon cut did not pitch it over');
-      await until('time', at + 5);
+      await shattered();
+      await further(2);
+      if (await read('breaks') < 5) throw Error('The crash broke too little');
+    });
+    await video.segment('blast', async () => {
+      await click('blast');
+      await click('play');
+      await until('time', 7);
+      if (await read('wash') < 100) throw Error('No propeller blast');
+    });
+    await video.segment('lowpass', async () => {
+      await click('lowpass');
+      await click('play');
+      await shattered();
+      await further(1.5);
+    });
+    await video.segment('crash', async () => {
+      await click('crash');
+      await click('play');
+      await shattered();
+      await until('time', 6.5);
+      if (await read('breaks') < 15) throw Error('The plane did not break up');
     });
   },
 });

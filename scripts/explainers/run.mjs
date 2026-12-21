@@ -91,11 +91,12 @@ export const SHORTS = {
   helicopters: {
     audio: 'helicopters', page: 'helicopters.html', out: ['artifacts','videos','helicopters'],
     segments: [
-      ['single', 'A single rotor helicopter, built from breakable beams. The main rotor would spin the cabin, so the small tail rotor pushes sideways to cancel it. It climbs to ten metres and holds still.'],
-      ['cut', 'Now cut the tail boom. Nothing cancels the main rotor any more. The cabin turns, the balance goes, and it falls.'],
-      ['drive', 'Fly again, and this time stop only the tail rotor. The boom stays on. It holds its height, but spins faster and faster.'],
-      ['tandem', 'The tandem has two large rotors turning opposite ways, so it needs no tail rotor. It pitches by giving one rotor more thrust than the other.'],
-      ['pylon', 'Cut the rear pylon. The front rotor alone lifts the nose, and the tandem pitches over and comes down.'],
+      ['wash', 'Rotors now blow air. As this helicopter lifts off, the wash runs out along the ground. The empty boxes tumble away, the people sway, and the cat holds on.'],
+      ['cut', 'Now cut the tail. It spins, falls and rolls onto its side. The moment the blades touch the ground, they shatter. All that spin goes into the crash, and the pieces fly.'],
+      ['tandem', 'The tandem, with its rear pylon cut. The loose rotor chops into the cabin, then the front one breaks as well. Nothing is left to drag the wreck along.'],
+      ['blast', 'The same rotor part faces forward on this plane. The brakes are on and the engine is at full power. The person behind leans into the blast and is pushed back, and the box rolls away.'],
+      ['lowpass', 'Blades hit people too. A low pass, one person in the way, and the propeller breaks.'],
+      ['crash', 'And a dive into the ground. The propeller shatters, the airframe breaks up, and the wreck tumbles through the people in its path. Every beam here is simulated. Only the dust and sparks are drawn on top.'],
     ],
   },
   parafoil: {
