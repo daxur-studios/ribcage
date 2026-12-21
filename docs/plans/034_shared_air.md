@@ -52,6 +52,7 @@ Building fracture and ordinary beam failure have different costs. Games can omit
 - **Far away is free.** Wind is worked out only where something asks. Empty sky costs nothing, whatever the size of the world.
 - **Sleepers stay asleep.** For each weather shape the core can give the strongest wind it may bring to an area before a given time. Parked groups are checked against that, not one by one.
 - **Planets.** Store sources in planet-fixed coordinates. Use radial up and tangent directions, altitude for density and terrain clearance for ridge lift. Index only occupied areas and nearby sources. During time warp check the whole path of a gust through those areas. A drifting craft still needs its position advanced while its structure sleeps. ER 034 covers this separately.
+- **Climate and flight.** The game owns the date, gas inventory, regional temperatures and long-lived weather. [Sample a column](../../src/planet-air.ts) at that date. Use the same background for clouds and aerodynamic loads. Add local gusts, lift and wash once. The current experiment covers one active area. See [ER 034](../engineering-records/034_shared_air.md#2026-12-21--from-a-climate-date-to-an-aerodynamic-load).
 - **Local streams.** Reserve a way to register short-lived sources such as engine wash in the same coordinates and clock. Preserve the delivered thrust and account for direct plume hits once. Exhaust coupling is a follow-up.
 
 ### Wind debug view
@@ -160,6 +161,8 @@ Share the source position, tick, reach and wake checks where physical loads need
   - [x] Wrap thermals and gusts around an inner wall and sample them through the moving frame and wind probe. See [ER 034](../engineering-records/034_shared_air.md).
   - [x] [Compare 1,000 active stations](../../scripts/weather-domains.mjs) in uniform and spatial wind over flat terrain, a sphere and a rotating inner wall.
   - [x] Keep curved storm tracks, local density and wake checks in the engine. Test a full cylinder circuit and long planetary tracks. Exterior air has its own up direction. Gravity stays with the frame.
+  - [x] Compare an external climate sample with local Wasm wind and drag at the same date, altitude and direction. Check pressure changes, vacuum and [local lift](../../test/planet-air.test.ts).
+  - [ ] Sample two distant climate columns in one world without waking unrelated parked craft. Restore both clocks from one date and check a storm crossing during warp.
   - [ ] Avoid walking every parked element on edits. Check moving sources during warp.
   - *Observable:* with local wind off, every committed recording keeps its hash; with it on, one hash on 1, 2 and 8 threads and in WebAssembly, also after save and load; two wing tips in different air get different loads; 1,000 parked craft stay asleep in changing light wind; added cost measured against the table.
   - *Debug and scale checks:* show the wind view before flight tuning. Match selected probes to the physics samples across an origin shift and a longitude seam. Check local up near a pole. Vary camera, arrow density and visibility without changing hashes or waking sleepers. A gust crossing entirely within a warp interval wakes the exposed group in time.
