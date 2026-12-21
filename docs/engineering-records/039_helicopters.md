@@ -63,3 +63,19 @@ Append-only. Newest section last.
   - **Tandem, rear drive lost:** the rear rotor coasts to half speed in 6 s, sinking slowly. The test now runs 22 s.
   - **Throw distance:** at a 0.45 fling share, pieces flew 160–210 m, because pieces have no air drag. 0.15 keeps them within tens of metres.
 - **[finding]** Checks: `pnpm typecheck` and `test/helicopter.test.ts`, 6 of 6 passing. The single tail cut and the tandem pylon cut replay to their hashes with blade pieces added mid-run. Two checks changed with the new physics: the tandem pitch-over is measured within 3 s instead of at 2 s, and the tandem drive-loss test now checks the spin-down and the descent rather than a tilt.
+- **[decision]** Downwash (39.8) lives with the rotor in `src/rotor.ts`.
+  - **Column:** inside the disc, it narrows to 0.7 R and speeds up to twice the wake speed by one radius down, then fades past 2 R.
+  - **Outwash:** where the column meets the ground within 4 R of the disc, it turns into a flat jet up to twice the wake speed.
+    - The jet is full while the disc is within a radius of the ground. It is flat out to 2 R, falls as 2R/r after that, and is gone by 8 R.
+    - Its layer is 1 m deep plus 0.15 m per metre out. The lower half gets full speed, falling to nothing at the top.
+  - **Force:** the same law as the Plan 034 wash stand: ½ρ × (wash speed − the node's speed along it)² × area, with the total capped at thrust.
+    - `streamOf` hands the field to that stand as a `Stream`.
+    - It is host-side and pushes only listed receivers (characters, loose bodies). It does not enter the core's spatial wind, so wings and parachutes do not feel it yet.
+  - **Scenes:** `HeliSim` takes a scene builder. `src/helipad.ts` puts a human, a cat, an empty box and a far human round the pad, and blade strikes can hit them.
+- **[finding]** Single-rotor take-off beside the helipad crowd: wash force 190 N at lift-off, falling below 10 N by 12 m up.
+  - The 2 kg empty box tumbles 15.3 m.
+  - The human sways 0.14 m and stays standing.
+  - The 4 kg cat moves 5 mm: about 15 N against 35 N of paw grip.
+  - The human 35 m off moves 0.02 m, settling only.
+  - A 6 kg crate with a true 0.16 m² face slid only 3 m, so the scene uses the empty box. Characters are pushed on the torso and head only.
+- **[finding]** Checks: `pnpm typecheck`, `test/rotor-wash.test.ts` (3 of 3), and `test/helicopter.test.ts` (6 of 6, replaying to the same hashes, so scenes without receivers are unchanged).

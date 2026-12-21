@@ -28,6 +28,7 @@
 
 import { CommandBatch } from './commands.ts';
 import { dampingFor, member } from './parts/material.ts';
+import type { Stream } from './wash.ts';
 
 export type V3 = [number, number, number];
 
@@ -422,19 +423,31 @@ export function washAt(rotor: SpinningRotor, f: RotorFrame, thrust: number, rho:
       out[2] += wdir[2] * speed * fade;
     }
   }
-  if (landing < 3 * R && above < 1.5 && above > -0.5) {
+  // Outwash: the column spreads along the ground as a wall jet at up to twice the wake speed, full
+  // while the disc is within a radius of the ground and gone by four; flat out to 2 R, then falling as
+  // 2R/r, gone by 8 R. Its layer is 1 m deep under the disc and thickens as it spreads; full speed in
+  // its lower half, none at its top.
+  if (landing < 4 * R) {
     const c = add(f.hub, mul(wdir, landing));
     const dx = p[0] - c[0];
     const dz = p[2] - c[2];
     const rr = Math.sqrt(dx * dx + dz * dz);
-    if (rr > 0.3 * R && rr < 5 * R) {
-      const strength = 2 * vi * (1 - landing / (3 * R));
-      const speed = (strength * Math.min(1, R / rr) * (1 - Math.max(0, above) / 1.5) * Math.min(1, (5 * R - rr) / R));
+    const layer = 1 + 0.15 * rr;
+    if (rr > 0.3 * R && rr < 8 * R && above < layer && above > -0.5) {
+      const strength = 2 * vi * Math.min(1, Math.max(0, 4 / 3 - landing / (3 * R)));
+      const reach = Math.min(1, (2 * R) / rr) * Math.min(1, (8 * R - rr) / R) * Math.min(1, (rr - 0.3 * R) / (0.5 * R));
+      const speed = strength * reach * Math.min(1, 2 * (1 - Math.max(0, above) / layer));
       out[0] += (dx / rr) * speed;
       out[2] += (dz / rr) * speed;
     }
   }
   return out;
+}
+
+/** The rotor's wash as a Plan 034 `Stream`, so the wash stand's receivers and budget take it as they take any other source. */
+export function streamOf(rotor: SpinningRotor, f: RotorFrame, rho: number, ground: (x: number, z: number) => number): Stream {
+  const thrust = rotor.intact ? rotor.thrust : 0;
+  return { thrust, sample: (x, y, z) => washAt(rotor, f, thrust, rho, [x, y, z], ground) };
 }
 
 /**
@@ -445,7 +458,7 @@ export function washAt(rotor: SpinningRotor, f: RotorFrame, thrust: number, rho:
 export function blow(rotor: SpinningRotor, f: RotorFrame, rho: number, receivers: ReadonlyMap<number, number>, skip: ReadonlySet<number>, pos: Float64Array, vel: Float64Array, ground: (x: number, z: number) => number, batch: CommandBatch): number {
   const T = rotor.thrust;
   if (!(T > 0) || !(rho > 0)) return 0;
-  const reach = (rotor.d.wakeRadii + 5) * rotor.d.radius;
+  const reach = Math.max(rotor.d.wakeRadii, 8) * rotor.d.radius + 2;
   const forces: [number, V3][] = [];
   let demand = 0;
   for (const [n, area] of receivers) {

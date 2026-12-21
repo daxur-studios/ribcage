@@ -27,7 +27,7 @@ import { prepareFlight, type Flight } from './flight.ts';
 import { partNodes } from './landing.ts';
 import type { CustomMember, CustomParams, CustomPoint } from './parts/custom.ts';
 import { Recorder, type Recording } from './recording.ts';
-import { findHits, KICK_SECONDS, RHO0, SpinningRotor, strike, type BladePiece, type RotorFrame, type StrikeResult } from './rotor.ts';
+import { blow, findHits, KICK_SECONDS, RHO0, SpinningRotor, strike, type BladePiece, type RotorFrame, type StrikeResult } from './rotor.ts';
 import { flatTerrain, heightAt, type Terrain } from './terrain.ts';
 import { World } from './world.ts';
 
@@ -615,6 +615,25 @@ export interface HeliOptions {
   loss?: 'cut' | 'drive';
 }
 
+/** A node a scene adds beside the helicopter: its mass and radius, and the area the rotor wash pushes (0 for none). */
+export interface HeliBody {
+  node: number;
+  mass: number;
+  radius: number;
+  area: number;
+}
+
+/** What a scene added: every node it made, whether everything collides, and commands for each step. */
+export interface HeliScene {
+  bodies: HeliBody[];
+  /** Make every node (craft and scene) a collision surface, so the craft can hit what stands round it. */
+  collide?: boolean;
+  script?: (step: number, batch: CommandBatch) => void;
+}
+
+/** Adds a scene's things to the setup after the craft; `first` is where its numbering starts. */
+export type HeliSceneBuilder = (batch: CommandBatch, first: { node: number; segment: number; joint: number; character: number }) => HeliScene;
+
 /**
  * A helicopter flight one step at a time, for a page or a run: the world, the recorder and the
  * hover controller. `cut()` and `stopDrive()` take effect on the next step, so a page can call them
@@ -646,8 +665,22 @@ export class HeliSim {
   #drivePending = false;
   #driveLost = false;
 
-  constructor(core: Core, kind: HeliKind, off?: HoverController['off']) {
+  /** What the scene added, if anything; the wash pushes its bodies. */
+  readonly scene: HeliScene | null;
+  readonly receivers = new Map<number, number>();
+  /** Wash force each rotor gave on the last step, N. */
+  washForce: number[] = [];
+
+  constructor(core: Core, kind: HeliKind, off?: HoverController['off'], scene?: HeliSceneBuilder) {
     this.h = prepareHelicopter(kind);
+    const craftNodes = this.h.flight.loaded.craft.nodes.length;
+    if (scene && this.h.flight.segmentOf !== null) throw new Error('a helicopter scene expects a craft with no segment commands');
+    this.scene = scene ? scene(this.h.flight.setup, { node: craftNodes, segment: 0, joint: 0, character: 0 }) : null;
+    if (this.scene?.collide) {
+      const total = Math.max(craftNodes, ...this.scene.bodies.map((b) => b.node + 1));
+      this.h.flight.setup.setContact(0.9, 2);
+      this.h.flight.setup.allCollide('nodes', Array.from({ length: total }, () => true));
+    }
     this.world = new World(core);
     this.#rec = new Recorder(this.world);
     const setup = this.#rec.setup(this.h.flight.setup);
@@ -661,6 +694,12 @@ export class HeliSim {
     this.mass = craft.nodes.map((n) => n.mass);
     this.radius = craft.nodes.map((n) => n.radius);
     for (let i = 0; i < craft.nodes.length; i++) this.targets.push(i);
+    for (const b of this.scene?.bodies ?? []) {
+      this.mass[b.node] = b.mass;
+      this.radius[b.node] = b.radius;
+      this.targets.push(b.node);
+      if (b.area > 0) this.receivers.set(b.node, b.area);
+    }
     // A rotor never strikes its own head: whatever sits in its circle at spawn.
     for (const r of this.h.rotors) {
       r.own.add(r.head);
@@ -750,6 +789,12 @@ export class HeliSim {
       for (const b of cutBeams) batch.breakBeam(b);
     }
     this.#strikes(batch);
+    this.scene?.script?.(this.tick, batch);
+    if (this.receivers.size > 0) {
+      const vel = this.velocities();
+      const skip = new Set<number>();
+      this.washForce = h.rotors.map((r) => (r.spin.intact ? blow(r.spin, this.frameOf(r), RHO, this.receivers, skip, this.pos, vel, this.ground, batch) : 0));
+    }
     this.ctl.commands(this.pos, batch, this.tick);
     this.#rec.step(batch);
     if (this.#cutPending || this.#drivePending) {
