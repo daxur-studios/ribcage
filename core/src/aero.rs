@@ -614,7 +614,7 @@ impl World {
             let (i, w) = (el.node[k] as usize, el.weight[k]);
             let p = self.pos[i];
             // Phase 20.5: on a planet, the depth under the round sea.
-            let d = match crate::water::round_depth(&self.planet, p) {
+            let d = match self.curved_depth(p) {
                 Some(d) => d,
                 None => self.water.height(p.x, p.z, self.step_count) - crate::planet::altitude(&self.planet, p),
             };
@@ -764,7 +764,9 @@ pub fn apply_water_drag(world: &mut World) {
         }
         let Some(st) = world.element_state(e) else { continue };
         // Phase 20.5: a planet's round sea is still, so the water there does not move.
-        let orbital = if world.planet.is_some() {
+        let orbital = if let Some(sea) = world.cylinder_sea {
+            sea.sample(st.pos).2
+        } else if world.planet.is_some() {
             Vec3::ZERO
         } else {
             let depth = world.water.height(st.pos.x, st.pos.z, step) - crate::planet::altitude(&world.planet, st.pos);

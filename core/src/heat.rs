@@ -363,7 +363,7 @@ impl World {
             return false;
         }
         let p = self.pos[i];
-        let depth = match crate::water::round_depth(&self.planet, p) {
+        let depth = match self.curved_depth(p) {
             Some(d) => d,
             None => self.water.height(p.x, p.z, self.step_count) - crate::planet::altitude(&self.planet, p),
         };

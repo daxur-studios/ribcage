@@ -309,6 +309,8 @@ pub struct World {
     /// The water surface (plan 007, phase 7.4): level, density and up to four Gerstner waves. In
     /// the state hash once `CMD_SET_WATER` has run. Nothing acts on nodes from it yet.
     pub water: crate::water::Water,
+    /// Host motion for this tick only, like the moving frame itself.
+    pub(crate) cylinder_sea: Option<crate::water::CylinderSea>,
     /// Hull triangles and compartments (plan 007, phase 7.5). In the state hash once one exists.
     pub hull: crate::hull::Hull,
     /// The aero elements (phase 6.2). In the state hash once one exists.
@@ -501,6 +503,7 @@ impl Default for World {
             park: Default::default(),
             pack: Default::default(),
             water: crate::water::Water::default(),
+            cylinder_sea: None,
             hull: crate::hull::Hull::default(),
             aero_el: crate::aero::Elements::default(),
             collide: crate::collide::Collide::default(),

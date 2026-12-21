@@ -100,6 +100,49 @@ pub fn round_depth(planet: &Option<crate::planet::Planet>, p: Vec3) -> Option<Re
     }
 }
 
+/// Inner free surface for steady spin. Current is relative to the rotating
+/// wall. At the axis the water is always below the point and has no east.
+#[derive(Clone, Copy)]
+pub(crate) struct CylinderSea {
+    pub pivot: Vec3,
+    pub wall: crate::weather::Cylinder,
+    pub radius: Real,
+    pub gravity: Real,
+    pub east: Real,
+    pub axial: Real,
+    pub half_width: Real,
+}
+
+impl CylinderSea {
+    /// Signed immersion, inward unit normal, water velocity. A finite
+    /// channel is centred on the wall chart origin with a soft bank.
+    pub fn sample(self, p: Vec3) -> (Real, Vec3, Vec3) {
+        let axis = self.wall.axis();
+        let offset = p - self.pivot;
+        let along = offset.dot(axis);
+        let radial = offset - axis * along;
+        let r = radial.length();
+        if r == 0. {
+            return (-self.radius, Vec3::new(0., 1., 0.), Vec3::ZERO);
+        }
+        let out = radial / r;
+        let mut flow = axis.cross(out) * self.east + axis * self.axial;
+        if self.half_width > 0. && flow.length_squared() > 0. {
+            let angle = self.wall.angle(radial);
+            let arc = self.radius * (angle - TAU * (angle / TAU).round());
+            let cross = (along * self.east - arc * self.axial).abs() / flow.length();
+            flow = flow * ((1. - cross / self.half_width) * 4.).clamp(0., 1.);
+        }
+        (r - self.radius, -out, flow)
+    }
+}
+
+impl crate::world::World {
+    pub(crate) fn curved_depth(&self, p: Vec3) -> Option<Real> {
+        self.cylinder_sea.map(|sea| sea.sample(p).0).or_else(|| round_depth(&self.planet, p))
+    }
+}
+
 /// One Gerstner wave, as set by `CMD_ADD_WAVE`.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct Wave {

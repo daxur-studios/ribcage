@@ -50,6 +50,7 @@ pub mod teleport;
 pub mod terrain;
 pub mod thrust;
 pub mod vessel;
+mod pipe;
 pub mod water;
 pub mod fire;
 pub mod heat;

@@ -501,6 +501,19 @@ pub unsafe extern "C" fn rc_cylinder_step(
     wx: Real, wy: Real, wz: Real, ax: Real, ay: Real, az: Real,
     radius: Real, bearing: Real, along_x: u32,
 ) -> u32 {
+    rc_channel_step(h, changed, px, py, pz, gx, gy, gz, wx, wy, wz, ax, ay, az,
+                    radius, bearing, along_x, 0., 0., 0.)
+}
+
+/// # Safety
+/// Same host rules as rc_cylinder_step. Reject unsupported free surfaces.
+#[no_mangle]
+pub unsafe extern "C" fn rc_channel_step(
+    h: *mut Host, changed: u32,
+    px: Real, py: Real, pz: Real, gx: Real, gy: Real, gz: Real,
+    wx: Real, wy: Real, wz: Real, ax: Real, ay: Real, az: Real,
+    radius: Real, bearing: Real, along_x: u32, east: Real, axial: Real, half_width: Real,
+) -> u32 {
     let host = &mut *h;
     assert!(host.begun.is_none());
     if host.world.weather.vortex.is_some() || host.world.planet.is_some() {
@@ -515,7 +528,39 @@ pub unsafe extern "C" fn rc_cylinder_step(
         residual: Vec3::new(gx, gy, gz),
         omega: Vec3::new(wx, wy, wz),
         alpha: Vec3::new(ax, ay, az),
-    }.step_in_cylinder(&mut host.world, changed != 0 || edited, wall)
+    }.step_in_channel(&mut host.world, changed != 0 || edited, wall, [east, axial, half_width])
+}
+
+/// One 30 Hz face of a uniform reach with maintained head and equal supply
+/// and outflow. The transported volume per second divided by area is speed.
+#[no_mangle]
+pub extern "C" fn rc_river_speed(speed: Real, head: Real, depth: Real, gravity: Real) -> Real {
+    crate::pipe::rate(speed * depth, 1. / 30., gravity, head.clamp(-depth, depth),
+                      depth, depth, depth) / depth
+}
+
+/// # Safety
+/// A live host. The returned view lasts until the next water query.
+#[no_mangle]
+pub unsafe extern "C" fn rc_channel_sample(
+    h: *mut Host, x: Real, y: Real, z: Real,
+    px: Real, py: Real, pz: Real, gx: Real, gy: Real, gz: Real,
+    wx: Real, wy: Real, wz: Real, ax: Real, ay: Real, az: Real,
+    radius: Real, bearing: Real, along_x: u32, east: Real, axial: Real, half_width: Real,
+) -> *const Real {
+    let host = &mut *h;
+    let wall = crate::weather::Cylinder { radius, bearing, along_x: along_x != 0 };
+    let frame = crate::frame::Frame {
+        pivot: Vec3::new(px, py, pz), residual: Vec3::new(gx, gy, gz),
+        omega: Vec3::new(wx, wy, wz), alpha: Vec3::new(ax, ay, az),
+    };
+    let Some(sea) = frame.sea(&host.world, wall, [east, axial, half_width]) else {
+        return std::ptr::null();
+    };
+    let (d, n, v) = sea.sample(Vec3::new(x, y, z));
+    host.water_out.clear();
+    host.water_out.extend_from_slice(&[d, n.x, n.y, n.z, v.x, v.y, v.z]);
+    host.water_out.as_ptr()
 }
 
 /// # Safety
