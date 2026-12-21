@@ -155,13 +155,14 @@ the step counter and the last step's events all come back. The layout is in `cor
 
 ## Removing a piece
 
-`batch.retireVessel(node)` takes the whole vessel holding `node` out of the world: nodes, beams, joints and contacts. Use it for wreckage the game no longer wants. The engine never removes a piece by itself.
+`batch.retireVessel(node)` takes the whole vessel holding `node` out of the world: nodes, beams, joints and contacts. Use it for wreckage the game no longer wants. The engine never removes a piece by itself. `Wreckage` gives ready-made policies on top of it (fade, cap, trim when busy): see the [wreckage guide](../guides/wreckage.md).
 
 - **What goes.** The connected piece as it stands then. Craft held by a live joint are one vessel and go together, so undock first to keep one of them.
 - **Refused** (`REJECTED`, nothing removed): a dead or packed node, a vessel holding a character or a seat one is taking.
 - **What wakes.** Parked pieces within about 0.1 m, in case they leaned on it. The rest stay asleep.
 - **Afterwards.** `EVENT_VESSEL_RETIRED` comes with the next step: `index` is the vessel's id, which is never used again, and `value` the number of nodes. The node and beam indices are free and the next piece takes them, so drop any the game kept.
 - **Fuel** in a tank that goes whole goes with it. A leak, fire or waiting blast on it ends with no event.
+- **Several at once.** Put them next to each other in the batch: a run of them shares one pass over the world.
 - It is an ordinary command: recordings replay it and saves keep the result.
 
 ## Teleport and rebase
@@ -680,6 +681,7 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 | 0.28.0 | 63 | Moving vortex (plan 034). Command 99, `setVortex`, adds a travelling storm to wind probes, aerodynamic loads and parked craft wake checks. Load older saves with their original build. Recordings without a vortex keep their physics hashes. |
 | 0.29.0 | 64 | Tanks can leak, catch fire, burn dry or cook off: `setTankFire`, `clearTankFire`, `leakTank`, `tankFire()`, the `tank-leak`, `tank-lit` and `tank-fire-out` events, and `TANK_FIRES` with `tagTankFire` for each fuel. Untagged tanks behave as before. A fire needs heat on to warm the craft; give `compileHeat` the fuel in each node so it is not counted twice. Load older saves with their original build. |
 | 0.30.0 | 65 | One command takes a whole piece out of the world: `retireVessel(node)`, with the `vessel-retired` event; see [Removing a piece](#removing-a-piece). A world that never retires steps and hashes as before. Load older saves with their original build. |
+| 0.31.0 | 65 | Wreckage policies for the host: `Wreckage`, `fadeAfter`, `capPieces` and `trimWhenBusy`; see the [wreckage guide](../guides/wreckage.md). Several `retireVessel` records in a row cost about what one does. No saved format, hash or existing call changes. |
 
 ## Hosting the workers and the wasm
 
