@@ -28,6 +28,8 @@ export interface Trace {
 
 export interface PlumeFloor {
   y:number;
+  // Optional relief below y. Return the first hit parameter or Infinity.
+  intersect?(origin:Vector,direction:Vector,limit:number):number;
   receive(at:Vector,force:Vector,joules:number,distance:number,turned:boolean):void;
 }
 
@@ -145,7 +147,8 @@ export class DirectPlume {
       let previous:Triangle|undefined;
       for (let leg=0;leg<2;leg++) {
         const turned=leg===1;
-        const ground=floor && d[1]<0 ? (floor.y-o[1])/d[1] : Infinity;
+        const ground=floor?.intersect?.(o,d,remaining) ??
+          (floor && d[1]<0 ? (floor.y-o[1])/d[1] : Infinity);
         let part=ground>=0 && ground<remaining ? -2 : -1;
         hit[0]=part===-2?ground:remaining;
         const end=turned?along(o,d,hit[0]):tip;

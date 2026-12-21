@@ -4,12 +4,76 @@ import test from 'node:test';
 import { Core, type EngineBurn } from '../src/core.ts';
 import { DirectPlume, type Trace } from '../src/direct-plume.ts';
 import { Deflector, HardPad, duration, power, sweep, type Setting } from '../src/plume-deflector.ts';
+import { groundHit } from '../src/plume-ground.ts';
+import { flatTerrain, heightAt } from '../src/terrain.ts';
 import { Checkpoints } from './progress.ts';
 
 const core=await Core.load(readFileSync(new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm',import.meta.url)));
 const close=(a:number,b:number)=>assert.ok(Math.abs(a-b)<1e-7,a+' differs from '+b);
 const burn:EngineBurn={nozzle:[0,3,0],exhaust:[0,-100,0],fuelKg:.01};
 const shape={radius:.1,spread:0,reach:6};
+
+test('a ray hits the first crater wall, including diagonal edges and limited reach',()=>{
+  const t=flatTerrain(3,3,0,0,1);
+  t.heights.fill(-1);
+  t.heights[4]=0;
+  close(groundHit(t,1,[1.5,2,.5],[0,-1,0],4),3);
+  close(groundHit(t,1,[1,2,.5],[0,-1,0],4),2.5);
+  // Only the diagonal (x=z) ridge touches this horizontal ray.
+  close(groundHit(t,1,[0,-.5,1],[1,0,-1],1),.5);
+  assert.equal(groundHit(t,1,[0,-.5,1],[1,0,-1],.49),Infinity);
+  assert.equal(groundHit(t,1,[0,1,1],[0,1,0],4),Infinity);
+  close(groundHit(t,1,[2,-.25,1],[-1,0,0],2),.75);
+});
+
+test('sand tracks both exhaust paths and a melted diagonal opens both faces on the following tick',()=>{
+  const cp=new Checkpoints(7,'sand runs');
+  function run(mode:Setting,thin:boolean,throttle:number,trace=false) {
+    const s=new Deflector(core,mode,{sand:true,thin});
+    const bed=s.bed!;
+    let deepestHit=0;
+    try {
+      while (s.tick<duration) {
+        const previous=bed.patch.heights;
+        if (mode==='sweep') s.offset=sweep(s.tick);
+        s.step(throttle,trace);
+        if (s.meltedAt && s.tick>s.meltedAt) {
+          assert.equal(s.intercepted+s.reaction+s.pad.turned,0);
+          close(s.pad.direct,power*throttle);
+        } else if (mode==='right' && throttle) {
+          assert.equal(s.intercepted,1);
+          assert.ok(s.pad.turned>0 && s.pad.direct===0);
+        }
+        if (trace) {
+          const before={...bed.patch,heights:previous};
+          const hits=s.traces.filter(r=>r.part===-2);
+          assert.equal(hits.length,43);
+          for (const {end:[x,y,z]} of hits) {
+            close(y,heightAt(before,x,z));
+            deepestHit=Math.max(deepestHit,-y);
+          }
+        }
+      }
+      if (trace) assert.ok(deepestHit>.3);
+      const result={tick:s.meltedAt,depth:bed.depth,mass:bed.mass,centre:-heightAt(bed.patch,0,0),
+        side:-heightAt(bed.patch,2.25,0),peak:s.peak,shield:s.shield.stateHash,deck:s.deck.world.stateHash};
+      s.step(0,true);
+      assert.equal(s.traces.length+s.pad.thrust+s.reaction+s.deck.delivered,0);
+      close(bed.mass,result.mass);
+      cp.next(mode);
+      return result;
+    } finally { s.free(); }
+  }
+  const off=run('right',true,0),open=run('open',false,1),heavy=run('right',false,1,true);
+  const light=run('right',true,1,true),half=run('right',true,.5),moving=run('sweep',true,1);
+  assert.deepEqual(light,run('right',true,1));
+  assert.equal(off.mass+off.depth+off.tick,0);
+  assert.ok(open.centre>.5 && open.side===0 && open.mass>heavy.mass);
+  assert.ok(!heavy.tick && heavy.side>.7 && heavy.centre===0);
+  assert.ok(light.tick>0 && light.peak>=823 && light.side>.4 && light.centre>.2);
+  assert.ok(half.tick>light.tick && half.centre<light.centre);
+  assert.ok(!moving.tick && moving.side>.05 && moving.centre>.2);
+});
 
 test('the pad clips the cone and receives only the residual momentum and heat',()=>{
   // y = 1 - x. A vertical 100 N jet leaves tangentially at (40,-40,0).

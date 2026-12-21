@@ -141,7 +141,8 @@ Share the source position, tick, reach and wake checks where physical loads need
 - [x] [Direct strike](../../web/landing-wash.html?scene=strike). Take direct hits out of both ground pressure and redirected wash. Compare guard melt, ignition of a leaking tank and erosion on the same landing.
 - [x] [Engine readings](../../docs/research/consumer-api.md#reading-individual-engines) after fuel and gimbal, including a shared tail and tank. Compare off-centre hits on the [moving rover](../../web/plume-crossing.html) with either engine and both. Check wheel shielding, turning moment, heat, replay and cost.
 - [x] [Moving deflector](../../web/plume-deflector.html). Combine moving parts and a hard pad in one first-hit pass. Reject distant parts, turn exhaust along the plate and compare loose panels with the plate clear, sweeping and tipped either way.
-- [ ] Try the same turn over erodible ground and a failing shield. Check long roof overhangs against thin supports separately.
+- [x] [Deflector over sand](../../web/plume-deflector.html?sand). Follow a changing surface, melt the thin shield under a sustained burn and compare against a moving shield.
+- [ ] Check long roof overhangs against thin supports separately.
 
 ## Phases
 
@@ -155,6 +156,8 @@ Share the source position, tick, reach and wake checks where physical loads need
   - [x] Test light gusts and a local wake on 1,000 parked single-mass stations.
   - [x] Check that a thermal wakes a complete parked vehicle without waking a second. Replay all 59 prior recordings to their hashes.
   - [x] Wrap thermals and gusts around an inner wall and sample them through the moving frame and wind probe. See [ER 034](../engineering-records/034_shared_air.md).
+  - [x] [Compare 1,000 active stations](../../scripts/weather-domains.mjs) in uniform and spatial wind over flat terrain, a sphere and a rotating inner wall.
+  - [ ] Keep curved storm tracks, local density and wake checks in the engine. Test a full cylinder circuit and long planetary tracks before offering them to games. Treat an exterior wall as a separate choice of gravity and up.
   - [ ] Avoid walking every parked element on edits. Check moving sources during warp.
   - *Observable:* with local wind off, every committed recording keeps its hash; with it on, one hash on 1, 2 and 8 threads and in WebAssembly, also after save and load; two wing tips in different air get different loads; 1,000 parked craft stay asleep in changing light wind; added cost measured against the table.
   - *Debug and scale checks:* show the wind view before flight tuning. Match selected probes to the physics samples across an origin shift and a longitude seam. Check local up near a pole. Vary camera, arrow density and visibility without changing hashes or waking sleepers. A gust crossing entirely within a warp interval wakes the exposed group in time.

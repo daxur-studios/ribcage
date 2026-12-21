@@ -6,9 +6,9 @@ import type { PadJet } from './landing-wash.ts';
 import { compileHeat, heatMaterials } from './parts/heat.ts';
 import { type Guard, PlumeStrike } from './plume-strike.ts';
 import type { Rover } from './parts/rover.ts';
-import { EROSION_PRESETS, SAND, setErosionRow } from './surface.ts';
+import { PlumeGround } from './plume-ground.ts';
 import { appendLoad, plumeRadius } from './surface-scene.ts';
-import { compileTerrain, flatTerrain, heightAt } from './terrain.ts';
+import { heightAt } from './terrain.ts';
 import type { World } from './world.ts';
 import { availablePerKg, ExhaustHeat, heatEvery } from './exhaust-heat.ts';
 
@@ -18,12 +18,13 @@ export class ExhaustSite {
   readonly surface:SiteSurface;
   readonly rover:Rover;
   readonly strike?:PlumeStrike;
-  readonly patch=flatTerrain(128,128,-16,-16,.25);
+  private readonly bed=new PlumeGround();
+  readonly patch=this.bed.patch;
   readonly pending:Float64Array;
   temperatures:Float64Array;
   rows:ErosionRow[]=[];
-  mass=0;
-  depth=0;
+  get mass() { return this.bed.mass; }
+  get depth() { return this.bed.depth; }
   press=0; // N down
   radial=0; // N available sideways
   available=0; // J this step
@@ -42,14 +43,7 @@ export class ExhaustSite {
   }
 
   ground(b:CommandBatch) {
-    const field=flatTerrain(65,65,-16,-16,.5,.48);
-    compileTerrain(b,field);
-    b.setSurface(1,SAND.kp,SAND.cp,SAND.friction,SAND.bearing,SAND.maxDepth);
-    const cells=new Uint8Array(64*64);
-    if (this.surface==='Sand') for (let j=29;j<35;j++) cells.fill(1,64*j+29,64*j+35);
-    b.allSurfaceCells(cells);
-    b.setDeformGrid(field.x0,field.z0);
-    setErosionRow(b,1,EROSION_PRESETS.sand);
+    this.bed.setup(b,this.surface==='Sand'?3:0);
   }
 
   materials(b:CommandBatch) {
@@ -116,13 +110,6 @@ export class ExhaustSite {
 
   read(w:World,step:number) {
     if (step%heatEvery===0) this.temperatures=w.temperatures();
-    this.rows=w.erosion();
-    for (const row of this.rows) this.mass+=row.mass;
-    const rect=w.groundChanged();
-    if (rect) {
-      this.patch.heights=w.deformGrid()!.heights;
-      for (let j=rect.j0;j<=rect.j1;j++) for (let i=rect.i0;i<=rect.i1;i++)
-        this.depth=Math.max(this.depth,-this.patch.heights[j*this.patch.nx+i]);
-    }
+    this.rows=this.bed.update(w);
   }
 }

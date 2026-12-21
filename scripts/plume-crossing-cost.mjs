@@ -1,5 +1,5 @@
 // Plan 034. Whole trials without drawing. Run through the exclusive
-// queue. Add --deflector for the shield and hard pad instead of the rover.
+// queue. Add --deflector for the shield, --sand for erosion and failure.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Core } from '../src/core.ts';
@@ -9,7 +9,9 @@ import { Deflector, sweep } from '../src/plume-deflector.ts';
 const core=await Core.load(readFileSync(new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm',import.meta.url)));
 function trial(id) {
   if (typeof id==='string') {
-    const s=new Deflector(core,id==='off'?'open':id);
+    const sand=process.argv.includes('--sand');
+    const s=new Deflector(core,id==='off'?'open':id==='thin'?'right':id,
+      {sand,thin:id==='thin' || (sand && id==='sweep')});
     return {
       step() {
         if (id==='sweep') s.offset=sweep(s.tick);
@@ -30,7 +32,8 @@ function trial(id) {
     free:()=>s.free(),
   };
 }
-const ids=process.argv.includes('--deflector')?['off','open','sweep','right']:[0,1,2];
+const ids=process.argv.includes('--sand')?['off','open','sweep','right','thin']:
+  process.argv.includes('--deflector')?['off','open','sweep','right']:[0,1,2];
 const cases=ids.map(id=>({id,all:[],contact:[],hash:null}));
 let done=0;
 for (let pass=0;pass<4;pass++) for (const row of pass%2?[...cases].reverse():cases) {
