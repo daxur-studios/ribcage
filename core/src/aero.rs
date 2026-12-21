@@ -399,8 +399,8 @@ impl World {
 
     // Parked elements cannot fly or respond until the park pass wakes them.
     // Skip only if all load-bearing nodes are parked, even across a split.
-    fn weather_parked(&self, e: usize) -> bool {
-        if !self.weather.enabled() || !self.park.on { return false; }
+    fn weather_parked(&self, e: usize, regional: bool) -> bool {
+        if !self.park.on || !(regional || self.weather.enabled()) { return false; }
         let el = &self.aero_el;
         let s = el.node_start[e] as usize;
         el.node[s..s + el.node_count[e] as usize].iter().all(|&n| self.node_parked(n))
@@ -410,10 +410,10 @@ impl World {
     /// weighted node height and velocity and the wind (the same inputs as [`apply_aero`]); `None`
     /// for an inert element (a dead node, no weight). Read by the in-flight rule (phase 6.7) at
     /// the start of a step, before the air pass, so it uses `vel` as the step starts with it.
-    pub(crate) fn aero_dynamic_pressure(&self, e: usize, wind: &impl Fn(Vec3) -> Vec3) -> Option<(u32, Real)> {
+    pub(crate) fn aero_dynamic_pressure(&self, e: usize, wind: &impl AirField) -> Option<(u32, Real)> {
         let el = &self.aero_el;
         let (s, n) = (el.node_start[e] as usize, el.node_count[e] as usize);
-        if n == 0 || self.weather_parked(e) || self.aero_spans_vessels(e) {
+        if n == 0 || self.weather_parked(e, wind.regional()) || self.aero_spans_vessels(e) {
             return None;
         }
         let (mut wsum, mut py, mut pos, mut vel) = (0.0 as Real, 0.0 as Real, Vec3::ZERO, Vec3::ZERO);
@@ -433,9 +433,10 @@ impl World {
         // Phase 20.2 (D7): with a planet, density reads the altitude of the weighted position.
         let height = if self.cylinder_air.is_some() { self.air_height(pos * (1.0 / wsum)) }
             else if self.planet.is_some() { self.air_height(pos / wsum) } else { py / wsum };
-        let rho = self.air.density(height);
         // Same weighted point and rounding as element_state, including on flat worlds.
-        let u = wind(pos * (1.0 / wsum)) - vel * (1.0 / wsum);
+        let air = wind.at(pos * (1.0 / wsum), self.air);
+        let rho = air.density(height);
+        let u = air.wind - vel * (1.0 / wsum);
         let q = 0.5 * rho * u.length_squared();
         if q.is_finite() { Some((el.node[s], q)) } else { None }
     }
@@ -473,7 +474,17 @@ pub fn apply_aero(world: &mut World) {
     apply_aero_in(world, &|_| wind);
 }
 
-pub(crate) fn apply_aero_in(world: &mut World, wind: &impl Fn(Vec3) -> Vec3) {
+// The flight latch and the force pass must read the same gas at the same point.
+pub(crate) trait AirField {
+    fn at(&self, p: Vec3, base: Air) -> Air;
+    fn regional(&self) -> bool { false }
+}
+
+impl<F: Fn(Vec3) -> Vec3> AirField for F {
+    fn at(&self, p: Vec3, base: Air) -> Air { Air { wind: self(p), ..base } }
+}
+
+pub(crate) fn apply_aero_in(world: &mut World, wind: &impl AirField) {
     let count = world.aero_el.kind.len();
     world.aero_force.clear();
     world.aero_force.resize(count, Vec3::ZERO);
@@ -488,7 +499,7 @@ pub(crate) fn apply_aero_in(world: &mut World, wind: &impl Fn(Vec3) -> Vec3) {
     let air = world.air;
     let wet_on = world.water_present();
     for e in 0..count {
-        if world.weather_parked(e) {
+        if world.weather_parked(e, wind.regional()) {
             // The following water pass still needs its own wetted fraction.
             if wet_on { world.water_wet[e] = world.wetted_fraction(e); }
             continue;
@@ -501,11 +512,13 @@ pub(crate) fn apply_aero_in(world: &mut World, wind: &impl Fn(Vec3) -> Vec3) {
         if !(wet < 1.0) {
             continue;
         }
+        if !wind.regional() && air.rho0 == 0. { continue; }
+        let air = wind.at(st.pos, air);
         let rho = air.density(st.py);
         if !(rho > 0.0) {
             continue;
         }
-        let velocity = wind(st.pos);
+        let velocity = air.wind;
         let u = velocity - st.vel;
         if world.park.on && world.gust_can_move(rho, velocity) {
             let el = &world.aero_el;

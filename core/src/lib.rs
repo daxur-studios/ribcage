@@ -55,6 +55,7 @@ pub mod water;
 pub mod fire;
 pub mod heat;
 pub mod weather;
+mod regions;
 pub mod wheel;
 pub mod wire;
 pub mod world;
