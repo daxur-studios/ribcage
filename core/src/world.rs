@@ -708,6 +708,11 @@ impl World {
                 self.delete_beam(b);
             }
         }
+        self.free_node(i);
+    }
+
+    /// The rest of a node's deletion, once no beam touches it.
+    pub(crate) fn free_node(&mut self, i: u32) {
         self.collide.clear_node(i);
         self.node_flags[i as usize] = 0;
         self.node_gen[i as usize] = self.node_gen[i as usize].wrapping_add(1);

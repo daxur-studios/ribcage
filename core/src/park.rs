@@ -168,6 +168,8 @@ impl World {
             // A tag moves nothing; a tank that bursts or blasts wakes its own nodes when it acts
             // (plan 022, phase 22.3).
             CMD_SET_TANK_EXPLOSIVE | CMD_EXPLODE => {}
+            // It queued the wakes of what stood close to the piece ([`crate::retire`]).
+            CMD_RETIRE_VESSEL => {}
             // A leak wakes its craft when it runs (plan 035, phase 35.2b).
             CMD_SET_TANK_FIRE | CMD_SET_TANK_FLAME | CMD_LEAK_TANK => {}
             CMD_SET_JOINT_TARGET | CMD_SET_JOINT_LOCK | CMD_SET_JOINT_PIN_BREAK | CMD_SET_JOINT_HURT => {
@@ -306,7 +308,8 @@ impl World {
             any |= why[i] != 0;
         }
         for t in 0..self.thr_throttle.len() {
-            if self.thr_throttle[t] != 0.0 {
+            // A lost thruster's old slots may be another piece's nodes by now.
+            if self.thr_throttle[t] != 0.0 && self.thruster_nodes_live(t) {
                 for x in [self.thr_tail[t], self.thr_head[t]] {
                     let x = x as usize;
                     if self.node_flags[x] & NODE_PARKED != 0 && why[x] == 0 {

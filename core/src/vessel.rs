@@ -163,10 +163,9 @@ impl World {
         }
     }
 
-    /// The union-find and what follows it (module docs).
-    pub(crate) fn vessel_check(&mut self, step: u64) {
+    /// The connected pieces as the structure stands now: each node's lowest node. Changes nothing.
+    pub(crate) fn vessel_groups(&self) -> Vec<u32> {
         let n = self.pos.len();
-        let segs = self.seg_parent.len();
         // The union-find over nodes; a group's root is its lowest node.
         let mut root: Vec<u32> = (0..n as u32).collect();
         fn find(root: &mut [u32], mut i: u32) -> u32 {
@@ -245,7 +244,15 @@ impl World {
                 }
             }
         }
-        let group: Vec<u32> = (0..n as u32).map(|i| find(&mut root, i)).collect();
+        (0..n as u32).map(|i| find(&mut root, i)).collect()
+    }
+
+    /// The union-find and what follows it (module docs).
+    pub(crate) fn vessel_check(&mut self, step: u64) {
+        let n = self.pos.len();
+        let segs = self.seg_parent.len();
+        let alive = |w: &World, i: u32| w.node_flags[i as usize] & NODE_ALIVE != 0;
+        let group = self.vessel_groups();
         // Each group's old vessel: the lowest id among its nodes.
         let old: Vec<u32> = (0..n as u32)
             .map(|i| if alive(self, i) { self.node_vessel(i) } else { NO_VESSEL })

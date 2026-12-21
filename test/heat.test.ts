@@ -181,7 +181,7 @@ test("a merged world keeps each craft's tank and its fire apart", () => {
 });
 
 test('the event layer names melting, and every part material has a usable table', () => {
-  assert.equal(EVENT_KIND_MAX, EVENT_TANK_FIRE_OUT);
+  assert.ok(EVENT_KIND_MAX >= EVENT_TANK_FIRE_OUT);
   assert.equal(EVENT_NAMES[EVENT_MELTED], 'melted');
   assert.equal(EVENT_NAMES[EVENT_TANK_LIT], 'tank-lit');
   for (const m of Object.values(MATERIALS)) {

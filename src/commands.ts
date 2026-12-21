@@ -193,6 +193,8 @@ export const CMD_SET_TANK_FIRE = 100;
 export const CMD_SET_TANK_FLAME = 101;
 /** Opens a leak. See `CommandBatch.leakTank`. */
 export const CMD_LEAK_TANK = 102;
+/** Takes a whole vessel out of the world. See `CommandBatch.retireVessel`. */
+export const CMD_RETIRE_VESSEL = 103;
 /** No heat material, for `setBeamHeat`. */
 export const NO_HEAT_MATERIAL = 0xffff_ffff;
 
@@ -551,6 +553,18 @@ export class CommandBatch {
    */
   packVessel(node: number): number {
     return this.#push(CMD_PACK_VESSEL, node, 0, []);
+  }
+
+  /**
+   * Takes the vessel holding `node` out of the world for good (plan 038, phase 38.3): wreckage a
+   * game no longer wants. Craft joined by a live joint are one vessel and go together. Its node and
+   * beam indices are free for the next piece, so drop any the host kept. Parked pieces within about
+   * 0.1 m wake, in case they leaned on it; the rest stay asleep. The coming step sends
+   * `EVENT_VESSEL_RETIRED`. Rejected, and nothing removed, for a dead or packed node or a vessel
+   * holding a character.
+   */
+  retireVessel(node: number): number {
+    return this.#push(CMD_RETIRE_VESSEL, node, 0, []);
   }
 
   /**

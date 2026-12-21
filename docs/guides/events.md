@@ -113,6 +113,7 @@ The vessels follow the core's numbering. Before the first split every node is ve
 | 32 tank leak | tank | speed of the hit that opened it, m/s; 0 if no hit did | none | none | none |
 | 33 tank lit | tank | its hottest wall, K | none | none | none |
 | 34 tank fire out | tank | fuel left, kg; 0 if it burned dry | none | none | none |
+| 35 vessel retired | vessel | nodes that went | that vessel (its id is not used again) | none | none |
 
 Two gaps are known. A breach and a broken joint have no vessel and no place yet, because the core does not yet expose which nodes a compartment or a joint holds. An impact names its vessels as the step began, before any split in that step; the other kinds name them as it ended.
 

@@ -32,7 +32,7 @@ Standing rules: honest numbers through the queue, misses written as misses; live
 - **Parking** (Plan 020, 20.3, ABI 37): `setSleeping('park')` freezes a grounded island at rest and skips it until a force, a throttle, a joint command, a touch or another command wakes it. Events `EVENT_PARK` (11) and `EVENT_UNPARK` (12). Wind, craters and blasts already wake parked craft in their reach.
 - **Wrecks in saves** (Plan 024, 24.7): broken pieces are vessels and are saved and loaded.
 - **Visual debris** (Plan 009): a bounded host-side particle pool, outside the core. Plan 009's open question ("should a later pass let the core retire a hand-off piece?") is this plan's 38.3.
-- **No command removes a whole vessel.** Only single nodes and beams can be deleted (`CMD_DELETE_NODE`, `CMD_DELETE_BEAM`).
+- **No command removed a whole vessel** before 38.3. Only single nodes and beams could be deleted (`CMD_DELETE_NODE`, `CMD_DELETE_BEAM`).
 - Cheap rigid shapes for rocks and scenery are [Plan 031](/docs/plans/031_rigid_solids.md). This plan uses node-beam pieces, so it does not wait for 031; 031 later makes each rock cheaper still.
 
 ## Build order and checks
@@ -43,7 +43,7 @@ Standing rules: honest numbers through the queue, misses written as misses; live
   - [x] First pass: a parked island is packed as its node list alone. 900 resting blocks 12.18 → 4.91 ms a step in WebAssembly, no hash moved (ER 038).
   - [x] Second pass: the force, contact search, island list and end-of-step passes skip parked vessels as a group (4.91 → 2.43 ms).
   - [x] Third pass: the search, the sleep ground test and the estimate skip work for pieces at rest. 900 resting blocks take 1.73 ms mean, 2.34 p95, in WebAssembly on a quiet machine (ER 038).
-- [ ] **38.3 Retire a piece** (**Opus**). A core command that removes a whole vessel at the start of a step: its nodes, beams, joints and contacts go, an event reports it, it is recorded, saved and hashed. Refused for a vessel holding a character seat or a joint to another vessel.
+- [x] **38.3 Retire a piece** (**Opus**). `CMD_RETIRE_VESSEL` (103, `batch.retireVessel(node)`) removes a whole vessel when the command is applied: its nodes, beams, bodies, joints and contacts go, and the coming step sends `EVENT_VESSEL_RETIRED` (35). Recorded, saved and hashed. Refused for a vessel holding a character or a seat one is taking, and for a packed one. Craft held by a live joint are one vessel, so they go together instead of being refused. Only parked pieces close to it wake. ABI 65, package 0.30.0.
 - [ ] **38.4 Wreckage policies** (**Sonnet**). Host helpers in `src/`, all going through 38.3's command so replays match: `keep` (default, nothing retired), `fadeAfter(seconds, outOfSight)`, `capPieces(n, 'oldest' | 'farthest')`, and `trimWhenBusy(ms)` driven by the measured step cost. Each states what it retires and in what order. Documented in the consumer guide.
 - [ ] **38.5 Rubble page and video** (**Sonnet**; ticks **Haiku**). A Rubble page: a field covered in blocks and rocks, a rover to drive through it, a crash and a blast, the debug view's sleep colours (awake, rigid, parked), a step-time readout, and a policy picker. A narrated video (local Kokoro, one clip per segment), kept local.
 
