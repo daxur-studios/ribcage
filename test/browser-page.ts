@@ -137,7 +137,8 @@ async function waitForPort(userData: string, child: ChildProcess, spawnError: ()
       const first = readFileSync(file, "utf8").split(/\r?\n/, 1)[0];
       if (first !== undefined && /^\d+$/.test(first)) return Number(first);
     }
-    if (child.exitCode !== null) throw new Error(`Chrome exited before it opened its debugging port (code ${child.exitCode})`);
+    // Edge's launcher hands off to a child and exits 0; the port still comes. Another code is a failure.
+    if (child.exitCode !== null && child.exitCode !== 0) throw new Error(`Chrome exited before it opened its debugging port (code ${child.exitCode})`);
     await new Promise((r) => setTimeout(r, 50));
   }
   throw new Error(`Chrome did not open its debugging port within ${timeoutMs / 1000} s`);
