@@ -1,28 +1,54 @@
-// Plan 034. Both worlds, no drawing. Run through the exclusive queue.
+// Plan 034. Whole trials without drawing. Run through the exclusive
+// queue. Add --deflector for the shield and hard pad instead of the rover.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Core } from '../src/core.ts';
 import { PlumeCrossing } from '../src/plume-crossing.ts';
+import { Deflector, sweep } from '../src/plume-deflector.ts';
 
 const core=await Core.load(readFileSync(new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm',import.meta.url)));
-const cases=[[0,0],[1,0],[1,1]].map(([a,b])=>({a,b,all:[],contact:[],hash:null}));
+function trial(id) {
+  if (typeof id==='string') {
+    const s=new Deflector(core,id==='off'?'open':id);
+    return {
+      step() {
+        if (id==='sweep') s.offset=sweep(s.tick);
+        s.step(id==='off'?0:1);
+        return s.intercepted;
+      },
+      hash:()=>[s.shield.stateHash,s.deck.world.stateHash],
+      free:()=>s.free(),
+    };
+  }
+  const s=new PlumeCrossing(core);
+  return {
+    step() {
+      s.step(id>0?1:0,id>1?1:0);
+      return s.intercepted.some(Boolean);
+    },
+    hash:()=>[s.vehicle.stateHash],
+    free:()=>s.free(),
+  };
+}
+const ids=process.argv.includes('--deflector')?['off','open','sweep','right']:[0,1,2];
+const cases=ids.map(id=>({id,all:[],contact:[],hash:null}));
 let done=0;
 for (let pass=0;pass<4;pass++) for (const row of pass%2?[...cases].reverse():cases) {
-  const {a,b}=row;
-  console.log(JSON.stringify({type:'progress',done:done++,total:12,unit:'runs',message:'Engines '+(a+b)+' pass '+pass}));
-  const s=new PlumeCrossing(core);
+  const {id}=row;
+  console.log(JSON.stringify({type:'progress',done:done++,total:4*cases.length,unit:'runs',message:'Case '+id+' pass '+pass}));
+  const s=trial(id);
   try {
-    while (s.tick<240) {
+    for (let i=0;i<240;i++) {
       const start=performance.now();
-      s.step(a,b);
+      const hit=s.step();
       const ms=performance.now()-start;
       if (pass) {
         row.all.push(ms);
-        if (s.intercepted.some(Boolean)) row.contact.push(ms);
+        if (hit) row.contact.push(ms);
       }
     }
-    row.hash??=s.vehicle.stateHash;
-    assert.equal(s.vehicle.stateHash,row.hash);
+    row.hash??=s.hash();
+    assert.deepEqual(s.hash(),row.hash);
   } finally { s.free(); }
 }
 function stats(samples) {
@@ -30,4 +56,4 @@ function stats(samples) {
   const at=q=>Number(samples[Math.floor(samples.length*q)].toFixed(3));
   return samples.length?{ticks:samples.length,median:at(.5),p95:at(.95)}:null;
 }
-for (const r of cases) console.log(r.a+r.b,{wholeMs:stats(r.all),inJetMs:stats(r.contact)});
+for (const r of cases) console.log(r.id,{wholeMs:stats(r.all),inJetMs:stats(r.contact)});

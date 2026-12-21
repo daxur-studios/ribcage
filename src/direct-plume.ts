@@ -1,5 +1,5 @@
 // Plan 034. One pass over a small set of nearby moving skins. Each
-// sample stops at the nearest live triangle, regardless of winding.
+// sample first tests the nearest live triangle, regardless of winding.
 // Positions and engine readings must refer to the same step start.
 import type { CommandBatch } from './commands.ts';
 import type { EngineBurn } from './core.ts';
@@ -11,6 +11,8 @@ export type Triangle=[number,number,number]; // world node indices
 export interface PlumePart {
   name:string;
   triangles:Triangle[];
+  // Fraction of the tangential component retained, 0..1. One turn only.
+  deflect?:number;
 }
 export interface Nozzle {
   radius:number; // m at exit
@@ -20,7 +22,13 @@ export interface Nozzle {
 export interface Trace {
   origin:Vector;
   end:Vector;
-  part:number; // -1 escapes
+  part:number; // -1 escapes, -2 reaches the pad
+  turned?:boolean;
+}
+
+export interface PlumeFloor {
+  y:number;
+  receive(at:Vector,force:Vector,joules:number,distance:number,turned:boolean):void;
 }
 
 const disk:ReadonlyArray<readonly [number,number]>=[
@@ -39,7 +47,7 @@ function unit([x,y,z]:Vector):Vector {
 
 // Double-sided ray/triangle test. Keep the first part on an exact tie.
 // Write the winning distance and barycentric coordinates into scratch.
-function intersect(p:Float64Array,o:Vector,d:Vector,tri:Triangle,hit:Vector) {
+function intersect(p:Float64Array,o:Vector,d:Vector,tri:Triangle,hit:Vector,min:number) {
   const a=3*tri[0],b=3*tri[1],c=3*tri[2];
   const x=p[b]-p[a],y=p[b+1]-p[a+1],z=p[b+2]-p[a+2];
   const i=p[c]-p[a],j=p[c+1]-p[a+1],k=p[c+2]-p[a+2];
@@ -53,10 +61,40 @@ function intersect(p:Float64Array,o:Vector,d:Vector,tri:Triangle,hit:Vector) {
   const t=(d[0]*q+d[1]*r+d[2]*h)/det;
   if (t<0 || s+t>1) return false;
   const distance=(i*q+j*r+k*h)/det;
-  if (!(distance>0 && distance<hit[0])) return false;
+  if (!(distance>min && distance<hit[0])) return false;
   hit[0]=distance;
   hit[1]=s;
   hit[2]=t;
+  return true;
+}
+
+function along(o:Vector,d:Vector,t:number):Vector {
+  return [o[0]+d[0]*t,o[1]+d[1]*t,o[2]+d[2]*t];
+}
+
+// Sliding flow along the surface, independent of triangle winding.
+// The shield receives incident minus outgoing momentum.
+function tangent(p:Float64Array,[a,b,c]:Triangle,f:Vector,keep:number):Vector {
+  const edge=(i:number):Vector=>[p[i*3]-p[a*3],p[i*3+1]-p[a*3+1],p[i*3+2]-p[a*3+2]];
+  const n=unit(cross(edge(b),edge(c)));
+  const normal=f[0]*n[0]+f[1]*n[1]+f[2]*n[2];
+  return [(f[0]-normal*n[0])*keep,(f[1]-normal*n[1])*keep,(f[2]-normal*n[2])*keep];
+}
+
+// Refit once per cast. A part beyond the expanded segment cannot
+// intercept this cone. A turned ray has its own, narrower bounds.
+function bounds(p:Float64Array,part:PlumePart) {
+  const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+  for (const tri of part.triangles) for (const i of tri) for (let k=0;k<3;k++) {
+    const x=p[3*i+k];
+    lo[k]=Math.min(lo[k],x);
+    hi[k]=Math.max(hi[k],x);
+  }
+  return {lo,hi};
+}
+function overlaps(box:ReturnType<typeof bounds>,a:Vector,b:Vector,r:number) {
+  for (let k=0;k<3;k++)
+    if (box.lo[k]>Math.max(a[k],b[k])+r || box.hi[k]<Math.min(a[k],b[k])-r) return false;
   return true;
 }
 
@@ -64,7 +102,8 @@ export class DirectPlume {
   readonly parts:PlumePart[];
   readonly heat:ExhaustHeat;
   readonly force:Float64Array;
-  readonly loads:Float64Array;
+  readonly loads:Float64Array; // sum of reaction magnitudes by part
+  candidates=0; // parts overlapping the last primary cone
 
   constructor(nodes:number,parts:PlumePart[]) {
     this.parts=parts;
@@ -75,14 +114,25 @@ export class DirectPlume {
 
   // Call once per engine. The cone spreads the footprint, while each
   // sample carries an equal share of axial momentum and fuel heat.
-  cast(p:Float64Array,burn:EngineBurn,shape:Nozzle,traces?:Trace[]) {
+  // Returns the fraction first hitting a part, before any deflection.
+  cast(p:Float64Array,burn:EngineBurn,shape:Nozzle,traces?:Trace[],floor?:PlumeFloor) {
+    this.candidates=0;
     const [x,y,z]=burn.exhaust;
     const thrust=Math.sqrt(x*x+y*y+z*z);
     if (!thrust) return 0;
     const axis=unit(burn.exhaust);
     const side=unit(cross(axis,Math.abs(axis[1])<.9?[0,1,0]:[1,0,0]));
     const up=cross(side,axis);
+    const boxes=this.parts.map(part=>bounds(p,part));
+    const tip=along(burn.nozzle,axis,shape.reach);
+    const direct:number[]=[];
+    for (let i=0;i<boxes.length;i++)
+      if (overlaps(boxes[i],burn.nozzle,tip,shape.radius+shape.reach*shape.spread)) direct.push(i);
+    this.candidates=direct.length;
+    if (!this.candidates && !floor && !traces) return 0;
     const hit:Vector=[0,0,0];
+    const incident:Vector=[x/disk.length,y/disk.length,z/disk.length];
+    const dose=burn.fuelKg*availablePerKg/disk.length;
     let stopped=0;
     for (const [u,v] of disk) {
       const origin:Vector=[0,0,0],dir:Vector=[0,0,0];
@@ -91,25 +141,49 @@ export class DirectPlume {
         origin[k]=burn.nozzle[k]+shape.radius*offset;
         dir[k]=axis[k]+shape.spread*offset;
       }
-      hit[0]=shape.reach;
-      let winner:Triangle|undefined,part=-1;
-      for (let i=0;i<this.parts.length;i++) for (const tri of this.parts[i].triangles) {
-        if (intersect(p,origin,dir,tri,hit)) { winner=tri; part=i; }
-      }
-      if (traces) traces.push({origin,part,end:[
-        origin[0]+dir[0]*hit[0],origin[1]+dir[1]*hit[0],origin[2]+dir[2]*hit[0],
-      ]});
-      if (!winner) continue;
-      stopped++;
-      this.loads[part]+=thrust/disk.length;
-      // The same weights give the correct moment about any pivot and
-      // keep heat on the particular rim or chassis nodes under the jet.
-      for (let k=0;k<3;k++) {
-        const id=winner[k], share=(k?hit[k]:1-(hit[1]+hit[2]))/disk.length;
-        this.force[3*id]+=x*share;
-        this.force[3*id+1]+=y*share;
-        this.force[3*id+2]+=z*share;
-        this.heat.pending[id]+=burn.fuelKg*availablePerKg*share;
+      let o=origin,d=dir,remaining=shape.reach,f=incident,j=dose;
+      let previous:Triangle|undefined;
+      for (let leg=0;leg<2;leg++) {
+        const turned=leg===1;
+        const ground=floor && d[1]<0 ? (floor.y-o[1])/d[1] : Infinity;
+        let part=ground>=0 && ground<remaining ? -2 : -1;
+        hit[0]=part===-2?ground:remaining;
+        const end=turned?along(o,d,hit[0]):tip;
+        let winner:Triangle|undefined;
+        const count=turned?boxes.length:direct.length;
+        for (let n=0;n<count;n++) {
+          const i=turned?n:direct[n];
+          if (turned && !overlaps(boxes[i],o,end,1e-8)) continue;
+          for (const tri of this.parts[i].triangles) {
+            if (tri===previous) continue;
+            if (intersect(p,o,d,tri,hit,turned?1e-8:0)) { winner=tri; part=i; }
+          }
+        }
+        if (!winner && part===-1 && !traces) break;
+        const at=along(o,d,hit[0]);
+        if (traces) traces.push({origin:o,part,end:at,turned});
+        if (part===-2) floor!.receive(at,f,j,shape.reach-remaining+hit[0],turned);
+        if (!winner) break;
+        if (!turned) stopped++;
+        const keep=turned?0:Math.min(1,this.parts[part].deflect??0);
+        const out:Vector=keep>0?tangent(p,winner,f,keep):[0,0,0];
+        const fraction=keep>0?Math.min(1,Math.hypot(...out)*disk.length/thrust):0;
+        const carry=fraction>1e-8 ? fraction : 0;
+        const reaction=carry?along(f,out,-1):f;
+        this.loads[part]+=!turned && !carry?thrust/disk.length:Math.hypot(...reaction);
+        // Preserve moment by applying the reaction at the contact point.
+        for (let k=0;k<3;k++) {
+          const id=winner[k],share=k?hit[k]:1-(hit[1]+hit[2]);
+          for (let m=0;m<3;m++) this.force[3*id+m]+=reaction[m]*share;
+          this.heat.pending[id]+=j*(1-carry)*share;
+        }
+        if (!carry) break;
+        previous=winner;
+        remaining-=hit[0];
+        o=at;
+        d=unit(out);
+        f=out;
+        j*=carry;
       }
     }
     return stopped/disk.length;

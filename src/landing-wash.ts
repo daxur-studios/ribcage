@@ -9,6 +9,10 @@ import { World } from './world.ts';
 export const sites:[number,number][]=[[-3.6,2],[3.6,2],[-3.6,-2],[3.6,-2],[7.4,0]];
 const flow=32; // kg/s at full throttle
 
+export function padFraction(distance:number) {
+  return .52*Math.max(0,1-distance/5);
+}
+
 // Only the turned part of the jet reaches these targets. No entrained wind
 // or second direct hit. Density converts momentum flux to the equivalent
 // speed used by PanelDeck, including on an airless pad.
@@ -33,7 +37,7 @@ export class PadJet implements Stream {
     this.z=nozzle[2]+axis[2]*d;
     // Trial coefficients for a flat hard surface. At most 52% turns
     // sideways. The rest is unavailable to the deck's receivers.
-    this.thrust=.52*newtons*(-axis[1])*Math.max(0,1-d/5);
+    this.thrust=padFraction(d)*newtons*(-axis[1]);
   }
 
   sample(x:number,y:number,z:number):Vector {

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Exhaust deflector · Ribcage</title>
+<link rel="icon" href="./logo.png">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#091623;color:#eaf5ff;font:16px/1.4 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{height:100dvh;min-height:570px;display:flex;flex-direction:column}
+header,nav,section,footer,article,div{display:flex;align-items:center;gap:10px}
+header,footer,section{padding:16px 3%;justify-content:space-between}
+h1{font-size:24px;margin:2px 0;letter-spacing:-.5px}
+small{font-size:12px;letter-spacing:1.6px;font-weight:650;color:#97bece}
+button{background:#1a3245;color:inherit;border:1px solid #41596c;padding:10px 16px;border-radius:7px;font:inherit;font-weight:600;cursor:pointer}
+button:hover{border-color:white}
+button[aria-pressed=true]{background:#8de7dc;color:#102537}
+#play{background:#ffbf63;color:#102537;min-width:108px}
+canvas{width:100%;flex:1;height:0;min-height:270px;background:#122639}
+section{background:#102131}
+article{flex:1;display:block;border-left:1px solid #345064;padding-left:18px;color:#aec5d7;font-size:14px}
+strong{display:block;font-size:24px;color:#ffffff}
+#temp,#load{color:#ffca7d}
+#turned,#wash{color:#86efe1}
+footer{font-size:14px;color:#c4d9e8;gap:24px}
+label{display:flex;align-items:center;gap:10px;cursor:pointer;white-space:nowrap}
+input{accent-color:#ffbf63}
+input[type=range]{width:15vw}
+output{min-width:4em}
+#time{font:16px monospace;color:#8de7dc}
+@media(max-width:820px){
+body{font-size:13px}main{min-height:720px}header,footer,section{flex-wrap:wrap;padding:10px 3%;gap:8px}
+nav{order:3;width:100%}button{padding:8px}nav button{flex:1}#play{min-width:80px}
+small{font-size:10px}h1{font-size:18px}article{flex:1 0 30%;padding-left:7px;font-size:12px}strong{font-size:18px}
+footer{font-size:13px}label:has(output){width:100%;justify-content:space-between}input[type=range]{width:50vw}
+}
+</style>
+<main>
+<header>
+<span><small>RIBCAGE &nbsp; / &nbsp; AIR LAB</small><h1>Exhaust deflector</h1></span>
+<nav aria-label="Trials"><button id="open">Clear</button><button id="left">Left</button><button id="right">Right</button><button id="sweep">Sweep</button></nav>
+<div><button id="reset">Reset</button><button id="play" disabled>Fire</button></div>
+</header>
+<canvas id="view" aria-label="Side view of a rocket jet hitting a movable shield above two loose panels"></canvas>
+<section aria-label="Live readings">
+<article>Shield coverage<strong id="coverage"></strong></article>
+<article>Shield reaction<strong id="load"></strong></article>
+<article>Peak temperature<strong id="temp"></strong></article>
+<article>Direct ↓ to pad<strong id="direct"></strong></article>
+<article>Turned ↓ to pad<strong id="turned"></strong></article>
+<article>Ground wash<strong id="wash"></strong></article>
+</section>
+<footer>
+<label>Throttle<input id="power" type="range" min="0" max="100" step="5" value="100"><output id="powerN"></output></label>
+<label>Shield rail<input id="rail" type="range" min="-225" max="225" value="-225"><output id="pos"></output></label>
+<label><input id="slow" type="checkbox" checked> Half speed</label>
+<span id="time">Loading…</span>
+</footer>
+</main>
+<script type="module" src="./plume-deflector.js"></script>
+</html>
