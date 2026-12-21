@@ -97,6 +97,16 @@ pub struct Park {
     pub wake_all: u32,
     /// Derived from parked element positions and the moving storm. Latest tick first.
     pub(crate) crossings: Option<Vec<(u64, u32)>>,
+    /// Groups parked whole (plan 038, phase 38.2): the movable nodes of each island that was
+    /// skipped parked, every one parked and riding no body, ascending. Remembered between steps
+    /// so a group still parked whole is left out of the island build instead of being found
+    /// again. Derived from the flags: neither hashed nor saved, and rebuilt by the next steps.
+    pub(crate) groups: Vec<Vec<u32>>,
+    /// Per remembered group: still parked whole and joined to nothing live this step.
+    pub(crate) active: Vec<bool>,
+    /// Per node, only while the islands are built: its active group, or `u32::MAX`. Empty
+    /// otherwise, and then the build leaves nothing out.
+    pub(crate) left_out: Vec<u32>,
 }
 
 impl World {
@@ -455,6 +465,132 @@ impl World {
             self.park.crossings = None;
             self.events.push(Event { kind: EVENT_PARK, index: first, step, value: count as Real });
             isl.skipped = true;
+        }
+    }
+
+    /// Before the islands are built (phase 38.2): which remembered groups are still parked whole,
+    /// with nothing live joined to them by a beam, a joint or a craft pair. Their nodes go into
+    /// [`Park::left_out`], and the build makes no island for them: such an island would only be
+    /// skipped, and it makes no event, impulse or stamp. A group that fails is built as before,
+    /// where the touch rule wakes it. No-op until parking was ever on.
+    pub(crate) fn park_mark_groups(&mut self) {
+        self.park.left_out.clear();
+        self.park.active.clear();
+        if !self.park.ever || self.park.groups.is_empty() {
+            return;
+        }
+        let n = self.pos.len();
+        let whole = |w: &World, i: u32| {
+            let i = i as usize;
+            i < n
+                && w.node_flags[i] & (NODE_ALIVE | NODE_PARKED) == NODE_ALIVE | NODE_PARKED
+                && w.node_flags[i] & (crate::pack::NODE_PACKED | crate::world::NODE_FROZEN) == 0
+                && w.node_body[i] == NO_BODY
+                && w.inv_mass[i] != 0.0
+        };
+        let mut active: Vec<bool> = self.park.groups.iter().map(|g| !g.is_empty() && g.iter().all(|&i| whole(self, i))).collect();
+        let mut owner = vec![u32::MAX; n];
+        for (g, ns) in self.park.groups.iter().enumerate() {
+            if !active[g] {
+                continue;
+            }
+            // Groups come from disjoint islands; an overlap would mean the memory is stale.
+            if ns.iter().any(|&i| owner[i as usize] != u32::MAX) {
+                active[g] = false;
+                continue;
+            }
+            for &i in ns {
+                owner[i as usize] = g as u32;
+            }
+        }
+        // Whatever joins a left-out node to a movable node that is not left out would put both in
+        // one island: that group is built as before. Repeated until nothing changes.
+        let none = crate::island::NO_NODE;
+        loop {
+            let mut drop: Vec<u32> = Vec::new();
+            {
+                let mut link = |ns: &[u32]| {
+                    let out = ns.iter().any(|&i| i != none && owner[i as usize] != u32::MAX);
+                    let live = ns.iter().any(|&i| i != none && owner[i as usize] == u32::MAX && self.park_movable(i as usize));
+                    if out && live {
+                        drop.extend(ns.iter().filter(|&&i| i != none && owner[i as usize] != u32::MAX).map(|&i| owner[i as usize]));
+                    }
+                };
+                for k in 0..self.beam_count() {
+                    // Both ends left out, or neither: this beam links nothing.
+                    let (a, b) = (self.beam_a[k as usize], self.beam_b[k as usize]);
+                    if (owner[a as usize] == u32::MAX) == (owner[b as usize] == u32::MAX) {
+                        continue;
+                    }
+                    if self.beam_alive(k) {
+                        link(&[a, b]);
+                    }
+                }
+                for j in 0..self.joint_nodes.len() {
+                    if self.joint_nodes_live(j) && !self.joint_dead[j] {
+                        link(&self.joint_nodes[j]);
+                    }
+                }
+                for pair in &self.collide.pairs {
+                    link(&crate::island::pair_nodes(self, pair.kind, pair.a, pair.b));
+                }
+            }
+            if drop.is_empty() {
+                break;
+            }
+            for g in drop {
+                if active[g as usize] {
+                    active[g as usize] = false;
+                    for &i in &self.park.groups[g as usize] {
+                        owner[i as usize] = u32::MAX;
+                    }
+                }
+            }
+        }
+        if active.iter().any(|&a| a) {
+            self.park.left_out = owner;
+        }
+        self.park.active = active;
+    }
+
+    /// After the islands are built and parked (phase 38.2): the groups to leave out next step. The
+    /// active ones stay; each island skipped this step whose movable nodes are all parked and ride
+    /// no body joins them. Then the build's mask is cleared.
+    pub(crate) fn park_remember(&mut self, islands: &[Island]) {
+        self.park.left_out.clear();
+        let active = core::mem::take(&mut self.park.active);
+        if !self.park.ever {
+            self.park.groups.clear();
+            return;
+        }
+        let mut g = 0;
+        self.park.groups.retain(|_| {
+            g += 1;
+            active.get(g - 1).copied().unwrap_or(false)
+        });
+        for isl in islands {
+            if !isl.skipped {
+                continue;
+            }
+            let mut ns = Vec::new();
+            let mut whole = true;
+            for &i in &isl.node_world {
+                let u = i as usize;
+                if !self.park_movable(u) {
+                    continue;
+                }
+                if self.node_flags[u] & NODE_PARKED == 0
+                    || self.node_flags[u] & (crate::pack::NODE_PACKED | crate::world::NODE_FROZEN) != 0
+                    || self.node_body[u] != NO_BODY
+                {
+                    whole = false;
+                    break;
+                }
+                ns.push(i);
+            }
+            if whole && !ns.is_empty() {
+                self.park.groups.push(ns);
+            }
         }
     }
 

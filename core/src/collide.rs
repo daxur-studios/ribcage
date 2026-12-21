@@ -447,33 +447,47 @@ impl World {
         // order. A point taken twice changes no minimum or maximum, so the boxes are the ones one
         // pass makes. (A tie of +0 and -0 can pick either sign, but growing by `g > 0` below gives
         // the same bits for both.)
+        // Each point is taken once (phase 38.2): the beams only mark their ends for the first end's
+        // vessel, and one pass over the nodes takes the marked ones, so a node many beams share is
+        // read once. An end whose own vessel differs (never, with ids current) is taken directly.
         let (vlo, vhi, vspeed, vrad, vcount, total) = {
             let w: &World = self;
-            let beams = w.beam_count() as usize;
-            let parts = crate::task::par_chunks(pool, workers, beams + w.node_count() as usize, chunks, &|lo, hi| {
-                let mut b = VesselBoxes::new(ids);
-                for item in lo..hi {
-                    if item < beams {
-                        let k = item as u32;
-                        if !w.beam_alive(k) || !w.collide.beam_flag(k) {
-                            continue;
-                        }
-                        let (n0, n1) = (w.beam_a[k as usize], w.beam_b[k as usize]);
-                        if !w.node_alive(n0) || !w.node_alive(n1) {
-                            continue;
-                        }
-                        let v = w.node_vessel(n0) as usize;
-                        if v < ids {
-                            b.take(w, &nspeed, v, n0);
-                            b.take(w, &nspeed, v, n1);
-                            b.total += 1;
-                        }
+            let n = w.node_count() as usize;
+            let mut mark = vec![false; n];
+            let mut odd = VesselBoxes::new(ids);
+            let mut beams_in = 0u32;
+            for k in 0..w.beam_count() {
+                if !w.beam_alive(k) || !w.collide.beam_flag(k) {
+                    continue;
+                }
+                let (n0, n1) = (w.beam_a[k as usize], w.beam_b[k as usize]);
+                if !w.node_alive(n0) || !w.node_alive(n1) {
+                    continue;
+                }
+                let v = w.node_vessel(n0) as usize;
+                if v < ids {
+                    mark[n0 as usize] = true;
+                    if w.node_vessel(n1) as usize == v {
+                        mark[n1 as usize] = true;
                     } else {
-                        let i = (item - beams) as u32;
-                        if w.node_alive(i) && w.collide.node_flag(i) {
-                            let v = w.node_vessel(i) as usize;
-                            if v < ids {
-                                b.take(w, &nspeed, v, i);
+                        odd.take(w, &nspeed, v, n1);
+                    }
+                    beams_in += 1;
+                }
+            }
+            let mark = &mark;
+            let parts = crate::task::par_chunks(pool, workers, n, chunks, &|lo, hi| {
+                let mut b = VesselBoxes::new(ids);
+                for i in lo as u32..hi as u32 {
+                    if !w.node_alive(i) {
+                        continue;
+                    }
+                    let flagged = w.collide.node_flag(i);
+                    if flagged || mark[i as usize] {
+                        let v = w.node_vessel(i) as usize;
+                        if v < ids {
+                            b.take(w, &nspeed, v, i);
+                            if flagged {
                                 b.total += 1;
                             }
                         }
@@ -482,9 +496,11 @@ impl World {
                 vec![b]
             });
             let mut all = VesselBoxes::new(ids);
+            all.join(&odd);
             for part in &parts {
                 all.join(part);
             }
+            all.total += beams_in;
             (all.lo, all.hi, all.speed, all.rad, all.count, all.total)
         };
         let (mut vlo, mut vhi, mut vcount) = (vlo, vhi, vcount);
@@ -576,7 +592,10 @@ impl World {
         };
         let cross_speed = if vpairs.is_empty() { None } else { grid_speeds(self, &active, &nspeed) };
         let grid_speed = cross_speed.as_deref().unwrap_or(&nspeed);
-        let feats = {
+        // No vessel in a pair and none searched for itself: no features (phase 38.2).
+        let feats = if !made.iter().any(|&m| m) {
+            Vec::new()
+        } else {
             let w: &World = self;
             let mut f = crate::task::par_chunks(pool, workers, w.node_count() as usize, chunks, &|lo, hi| {
                 node_features(w, lo as u32, hi as u32, reach0, &made, grid_speed, &rspeed)

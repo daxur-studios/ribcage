@@ -277,6 +277,10 @@ fn begin_in_air(
     let workers = pool.ready(world.threads, usize::MAX);
     let loose = scratch.and_then(|s| crate::island::pack_loose_bodies(world, s));
     let loose_bodies = loose.is_some();
+    // Groups still parked whole are left out of the build (phase 38.2).
+    if loose.is_none() {
+        world.park_mark_groups();
+    }
     let mut islands = loose.unwrap_or_else(|| build_islands_on(world, &pool, workers));
     world.pool = pool;
     // An island holding a frozen node is not solved and reports nothing; its nodes keep their
@@ -291,6 +295,7 @@ fn begin_in_air(
     }
     // Parked islands are skipped too; islands at rest on the ground park (phase 20.3).
     world.park_islands(&mut islands, done);
+    world.park_remember(&islands);
     // An island parked whole is packed as its node list alone (phase 38.2); it must be skipped.
     debug_assert!(islands.iter().all(|isl| isl.skipped || isl.pos.len() == isl.node_world.len()));
     profile.build = sw.lap();
