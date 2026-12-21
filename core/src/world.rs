@@ -712,8 +712,14 @@ impl World {
     }
 
     /// The rest of a node's deletion, once no beam touches it.
-    pub(crate) fn free_node(&mut self, i: u32) {
-        self.collide.clear_node(i);
+    fn free_node(&mut self, i: u32) {
+        self.collide.rest_purge(i, false);
+        self.free_node_slot(i);
+    }
+
+    /// [`World::free_node`] once the rest table has let go of the node.
+    pub(crate) fn free_node_slot(&mut self, i: u32) {
+        self.collide.drop_node(i);
         self.node_flags[i as usize] = 0;
         self.node_gen[i as usize] = self.node_gen[i as usize].wrapping_add(1);
         self.body_node_left(i);
@@ -728,7 +734,13 @@ impl World {
         if self.beam_flags[i as usize] & BEAM_ALIVE == 0 {
             return;
         }
-        self.collide.clear_beam(i);
+        self.collide.rest_purge(i, true);
+        self.free_beam(i);
+    }
+
+    /// The rest of a beam's deletion, once the rest table has let go of it.
+    pub(crate) fn free_beam(&mut self, i: u32) {
+        self.collide.drop_beam(i);
         self.beam_flags[i as usize] = 0;
         self.beam_group[i as usize] = NO_GROUP;
         self.beam_gen[i as usize] = self.beam_gen[i as usize].wrapping_add(1);

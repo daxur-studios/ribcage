@@ -151,6 +151,27 @@ impl Collide {
         self.rest_retain(&keep);
     }
 
+    /// [`Collide::rest_purge`] for every marked node and beam in one pass.
+    pub(crate) fn rest_purge_all(&mut self, nodes: &[bool], beams: &[bool]) {
+        use crate::collide::{PAIR_CAPSULE_CAPSULE, PAIR_SPHERE_CAPSULE, PAIR_SPHERE_SPHERE};
+        if self.rest_kind.is_empty() {
+            return;
+        }
+        let on = |v: &[bool], i: u32| v.get(i as usize) == Some(&true);
+        let keep: Vec<bool> = (0..self.rest_kind.len())
+            .map(|i| {
+                let (a, b) = (self.rest_a[i], self.rest_b[i]);
+                !match self.rest_kind[i] {
+                    PAIR_SPHERE_SPHERE => on(nodes, a) || on(nodes, b),
+                    PAIR_SPHERE_CAPSULE => on(nodes, a) || on(beams, b),
+                    PAIR_CAPSULE_CAPSULE => on(beams, a) || on(beams, b),
+                    _ => false,
+                }
+            })
+            .collect();
+        self.rest_retain(&keep);
+    }
+
     /// Merges `add` into the table: one entry per key, the larger margin, the lower joint.
     fn rest_merge(&mut self, mut add: Vec<RestEntry>) {
         if add.is_empty() {
