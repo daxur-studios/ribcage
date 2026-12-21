@@ -6,9 +6,10 @@
  * rotor takes control away, and the controller, which never learns of the damage, cannot save it.
  * The controller's commands are recorded, so a run replays to its hash with no controller.
  *
- * Measured (ER 039): single hover tilt 2.6°, heading 6.1°, drift 1.1 m; tail boom cut at 8 s,
- * 37° tilt a second later and down by 12 s; tail drive lost at 8 s, a yaw spin to 137°/s at
- * height. Tandem hover tilt 0.06°, drift 0.26 m; rear pylon cut, 60° tilt two seconds later.
+ * Measured (ER 039): single hover tilt 3.5°, heading 7.3°, drift 1.35 m; tail boom cut at 8 s,
+ * 36° tilt a second later, the main rotor shatters on the ground at 13 s; tail drive lost at 8 s, a
+ * yaw spin at height. Tandem hover tilt 0.1°, drift 0.25 m; rear pylon cut, the front rotor shatters
+ * at 10 s.
  */
 
 import assert from 'node:assert/strict';

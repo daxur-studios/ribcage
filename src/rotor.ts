@@ -103,6 +103,8 @@ export class SpinningRotor {
   /** Last step: delivered thrust (N) and the motor's torque on the airframe (N·m, positive along the axis). */
   thrust = 0;
   motorTorque = 0;
+  /** Air speed through the disc from the craft's own motion on the last step, m/s along the thrust. */
+  inflow = 0;
 
   constructor(design: RotorDesign, spunUp = true) {
     this.d = { tipSpeed: 200, figureOfMerit: 0.7, wakeRadii: 6, ...design };
@@ -115,10 +117,16 @@ export class SpinningRotor {
     this.omega = spunUp ? this.omega0 : 0;
   }
 
-  /** Induced torque at thrust `t`, density `rho` and speed `omega`. */
-  induced(t: number, rho: number, omega: number): number {
+  /** Speed the disc adds to the air at thrust `t` when it already flies into it at `inflow`, m/s (momentum theory). */
+  added(t: number, rho: number, inflow = 0): number {
+    const hover = Math.sqrt(t / (2 * rho * this.area));
+    return inflow > 0 ? Math.sqrt((inflow * inflow) / 4 + hover * hover) - inflow / 2 : hover;
+  }
+
+  /** Torque that thrust `t` costs at density `rho` and spin `omega`: its power is `t` times the air speed through the disc. */
+  induced(t: number, rho: number, omega: number, inflow = 0): number {
     if (!(t > 0) || !(rho > 0)) return 0;
-    return (t * Math.sqrt(t / (2 * rho * this.area))) / (this.d.figureOfMerit * Math.max(omega, 0.05 * this.omega0));
+    return (t * (Math.max(0, inflow) + this.added(t, rho, inflow))) / (this.d.figureOfMerit * Math.max(omega, 0.05 * this.omega0));
   }
 
   /** Most thrust the rotor can give now. */
@@ -133,14 +141,19 @@ export class SpinningRotor {
     return 0.5 * this.inertia * this.omega * this.omega;
   }
 
-  /** Advances the spin one step for a wanted thrust; returns the thrust delivered, N. */
-  deliver(want: number, rho: number, dt: number): number {
+  /**
+   * Advances the spin one step for a wanted thrust; returns the thrust delivered, N. A propeller
+   * passes its forward air speed as `inflow`: the same thrust then costs more power, so a capped
+   * motor slows and the thrust falls with speed.
+   */
+  deliver(want: number, rho: number, dt: number, inflow = 0): number {
+    this.inflow = inflow > 0 ? inflow : 0;
     if (!this.intact) {
       this.thrust = this.motorTorque = 0;
       return 0;
     }
     const t = Math.max(0, Math.min(want, this.available(rho)));
-    const qi = this.induced(t, rho, this.omega);
+    const qi = this.induced(t, rho, this.omega, this.inflow);
     const s = this.omega / this.omega0;
     const qp = this.profile0 * (rho / RHO0) * s * s;
     const qm = this.powered ? Math.max(0, Math.min(this.motorMax, qi + qp + this.inertia * (this.omega0 - this.omega) * GOVERNOR)) : 0;
@@ -179,7 +192,7 @@ export interface Hit {
   node: number;
 }
 
-/** Thickness of the blade slab, m, each side of the disc **[assumption]**. */
+/** Thickness of the blade slab, m, each side of the disc **[assumption]**; the disc's travel in a step adds to it. */
 const SLAB = 0.12;
 /** Inside this share of the radius a node is at the hub, not under a blade. */
 const ROOT = 0.2;
@@ -187,9 +200,11 @@ const ROOT = 0.2;
 /**
  * Finds what the blade circle touches: the ground (a lowest rim point and twelve rim samples) and
  * the nodes of `nodes` (a list of node numbers) that sit in the slab round the disc. `ground` gives
- * the ground height under a point.
+ * the ground height under a point. With `vel` (node velocities) the slab
+ * covers the way the disc moves past each node in the coming step, so a fast propeller cannot step
+ * over what stands in its path.
  */
-export function findHits(f: RotorFrame, radius: number, pos: Float64Array, radii: ArrayLike<number>, nodes: Iterable<number>, ground: (x: number, z: number) => number): Hit[] {
+export function findHits(f: RotorFrame, radius: number, pos: Float64Array, radii: ArrayLike<number>, nodes: Iterable<number>, ground: (x: number, z: number) => number, vel?: Float64Array): Hit[] {
   const hits: Hit[] = [];
   const [bx, by] = discBasis(f.axis);
   const rim: V3[] = [];
@@ -211,14 +226,16 @@ export function findHits(f: RotorFrame, radius: number, pos: Float64Array, radii
     }
   }
   if (worst) hits.push({ kind: 'ground', point: worst, r: radius, node: -1 });
-  const reach = radius + 0.5;
+  // Nodes farther than this cannot meet the disc in a step, whatever they do short of 120 m/s closing.
+  const reach = radius + (vel ? 2 : 0.5);
   for (const n of nodes) {
     const p = at(pos, n);
     const d = sub(p, f.hub);
     if (Math.abs(d[0]) > reach || Math.abs(d[1]) > reach || Math.abs(d[2]) > reach) continue;
     const a = dot(d, f.axis);
     const rn = radii[n] ?? 0;
-    if (a > SLAB + rn || a < -SLAB - rn) continue;
+    const travel = vel ? dot(sub(f.vel, at(vel, n)), f.axis) / 60 : 0;
+    if (a > SLAB + rn + Math.max(0, travel) || a < -SLAB - rn + Math.min(0, travel)) continue;
     const r = len(sub(d, mul(f.axis, a)));
     if (r > radius + rn || r < ROOT * radius) continue;
     hits.push({ kind: 'node', point: p, r, node: n });
@@ -244,6 +261,12 @@ export const KICK_SECONDS = 0.1;
 export const FLING = 0.15;
 /** Largest speed a light hit gives a node, m/s **[assumption]**: past this a limb would be cut. */
 export const LIGHT_HIT_SPEED = 35;
+
+/**
+ * Largest speed a shattering strike gives the bared hub, m/s **[assumption]**: past this the blades'
+ * roots break first, so a torn-off head tumbles away instead of being shot off.
+ */
+export const HUB_BLOW_SPEED = 30;
 
 /** What a strike did, for the host to log and show. */
 export interface StrikeResult {
@@ -329,12 +352,12 @@ export function strike(rotor: SpinningRotor, f: RotorFrame, hits: readonly Hit[]
   }
   // Shatter: the hub takes a blow along the blade's backward path at the strike; a heavy node takes
   // the same blow forwards. The rest of the spin leaves with the pieces.
-  const blow = (HUB_SHARE * L) / r;
+  const hubLeft = hubMassLeft(w.mass[hubNode]!, d);
+  const blow = Math.min((HUB_SHARE * L) / r, hubLeft * HUB_BLOW_SPEED);
   const F = mul(t, forceOf(blow));
   batch.addForce(hubNode, -F[0], -F[1], -F[2]);
   if (pick.kind === 'node') batch.addForce(pick.node, F[0], F[1], F[2]);
-  const hubMass = w.mass[hubNode]!;
-  batch.setInvMass(hubNode, 1 / hubMassLeft(hubMass, d));
+  batch.setInvMass(hubNode, 1 / hubLeft);
   const pieces = shed(rotor, f, w, batch);
   rotor.intact = false;
   rotor.omega = 0;
@@ -396,7 +419,7 @@ function shed(rotor: SpinningRotor, f: RotorFrame, w: StrikeWorld, batch: Comman
 export function washAt(rotor: SpinningRotor, f: RotorFrame, thrust: number, rho: number, p: V3, ground: (x: number, z: number) => number): V3 {
   if (!(thrust > 0) || !(rho > 0)) return [0, 0, 0];
   const R = rotor.d.radius;
-  const vi = Math.sqrt(thrust / (2 * rho * rotor.area));
+  const vi = rotor.added(thrust, rho, rotor.inflow);
   const wdir = mul(f.axis, -1);
   const off = sub(p, f.hub);
   const s = dot(off, wdir);
@@ -411,11 +434,13 @@ export function washAt(rotor: SpinningRotor, f: RotorFrame, thrust: number, rho:
   if (wdir[1] < -0.3) landing = (f.hub[1] - ground(f.hub[0], f.hub[2])) / -wdir[1];
   if (s > 0 && s < L && s < landing + 0.5) {
     const sn = Math.min(1, s / R);
-    const rw = R * (1 - 0.3 * sn);
+    // Past 2 R the column slows by mixing, and widens as it does, so its momentum is kept.
+    const mix = 1 + Math.max(0, s - 2 * R) / (0.5 * L);
+    const rw = R * (1 - 0.3 * sn) * mix;
     if (r < rw) {
       const q = r / rw;
       const shape = 1 - q * q * q * q;
-      const speed = vi * (1 + sn) * shape / (1 + Math.max(0, s - 2 * R) / (3 * R));
+      const speed = vi * (1 + sn) * shape / mix;
       // Near the ground the column turns outward: fade its downward part over the last half metre.
       const fade = landing < Infinity ? Math.min(1, Math.max(0, above / 0.5)) : 1;
       out[0] += wdir[0] * speed * fade;

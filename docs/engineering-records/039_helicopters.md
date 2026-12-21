@@ -79,3 +79,18 @@ Append-only. Newest section last.
   - The human 35 m off moves 0.02 m, settling only.
   - A 6 kg crate with a true 0.16 m² face slid only 3 m, so the scene uses the empty box. Characters are pushed on the torso and head only.
 - **[finding]** Checks: `pnpm typecheck`, `test/rotor-wash.test.ts` (3 of 3), and `test/helicopter.test.ts` (6 of 6, replaying to the same hashes, so scenes without receivers are unchanged).
+- **[decision]** Propeller plane (39.9), `src/prop-plane.ts`. A 1,086 kg plane of live beams, 10 m span, on the core's wing strips, with a 2.4 m propeller of 8 kN static thrust.
+  - `src/rotor-rig.ts` now holds the strikes, blade pieces and wash that `HeliSim` had to itself. Both sims fly on it. The move left the three helicopter hashes unchanged.
+  - A propeller passes its forward speed to the rotor: power is thrust × (forward speed + added speed), so a capped motor gives less thrust at speed.
+  - The wash past 2 R now widens as it slows, which keeps its momentum. A propeller's jet decays over 7.5 R, a helicopter's still over 3 R.
+  - Blade pieces have air drag (coefficient 0.6 **[assumption]**, chord 0.08 R).
+- **[finding]** The strike check could step over things: at 50 m/s the disc moves 0.8 m a step and the slab was 0.12 m. The slab now covers the disc's travel relative to each node. Using the hub's speed alone was wrong: a tail rotor struck its own boom in the climb.
+- **[decision]** Helicopter booms and mast braces are now thin carbon, which snaps, instead of aluminium, which bent. Beams broken after the tail or pylon cut in the probe, with the cap below: single 4 to 7, tandem 1 to 11. Wings are carbon too.
+- **[decision]** A shattering strike gives the bared hub at most 30 m/s **[assumption]**. Without the cap a torn-off 23 kg head was shot about 200 m.
+- **[decision]** Scenes can turn contact on (`collide`): every node and every craft beam. Nodes alone let a person pass between a wing's joints.
+- **[finding]** Measured, 1/60 s steps:
+  - **Level flight, 10 s:** height within 0.27 m, 48.0 m/s, 1,336 N of thrust.
+  - **Held at full throttle:** a person 7.5 m behind is driven back 3.6 m and stays on their feet; the plan's check expected a knock-down. An empty box flies 14 m. A person beside the nose does not move.
+  - **Low pass:** the propeller strikes a person and shatters. The person goes down and is carried 83 m on the front of the plane.
+  - **Dive into the ground at 52 m/s:** propeller shattered, 25 beams broken, blade pieces up to 91 m from the strike, two people knocked down.
+- **[finding]** Checks: `pnpm typecheck`, `test/prop-plane.test.ts` (5 of 5), `test/rotor-wash.test.ts` (3 of 3), `test/helicopter.test.ts` (6 of 6). A helicopter blade hitting a person has no test; the propeller's does, on the same code.

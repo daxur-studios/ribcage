@@ -27,7 +27,8 @@ import { prepareFlight, type Flight } from './flight.ts';
 import { partNodes } from './landing.ts';
 import type { CustomMember, CustomParams, CustomPoint } from './parts/custom.ts';
 import { Recorder, type Recording } from './recording.ts';
-import { blow, findHits, KICK_SECONDS, RHO0, SpinningRotor, strike, type BladePiece, type RotorFrame, type StrikeResult } from './rotor.ts';
+import { RHO0, SpinningRotor } from './rotor.ts';
+import { addCouple, buildScene, joinedTo, RotorRig, takeKick, type MountedRotor, type RotorScene, type RotorSceneBuilder } from './rotor-rig.ts';
 import { flatTerrain, heightAt, type Terrain } from './terrain.ts';
 import { World } from './world.ts';
 
@@ -74,7 +75,7 @@ interface Airframe {
 }
 
 /** A builder for a custom airframe: points and members by name. */
-class Frame {
+export class Frame {
   points: CustomPoint[] = [];
   members: CustomMember[] = [];
   #has = new Set<string>();
@@ -82,11 +83,11 @@ class Frame {
     this.points.push({ id, at, mass, segment });
     return id;
   }
-  m(a: string, b: string, area: number): void {
+  m(a: string, b: string, area: number, material?: CustomMember['material']): void {
     const key = a < b ? `${a}|${b}` : `${b}|${a}`;
     if (a === b || this.#has.has(key)) return;
     this.#has.add(key);
-    this.members.push({ a, b, area });
+    this.members.push({ a, b, area, ...(material ? { material } : {}) });
   }
   /** A box's 12 edges, its six faces' crossed diagonals; corners named `<c><f|r><t|b><l|r>`. */
   box(c: string, x0: number, x1: number, y0: number, y1: number, hw: number, mass: number, area: number, segment = 0): void {
@@ -116,6 +117,8 @@ const AL = 'aluminium' as const;
 function singleAirframe(): Airframe {
   const f = new Frame();
   const A = 0.0006;
+  /** The mast's braces, carbon: a blade strike's blow tears the rotor head off. */
+  const M = 0.00004;
   f.box('c', -1.4, 1.4, 0.5, 1.9, 0.7, 70, A);
   f.p('nose', [2.2, 1.0, 0], 95);
   for (const c of ['cftl', 'cftr', 'cfbl', 'cfbr']) f.m('nose', c, A);
@@ -135,7 +138,8 @@ function singleAirframe(): Airframe {
   }
   // The tail boom: four triangular stations tapering aft; the aft two and the tail rotor are what a cut removes.
   const stations = [-2.8, -4.2, -5.6, -6.8];
-  const B = 0.0003;
+  /** The boom's carbon tubes: stiff and brittle, so a boom that hits something snaps. */
+  const B = 0.00015;
   const st = (k: number, s: string) => `b${k}${s}`;
   for (const [k, x] of stations.entries()) {
     const t = k / (stations.length - 1);
@@ -145,28 +149,28 @@ function singleAirframe(): Airframe {
     f.p(st(k, 'l'), [x, yT, -w], 10);
     f.p(st(k, 'r'), [x, yT, w], 10);
     f.p(st(k, 'b'), [x, yB, 0], 10);
-    f.m(st(k, 'l'), st(k, 'r'), B);
-    f.m(st(k, 'r'), st(k, 'b'), B);
-    f.m(st(k, 'b'), st(k, 'l'), B);
+    f.m(st(k, 'l'), st(k, 'r'), B, 'carbon');
+    f.m(st(k, 'r'), st(k, 'b'), B, 'carbon');
+    f.m(st(k, 'b'), st(k, 'l'), B, 'carbon');
     if (k > 0) {
-      for (const s of 'lrb') f.m(st(k - 1, s), st(k, s), B);
-      f.m(st(k - 1, 'l'), st(k, 'r'), B);
-      f.m(st(k - 1, 'r'), st(k, 'b'), B);
-      f.m(st(k - 1, 'b'), st(k, 'l'), B);
+      for (const s of 'lrb') f.m(st(k - 1, s), st(k, s), B, 'carbon');
+      f.m(st(k - 1, 'l'), st(k, 'r'), B, 'carbon');
+      f.m(st(k - 1, 'r'), st(k, 'b'), B, 'carbon');
+      f.m(st(k - 1, 'b'), st(k, 'l'), B, 'carbon');
     }
   }
-  for (const [c, s] of [['crtl', 'l'], ['crtr', 'r'], ['crbl', 'b'], ['crbr', 'b'], ['crtl', 'b'], ['crtr', 'b'], ['crbl', 'l'], ['crbr', 'r'], ['crtl', 'r']] as const) f.m(c, st(0, s), A);
+  for (const [c, s] of [['crtl', 'l'], ['crtr', 'r'], ['crbl', 'b'], ['crbr', 'b'], ['crtl', 'b'], ['crtr', 'b'], ['crbl', 'l'], ['crbr', 'r'], ['crtl', 'r']] as const) f.m(c, st(0, s), 2 * B, 'carbon');
   // The tail rotor gearbox and its thrust line, pushing +z (to the right) against the main rotor's torque.
   // A short shaft across the boom's tip, each end braced to the last two stations so it cannot fold.
   f.p('tt', [-7.1, 1.4, -0.2], 15);
   f.p('th', [-7.1, 1.4, 0.2], 15);
   for (const s of 'lrb') {
     for (const k of [2, 3]) {
-      f.m('tt', st(k, s), B);
-      f.m('th', st(k, s), B);
+      f.m('tt', st(k, s), B, 'carbon');
+      f.m('th', st(k, s), B, 'carbon');
     }
   }
-  f.m('tt', 'th', B);
+  f.m('tt', 'th', B, 'carbon');
   // The mast last, right over the mass centre of everything else (a helicopter hangs under its rotor):
   // a top centre (the gearbox) and the hub (rotor head), a pyramid on the four top corners.
   const cg = massCentre(f.points);
@@ -174,10 +178,10 @@ function singleAirframe(): Airframe {
   f.p('mb', [cg[0], 1.9, 0], 60);
   f.p('hub', [cg[0], 3.1, 0], 95);
   for (const c of top) {
-    f.m('mb', c, A);
-    f.m('hub', c, A);
+    f.m('mb', c, M, 'carbon');
+    f.m('hub', c, M, 'carbon');
   }
-  f.m('mb', 'hub', A);
+  f.m('mb', 'hub', M, 'carbon');
   const cabin = f.points.filter((p) => p.id.startsWith('c') && p.id.length === 4).map((p) => p.id);
   return {
     params: { material: AL, points: f.points, members: f.members, thrusters: [{ tail: 'mb', head: 'hub', maxThrust: 16000 }, { tail: 'tt', head: 'th', maxThrust: 1500 }] },
@@ -191,7 +195,7 @@ function singleAirframe(): Airframe {
 }
 
 /** The mass centre of some points. */
-function massCentre(points: readonly CustomPoint[]): V3 {
+export function massCentre(points: readonly CustomPoint[]): V3 {
   let c: V3 = [0, 0, 0];
   let m = 0;
   for (const p of points) {
@@ -205,6 +209,8 @@ function massCentre(points: readonly CustomPoint[]): V3 {
 function tandemAirframe(): Airframe {
   const f = new Frame();
   const A = 0.0008;
+  /** The mast's braces, carbon: a blade strike's blow tears the rotor head off. */
+  const M = 0.00004;
   const xs = [-4, -4 / 3, 4 / 3, 4];
   // Stations 0..3 along x, four corners each; names `k<i><t|b><l|r>`.
   for (const [i, x] of xs.entries()) for (const [ty, y] of [['t', 2.2], ['b', 0.5]] as const) for (const [lz, z] of [['l', -0.9], ['r', 0.9]] as const) f.p(`k${i}${ty}${lz}`, [x, y, z], 60);
@@ -238,10 +244,10 @@ function tandemAirframe(): Airframe {
     f.p(`${name}mb`, [x, 2.2, 0], 50);
     f.p(`${name}hub`, [x, hubY, 0], 150);
     for (const c of feet) {
-      f.m(`${name}mb`, c, A);
-      f.m(`${name}hub`, c, A);
+      f.m(`${name}mb`, c, M, 'carbon');
+      f.m(`${name}hub`, c, M, 'carbon');
     }
-    f.m(`${name}mb`, `${name}hub`, A);
+    f.m(`${name}mb`, `${name}hub`, M, 'carbon');
     return feet;
   };
   const front = pylon('f', 8 / 3, 3.1, [2, 3]);
@@ -265,26 +271,15 @@ export function helicopterCraft(kind: HeliKind): string {
 }
 
 /** A rotor once built: craft node and thruster numbers. */
-interface Rotor {
+interface Rotor extends MountedRotor {
   spec: RotorSpec;
   thruster: number;
-  tail: number;
-  head: number;
   ref: number;
   feet: number[];
-  /** The spin: speed, power, blades on or gone. */
-  spin: SpinningRotor;
   /** Whether the drive still reaches the rotor. */
   powered: boolean;
-  /** Whether the rotor head is still joined to the cabin (its controls reach it). */
-  attached: boolean;
-  /** Twist from a strike still to give the airframe, N·m along the axis, and for how many more steps. */
-  kick: number;
-  kickSteps: number;
   /** Feet still joined to the cabin: the drive torque's couple acts on these. */
   liveFeet: number[];
-  /** Craft nodes inside the blade circle at spawn (the head itself): never struck. */
-  own: Set<number>;
 }
 
 /** Everything a run needs: the flight setup, the rotors and the node lists the controller reads. */
@@ -380,25 +375,7 @@ function recordSpawn(h: Helicopter, pos: Float64Array): void {
 
 /** Whether node `goal` is still joined to the cabin by unbroken beams. */
 function joined(h: Helicopter, broken: ReadonlySet<number>, goal: number): boolean {
-  const craft = h.flight.loaded.craft;
-  const next: number[][] = Array.from({ length: craft.nodes.length }, () => []);
-  for (const [i, b] of craft.beams.entries()) {
-    if (broken.has(i)) continue;
-    next[b.a]!.push(b.b);
-    next[b.b]!.push(b.a);
-  }
-  const seen = new Uint8Array(craft.nodes.length);
-  const stack = [...h.cabin];
-  for (const s of stack) seen[s] = 1;
-  while (stack.length > 0) {
-    const a = stack.pop()!;
-    if (a === goal) return true;
-    for (const b of next[a]!) if (!seen[b]) {
-      seen[b] = 1;
-      stack.push(b);
-    }
-  }
-  return false;
+  return joinedTo(h.flight.loaded.craft, broken, h.cabin, goal);
 }
 
 /** The hover controller's gains **[assumption, tuned in ER 039]**: natural frequencies (rad/s) and damping ratio. */
@@ -549,27 +526,8 @@ export class HoverController {
     }
     // The drive torque's reaction on the airframe: a couple about the mast, −sense × Q.
     const feet = r.liveFeet;
-    let kick = 0;
-    if (r.kickSteps > 0) {
-      kick = r.kick;
-      r.kickSteps--;
-    }
-    if (r.spec.sense !== 0 && feet.length > 1 && (r.spin.motorTorque !== 0 || kick !== 0) && !this.off.torque) {
-      const Q = -r.spin.motorTorque + kick;
-      let c: V3 = [0, 0, 0];
-      for (const f of feet) c = add(c, at(pos, f));
-      c = mul(c, 1 / feet.length);
-      const rr: V3[] = feet.map((f) => {
-        const d = sub(at(pos, f), c);
-        return sub(d, mul(z, dot(d, z)));
-      });
-      const sum = rr.reduce((a, d) => a + dot(d, d), 0);
-      // F_i = Q (z x r_i) / Σ|r|²: sums to zero, moment Σ r_i x F_i = Q z.
-      for (const [k, f] of feet.entries()) {
-        const F = mul(cross(z, rr[k]!), Q / sum);
-        batch.addForce(f, F[0], F[1], F[2]);
-      }
-    }
+    const kick = takeKick(r);
+    if (r.spec.sense !== 0 && feet.length > 1 && (r.spin.motorTorque !== 0 || kick !== 0) && !this.off.torque) addCouple(batch, pos, feet, z, -r.spin.motorTorque + kick);
   }
 }
 
@@ -615,25 +573,6 @@ export interface HeliOptions {
   loss?: 'cut' | 'drive';
 }
 
-/** A node a scene adds beside the helicopter: its mass and radius, and the area the rotor wash pushes (0 for none). */
-export interface HeliBody {
-  node: number;
-  mass: number;
-  radius: number;
-  area: number;
-}
-
-/** What a scene added: every node it made, whether everything collides, and commands for each step. */
-export interface HeliScene {
-  bodies: HeliBody[];
-  /** Make every node (craft and scene) a collision surface, so the craft can hit what stands round it. */
-  collide?: boolean;
-  script?: (step: number, batch: CommandBatch) => void;
-}
-
-/** Adds a scene's things to the setup after the craft; `first` is where its numbering starts. */
-export type HeliSceneBuilder = (batch: CommandBatch, first: { node: number; segment: number; joint: number; character: number }) => HeliScene;
-
 /**
  * A helicopter flight one step at a time, for a page or a run: the world, the recorder and the
  * hover controller. `cut()` and `stopDrive()` take effect on the next step, so a page can call them
@@ -645,42 +584,25 @@ export class HeliSim {
   readonly ctl: HoverController;
   readonly home: HeliPose;
   readonly broken = new Set<number>();
-  pos: Float64Array;
+  /** The rotors' strikes, blade pieces and wash. */
+  readonly rig: RotorRig;
   tick = 0;
   breaks = 0;
   /** Step the cut or drive loss was made at, or −1. */
   lossStep = -1;
-  /** Positions a step earlier, for velocities. */
-  prev: Float64Array;
-  /** Every node's mass and radius, the craft's then the blade pieces'. */
-  readonly mass: number[];
-  readonly radius: number[];
-  /** Blade pieces thrown off shattered rotors, and every strike, with the step it happened at. */
-  readonly pieces: BladePiece[] = [];
-  readonly strikes: (StrikeResult & { rotor: string; step: number })[] = [];
-  /** Nodes the blades may hit; the craft's own when built, then anything a scene adds. */
-  readonly targets: number[] = [];
   #rec: Recorder;
   #cutPending = false;
   #drivePending = false;
   #driveLost = false;
 
   /** What the scene added, if anything; the wash pushes its bodies. */
-  readonly scene: HeliScene | null;
-  readonly receivers = new Map<number, number>();
-  /** Wash force each rotor gave on the last step, N. */
-  washForce: number[] = [];
+  readonly scene: RotorScene | null;
 
-  constructor(core: Core, kind: HeliKind, off?: HoverController['off'], scene?: HeliSceneBuilder) {
+  constructor(core: Core, kind: HeliKind, off?: HoverController['off'], scene?: RotorSceneBuilder) {
     this.h = prepareHelicopter(kind);
     const craftNodes = this.h.flight.loaded.craft.nodes.length;
     if (scene && this.h.flight.segmentOf !== null) throw new Error('a helicopter scene expects a craft with no segment commands');
-    this.scene = scene ? scene(this.h.flight.setup, { node: craftNodes, segment: 0, joint: 0, character: 0 }) : null;
-    if (this.scene?.collide) {
-      const total = Math.max(craftNodes, ...this.scene.bodies.map((b) => b.node + 1));
-      this.h.flight.setup.setContact(0.9, 2);
-      this.h.flight.setup.allCollide('nodes', Array.from({ length: total }, () => true));
-    }
+    this.scene = scene ? buildScene(this.h.flight.setup, craftNodes, this.h.flight.loaded.craft.beams.length, scene) : null;
     this.world = new World(core);
     this.#rec = new Recorder(this.world);
     const setup = this.#rec.setup(this.h.flight.setup);
@@ -688,24 +610,7 @@ export class HeliSim {
       this.world.free();
       throw new Error(`${setup.rejected} setup records refused`);
     }
-    this.pos = this.world.positions();
-    this.prev = this.pos;
-    const craft = this.h.flight.loaded.craft;
-    this.mass = craft.nodes.map((n) => n.mass);
-    this.radius = craft.nodes.map((n) => n.radius);
-    for (let i = 0; i < craft.nodes.length; i++) this.targets.push(i);
-    for (const b of this.scene?.bodies ?? []) {
-      this.mass[b.node] = b.mass;
-      this.radius[b.node] = b.radius;
-      this.targets.push(b.node);
-      if (b.area > 0) this.receivers.set(b.node, b.area);
-    }
-    // A rotor never strikes its own head: whatever sits in its circle at spawn.
-    for (const r of this.h.rotors) {
-      r.own.add(r.head);
-      r.own.add(r.tail);
-      for (const hit of findHits(this.frameOf(r), r.spec.radius, this.pos, this.radius, this.targets, () => -1e9)) r.own.add(hit.node);
-    }
+    this.rig = new RotorRig(this.h.rotors, this.h.flight.loaded.craft.nodes, this.scene, this.world.positions(), (x, z) => heightAt(this.h.terrain, x, z));
     this.ctl = new HoverController(this.h, this.pos);
     if (off) this.ctl.off = off;
     this.home = poseOf(this.h, this.pos);
@@ -716,54 +621,16 @@ export class HeliSim {
     return this.h.rotors[1]!;
   }
 
-  /** Ground height under a point. */
-  ground = (x: number, z: number): number => heightAt(this.h.terrain, x, z);
-
-  /** Where a rotor's hub is, which way it thrusts and how fast the hub moves. */
-  frameOf(r: Rotor): RotorFrame {
-    const hub = at(this.pos, r.head);
-    const was = at(this.prev, r.head);
-    return { hub, axis: unit(sub(hub, at(this.pos, r.tail))), vel: mul(sub(hub, was), 1 / DT) };
+  get pos(): Float64Array {
+    return this.rig.pos;
   }
 
-  /** Node velocities from the last two position reads. */
-  velocities(): Float64Array {
-    const v = new Float64Array(this.pos.length);
-    const n = Math.min(this.pos.length, this.prev.length);
-    for (let i = 0; i < n; i++) v[i] = (this.pos[i]! - this.prev[i]!) / DT;
-    return v;
+  get pieces(): RotorRig['pieces'] {
+    return this.rig.pieces;
   }
 
-  /** Checks each spinning rotor's blades against the ground and the targets; a strike's commands go in `batch`. */
-  #strikes(batch: CommandBatch): void {
-    let vel: Float64Array | null = null;
-    const w = { nextNode: this.world.nodeCount, nextBeam: this.world.beamCount };
-    for (const r of this.h.rotors) {
-      if (!r.spin.intact) continue;
-      const f = this.frameOf(r);
-      const hits = findHits(f, r.spec.radius, this.pos, this.radius, this.targets.filter((n) => !r.own.has(n)), this.ground);
-      if (hits.length === 0) continue;
-      vel ??= this.velocities();
-      const res = strike(r.spin, f, hits, r.head, { pos: this.pos, vel, mass: this.mass, nextNode: w.nextNode, nextBeam: w.nextBeam, ground: this.ground, dt: DT }, batch);
-      if (!res) continue;
-      this.strikes.push({ ...res, rotor: r.spec.name, step: this.tick });
-      if (res.shattered) {
-        // A rotor still on its mast twists the airframe as its blades stop; a torn-off one has nothing to twist.
-        r.kickSteps = r.attached ? Math.round(KICK_SECONDS / DT) : 0;
-        r.kick = res.kick / (r.kickSteps * DT);
-        const left = Math.max(0.25 * this.mass[r.head]!, this.mass[r.head]! - r.spec.blades * r.spec.bladeMass);
-        this.mass[r.head] = left;
-        for (const piece of res.pieces) {
-          this.pieces.push(piece);
-          for (const n of piece.nodes) {
-            this.mass[n] = r.spec.bladeMass / piece.nodes.length;
-            this.radius[n] = 0.06;
-          }
-          w.nextNode += piece.nodes.length;
-          w.nextBeam += piece.beams.length;
-        }
-      }
-    }
+  get strikes(): RotorRig['strikes'] {
+    return this.rig.strikes;
   }
 
   /** Breaks every beam into the cut set on the next step: the tail boom or the rear pylon falls away. */
@@ -788,13 +655,10 @@ export class HeliSim {
       }
       for (const b of cutBeams) batch.breakBeam(b);
     }
-    this.#strikes(batch);
+    this.rig.strike(batch, this.tick, { node: this.world.nodeCount, beam: this.world.beamCount });
     this.scene?.script?.(this.tick, batch);
-    if (this.receivers.size > 0) {
-      const vel = this.velocities();
-      const skip = new Set<number>();
-      this.washForce = h.rotors.map((r) => (r.spin.intact ? blow(r.spin, this.frameOf(r), RHO, this.receivers, skip, this.pos, vel, this.ground, batch) : 0));
-    }
+    this.rig.drag(batch);
+    this.rig.wash(batch);
     this.ctl.commands(this.pos, batch, this.tick);
     this.#rec.step(batch);
     if (this.#cutPending || this.#drivePending) {
@@ -814,8 +678,7 @@ export class HeliSim {
       r.powered = r.attached && !(this.#driveLost && r === this.failing);
       r.liveFeet = r.feet.filter((f) => joined(h, this.broken, f));
     }
-    this.prev = this.pos;
-    this.pos = this.world.positions();
+    this.rig.moved(this.world.positions());
     this.tick++;
   }
 
@@ -883,8 +746,7 @@ export function runHelicopter(core: Core, kind: HeliKind, opts: HeliOptions = {}
       }
     }
     const c = poseOf(h, sim.pos).centre;
-    let farthestPiece = 0;
-    for (const piece of sim.pieces) for (const n of piece.nodes) farthestPiece = Math.max(farthestPiece, Math.sqrt((sim.pos[3 * n]! - c[0]) ** 2 + (sim.pos[3 * n + 2]! - c[2]) ** 2));
+    const farthestPiece = sim.rig.farthestPiece(c);
     const spin = h.rotors.map((r) => r.spin.omega / r.spin.omega0);
     const strikes = sim.strikes.map((s) => ({ rotor: s.rotor, t: s.step / 60, shattered: s.shattered }));
     return { kind, cutStep, track, hover, after, breaks: sim.breaks, spin, strikes, farthestPiece, hash: sim.world.stateHash, recording: sim.finish() };
