@@ -112,6 +112,20 @@ fn compute(world: &World, est: &mut Estimate) {
     let segs = world.seg_parent.len();
     let seams = world.seam_a.len();
     let dt = STEP_SECONDS;
+    // The per-segment loads below are read only through the seams: with none, every list is empty
+    // and every segment reads zero, so the passes are skipped (phase 38.2: a field of one-part
+    // pieces has no seam).
+    if seams == 0 {
+        est.seam_force.clear();
+        est.seam_moment.clear();
+        est.seam_centre.clear();
+        est.seam_ratio.clear();
+        est.seam_measured.clear();
+        est.seam_measured_force.clear();
+        est.seg_ratio.clear();
+        est.seg_ratio.resize(segs, 0.0);
+        return;
+    }
     // Gravity is per node, at its end-of-step position (plan 020, phase 20.1); flat, the constant.
 
     // Per segment: the force and the moment about the origin the rest of the craft puts on it.
@@ -179,9 +193,27 @@ fn compute(world: &World, est: &mut Estimate) {
     }
 
     // The seams' beams, gathered in beam order; with no seam there is nothing to gather (phase 38.2).
+    // `beam_seam` finds a seam only between a segment and its parent, so both ends of such a beam
+    // are in segments with a parent or a child: the rest are passed over before the lookup (phase
+    // 38.2: a field of one-part pieces has neither).
+    let mut on_seam = vec![false; segs];
+    for c in 0..segs {
+        let p = world.seg_parent[c];
+        if p != NO_SEGMENT && (p as usize) < segs {
+            on_seam[c] = true;
+            on_seam[p as usize] = true;
+        }
+    }
+    let joined = |n: u32| {
+        let s = world.node_segment[n as usize];
+        s != NO_SEGMENT && on_seam.get(s as usize).copied().unwrap_or(false)
+    };
     let mut beams: Vec<Vec<u32>> = vec![Vec::new(); seams];
     for k in 0..if seams > 0 { world.beam_a.len() } else { 0 } {
         if world.beam_flags[k] & BEAM_ALIVE == 0 || world.beam_flags[k] & BEAM_BROKEN != 0 {
+            continue;
+        }
+        if !joined(world.beam_a[k]) || !joined(world.beam_b[k]) {
             continue;
         }
         if let Some(seam) = world.beam_seam(k as u32) {

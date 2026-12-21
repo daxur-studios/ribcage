@@ -217,6 +217,13 @@ pub struct PlaneMemo {
     z: Vec<u64>,
     plane: Vec<crate::terrain::Plane>,
     valid: Vec<bool>,
+    /// Per node: its last ground test had zero velocity (and flat gravity), at height `y` with
+    /// radius `r`, and found `near`. The same inputs give the same answer, so a node still there,
+    /// still at rest, whose `near` nobody changed, is not tested again (phase 38.2).
+    rest: Vec<bool>,
+    y: Vec<u64>,
+    r: Vec<u64>,
+    near: Vec<bool>,
 }
 
 /// The words of `t` that its planes read, in a fixed order.
@@ -246,8 +253,13 @@ impl PlaneMemo {
             self.ground.clear();
             self.ground.extend(ground_words(t));
             self.valid.clear();
+            self.rest.clear();
         }
         self.valid.resize(nodes, false);
+        self.rest.resize(nodes, false);
+        self.y.resize(nodes, 0);
+        self.r.resize(nodes, 0);
+        self.near.resize(nodes, false);
         self.x.resize(nodes, 0);
         self.z.resize(nodes, 0);
         self.plane.resize(nodes, crate::terrain::Plane { normal: Vec3::ZERO, offset: 0.0 });
@@ -263,10 +275,32 @@ impl PlaneMemo {
         }
         let plane = look(p);
         self.valid[i] = true;
+        self.rest[i] = false;
         self.x[i] = x;
         self.z[i] = z;
         self.plane[i] = plane;
         plane
+    }
+
+    /// Node `i`'s last ground test was at rest with these inputs and found `near`.
+    #[inline]
+    fn still(&self, i: usize, p: Vec3, r: Real, near: bool) -> bool {
+        self.valid[i]
+            && self.rest[i]
+            && self.near[i] == near
+            && self.x[i] == p.x.to_bits()
+            && self.y[i] == p.y.to_bits()
+            && self.z[i] == p.z.to_bits()
+            && self.r[i] == r.to_bits()
+    }
+
+    /// Remembers node `i`'s ground test (after [`PlaneMemo::plane`] took its `x` and `z`).
+    #[inline]
+    fn keep(&mut self, i: usize, p: Vec3, r: Real, rest: bool, near: bool) {
+        self.rest[i] = rest;
+        self.y[i] = p.y.to_bits();
+        self.r[i] = r.to_bits();
+        self.near[i] = near;
     }
 }
 
@@ -841,6 +875,12 @@ impl World {
                 }
                 let p = self.pos[i];
                 let v = self.sleep_node_vel(i);
+                // At rest where its last test was: the same answer, and no wake from it (`near`
+                // unchanged, closing speed zero). Flat gravity only, so `g` is the same too.
+                let rest = memo && flat_g.is_some() && v == Vec3::ZERO;
+                if rest && self.sleep.planes.still(i, p, self.radius[i], self.sleep.near[i]) {
+                    continue;
+                }
                 let plane = if memo { self.sleep.planes.plane(i, p, |p| ground.plane_at(p)) } else { ground.plane_at(p) };
                 let gap = plane.distance(p) - self.radius[i];
                 let g = match flat_g {
@@ -863,6 +903,9 @@ impl World {
                     }
                 }
                 self.sleep.near[i] = near;
+                if memo && flat_g.is_some() {
+                    self.sleep.planes.keep(i, p, self.radius[i], rest, near);
+                }
             }
             for (s, r, crash) in trig {
                 if crash {

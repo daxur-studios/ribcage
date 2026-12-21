@@ -434,13 +434,6 @@ impl World {
         // (flagged nodes and the ends of flagged beams) without making features, grown by the
         // vessel's largest radius and speed: it holds every feature box of the vessel, so it is a
         // safe cull. Features are then made only for vessels in a pair.
-        // Each node's speed once; dead nodes get 0 and are never read.
-        let nspeed: Vec<Real> = {
-            let w: &World = self;
-            crate::task::par_chunks(pool, workers, w.node_count() as usize, chunks, &|lo, hi| {
-                (lo as u32..hi as u32).map(|i| if w.node_alive(i) { node_velocity(w, i).length() } else { 0.0 }).collect()
-            })
-        };
         // The surface points: both ends of every flagged beam, taken for the beam's vessel (the
         // first end's), and every flagged node for its own. Items `0..beams` are beams, the rest
         // nodes; each range gives a partial box per vessel, and the partials are joined in range
@@ -470,7 +463,7 @@ impl World {
                     if w.node_vessel(n1) as usize == v {
                         mark[n1 as usize] = true;
                     } else {
-                        odd.take(w, &nspeed, v, n1);
+                        odd.take(w, v, n1);
                     }
                     beams_in += 1;
                 }
@@ -486,7 +479,7 @@ impl World {
                     if flagged || mark[i as usize] {
                         let v = w.node_vessel(i) as usize;
                         if v < ids {
-                            b.take(w, &nspeed, v, i);
+                            b.take(w, v, i);
                             if flagged {
                                 b.total += 1;
                             }
@@ -587,6 +580,16 @@ impl World {
                     }
                 })
                 .collect()
+        } else {
+            Vec::new()
+        };
+        // Each node's speed once, for the features; dead nodes get 0 and are never read. Only when
+        // a vessel makes features (phase 38.2: a resting field makes none).
+        let nspeed: Vec<Real> = if made.iter().any(|&m| m) {
+            let w: &World = self;
+            crate::task::par_chunks(pool, workers, w.node_count() as usize, chunks, &|lo, hi| {
+                (lo as u32..hi as u32).map(|i| if w.node_alive(i) { node_velocity(w, i).length() } else { 0.0 }).collect()
+            })
         } else {
             Vec::new()
         };
@@ -1025,9 +1028,11 @@ impl VesselBoxes {
         self.count[v] += n;
     }
 
-    fn take(&mut self, w: &World, nspeed: &[Real], v: usize, i: u32) {
+    /// Takes node `i` for vessel `v`, with its speed worked out here: only surface points are
+    /// taken, so a node no box reads costs nothing (phase 38.2).
+    fn take(&mut self, w: &World, v: usize, i: u32) {
         let p = w.pos[i as usize];
-        self.put(v, p, p, nspeed[i as usize], w.radius[i as usize], 1);
+        self.put(v, p, p, node_velocity(w, i).length(), w.radius[i as usize], 1);
     }
 
     fn join(&mut self, o: &VesselBoxes) {
