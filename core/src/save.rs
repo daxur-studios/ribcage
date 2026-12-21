@@ -370,6 +370,8 @@ codec!(World {
     hull, aero_el, collide, aero_force, aero_flow, water_wet, teleport, hooks, fuel, chutes, loads, blast, explode, fire,
     debug_keep_forces, debug_force, debug_env_force,
 } skip {
+    // Engine telemetry is a local subscription, empty after loading.
+    engine_burns = None,
     // A test's command tape: a loaded world starts with none, as a new one does.
     tape = None,
     // The order island tasks start in; changes no bit, so the loaded world takes the default.
@@ -378,6 +380,8 @@ codec!(World {
     pool = Default::default(),
     // The host supplies the rotating water surface again each step.
     cylinder_sea = None,
+    // Restored by the moving-frame host alongside the previous motion.
+    cylinder_air = None,
     // The debug energy monitor: not state; a loaded world starts its own.
     energy_monitor = Default::default(),
 });

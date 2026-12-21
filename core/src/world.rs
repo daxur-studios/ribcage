@@ -311,6 +311,8 @@ pub struct World {
     pub water: crate::water::Water,
     /// Host motion for this tick only, like the moving frame itself.
     pub(crate) cylinder_sea: Option<crate::water::CylinderSea>,
+    /// Also used between frame steps for pressure checks on weather edits.
+    pub(crate) cylinder_air: Option<crate::weather::Wall>,
     /// Hull triangles and compartments (plan 007, phase 7.5). In the state hash once one exists.
     pub hull: crate::hull::Hull,
     /// The aero elements (phase 6.2). In the state hash once one exists.
@@ -358,6 +360,9 @@ pub struct World {
     pub energy_monitor: crate::energy_monitor::EnergyMonitor,
     pub debug_force: Vec<Vec3>,
     pub debug_env_force: Vec<Vec3>,
+    /// Optional last-step output, indexed by thruster. Nozzle xyz (m),
+    /// exhaust force xyz (N) and fuel drawn (kg). Never simulation input.
+    pub engine_burns: Option<Vec<[Real; 7]>>,
 }
 
 impl Default for World {
@@ -501,6 +506,7 @@ impl Default for World {
             pack: Default::default(),
             water: crate::water::Water::default(),
             cylinder_sea: None,
+            cylinder_air: None,
             hull: crate::hull::Hull::default(),
             aero_el: crate::aero::Elements::default(),
             collide: crate::collide::Collide::default(),
@@ -518,6 +524,7 @@ impl Default for World {
             debug_keep_forces: false,
             energy_monitor: crate::energy_monitor::EnergyMonitor::default(),
             debug_force: Vec::new(),
+            engine_burns: None,
             debug_env_force: Vec::new(),
         }
     }

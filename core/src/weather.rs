@@ -1,7 +1,7 @@
 //! Optional spatial wind. The clock is the number of completed world steps.
 //! No weather grid, per-tick commands or random generator state.
 use crate::{
-    maths::{sin, TAU},
+    maths::{atan2, sin, sin_cos, PI, TAU},
     planet::{altitude, up_at, Planet},
     real::{Real, Vec3},
     world::World,
@@ -29,7 +29,7 @@ pub struct Thermal {
     pub rise: Real,
 }
 
-/// One local storm moving in the tangent plane at its initial centre.
+/// A storm with constant surface speed and an initial local heading.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vortex {
     pub base: Vec3,
@@ -45,6 +45,15 @@ struct Track {
     axis: Vec3,
     travel: Vec3,
     centre: Vec3,
+    orbit: Option<Orbit>,
+}
+
+// A single rotation per step, independent of probe count. Both the
+// distance along the track and the footprint use the base's radius.
+struct Orbit {
+    origin: Vec3,
+    radius: Real,
+    eye: Vec3,
 }
 
 impl Vortex {
@@ -60,7 +69,18 @@ impl Vortex {
         let east = east / east.length();
         let travel = east * self.east + axis.cross(east) * self.north;
         let seconds = tick.saturating_sub(self.start) as Real / crate::STEP_HZ as Real;
+        let orbit = planet.and_then(|body| {
+            let radius = (self.base - body.centre).length();
+            if radius == 0. { return None; }
+            let speed = travel.length();
+            let eye = if speed > 0. {
+                let (s, c) = sin_cos((speed * seconds / radius) % TAU);
+                axis * c + (travel / speed) * s
+            } else { axis };
+            Some(Orbit { origin: body.centre, radius, eye })
+        });
         Track {
+            orbit,
             storm: self,
             axis,
             travel,
@@ -70,13 +90,32 @@ impl Vortex {
 }
 
 impl Track {
-    fn velocity(&self, p: Vec3, up: Vec3) -> Vec3 {
-        let radius = self.storm.radius;
-        let offset = p - self.centre;
-        let height = offset.dot(self.axis);
-        let radial = offset - self.axis * height;
+    fn velocity(&self, p: Vec3, up: Vec3, circumference: Option<Real>) -> Vec3 {
+        let mut radius = self.storm.radius;
+        let (radial, height) = if let Some(o) = &self.orbit {
+            // Arc length in the tangent plane at the receiver. A chord
+            // outside the footprint rejects distant stations before atan2.
+            radius = radius.min(PI * o.radius);
+            let chord = up - o.eye;
+            if chord.length_squared() >= (radius / o.radius) * (radius / o.radius) {
+                return Vec3::ZERO;
+            }
+            let tangent = chord - up * chord.dot(up);
+            let sine = tangent.length();
+            let r = o.radius * atan2(sine, o.eye.dot(up));
+            if r >= radius { return Vec3::ZERO; }
+            let radial = if sine > 0. { tangent * (r / sine) } else { Vec3::ZERO };
+            (radial, (p - o.origin).length() - o.radius)
+        } else {
+            let mut d = p - self.centre;
+            if let Some(c) = circumference {
+                radius = radius.min(c * 0.5);
+                d.x -= (d.x / c).round() * c;
+            }
+            (Vec3::new(d.x, 0., d.z), d.y)
+        };
         let r2 = radial.length_squared();
-        if r2 >= radius * radius || height.abs() >= 12. * radius || self.axis.dot(up) <= 0. {
+        if r2 >= radius * radius || height.abs() >= 12. * radius {
             return Vec3::ZERO;
         }
         // Solid rotation inside the eye wall, falling speed beyond it.
@@ -88,38 +127,61 @@ impl Track {
         let eye = 8. * unit;
         let spin = v * eye / r2.max(eye * eye);
         let lift = 0.7 * v * (1. - r / (17. * unit)).max(0.);
-        (radial.cross(self.axis) - radial * 0.32) * spin + self.axis * lift
+        (radial.cross(up) - radial * 0.32) * spin + up * lift
     }
 
     // First interval touching the disk, even when both endpoints miss it.
     // Use the original base so rebuilding after a load gives the same tick.
-    fn crossing(&self, p: Vec3, up: Vec3, now: u64) -> Option<u64> {
-        let offset = p - self.storm.base;
-        let height = offset.dot(self.axis);
-        let radius = self.storm.radius;
-        if height.abs() >= 12. * radius || self.axis.dot(up) <= 0. {
-            return None;
-        }
-        let radial = offset - self.axis * height;
+    fn crossing(&self, p: Vec3, up: Vec3, now: u64, circumference: Option<Real>) -> Option<u64> {
         let speed = self.travel.length();
         let along = self.travel / speed;
-        let distance = radial.dot(along);
-        let side2 = (radial - along * distance).length_squared();
-        if side2 >= radius * radius {
-            return None;
-        }
-        let half = (radius * radius - side2).sqrt();
         let scale = crate::STEP_HZ as Real / speed;
-        if distance + half <= 0.
-            || (distance + half) * scale <= now.saturating_sub(self.storm.start) as Real
-        {
-            return None;
+        let elapsed = now.saturating_sub(self.storm.start) as Real;
+        let at = |distance: Real| self.storm.start.saturating_add((distance * scale) as u64);
+        if let Some(o) = &self.orbit {
+            let radius = self.storm.radius.min(PI * o.radius);
+            if ((p - o.origin).length() - o.radius).abs() >= 12. * radius { return None; }
+            // On the great circle the dot product with the parked normal
+            // is amplitude * cos(phase - closest). Solve for entry and
+            // exit. Using sin² - side² keeps metre-wide storms on planets.
+            let (s, c) = sin_cos(radius / o.radius);
+            let side = up.dot(self.axis.cross(along));
+            let disc = s * s - side * side;
+            if disc <= 0. { return (c <= 0.).then_some(now); }
+            let half = atan2(disc.sqrt(), c);
+            let closest = atan2(up.dot(along), up.dot(self.axis));
+            let phase = elapsed / scale / o.radius;
+            let lap = ((phase - closest - half) / TAU).ceil();
+            return Some(at((closest + lap * TAU - half) * o.radius));
         }
-        Some(
-            self.storm
-                .start
-                .saturating_add(((distance - half) * scale) as u64),
-        )
+
+        let offset = p - self.storm.base;
+        let radius = circumference.map_or(self.storm.radius, |c| self.storm.radius.min(c * 0.5));
+        if offset.y.abs() >= 12. * radius { return None; }
+        let disk = |x: Real| {
+            let radial = Vec3::new(x, 0., offset.z);
+            let distance = radial.dot(along);
+            let side2 = (radial - along * distance).length_squared();
+            if side2 >= radius * radius { return None; }
+            let half = (radius * radius - side2).sqrt();
+            ((distance + half) * scale > elapsed).then(|| at(distance - half))
+        };
+        let Some(c) = circumference else { return disk(offset.x) };
+        if along.x == 0. {
+            return disk(offset.x - (offset.x / c).round() * c);
+        }
+        // Reflect westbound motion so copies pass in increasing x order.
+        // Intersect the future half-line with the strip within one radius
+        // of the track. Only the first copy can already have passed.
+        let sign = along.x.signum();
+        let x = offset.x * sign;
+        let dx = along.x.abs();
+        let mut lower = elapsed / scale * dx - radius;
+        if along.z != 0. {
+            lower = lower.max((offset.z * dx * along.z.signum() - radius) / along.z.abs());
+        }
+        let first = x + ((lower - x) / c).ceil() * c;
+        disk(first * sign).or_else(|| disk((first + c) * sign))
     }
 }
 
@@ -155,10 +217,12 @@ impl Weather {
         Field {
             breeze: self.breeze,
             thermal: self.thermal,
-            track: self.vortex.map(|v| v.track(&planet, tick)),
+            track: self.vortex.filter(|v| planet.is_none_or(|body| v.base != body.centre))
+                .map(|v| v.track(&planet, tick)),
             planet,
             wind,
             phase,
+            wall: None,
             axis,
         }
     }
@@ -171,6 +235,7 @@ pub struct Field {
     planet: Option<Planet>,
     wind: Vec3,
     phase: Real,
+    wall: Option<Wall>,
     axis: Vec3,
 }
 
@@ -195,14 +260,28 @@ impl Field {
     }
 
     pub fn velocity(&self, p: Vec3) -> Vec3 {
-        self.sample(p, None)
+        let Some(wall) = self.wall else { return self.sample(p, None) };
+        if self.breeze.is_none() && self.thermal.is_none() && self.track.is_none() {
+            return self.wind;
+        }
+        let (radial, axial) = wall.split(p);
+        let r = radial.length();
+        if r == 0. { return self.wind; }
+        let outward = radial / r;
+        let axis = wall.cylinder.axis();
+        let east = axis.cross(outward);
+        let radius = wall.cylinder.radius;
+        let v = self.sample(wall.point(radial, axial, r), Some(TAU * radius));
+        // At the spin axis there is no unique wall normal.
+        self.wind + (east * v.x + outward * (wall.sign() * v.y) + axis * v.z)
+            * (r / radius * 1000.).min(1.)
     }
 
     // A cylinder unwraps to the same flat field in (east, height, axial)
     // metres. Only the east coordinate repeats. Uniform wind stays local.
     fn sample(&self, p: Vec3, circumference: Option<Real>) -> Vec3 {
         let up = up_at(&self.planet, p);
-        let mut v = self.wind;
+        let mut v = if circumference.is_some() { Vec3::ZERO } else { self.wind };
         if let Some(b) = self.breeze {
             let fixed = p - self.planet.map_or(b.origin, |body| body.centre);
             let h = self.planet.map_or(fixed.y, |_| altitude(&self.planet, p));
@@ -229,7 +308,7 @@ impl Field {
             v = v + up * self.column(p, up, t);
         }
         if let Some(track) = &self.track {
-            v = v + track.velocity(p, up);
+            v = v + track.velocity(p, up, circumference);
         }
         v
     }
@@ -252,34 +331,57 @@ impl Cylinder {
     pub(crate) fn angle(self, radial: Vec3) -> Real {
         self.bearing + crate::maths::atan2(if self.along_x { -radial.z } else { radial.x }, -radial.y)
     }
+}
 
-    pub(crate) fn field(self, world: &World, pivot: Vec3) -> impl Fn(Vec3) -> Vec3 {
-        let wind = world.air.wind;
-        let field = world.weather.field(None, Vec3::ZERO, world.step_count);
-        let axis = self.axis();
-        move |p| {
-            let d: Vec3 = p - pivot;
-            let axial = d.dot(axis);
-            let radial = d - axis * axial;
-            let r = radial.length();
-            if r == 0. {
-                return wind;
-            }
-            let outward = radial / r;
-            let east = axis.cross(outward);
-            let angle = self.angle(radial);
-            let wall = Vec3::new(self.radius * angle, self.radius - r, axial);
-            let v = field.sample(wall, Some(TAU * self.radius));
-            // At the spin axis there is no unique wall normal.
-            wind + (east * v.x - outward * v.y + axis * v.z) * (r / self.radius * 1000.).min(1.)
-        }
+/// Host-supplied wall geometry. Only the sign of height and lift changes
+/// on the outside. Bearing and the positive axial coordinate stay fixed.
+#[derive(Clone, Copy)]
+pub struct Wall {
+    pub cylinder: Cylinder,
+    pub pivot: Vec3,
+    pub outside: bool,
+}
+
+impl Wall {
+    fn sign(self) -> Real { if self.outside { 1. } else { -1. } }
+
+    fn split(self, p: Vec3) -> (Vec3, Real) {
+        let axis = self.cylinder.axis();
+        let d = p - self.pivot;
+        let axial = d.dot(axis);
+        (d - axis * axial, axial)
+    }
+
+    fn point(self, radial: Vec3, axial: Real, r: Real) -> Vec3 {
+        let radius = self.cylinder.radius;
+        Vec3::new(radius * self.cylinder.angle(radial), self.sign() * (r - radius), axial)
+    }
+
+    pub fn height(self, p: Vec3) -> Real {
+        self.sign() * (self.split(p).0.length() - self.cylinder.radius)
     }
 }
 
 impl World {
+    pub fn air_height(&self, p: Vec3) -> Real {
+        self.cylinder_air.map_or_else(|| altitude(&self.planet, p), |wall| wall.height(p))
+    }
+
+    /// Probe a given frame without changing the field used for edits.
+    pub fn field_on(&self, wall: Option<Wall>) -> Field {
+        let mut field = self.weather.field(self.planet, self.air.wind, self.step_count);
+        field.wall = wall;
+        field
+    }
+
     pub fn wind_field(&self) -> Field {
-        self.weather
-            .field(self.planet, self.air.wind, self.step_count)
+        self.field_on(self.cylinder_air)
+    }
+
+    /// After a native frame load, restore the saved patch before editing weather.
+    pub fn restore_air_wall(&mut self, wall: Wall) {
+        self.cylinder_air = Some(wall);
+        self.park.crossings = None;
     }
 
     // Upper bound the variation over the *whole* gust cycle. Cheap enough
@@ -301,6 +403,7 @@ impl World {
     // before parking propagates wakes. No wind probes on the intervening ticks.
     pub(crate) fn vortex_wakes(&mut self) {
         let Some(v) = self.weather.vortex else { return };
+        if self.planet.is_some_and(|body| v.base == body.centre) { return; }
         if !self.park.on || self.air.rho0 == 0. || v.speed == 0. || (v.east == 0. && v.north == 0.)
         {
             return;
@@ -338,7 +441,13 @@ impl World {
                     continue;
                 }
                 let up = up_at(&self.planet, st.pos);
-                if let Some(tick) = track.crossing(st.pos, up, now) {
+                let (p, circumference) = if let Some(wall) = self.cylinder_air {
+                    let (radial, axial) = wall.split(st.pos);
+                    let r = radial.length();
+                    if r == 0. { continue; }
+                    (wall.point(radial, axial, r), Some(TAU * wall.cylinder.radius))
+                } else { (st.pos, None) };
+                if let Some(tick) = track.crossing(p, up, now, circumference) {
                     for &n in nodes {
                         if self.node_parked(n) {
                             due.push((tick, n));

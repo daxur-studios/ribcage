@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Weather in orbit · Ribcage</title>
+<link rel="icon" href="./logo.png">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#091622;color:#f1f6fb;font:16px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{height:100dvh;min-height:590px;display:grid;grid-template-rows:auto 1fr auto}
+header,footer,nav,label{display:flex;align-items:center;gap:10px}
+header,footer{padding:16px 4%;justify-content:space-between}
+small{font-size:12px;letter-spacing:2px;color:#91b1c8;font-weight:650}
+h1{margin:0;font-size:25px;letter-spacing:-.6px}
+button{cursor:pointer;padding:10px 17px;border:1px solid #426077;border-radius:7px;background:#182d3f;color:inherit;font:inherit;font-weight:600}
+button:hover{border-color:white}
+button[aria-pressed=true]{background:#7ce5d9;color:#112535}
+section{display:grid;grid-template-columns:1.55fr 1fr;min-height:0;background:#102437}
+canvas{width:100%;height:100%;min-height:0;min-width:0;display:block}
+aside{display:flex;flex-direction:column;justify-content:center;padding:6% 10% 6% 6%;gap:13px}
+h2{font-size:clamp(23px,2.3vw,34px);margin:0;letter-spacing:-.8px}
+p{color:#b3cbdc;margin:0;max-width:40ch}
+#signal{height:108px}
+#lift{color:#ffc170;font-weight:700;font-size:28px}
+#force{color:#83ebde}
+article{display:flex;justify-content:space-between;align-items:center;border-top:1px solid #325068;padding-top:12px}
+strong{font-size:21px}
+#play{background:#ffbf70;color:#112535;min-width:110px}
+input{accent-color:#ffbf70;cursor:pointer}
+#lap{flex:1}
+#time{font-family:monospace;min-width:104px}
+footer{gap:18px}
+@media(max-width:760px){
+main{height:auto;min-height:100dvh;grid-template-rows:auto minmax(min-content,1fr) auto}body{font-size:14px}header,footer{flex-wrap:wrap;gap:8px;padding:10px 4%}
+h1{font-size:20px}nav{gap:6px}button{padding:8px 11px}section{grid-template-columns:1fr;grid-template-rows:minmax(265px,1fr) auto}
+aside{padding:12px 5%;gap:5px}article{padding-top:4px}#signal{height:62px}#lift{font-size:21px}strong{font-size:17px}
+#time{min-width:76px}#play{min-width:85px}#lap{min-width:80px}
+}
+</style>
+<main>
+<header>
+<div><small>RIBCAGE &nbsp; / &nbsp; AIR LAB</small><h1>One storm, three surfaces</h1></div>
+<nav aria-label="Surface">
+<button id="planet" aria-pressed="true">Planet</button>
+<button id="inside" aria-pressed="false">Inner wall</button>
+<button id="outside" aria-pressed="false">Outer wall</button>
+</nav>
+</header>
+<section>
+<canvas id="map" aria-label="Cross section with projected air velocity around the surface"></canvas>
+<aside>
+<small>LOCAL UP</small>
+<h2 id="title">Away from the planet</h2>
+<p id="detail"></p>
+<article><small>TOP SENSOR &nbsp; / &nbsp; LIFT</small><span id="lift"></span></article>
+<canvas id="signal" aria-label="Vertical wind at the top sensor during this lap"></canvas>
+<article>Vertical force<strong id="force"></strong></article>
+<article>Air density<strong id="density"></strong></article>
+<p>Arrows show wind in the cross section. The sensor measures force 10 m above the surface.</p>
+</aside>
+</section>
+<footer>
+<button id="play" disabled>Play</button>
+<input aria-label="Time in lap" type="range" id="lap" value="0" min="0" max="360" step="1">
+<output id="time"></output>
+<label><input id="arrows" type="checkbox" checked> Wind arrows</label>
+</footer>
+</main>
+<script type="module" src="./curved-air.js"></script>
+</html>

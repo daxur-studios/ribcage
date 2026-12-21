@@ -267,7 +267,6 @@ pub struct Host {
     /// The last water sample, seven `Real`, filled by [`rc_water_sample`].
     water_out: Vec<Real>,
     wind_out: [Real; 3],
-    cylinder_weather: Option<crate::weather::Weather>,
     fire_out: [Real; 4],
     /// The last search's craft pairs, [`CRAFT_PAIR_REALS`] each, filled by [`rc_craft_pairs`].
     craft_pairs: Vec<Real>,
@@ -301,7 +300,6 @@ impl Host {
             vessel_props: Vec::new(),
             water_out: Vec::new(),
             wind_out: [0.; 3],
-            cylinder_weather: None,
             fire_out: [0.; 4],
             craft_pairs: Vec::new(),
             save: Vec::new(),
@@ -418,7 +416,7 @@ pub unsafe extern "C" fn rc_step(h: *mut Host) -> u32 {
 #[no_mangle]
 pub unsafe extern "C" fn rc_wind_at(h: *mut Host, x: Real, y: Real, z: Real) -> *const Real {
     let host = &mut *h;
-    let v = host.world.wind_field().velocity(Vec3::new(x, y, z));
+    let v = host.world.field_on(None).velocity(Vec3::new(x, y, z));
     host.wind_out = [v.x, v.y, v.z];
     host.wind_out.as_ptr()
 }
@@ -490,8 +488,8 @@ pub unsafe extern "C" fn rc_frame_step(
     }.step(&mut host.world, changed != 0)
 }
 
-/// Optional wall-relative wind for a single-host frame. A moving vortex
-/// requires a different path and wake forecast on a periodic wall.
+/// Optional wall-relative wind for a single-host frame. Axis bit 0
+/// selects X instead of Z. Bit 1 selects the exterior.
 /// # Safety
 /// A live host between steps. Returns u32::MAX for unsupported worlds.
 #[no_mangle]
@@ -516,19 +514,16 @@ pub unsafe extern "C" fn rc_channel_step(
 ) -> u32 {
     let host = &mut *h;
     assert!(host.begun.is_none());
-    if host.world.weather.vortex.is_some() || host.world.planet.is_some() {
+    if host.world.planet.is_some() || along_x > 3 {
         return u32::MAX;
     }
-    // Command-time pressure checks use the default flat field. In a
-    // cylinder, conservatively invalidate rests after a weather edit.
-    let edited = host.cylinder_weather.replace(host.world.weather) != Some(host.world.weather);
-    let wall = crate::weather::Cylinder { radius, bearing, along_x: along_x != 0 };
+    let wall = air_wall(px, py, pz, radius, bearing, along_x);
     crate::frame::Frame {
-        pivot: Vec3::new(px, py, pz),
+        pivot: wall.pivot,
         residual: Vec3::new(gx, gy, gz),
         omega: Vec3::new(wx, wy, wz),
         alpha: Vec3::new(ax, ay, az),
-    }.step_in_channel(&mut host.world, changed != 0 || edited, wall, [east, axial, half_width])
+    }.step_at_wall(&mut host.world, changed != 0, wall.cylinder, wall.outside, [east, axial, half_width])
 }
 
 /// One 30 Hz face of a uniform reach with maintained head and equal supply
@@ -549,6 +544,7 @@ pub unsafe extern "C" fn rc_channel_sample(
     radius: Real, bearing: Real, along_x: u32, east: Real, axial: Real, half_width: Real,
 ) -> *const Real {
     let host = &mut *h;
+    if along_x > 1 { return std::ptr::null(); }
     let wall = crate::weather::Cylinder { radius, bearing, along_x: along_x != 0 };
     let frame = crate::frame::Frame {
         pivot: Vec3::new(px, py, pz), residual: Vec3::new(gx, gy, gz),
@@ -563,6 +559,38 @@ pub unsafe extern "C" fn rc_channel_sample(
     host.water_out.as_ptr()
 }
 
+fn air_wall(px: Real, py: Real, pz: Real, radius: Real, bearing: Real, flags: u32) -> crate::weather::Wall {
+    crate::weather::Wall {
+        cylinder: crate::weather::Cylinder { radius, bearing, along_x: flags & 1 != 0 },
+        pivot: Vec3::new(px, py, pz), outside: flags & 2 != 0,
+    }
+}
+
+/// Restore the previous patch for edits made before the next step.
+/// # Safety
+/// A live host immediately after loading a frame save.
+#[no_mangle]
+pub unsafe extern "C" fn rc_restore_air_wall(
+    h: *mut Host, px: Real, py: Real, pz: Real, radius: Real, bearing: Real, flags: u32,
+) {
+    (*h).world.restore_air_wall(air_wall(px, py, pz, radius, bearing, flags));
+}
+
+/// # Safety
+/// A live host. Zero radius selects the ordinary flat or planetary field.
+#[no_mangle]
+pub unsafe extern "C" fn rc_air_density_at(
+    h: *mut Host, x: Real, y: Real, z: Real, px: Real, py: Real, pz: Real,
+    radius: Real, bearing: Real, flags: u32,
+) -> Real {
+    let w = &(*h).world;
+    let p = Vec3::new(x, y, z);
+    let height = if radius == 0. { crate::planet::altitude(&w.planet, p) }
+        else if w.planet.is_some() { return Real::NAN; }
+        else { air_wall(px, py, pz, radius, bearing, flags).height(p) };
+    w.air.density(height)
+}
+
 /// # Safety
 /// Same lifetime as rc_wind_at. Null for unsupported worlds.
 #[no_mangle]
@@ -571,11 +599,11 @@ pub unsafe extern "C" fn rc_cylinder_wind_at(
     radius: Real, bearing: Real, along_x: u32,
 ) -> *const Real {
     let host = &mut *h;
-    if host.world.weather.vortex.is_some() || host.world.planet.is_some() {
+    if host.world.planet.is_some() || along_x > 3 {
         return std::ptr::null();
     }
-    let wall = crate::weather::Cylinder { radius, bearing, along_x: along_x != 0 };
-    let v = wall.field(&host.world, Vec3::new(px, py, pz))(Vec3::new(x, y, z));
+    let wall = air_wall(px, py, pz, radius, bearing, along_x);
+    let v = host.world.field_on(Some(wall)).velocity(Vec3::new(x, y, z));
     host.wind_out = [v.x, v.y, v.z];
     host.wind_out.as_ptr()
 }
@@ -1192,6 +1220,38 @@ pub unsafe extern "C" fn rc_body_omega_ptr(h: *const Host) -> *const Vec3 {
 #[no_mangle]
 pub unsafe extern "C" fn rc_body_mass_ptr(h: *const Host) -> *const Real {
     (*h).world.body_mass.as_ptr()
+}
+
+/// Opt in before stepping. Turning off drops the output buffer.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_track_engines(h: *mut Host, enabled: u32) {
+    let out = &mut (*h).world.engine_burns;
+    if enabled == 0 {
+        *out = None;
+    } else {
+        out.get_or_insert_with(Vec::new);
+    }
+}
+
+/// Count captured at the last step, independent of later commands.
+///
+/// # Safety
+/// `h` is a live host pointer.
+#[no_mangle]
+pub unsafe extern "C" fn rc_burn_count(h: *const Host) -> u32 {
+    (*h).world.engine_burns.as_ref().map_or(0, |rows| rows.len() as u32)
+}
+
+/// Seven consecutive reals per thruster, see [`World::engine_burns`].
+///
+/// # Safety
+/// `h` is a live host pointer. Copy before mutating the host.
+#[no_mangle]
+pub unsafe extern "C" fn rc_burn_ptr(h: *const Host) -> *const Real {
+    (*h).world.engine_burns.as_ref().map_or(std::ptr::null(), |rows| rows.as_ptr().cast())
 }
 
 /// Number of tanks (never removed, so an index is stable; plan 021, phase 21.1).
@@ -2001,7 +2061,6 @@ pub unsafe extern "C" fn rc_load(h: *mut Host) -> u32 {
     match got {
         Ok(mut w) => {
             w.threads = h.world.threads;
-            h.cylinder_weather = Some(w.weather);
             h.world = w;
             h.ruin = None;
             0

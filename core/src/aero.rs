@@ -431,7 +431,8 @@ impl World {
             return None;
         }
         // Phase 20.2 (D7): with a planet, density reads the altitude of the weighted position.
-        let height = if self.planet.is_some() { crate::planet::altitude(&self.planet, pos / wsum) } else { py / wsum };
+        let height = if self.cylinder_air.is_some() { self.air_height(pos * (1.0 / wsum)) }
+            else if self.planet.is_some() { self.air_height(pos / wsum) } else { py / wsum };
         let rho = self.air.density(height);
         // Same weighted point and rounding as element_state, including on flat worlds.
         let u = wind(pos * (1.0 / wsum)) - vel * (1.0 / wsum);
@@ -543,7 +544,7 @@ pub struct ElementState {
     pub vel: Vec3,
     /// The height the air density reads: with no planet the weighted mean `y` (summed apart from
     /// `pos`, so the air pass reads exactly what it always did); with a planet the altitude of
-    /// `pos` above the ground radius (phase 20.2, brief D7).
+    /// `pos` above the ground radius, or the local height from a cylindrical wall.
     pub py: Real,
 }
 
@@ -596,7 +597,7 @@ impl World {
         }
         let inv = 1.0 / wsum;
         let pos = pos * inv;
-        let py = if self.planet.is_some() { crate::planet::altitude(&self.planet, pos) } else { py / wsum };
+        let py = if self.planet.is_some() || self.cylinder_air.is_some() { self.air_height(pos) } else { py / wsum };
         Some(ElementState { wsum, pos, vel: vel * inv, py })
     }
 

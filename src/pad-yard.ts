@@ -265,11 +265,10 @@ export class PadYard extends HopperBurn {
   }
 
   override step(gimbal=0) {
-    const fuel=this.site ? this.rocket.tankFuel()[0] : this.fuel;
     super.step(gimbal);
     const b=this.commands,w=this.rubble;
     b.clear();
-    this.site?.impact(b,this.jet,this.enabled,fuel-this.fuel);
+    this.site?.impact(b,this.jet,this.enabled,this.burned);
     this.delivered=distribute(this.jet,this.targets,this.enabled);
     this.site?.heating(b,this.tick+1,this.car,this.tyres);
     this.car.send(b);

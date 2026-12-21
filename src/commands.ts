@@ -939,7 +939,8 @@ export class CommandBatch {
   /**
    * Start one vortex here on this tick, replacing any previous track. Radius
    * in metres, rounded to mm. Peak swirl speed 0–500 m/s. Optional travel
-   * components ±500 m/s in the initial tangent plane. Null clears the track.
+   * components ±500 m/s. Travel follows a great circle on a planet and
+   * wraps the cylinder in a wall frame. Null clears the track.
    */
   setVortex(storm: { base: readonly [number, number, number]; radius: number; speed: number;
     east?: number; north?: number } | null): number {

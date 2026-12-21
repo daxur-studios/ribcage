@@ -210,6 +210,10 @@ impl World {
 /// [`EVENT_FLAMEOUT`] per such thruster (`index` = the thruster, `value` = the share of this step's
 /// wanted fuel it got, from 0 to below 1). No-op in a world without feeds.
 pub fn drain(world: &mut World, dt: Real, step: u64) -> Vec<u32> {
+    if let Some(rows) = &mut world.engine_burns {
+        rows.clear();
+        rows.resize(world.thr_tail.len(), [0.0; 7]);
+    }
     let mut out = Vec::new();
     if world.fuel.feed_thruster.is_empty() {
         return out;
@@ -236,6 +240,9 @@ pub fn drain(world: &mut World, dt: Real, step: u64) -> Vec<u32> {
             if drawn >= want {
                 break;
             }
+        }
+        if let Some(rows) = &mut world.engine_burns {
+            rows[t][6] = drawn;
         }
         if drawn < want {
             let got = drawn / want;

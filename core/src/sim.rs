@@ -118,6 +118,7 @@ fn uniform(wind: Vec3) -> impl Fn(Vec3) -> Vec3 {
 }
 
 fn step_with_environment(world: &mut World, substeps: Substeps, frame: Option<&crate::frame::Frame>) -> StepStats {
+    world.cylinder_air = None;
     if world.weather.enabled() {
         let field = world.wind_field();
         return step_in_air(world, substeps, frame, &|p| field.velocity(p));
@@ -131,6 +132,7 @@ fn step_with_environment(world: &mut World, substeps: Substeps, frame: Option<&c
 /// Like frame motion this input belongs to the caller, outside saves and tapes.
 /// For active craft only. A field update does not wake parked groups.
 pub fn step_with_wind(world: &mut World, wind: impl Fn(Vec3) -> Vec3) -> u32 {
+    world.cylinder_air = None;
     step_in_air(world, Substeps::Rule(SubstepRule::DEFAULT), None, &wind).max_substeps
 }
 
@@ -179,6 +181,7 @@ pub(crate) fn begin_with_environment(
     world: &mut World, substeps: Substeps, frame: Option<&crate::frame::Frame>,
     scratch: Option<&mut Vec<crate::island::Island>>,
 ) -> Begun {
+    world.cylinder_air = None;
     if world.weather.enabled() {
         let field = world.wind_field();
         return begin_in_air(world, substeps, frame, scratch, &|p| field.velocity(p));
