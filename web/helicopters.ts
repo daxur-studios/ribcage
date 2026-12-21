@@ -1,4 +1,4 @@
-// Purpose: plan 038, phase 38.4: fly the two helicopters on a page. Every beam is drawn from the
+// Purpose: plan 039, phase 39.4: fly the two helicopters on a page. Every beam is drawn from the
 // live node positions, so a cut boom or pylon falls away as the solver moves it; the rotor discs sit
 // on their hubs and slow to a stop when their drive is lost.
 // Value: the owner can watch the hover, cut the tail or stop a rotor at any moment, and see the

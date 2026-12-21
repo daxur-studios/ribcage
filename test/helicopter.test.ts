@@ -1,12 +1,12 @@
 /**
- * Plan 038: helicopters. Two airframes of live beams fly on actuator-disc rotors (a thruster for
+ * Plan 039: helicopters. Two airframes of live beams fly on actuator-disc rotors (a thruster for
  * the lift, its gimbal for the cyclic, a host couple for the drive torque) under one hover
  * controller: a single main rotor with a tail rotor, and a tandem with two counter-rotating
  * rotors. Each hovers; then losing the tail (boom cut, or the tail rotor's drive) or the rear
  * rotor takes control away, and the controller, which never learns of the damage, cannot save it.
  * The controller's commands are recorded, so a run replays to its hash with no controller.
  *
- * Measured (ER 038): single hover tilt 2.6°, heading 6.1°, drift 1.1 m; tail boom cut at 8 s,
+ * Measured (ER 039): single hover tilt 2.6°, heading 6.1°, drift 1.1 m; tail boom cut at 8 s,
  * 37° tilt a second later and down by 12 s; tail drive lost at 8 s, a yaw spin to 137°/s at
  * height. Tandem hover tilt 0.06°, drift 0.26 m; rear pylon cut, 60° tilt two seconds later.
  */
@@ -50,6 +50,11 @@ test('Single rotor: cutting the tail boom loses control and it comes down', () =
   assert.ok(tiltAfter(r, 2) > 30, `tilt 2 s after the cut ${tiltAfter(r, 2).toFixed(1)}°`);
   assert.ok(r.after.turnedDeg > 90, `it slews round ${r.after.turnedDeg.toFixed(0)}°`);
   assert.ok(r.after.minHeight < 1, `it hits the ground (lowest ${r.after.minHeight.toFixed(2)} m)`);
+  // Phase 39.7: the main rotor, still spinning, strikes and shatters, and its pieces fly.
+  const main = r.strikes.find((s) => s.rotor === 'main');
+  assert.ok(main?.shattered, `the main rotor shatters (${JSON.stringify(r.strikes)})`);
+  assert.equal(r.spin[0], 0);
+  assert.ok(r.farthestPiece > 10, `blade pieces fly ${r.farthestPiece.toFixed(1)} m`);
   assertReplays(r);
 });
 
@@ -73,12 +78,20 @@ test('Tandem: holds a hover on two counter-rotating rotors with no tail rotor', 
 
 test('Tandem: cutting the rear pylon pitches it over', () => {
   const r = runHelicopter(core, 'tandem', { seconds: 14, cutAt: CUT_AT });
-  assert.ok(tiltAfter(r, 2) > 45, `tilt 2 s after the cut ${tiltAfter(r, 2).toFixed(1)}°`);
+  // The torn-off rear rotor chops into the cabin first, so the pitch-over comes a second later than before 39.7.
+  const tilt = Math.max(tiltAfter(r, 2), tiltAfter(r, 3));
+  assert.ok(tilt > 45, `tilt within 3 s of the cut ${tilt.toFixed(1)}°`);
   assert.ok(r.after.minHeight < 2, `it comes down (lowest ${r.after.minHeight.toFixed(2)} m)`);
+  // Both rotors end shattered: nothing left to drag the wreck along the ground.
+  assert.deepEqual(r.spin, [0, 0]);
+  assert.ok(r.strikes.filter((s) => s.shattered).length === 2, JSON.stringify(r.strikes));
+  assertReplays(r);
 });
 
-test('Tandem: losing the rear rotor drive drops its tail to the ground', () => {
-  const r = runHelicopter(core, 'tandem', { seconds: 14, cutAt: CUT_AT, loss: 'drive' });
-  assert.ok(r.after.maxTiltDeg > 20, `tilt ${r.after.maxTiltDeg.toFixed(1)}°`);
+test('Tandem: losing the rear rotor drive spins it down and brings the craft down', () => {
+  // Phase 39.6: the unpowered rear rotor coasts on its stored spin, losing lift as it slows.
+  const r = runHelicopter(core, 'tandem', { seconds: 22, cutAt: CUT_AT, loss: 'drive' });
+  assert.ok(r.spin[0]! > 0.95 || r.spin[0] === 0, `front rotor governed or shattered (${r.spin[0]!.toFixed(2)})`);
+  assert.ok(r.spin[1]! < 0.4, `rear rotor spun down to ${r.spin[1]!.toFixed(2)} of its speed`);
   assert.ok(r.after.minHeight < 2, `it comes down (lowest ${r.after.minHeight.toFixed(2)} m)`);
 });

@@ -1,4 +1,4 @@
-// Plan 038, phase 38.5: the helicopter page recorded. Each segment checks the page reached the
+// Plan 039, phase 39.5: the helicopter page recorded. Each segment checks the page reached the
 // state its narration describes before it ends.
 import { fileURLToPath } from 'node:url';
 const { defineVideo } = await import(process.env.STOP_MOTION_LIB ?? '@daxur-studios/stop-motion-ui');
