@@ -28,6 +28,7 @@ execFileSync('rustc', ['--edition=2021', '--crate-type=cdylib', '-O', '-C', 'str
   join(root, 'core', 'experiments', 'wind.rs'), '-o', join(dist, 'web', 'wind.wasm')], { stdio: 'inherit' });
 copyFileSync(join(root, 'web', 'wind.html'), join(dist, 'web', 'wind.html'));
 copyFileSync(join(root, 'web', 'curved-air.html'), join(dist, 'web', 'curved-air.html'));
+copyFileSync(join(root, 'web', 'giant.html'), join(dist, 'web', 'giant.html'));
 copyFileSync(join(root, 'web', 'soar.html'), join(dist, 'web', 'soar.html'));
 copyFileSync(join(root, 'web', 'parafoil.html'), join(dist, 'web', 'parafoil.html'));
 copyFileSync(join(root, 'web', 'helicopters.html'), join(dist, 'web', 'helicopters.html'));

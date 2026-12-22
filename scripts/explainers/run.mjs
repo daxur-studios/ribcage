@@ -11,6 +11,16 @@ const [name, ...flags] = process.argv.slice(2);
 
 /** The words spoken in each phase; the recipe holds the same beat order and the pages hold the art. */
 export const SHORTS = {
+  wreckage: {
+    audio:'wreckage', page:'colony.html', out:['artifacts','videos','wreckage'],
+    segments:[
+      ['before','This is how the crash used to end. The pieces fell straight through each other, and left a flat mat with hard edges.'],
+      ['crash','Now the hull lands on itself. With the dust and plating hidden, you can see the upper beams come down on the wreckage underneath.'],
+      ['settle','Pieces that stop moving leave the physics and become ground, with the same mass. So the crash gets cheaper as it settles, instead of staying expensive.'],
+      ['ground','From the ground, the edge is now a bank of rubble. Anything that lands later lands on top of it.'],
+      ['end','The rubble heights are real ground. The small lumps, loose plates and dust are only drawn.'],
+    ],
+  },
   colony: {
     audio:'colony', page:'colony.html', out:['artifacts','videos','colony'],
     segments:[
@@ -20,7 +30,15 @@ export const SHORTS = {
       ['crash','Now we drop it. It hits at five hundred metres a second. The nose crumples first, and the breakup runs back along the hull.'],
       ['ground','Here is the same crash, seen from the ground.'],
       ['burst','Spin it far too fast, and it tears itself apart without touching anything.'],
-      ['end','The bending and tearing is real physics. The loose plates and the dust are only drawn, and wreckage does not yet collide with other wreckage.'],
+      ['end','The bending and tearing is real physics. So is wreckage landing on wreckage, and what comes to rest becomes rubble ground. The loose plates and the dust are only drawn.'],
+    ],
+  },
+  giant: {
+    audio:'giant', page:'giant.html', out:['artifacts','videos','giant'],
+    segments:[
+      ['orbit','A day in nine seconds. Watch the polar lights, and the red storm moving between opposing jets.'],
+      ['drop','Now we are riding with the probe. The upper clouds sweep north. Look for shafts of sunlight through gaps in the ice.'],
+      ['deep','Below one bar, the wind eases. The probe keeps moving sideways as it falls into the last bank of clouds. Watch the pressure climb.'],
     ],
   },
   liquids: {

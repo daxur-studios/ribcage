@@ -410,11 +410,11 @@ impl World {
         el.node[s..s + el.node_count[e] as usize].iter().all(|&n| self.node_parked(n))
     }
 
-    /// The dynamic pressure `½ ρ |u|²` an element sees now, Pa, and its first node, from the
-    /// weighted node height and velocity and the wind (the same inputs as [`apply_aero`]); `None`
+    /// An element's first node, the dynamic pressure `½ ρ |u|²` it sees now, Pa, and the density
+    /// `ρ` there, kg/m³, from the weighted node height and velocity and the wind (the same inputs as [`apply_aero`]); `None`
     /// for an inert element (a dead node, no weight). Read by the in-flight rule (phase 6.7) at
     /// the start of a step, before the air pass, so it uses `vel` as the step starts with it.
-    pub(crate) fn aero_dynamic_pressure(&self, e: usize, wind: &impl AirField) -> Option<(u32, Real)> {
+    pub(crate) fn aero_dynamic_pressure(&self, e: usize, wind: &impl AirField) -> Option<(u32, Real, Real)> {
         let el = &self.aero_el;
         let (s, n) = (el.node_start[e] as usize, el.node_count[e] as usize);
         if n == 0 || self.weather_parked(e, wind.skips_parked()) || self.aero_spans_vessels(e) {
@@ -442,7 +442,7 @@ impl World {
         let rho = air.density(height);
         let u = air.wind - vel * (1.0 / wsum);
         let q = 0.5 * rho * u.length_squared();
-        if q.is_finite() { Some((el.node[s], q)) } else { None }
+        if q.is_finite() { Some((el.node[s], q, rho)) } else { None }
     }
 
     /// Whether any firing thruster has an end among the element's nodes.

@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 66;
+export const ABI_VERSION = 68;
 
 /** Last step, in thruster order. Exhaust points opposite to the push on
  * the craft. Nozzle position is meaningful only for nonzero output. */
@@ -589,6 +589,8 @@ export const WAKE_WIND = 15;
 export const WAKE_HEAT = 16;
 /** One of its tanks began to leak (plan 035, phase 35.2b). */
 export const WAKE_LEAK = 17;
+/** It entered water while resting in flight (`setSleeping('coast')`, ABI 67, plan 040). */
+export const WAKE_WATER = 18;
 
 /** A tank's fire (`World.tankFire`). */
 export interface TankFireState {

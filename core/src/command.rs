@@ -78,9 +78,10 @@ pub const CMD_ADD_JOINT: u32 = 15;
 /// more. Result: 1.
 pub const CMD_SET_JOINT_TARGET: u32 = 16;
 /// Switches sleeping on or off (plan 005, phase 5.8; see [`crate::sleep`]): `a` = 1 on, 0 off,
-/// 2 on with parking (ABI 37, plan 020, phase 20.3; see [`crate::park`]); anything else rejects
-/// the record. On also switches the stress estimate on, which it reads. Off wakes every segment it
-/// put to sleep at the start of the next step; leaving mode 2 wakes every parked island then too.
+/// 2 on with parking (ABI 37, plan 020, phase 20.3; see [`crate::park`]), 3 on with
+/// parking and rest in flight for craft coasting in vacuum (ABI 67, plan 040; see
+/// [`crate::sleep::AIR_DENSITY`]); anything else rejects the record. On also switches the
+/// stress estimate on, which it reads. Off wakes every segment it put to sleep at the start of the next step; leaving mode 2 wakes every parked island then too.
 /// Result: 1.
 pub const CMD_SET_SLEEPING: u32 = 17;
 /// Breaks a beam as if it had snapped (plan 005, phase 5.10): `a` = beam. It stays in its slot,
@@ -563,7 +564,7 @@ pub const CMD_LEAK_TANK: u32 = 102;
 /// Rejected, and nothing removed, for a node out of range, dead or packed, a vessel holding a
 /// character or a seat one is taking, or a body shared with another vessel. Result: 1.
 pub const CMD_RETIRE_VESSEL: u32 = 103;
-/// Ties a wind to thruster `a`, or takes it away (ABI 66, plan 034, phase 34.8; see
+/// Ties a wind to thruster `a`, or takes it away (ABI 68, plan 034, phase 34.8; see
 /// [`crate::stream`]): `b` = 1 sets it, 0 clears it; `f` = disc radius (m, 0.05 to 100), column length
 /// (radii, 1 to 40), then the emitting craft's first node and how many nodes it has, which feel
 /// nothing (0 nodes: everything feels it). Rejected for an unknown thruster or a number out of
@@ -1159,11 +1160,15 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             }
         }
         CMD_SET_SLEEPING => {
-            if c.a > 2 {
+            if c.a > 3 {
                 return REJECTED;
             }
             w.set_sleeping(c.a >= 1);
-            w.set_parking(c.a == 2);
+            w.set_parking(c.a >= 2);
+            w.sleep.flight_rest = c.a == 3;
+            if c.a != 3 {
+                w.sleep.wet.clear();
+            }
             1
         }
         CMD_BREAK_BEAM => {
@@ -1460,6 +1465,7 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 if w.loads.ever {
                     g.canonical(false);
                 }
+                crate::surface_load::wake_moved_window(w, dx, dz);
                 return 1;
             };
             let Some(g) = t.grid.as_ref() else {
@@ -1479,6 +1485,7 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             if w.loads.ever {
                 t.canonical(false);
             }
+            crate::surface_load::wake_moved_window(w, dx, dz);
             1
         }
         CMD_SET_WATER => {

@@ -13,7 +13,7 @@ use walker::{flat_world, walker, ROBOT};
 /// `test/fixtures/crowd.cmds`, written by `scripts/crowd-fixture.mjs`.
 const CROWD: &[u8] = include_bytes!("../../test/fixtures/crowd.cmds");
 /// Pinned from the WebAssembly run in `test/crowd.test.ts`.
-const CROWD_HASH: u64 = 0x5326d5bfe2922ae1;
+const CROWD_HASH: u64 = 0x6e2e17571de74583;
 
 fn command_at(b: &[u8]) -> Command {
     let u = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());

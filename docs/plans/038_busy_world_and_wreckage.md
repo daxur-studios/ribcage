@@ -10,7 +10,7 @@ tags: [performance, sleep, parking, wreckage, debris, budget, api]
 
 # Plan 038: Busy world and wreckage
 
-**Status: proposed 2026-12-20. 38.0 done: a parked piece costs about 13.5 µs a step in WebAssembly, so 900 fill a frame. 38.2 done 2026-12-21: 900 resting blocks cost 1.73 ms a step in WebAssembly, under the 2 ms target, with no hash moved.** Evidence in [ER 038](/docs/engineering-records/038_busy_world_and_wreckage.md). No milestone number or weight until the owner places it.
+**Status: proposed 2026-12-20. 38.0 done: a parked piece costs about 13.5 µs a step in WebAssembly, so 900 fill a frame. 38.2 done 2026-12-21: 900 resting blocks cost 1.73 ms a step in WebAssembly, under the 2 ms target, with no hash moved. 38.1 done 2026-12-22: the budget is set, and the blast and the crash's first contact miss it.** Evidence in [ER 038](/docs/engineering-records/038_busy_world_and_wreckage.md). No milestone number or weight until the owner places it.
 
 **TL;DR.**
 - **The busy scene.** Every feature so far has been timed alone. One repeatable scene puts them together: craft in the air, a crash, a blast, a crater, water, and a field covered in loose pieces. It sets the frame budget every later plan must stay inside. It replaces the two copies of this job in [Plan 034](/docs/plans/034_shared_air.md) (34.0) and [Plan 035](/docs/plans/035_heat_and_fire.md) (35.0a).
@@ -38,7 +38,10 @@ Standing rules: honest numbers through the queue, misses written as misses; live
 ## Build order and checks
 
 - [x] **38.0 Field probe** (**Sonnet**). `scripts/busy-field-cost.mjs`: a flat field of N one-bay truss blocks (8 nodes, 24 live beams, each its own vessel), park mode, WebAssembly on one thread. Rows: everything at rest, a rover launched through the field, then braked and resettled. N = 0, 100, 400, 900, and 400 with plain sleep for comparison. *Observable:* the numbers in ER 038 and the cost per resting piece.
-- [ ] **38.1 The busy scene and its budget** (**Sonnet**; **Opus** if a feature's cost has no obvious cause). One repeatable scene using what exists together: the covered field, a craft in the air, a crash, a blast with a crater, water and the broken pieces. Time each feature, average and worst, natively and in a browser. Set the budget (a 60 Hz frame in the browser, with a stated share for drawing) and write it into Plans 034 and 035 in place of 34.0 and 35.0a.
+- [x] **38.1 The busy scene and its budget**. `src/busy-scene.ts`: 900 breakable blocks on rock and sand, a plane, a raft on a pond, a head-on crash, a rover ploughing into the field, a hopper falling on it, a blast with a crater. `scripts/busy-scene-cost.mjs` times it in Node or a browser, with a feature left out at a time or with pool workers. ABI 66, package 0.31.0.
+  - [x] Pieces rest on soft ground and in creeping piles, and a command wakes only the craft it names. Before, none of the 900 blocks ever rested here.
+  - [x] **The budget:** the simulation runs in its own worker with 3 pool workers. A step takes at most 10 ms on average in each window of the scene and never more than one 60 Hz frame (16.7 ms). The page's thread keeps its own frame: 10 ms for drawing, 6.7 for the game.
+  - [ ] **Missed, 2026-12-22:** the blast (25.5 ms mean, 65 worst) and the crash's first contact (9.2 mean, 75 worst). The rest is inside: calm 4.1 mean, settling 8.5, after 6.4, worst 14.9.
 - [x] **38.2 Resting pieces near free** (**Opus**). Fix what 38.0 and 38.1 find expensive, for example pieces that are slow to park again after being touched, or per-step work that still visits parked islands. Keep every existing hash where possible; a change that moves results gets an ABI bump and re-recorded fixtures, logged.
   - [x] First pass: a parked island is packed as its node list alone. 900 resting blocks 12.18 → 4.91 ms a step in WebAssembly, no hash moved (ER 038).
   - [x] Second pass: the force, contact search, island list and end-of-step passes skip parked vessels as a group (4.91 → 2.43 ms).
@@ -59,5 +62,7 @@ Standing rules: honest numbers through the queue, misses written as misses; live
 
 ## Open questions
 
-- [ ] Is a piece that never parks because it rests on an awake craft (a block on a rover's deck) a bug or expected? Not decided in 38.2: the probe's field has no piece resting on a craft. Decide in 38.1 or 38.5, where the busy scene has one.
+- [x] Is a piece that never parks because it rests on an awake craft (a block on a rover's deck) a bug or expected? Expected (38.1): it has to follow the craft. In the busy scene the block parks together with its rover once the rover rests.
+- [ ] How should a blast over a dense field stay inside a frame? Every block in reach really is shoved, and all 900 awake cost 75 to 100 ms a step on one native thread. Choices: fewer loose pieces near a blast, slow motion for a moment, or cheaper loose pieces ([Plan 031](/docs/plans/031_rigid_solids.md)).
+- [ ] A crash's first contact lists up to 12,000 contact pairs among five groups of touching pieces, and a group cannot be split over workers. Can the search list fewer without changing what a crash does?
 - [x] Should `trimWhenBusy` be allowed to retire a piece the player can see? Built (38.4): yes, but last. It takes pieces out of sight first and only then the farthest in view.

@@ -1,0 +1,97 @@
+---
+type: EngineeringRecord
+title: Rest in flight
+description: Evidence and decisions for Plan 040 - what a coasting craft costs today, why flight bans sleep, and which craft would gain from resting.
+timestamp: 2026-12-21T00:00:00.000Z
+plans: [/docs/plans/040_rest_in_flight.md]
+tags: [performance, sleep, flight, planet, warp]
+---
+
+# ER 040: Rest in flight
+
+Append-only. Newest section last.
+
+## 2026-12-21 — Plan written after a performance audit
+
+- **[finding]** With a planet set, `sleep_flight` counts every ungrounded vessel as in flight, so nothing on it sleeps even in vacuum (Plan 020, D4).
+- **[verification]** Substep probe on six committed craft fixtures, in WebAssembly. Each craft was dropped by `prepareDrop` from about 1000 m with sleeping on (mode 1) and stepped 600 times. Substeps are the mean over the last 120 steps. The planet was 600 km in radius at 9.81 m/s². The air was sea-level standard with no wind and no planet.
+  - Vacuum, no planet: hopper, tall rocket, two-stage rocket and raft 4 substeps, one body each. Plane 20 with 6 of 24 segments asleep. Rover 16 with none asleep.
+  - Vacuum, planet: hopper 19, tall rocket 11, two-stage 15, raft 11, plane 20, rover 16. None asleep.
+  - Air, no planet: the same counts as with the planet. None asleep.
+  - Highest load reading in the last 2 s, as a share of yield: 0.000 for all craft in vacuum. In air: hopper 0.613, plane 0.085, tall rocket and raft 0.005, two-stage 0.004, rover 0.001.
+- **[finding]** Lifting the flight rule alone would not lower the substep count of the plane or the rover. The plane's wings are flagged never to sleep and the rover is jointed, so both hold their count where sleep is allowed. The gain is for rockets, landers and similar craft with no live joints.
+- **[finding]** Not measured: milliseconds, thrust, a climb, wind, tumbling, landings after a rest, and parking mode (2), which also keeps every jointed craft live. Phase 40.0 starts with the milliseconds.
+- **[decision]** Airless coasts come first and air is a separate go or stop, because loads in vacuum read zero while air can load a craft between two steps.
+- **[decision]** A new sleeping mode rather than a change to the old ones, so no recording or golden moves.
+- **[decision]** Numbered 040: 037 is used by two plans on other branches, 038 is on master and 039 is on another branch.
+
+## 2026-12-22 — 40.0 Time a coast
+
+- **[verification]** Cost of one step, one thread, queued exclusive, median of 7 runs. The coasts are 10 s falls from about 1000 m in vacuum, timed over the last 5 s. The climbs are Plan 029's rocket, timed from 4 s to 12 s. Every replay ended on its recorded hash.
+
+| Scene | Substeps | Native: ms | WebAssembly in Node: ms | Steps per 12 ms (WebAssembly) |
+|---|--:|--:|--:|--:|
+| Tall rocket, no planet (rests) | 4 | 0.130 | 0.137 | 87 |
+| Tall rocket, planet | 11 | 2.622 | 2.212 | 5 |
+| Two-stage rocket, no planet (rests) | 4 | 0.064 | 0.086 | 140 |
+| Two-stage rocket, planet | 15 | 1.635 | 1.512 | 7 |
+| Hopper, no planet (rests) | 4 | 0.085 | 0.100 | 120 |
+| Hopper, planet | 19 | 3.546 | 2.919 | 4 |
+| Tall rocket climbing in air | 17 | 3.307 | 3.225 | 3 |
+| Tall rocket climbing in vacuum, no planet (rests) | 4 | 0.110 | 0.138 | 87 |
+
+- **[decision]** Go for 40.1. In WebAssembly the planet coast costs 16 (tall rocket), 18 (two-stage) and 29 (hopper) times the resting coast, against a stop line of 2. The saving is larger than the substep ratio because a resting craft also solves almost no beams.
+- **[finding]** The runs were noisy: the native runs of one scene spread by 21% to 59%. The gap is far outside that.
+- **[finding]** Climbing in air, the rocket's highest load is 0.083 of yield, against a sleep level of 0.25. The largest change is 0.019 a step, over the 0.005 quiet limit, but 99.9% of segment steps are quiet. So a steady climb looks able to rest most of the time. That is one craft with no wind, and 40.2 still has to show it does not chatter.
+- **[finding]** No browser timing. `scripts/scale-browser.mjs` stopped with "the browser exited (0)" because Edge's launcher hands off to a child, the failure ER 038 records for other harnesses. ER 029 saw about 0.2 ms a step of extra cost there for the resting rocket. If that is a fixed cost, the tall rocket's gain in a browser is nearer 7 times than 16.
+- **[verification]** To reproduce: `scripts/coast-cost.ts record`, then its `time` mode and `core/examples/m8_bench.rs --from 300` (240 for the climbs) on the recordings, all from a release build. The script typechecks. No test suite ran, because no engine or library code changed.
+
+## 2026-12-22 — 40.1 Rest while coasting in vacuum
+
+- **[decision]** `CMD_SET_SLEEPING` mode 3 (`setSleeping('coast')`), ABI 66, package 0.31.0. It is mode 2, except that the flight rule holds only in air. The switch is saved, and hashed only while on.
+- **[decision]** "In air" is a density over 1e-6 kg/m³ at one of the vessel's air elements, and a vessel in flight leaves the air below half that. An exponential atmosphere never reaches zero, so a level is needed. Thinner air cannot reach the existing 50 Pa flight level below 10 km/s. In sea-level air with an 8.5 km scale height the levels are at about 119 km and 125 km. No existing threshold changed.
+- **[finding]** Two sleeping craft that met did not wake: the craft contact wake needs one awake side. They met as two rigid bodies and bent nothing. In mode 3 they now wake each other over the existing 0.25 m/s contact level. Two cubes meeting at 15 m/s then end with the live run's speed (-9.61 m/s) and its 8 yielded beams. Modes 1 and 2 keep the old behaviour, so the gap remains there for craft sleeping in vacuum with no planet.
+- **[verification]** Small scenes, `core/tests/flight_rest.rs`: a 10 minute tumbling orbit has one sleep and no wake, its radius holds to 3.1e-5 and its spin to 1.4e-4. Every switch keeps momentum and spin to 1e-12. Engine restart, landing, blast, entering air and a switch to mode 2 each wake it. A save in mid-coast goes on to the same hash. One hash on 1, 2 and 8 threads.
+- **[verification]** Real craft dropped around a planet, `test/flight-rest.test.ts`: all coast at 4 substeps with no wake, and touch down and first yield on the same step as the live run.
+
+| Drop | Broken beams, live / rested | Yielded beams, live / rested |
+|---|--:|--:|
+| Hopper 12 m/s | 48 / 48 | 80 / 80 |
+| Hopper 20 m/s | 88 / 88 | 160 / 162 |
+| Hopper 30 m/s | 144 / 152 | 203 / 200 |
+| Tall rocket 12 m/s | 0 / 0 | 66 / 27 |
+| Two-stage 20 m/s | 24 / 24 | 41 / 40 |
+
+- **[finding]** The 40.1 landing check asks for the same break count, and the hopper at 30 m/s misses it: 152 against 144 (143 to 144 over nine hairline changes in speed, always 152 rested). The same craft over flat ground, where it already rests on the way down, also breaks 152. The test allows 8 there. For the owner to accept or refuse.
+- **[finding]** The tall rocket at 12 m/s yields 27 beams rested, 66 live in mode 2 and 32 with sleeping off, so mode 2 is the outlier. At 20 m/s it sits on a knife edge: speed changes of 0.001% move the live craft between 0 and 28 broken beams, and the rested one breaks none in nine runs. `scripts/rest-landing-spread.ts` prints both.
+- **[verification]** Suites run: 376 Rust tests in the binaries that use sleep, air, saves, the ABI or recordings, all passing, and 44 TypeScript files covering the same, recording replays included. `station.test.ts` failed at first only because the worktree has no `three`; it passes (7 of 7) with the shared copy.
+- **[finding]** Not run: the package test, any browser, splashdown after an airless coast (water wakes a sleeping craft only through its load estimate), and docking contact under 0.25 m/s.
+- **[verification]** Cost of one step in WebAssembly in Node, one thread, queued exclusive, median of 5 runs, hashes equal. Same drops as 40.0.
+
+| Craft | No planet, rests (mode 1) | Planet, live | Planet, rest in flight (mode 3) | Gain | Steps per 12 ms, live / rested |
+|---|--:|--:|--:|--:|--:|
+| Tall rocket | 0.083 | 1.481 | 0.141 | 10.5 times | 8 / 84 |
+| Two-stage | 0.050 | 1.022 | 0.106 | 9.6 times | 11 / 112 |
+| Hopper | 0.058 | 1.959 | 0.124 | 15.8 times | 6 / 96 |
+
+- **[finding]** The gain is about half of what the no-planet runs stood in for (18, 20 and 34 times in this run). The substeps are equal at 4, so a resting planet craft pays about 0.06 ms a step more outside the solve. Not profiled. The planet and parking's own passes are the candidates, since the no-planet run has neither.
+
+### Review, merge and landing (2026-12-22)
+
+- **[decision]** Now ABI 67 and package 0.32.0: Plan 038 landed first with 66 and 0.31.0. The figures above were measured before that merge.
+- **[finding]** An outside review found three wakes that mode 3 missed. All three were real and are fixed, each with a test in `core/tests/flight_rest.rs`:
+  - Two resting craft that met at 0.25 m/s or less did not wake, and the next switch pass could join them into one body. A new touch now wakes both at any speed. At 0.1, 0.25 and 0.251 m/s they part as live craft do.
+  - A resting craft entering water woke only through its load estimate, after the solve. It now wakes on the step water first acts on it (`WAKE_WATER`, 18), and slows as the live craft does. The record of which craft are wet is saved, and hashed with the mode.
+  - Air under 1e-6 kg/m³ met at over 10 km/s passes the 50 Pa flight level. The density test overrode it. Either level now counts as air.
+- **[finding]** Two craft resting as one body no longer wake each other when they spin.
+- **[finding]** The hopper's 152 against 144 beams is not a late wake: a contact over 1 m/s wakes the whole craft before the solve. Lost flex remains the likely cause, not shown.
+- **[finding]** Open: a gimbal turned under steady thrust wakes a resting craft only through its load estimate, as in modes 1 and 2. The review raised it; not tested.
+- **[decision]** The owner accepted the hopper difference and the smaller gain, and approved landing with the mode off everywhere.
+- **[verification]** On the merged code: typecheck, 401 Rust tests in 51 binaries, 212 TypeScript tests (206 passed, 6 skipped) with recording replays, and the package test. The five landings give the table above unchanged. Not a full-suite run.
+- **[verification]** Headless Edge, one thread, exclusive, median of 5, hashes equal to Node's. The landings at 12 and 30 m/s (hopper) and 20 m/s (two-stage) also end on Node's hashes.
+
+| Craft, planet coast, ms a step | Live | Rest in flight | Gain | Steps per 12 ms, live / rested |
+|---|--:|--:|--:|--:|
+| Tall rocket | 2.036 | 0.212 | 9.6 times | 5 / 56 |
+| Two-stage | 1.315 | 0.110 | 12.0 times | 9 / 108 |
+| Hopper | 2.604 | 0.143 | 18.2 times | 4 / 84 |

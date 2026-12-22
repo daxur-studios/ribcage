@@ -270,6 +270,36 @@ fn two_hundred_random_scenes_match_brute_force_in_order_at_every_cell_size() {
 }
 
 #[test]
+fn very_long_beams_fit_the_grid_to_themselves_and_find_the_same_pairs() {
+    // Two crossed mats of 60 m beams (plan 041, 41.2), one sinking into the other.
+    let mut w = World::new();
+    for mat in 0..2u32 {
+        for i in 0..400u32 {
+            let (x, z) = ((i % 20) as Real * 60.0, (i / 20) as Real * 60.0);
+            let shift = mat as Real * 23.0;
+            let n = w.add_node(Vec3::new(x + shift, mat as Real * 9.0, z + shift), 1.0, 5.0).index;
+            w.vel[n as usize] = Vec3::new(0.0, mat as Real * -30.0, 0.0);
+            if i % 20 != 0 {
+                w.add_beam(n - 1, n, SPEC);
+            }
+            if i >= 20 {
+                w.add_beam(n - 20, n, SPEC);
+            }
+        }
+    }
+    let beams = w.beam_count() as usize;
+    set_flags(&mut w, true, &vec![true; beams]);
+    let stats = w.find_craft_pairs();
+    let want = brute_force(&w);
+    assert!(want.len() > 400, "the mats cross ({})", want.len());
+    same(w.craft_pairs(), &want, "fitted cell");
+    w.set_cell_size(1.0);
+    w.find_craft_pairs();
+    same(w.craft_pairs(), &want, "1 m cell");
+    println!("{beams} beams, {} pairs, {} candidates", want.len(), stats.candidates);
+}
+
+#[test]
 fn cruising_together_does_not_fill_the_grid_with_false_contacts() {
     let mut w = World::new();
     // The two rows are a metre apart. World-speed boxes at 75 m/s overlap

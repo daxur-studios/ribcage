@@ -597,6 +597,10 @@ impl World {
             self.node_body[u] = NO_BODY;
             self.node_offset[u] = Vec3::ZERO;
             self.struct_damp[u] = 0.0;
+            // The slot's last holder may have lain still: a new piece earns its own rest.
+            if let Some(s) = self.park.still.get_mut(u) {
+                *s = 0;
+            }
             Handle {
                 index: i,
                 generation: self.node_gen[u],
