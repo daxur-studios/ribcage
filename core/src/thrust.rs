@@ -63,6 +63,26 @@ fn gimballed(world: &World, t: usize, z: Vec3) -> Vec3 {
     x * (sq * cp) - y * sp + z * (cp * cq)
 }
 
+impl World {
+    /// The whole push of thruster `t` as it stands, newtons, with its tail and head; `None` when it
+    /// gives none. The direction and size [`apply_thrust`] uses.
+    pub(crate) fn thruster_push(&self, t: usize) -> Option<(u32, u32, Vec3)> {
+        let throttle = self.thr_throttle[t];
+        if !(throttle > 0.0) || !self.thruster_nodes_live(t) {
+            return None;
+        }
+        let (tail, head) = (self.thr_tail[t], self.thr_head[t]);
+        let d = self.pos[head as usize] - self.pos[tail as usize];
+        let len = d.length();
+        if !(len > 0.0) || !len.is_finite() {
+            return None;
+        }
+        let z = d * (1.0 / len);
+        let along = if self.gimbals_used { gimballed(self, t, z) } else { z };
+        Some((tail, head, along * (throttle * self.thr_max[t])))
+    }
+}
+
 /// Adds the force of every thruster with a throttle above zero, in ascending thruster order.
 pub fn apply_thrust(world: &mut World) {
     if world.gimbals_used {

@@ -186,7 +186,8 @@ impl World {
         }
         match c.kind {
             // Spatial wind queues its own pressure-based wakes on edits.
-            CMD_SET_WEATHER | CMD_SET_THERMAL | CMD_SET_VORTEX => {}
+            // A stream wakes what it pushes when it blows.
+            CMD_SET_WEATHER | CMD_SET_THERMAL | CMD_SET_VORTEX | CMD_SET_STREAM => {}
             // Heat moves nothing by itself; a tick that leaves a loaded beam weak wakes its craft.
             CMD_SET_HEAT | CMD_SET_HEAT_MATERIAL | CMD_ADD_HEAT_POINT | CMD_SET_NODE_HEAT | CMD_SET_BEAM_HEAT
             | CMD_SET_TEMPERATURE | CMD_SET_HEAT_POWER => {}

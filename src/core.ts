@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 67;
+export const ABI_VERSION = 68;
 
 /** Last step, in thruster order. Exhaust points opposite to the push on
  * the craft. Nozzle position is meaningful only for nonzero output. */
@@ -1331,6 +1331,11 @@ export class Core {
   /** Switches the stress estimate on or off. Not a command: recordings do not hold it. */
   setEstimate(h: HostPtr, on: boolean): void {
     this.#x.rc_set_estimate(h, on ? 1 : 0);
+  }
+
+  /** How many aero elements the world holds. */
+  aeroCount(h: HostPtr): number {
+    return this.#x.rc_aero_count(h);
   }
 
   /** What each aero element did in the last step, as copies. */

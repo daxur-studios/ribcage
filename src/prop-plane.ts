@@ -19,7 +19,7 @@ import { partNodes } from './landing.ts';
 import type { CustomAero, CustomParams } from './parts/custom.ts';
 import { Recorder, type Recording } from './recording.ts';
 import { RHO0, sinCos, SpinningRotor, type V3 } from './rotor.ts';
-import { addCouple, buildScene, joinedTo, RotorRig, takeKick, type MountedRotor, type RotorScene, type RotorSceneBuilder } from './rotor-rig.ts';
+import { addCouple, blowStreams, buildScene, joinedTo, RotorRig, takeKick, type MountedRotor, type RotorScene, type RotorSceneBuilder } from './rotor-rig.ts';
 import { flatTerrain, heightAt, type Terrain } from './terrain.ts';
 import { World } from './world.ts';
 
@@ -247,6 +247,8 @@ export class PropPlaneSim {
       for (const [i, n] of craft.nodes.entries()) setup.addForce(i, (n.mass * PROP_CRUISE) / DT, n.mass * G, 0);
     }
     this.scene = options.scene ? buildScene(setup, count, craft.beams.length, options.scene) : null;
+    const spin = new SpinningRotor({ ...PROPELLER, sense: 1 });
+    blowStreams(setup, [{ thruster: 0, spin }], craft.nodes.length);
     this.world = new World(core);
     this.#rec = new Recorder(this.world);
     const res = this.#rec.setup(setup);
@@ -254,7 +256,7 @@ export class PropPlaneSim {
       this.world.free();
       throw new Error(`${res.rejected} setup records refused`);
     }
-    this.prop = { spec: { name: 'propeller' }, thruster: 0, tail: node('eng'), head: node('prop'), feet: [...this.#frames[0]!, ...this.#frames[1]!], spin: new SpinningRotor({ ...PROPELLER, sense: 1 }), attached: true, kick: 0, kickSteps: 0, own: new Set() };
+    this.prop = { spec: { name: 'propeller' }, thruster: 0, tail: node('eng'), head: node('prop'), feet: [...this.#frames[0]!, ...this.#frames[1]!], spin, attached: true, kick: 0, kickSteps: 0, own: new Set() };
     this.rig = new RotorRig([this.prop], craft.nodes, this.scene, this.world.positions(), (px, pz) => heightAt(this.terrain, px, pz));
     this.#prev = this.state();
   }
@@ -316,10 +318,8 @@ export class PropPlaneSim {
 
   step(): void {
     const batch = new CommandBatch();
-    this.rig.strike(batch, this.tick, { node: this.world.nodeCount, beam: this.world.beamCount });
+    this.rig.strike(batch, this.tick, { node: this.world.nodeCount, beam: this.world.beamCount, element: this.world.aeroCount });
     this.scene?.script?.(this.tick, batch);
-    this.rig.drag(batch);
-    this.rig.wash(batch);
     const s = this.state();
     const want = this.mode === 'fly' ? this.#fly(batch, s) : this.throttle * PROPELLER.maxThrust;
     const r = this.prop;

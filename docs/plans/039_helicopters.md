@@ -38,4 +38,4 @@ The owner watched the first video and missed the crash: a tipped rotor sank into
 
 ## Later, not in this plan
 
-Gyroscopic effects, blade flapping, ground effect and downwash on the ground or other craft. Autorotation with collective. Rotor wash in the shared air field for wings and smoke. A pilot input path in place of the hover controller.
+Gyroscopic effects, blade flapping, ground effect and downwash on the ground. Autorotation with collective. Smoke in the rotor wash. (Wash on wings and parachutes is done: Plan 034, phase 34.8.) A pilot input path in place of the hover controller.

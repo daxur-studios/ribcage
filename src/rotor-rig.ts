@@ -1,13 +1,15 @@
 /**
  * Purpose: plan 039, phase 39.9: the rotors of one craft and everything they touch. It runs, each step,
- * what `rotor.ts` offers for a single rotor: the blade strikes, the blade pieces' bookkeeping and the
- * wash over a scene's bodies. `HeliSim` and `PropPlaneSim` both fly on it.
+ * what `rotor.ts` offers for a single rotor: the blade strikes and the blade pieces' bookkeeping. The
+ * wash is the core's: `buildScene` gives bodies drag and `blowStreams` makes the thrusters blow. `HeliSim` and `PropPlaneSim` both fly on it.
  * Value: a helicopter's rotor and a plane's propeller crash and blow by the same code, so a consuming
  * game mounts either on its own craft by giving the nodes at the shaft's ends.
  */
 
-import type { CommandBatch } from './commands.ts';
-import { blow, findHits, KICK_SECONDS, RHO0, strike, type BladePiece, type RotorFrame, type SpinningRotor, type StrikeResult, type V3 } from './rotor.ts';
+import { CMD_ADD_AERO_ELEMENT, COMMAND_BYTES, type CommandBatch } from './commands.ts';
+import { AERO_DRAG } from './parts/aero.ts';
+import type { World } from './world.ts';
+import { findHits, KICK_SECONDS, strike, type BladePiece, type RotorFrame, type SpinningRotor, type StrikeResult, type V3 } from './rotor.ts';
 
 const DT = 1 / 60;
 /** Node radius of a blade piece, m (as `rotor.ts` adds them). */
@@ -24,7 +26,7 @@ const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[
 const unit = (a: V3): V3 => mul(a, 1 / Math.sqrt(dot(a, a)));
 const at = (p: Float64Array, i: number): V3 => [p[3 * i]!, p[3 * i + 1]!, p[3 * i + 2]!];
 
-/** A node a scene adds beside the craft: its mass and radius, and the area the wash pushes (0 for none). */
+/** A node a scene adds beside the craft: its mass and radius, and its drag area, m², for any wind to push (0 for none). */
 export interface SceneBody {
   node: number;
   mass: number;
@@ -40,14 +42,40 @@ export interface RotorScene {
   /** One past the last node the scene added, when some of its nodes are not in `bodies`. */
   nodeEnd?: number;
   script?: (step: number, batch: CommandBatch) => void;
+  /** The bodies' drag elements, `[first, end)`; `buildScene` fills it in. */
+  drag?: [number, number];
 }
 
 /** Adds a scene's things to the setup after the craft; `first` is where its numbering starts. */
 export type RotorSceneBuilder = (batch: CommandBatch, first: { node: number; segment: number; joint: number; character: number }) => RotorScene;
 
+/** How many aero elements a batch adds. */
+export function elementsIn(batch: CommandBatch): number {
+  const { bytes } = batch;
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let n = 0;
+  for (let o = 0; o < bytes.byteLength; o += COMMAND_BYTES) if (v.getUint32(o, true) === CMD_ADD_AERO_ELEMENT) n++;
+  return n;
+}
+
+/** Gives a node drag, so every wind pushes it: weather, storms and engine streams alike. */
+export function addDrag(batch: CommandBatch, element: number, node: number, area: number): void {
+  batch.addAeroElement(AERO_DRAG, [area]);
+  batch.addAeroNode(element, node, 1);
+}
+
+/** Makes each rotor's thruster blow its wash. `craftNodes` is the craft's node count, from node 0: it does not feel its own. */
+export function blowStreams(setup: CommandBatch, rotors: readonly { thruster: number; spin: SpinningRotor }[], craftNodes: number): void {
+  for (const r of rotors) setup.setStream(r.thruster, { radius: r.spin.d.radius, reach: r.spin.d.wakeRadii, craft: { first: 0, count: craftNodes } });
+}
+
 /** Builds a scene into a craft's setup and, when it asks, turns contact on for every node and the craft's beams. */
 export function buildScene(setup: CommandBatch, craftNodes: number, craftBeams: number, build: RotorSceneBuilder): RotorScene {
   const scene = build(setup, { node: craftNodes, segment: 0, joint: 0, character: 0 });
+  const from = elementsIn(setup);
+  let element = from;
+  for (const b of scene.bodies) if (b.area > 0) addDrag(setup, element++, b.node, b.area);
+  scene.drag = [from, element];
   if (scene.collide) {
     const total = Math.max(craftNodes, scene.nodeEnd ?? 0, ...scene.bodies.map((b) => b.node + 1));
     setup.setContact(0.9, 2);
@@ -119,7 +147,7 @@ export function addCouple(batch: CommandBatch, pos: Float64Array, feet: readonly
   }
 }
 
-/** The rotors of one craft, what their blades can hit and what their wash pushes. */
+/** The rotors of one craft and what their blades can hit. */
 export class RotorRig {
   readonly rotors: readonly MountedRotor[];
   pos: Float64Array;
@@ -130,22 +158,19 @@ export class RotorRig {
   readonly radius: number[];
   /** Nodes the blades may hit: the craft's own, then the scene's. */
   readonly targets: number[] = [];
-  /** Nodes the wash pushes, with their areas. */
-  readonly receivers = new Map<number, number>();
   /** Blade pieces thrown off shattered rotors, and every strike, with the step it happened at. */
   readonly pieces: BladePiece[] = [];
   readonly strikes: (StrikeResult & { rotor: string; step: number })[] = [];
-  /** Wash force each rotor gave on the last step, N. */
-  washForce: number[] = [];
   readonly ground: (x: number, z: number) => number;
   readonly #collide: boolean;
-  readonly #pieceArea = new Map<number, number>();
+  readonly #drag: readonly [number, number];
 
   constructor(rotors: readonly MountedRotor[], nodes: readonly { mass: number; radius: number }[], scene: RotorScene | null, pos: Float64Array, ground: (x: number, z: number) => number) {
     this.rotors = rotors;
     this.pos = this.prev = pos;
     this.ground = ground;
     this.#collide = scene?.collide ?? false;
+    this.#drag = scene?.drag ?? [0, 0];
     this.mass = nodes.map((n) => n.mass);
     this.radius = nodes.map((n) => n.radius);
     for (let i = 0; i < nodes.length; i++) this.targets.push(i);
@@ -153,7 +178,6 @@ export class RotorRig {
       this.mass[b.node] = b.mass;
       this.radius[b.node] = b.radius;
       this.targets.push(b.node);
-      if (b.area > 0) this.receivers.set(b.node, b.area);
     }
     // A rotor never strikes its own head: whatever sits in its circle at spawn.
     for (const r of rotors) {
@@ -184,8 +208,8 @@ export class RotorRig {
     this.pos = pos;
   }
 
-  /** Checks each spinning rotor's blades against the ground and the targets; `next` is where new nodes and beams start. */
-  strike(batch: CommandBatch, step: number, next: { node: number; beam: number }): void {
+  /** Checks each spinning rotor's blades against the ground and the targets; `next` is where new nodes, beams and aero elements start. */
+  strike(batch: CommandBatch, step: number, next: { node: number; beam: number; element: number }): void {
     if (!this.rotors.some((r) => r.spin.intact)) return;
     const w = { ...next };
     const vel = this.velocities();
@@ -208,7 +232,7 @@ export class RotorRig {
         for (const n of piece.nodes) {
           this.mass[n] = d.bladeMass / piece.nodes.length;
           this.radius[n] = PIECE_RADIUS;
-          this.#pieceArea.set(n, (BLADE_CHORD * d.radius * d.radius) / piece.nodes.length);
+          addDrag(batch, w.element++, n, (PIECE_CD * BLADE_CHORD * d.radius * d.radius) / piece.nodes.length);
         }
         if (this.#collide) {
           batch.setCollide('nodes', piece.nodes[0]!, piece.nodes.map(() => true));
@@ -220,24 +244,12 @@ export class RotorRig {
     }
   }
 
-  /** Air drag on the flying blade pieces, never more than half a node's momentum in a step. */
-  drag(batch: CommandBatch): void {
-    for (const piece of this.pieces) for (const n of piece.nodes) {
-      if (3 * n + 2 >= this.prev.length) continue;
-      const v = mul(sub(at(this.pos, n), at(this.prev, n)), 1 / DT);
-      const speed = Math.sqrt(dot(v, v));
-      if (speed < 1) continue;
-      const k = Math.min(0.5 * RHO0 * this.#pieceArea.get(n)! * PIECE_CD * speed, (0.5 * this.mass[n]!) / DT);
-      batch.addForce(n, -k * v[0], -k * v[1], -k * v[2]);
-    }
-  }
-
-  /** Blows every intact rotor's wash over the receivers. */
-  wash(batch: CommandBatch): void {
-    if (this.receivers.size === 0) return;
-    const vel = this.velocities();
-    const skip = new Set<number>();
-    this.washForce = this.rotors.map((r) => (r.spin.intact ? blow(r.spin, this.frameOf(r), RHO0, this.receivers, skip, this.pos, vel, this.ground, batch) : 0));
+  /** Force of the air on the scene's people and boxes on the last step, N, summed over their nodes (0 before the first step). */
+  windForce(world: World): number {
+    const { force } = world.aero();
+    let sum = 0;
+    for (let e = this.#drag[0]; e < Math.min(this.#drag[1], force.length / 3); e++) sum += Math.sqrt(force[3 * e]! ** 2 + force[3 * e + 1]! ** 2 + force[3 * e + 2]! ** 2);
+    return sum;
   }
 
   /** Farthest blade piece from a point, horizontal metres (0 with none). */

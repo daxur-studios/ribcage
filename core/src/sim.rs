@@ -190,6 +190,23 @@ pub(crate) fn begin_with_environment(
     begin_in_air(world, substeps, frame, scratch, &wind)
 }
 
+/// The wakes, then thrust and the air's forces, all reading one field.
+fn air_pass(world: &mut World, frame: Option<&crate::frame::Frame>, flamed: &[u32], done: u64, wind: &impl crate::aero::AirField) {
+    world.park_before_solve(done);
+    world.sleep_before_solve(done, wind);
+    crate::estimate::begin_step(world);
+    // Thrust goes in as ordinary external force, from the positions the step starts with.
+    apply_thrust(world);
+    if let Some(frame) = frame {
+        frame.apply(world);
+    }
+    // A thruster that ran dry this step pushed with the share it got; from the next step it is off.
+    for &t in flamed {
+        world.thr_throttle[t as usize] = 0.0;
+    }
+    crate::aero::apply_aero_in(world, wind);
+}
+
 fn begin_in_air(
     world: &mut World, substeps: Substeps, frame: Option<&crate::frame::Frame>,
     scratch: Option<&mut Vec<crate::island::Island>>, wind: &impl crate::aero::AirField,
@@ -231,19 +248,15 @@ fn begin_in_air(
     // Tank fires first: they put their heat into the same tick. No-op with no tank tagged.
     crate::fire::tick(world, done);
     crate::heat::tick(world, done);
-    world.park_before_solve(done);
-    world.sleep_before_solve(done, wind);
-    crate::estimate::begin_step(world);
-    // Thrust goes in as ordinary external force, from the positions the step starts with.
-    apply_thrust(world);
-    if let Some(frame) = frame {
-        frame.apply(world);
+    // Streams (plan 034, phase 34.8): engines blow on whatever air this step has, with the thrust
+    // their fuel gives. No-op with no stream.
+    let jets = if world.streams.is_empty() { Default::default() } else { world.jets(wind) };
+    if jets.is_empty() {
+        air_pass(world, frame, &flamed, done, wind);
+    } else {
+        world.stream_wakes(&jets, wind);
+        air_pass(world, frame, &flamed, done, &crate::stream::Blown { air: wind, jets: &jets });
     }
-    // A thruster that ran dry this step pushed with the share it got; from the next step it is off.
-    for t in flamed {
-        world.thr_throttle[t as usize] = 0.0;
-    }
-    crate::aero::apply_aero_in(world, wind);
     // Water (plan 007): buoyancy (7.5), then drag on the wetted part of each element (7.6), both
     // through the environment door, before the estimate takes the step's forces.
     crate::hull::apply_buoyancy(world);
@@ -1011,6 +1024,14 @@ fn physics_hash_state(world: &World) -> u64 {
             mix_real(&mut h, x);
         }
         mix(&mut h, v.start);
+    }
+    for s in &world.streams {
+        mix(&mut h, crate::command::CMD_SET_STREAM as u64);
+        for x in [s.thruster, s.own_first, s.own_count] {
+            mix(&mut h, x as u64);
+        }
+        mix_real(&mut h, s.radius);
+        mix_real(&mut h, s.reach);
     }
     // Heat (plan 035, phase 35.1), only once a heat command has run.
     if world.heat.ever {

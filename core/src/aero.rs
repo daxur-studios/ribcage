@@ -83,6 +83,10 @@ pub const AERO_STRIP: u32 = 2;
 /// is `(a1 - a0) x (b1 - b0)`. The deflection slot is the **deploy fraction** (0 folded flat to 1
 /// fully out) and scales `A`; a plate folded to 0 gives no force.
 pub const AERO_PLATE: u32 = 3;
+/// Element kind: loose drag (plan 034, phase 34.8), for people, boxes and debris. Coefficients:
+/// `[drag area, 0, 0, 0, 0, 0]` (C_d times frontal area, m²), the same from every side, so it needs no
+/// frame. Its force never takes more than half its relative speed in a step.
+pub const AERO_DRAG: u32 = 4;
 /// Plate slot 2 (phase 22.2): the plate is one face of a closed wall and takes a blast only when
 /// the centre is on the side its normal `A × B` points to. Zero (the default) takes it from either
 /// side, as a thin airbrake or a wing does.
@@ -295,7 +299,7 @@ impl World {
     /// (until both exist it is inert). `None` for an unknown kind or a coefficient that is not a
     /// finite number of zero or more.
     pub fn add_aero_element(&mut self, kind: u32, coef: [Real; 6]) -> Option<u32> {
-        if (kind != AERO_STATION && kind != AERO_STRIP && kind != AERO_PLATE) || coef.iter().any(|c| !(c.is_finite() && *c >= 0.0)) {
+        if !(AERO_STATION..=AERO_DRAG).contains(&kind) || coef.iter().any(|c| !(c.is_finite() && *c >= 0.0)) {
             return None;
         }
         let e = &mut self.aero_el;
@@ -399,8 +403,8 @@ impl World {
 
     // Parked elements cannot fly or respond until the park pass wakes them.
     // Skip only if all load-bearing nodes are parked, even across a split.
-    fn weather_parked(&self, e: usize, regional: bool) -> bool {
-        if !self.park.on || !(regional || self.weather.enabled()) { return false; }
+    fn weather_parked(&self, e: usize, skips: bool) -> bool {
+        if !self.park.on || !(skips || self.weather.enabled()) { return false; }
         let el = &self.aero_el;
         let s = el.node_start[e] as usize;
         el.node[s..s + el.node_count[e] as usize].iter().all(|&n| self.node_parked(n))
@@ -413,7 +417,7 @@ impl World {
     pub(crate) fn aero_dynamic_pressure(&self, e: usize, wind: &impl AirField) -> Option<(u32, Real, Real)> {
         let el = &self.aero_el;
         let (s, n) = (el.node_start[e] as usize, el.node_count[e] as usize);
-        if n == 0 || self.weather_parked(e, wind.regional()) || self.aero_spans_vessels(e) {
+        if n == 0 || self.weather_parked(e, wind.skips_parked()) || self.aero_spans_vessels(e) {
             return None;
         }
         let (mut wsum, mut py, mut pos, mut vel) = (0.0 as Real, 0.0 as Real, Vec3::ZERO, Vec3::ZERO);
@@ -434,7 +438,7 @@ impl World {
         let height = if self.cylinder_air.is_some() { self.air_height(pos * (1.0 / wsum)) }
             else if self.planet.is_some() { self.air_height(pos / wsum) } else { py / wsum };
         // Same weighted point and rounding as element_state, including on flat worlds.
-        let air = wind.at(pos * (1.0 / wsum), self.air);
+        let air = wind.at(pos * (1.0 / wsum), self.air, el.node[s]);
         let rho = air.density(height);
         let u = air.wind - vel * (1.0 / wsum);
         let q = 0.5 * rho * u.length_squared();
@@ -466,22 +470,33 @@ impl World {
 /// solve ends by writing exactly that into `vel` for every rider (`solver.rs`, "Riders follow their
 /// bodies"), so the pass reads `vel` as it is.
 pub fn apply_aero(world: &mut World) {
-    if world.weather.enabled() {
+    if world.weather.enabled() || !world.streams.is_empty() {
         let field = world.wind_field();
-        return apply_aero_in(world, &|p| field.velocity(p));
+        let wind = |p: Vec3| field.velocity(p);
+        let jets = world.jets(&wind);
+        if !jets.is_empty() {
+            return apply_aero_in(world, &crate::stream::Blown { air: &wind, jets: &jets });
+        }
+        return apply_aero_in(world, &wind);
     }
     let wind = world.air.wind;
-    apply_aero_in(world, &|_| wind);
+    apply_aero_in(world, &|_: Vec3| wind);
 }
 
 // The flight latch and the force pass must read the same gas at the same point.
 pub(crate) trait AirField {
-    fn at(&self, p: Vec3, base: Air) -> Air;
+    /// The gas at `p` for an element whose first node is `node`, so a craft can be left out of the
+    /// wind its own engine blows.
+    fn at(&self, p: Vec3, base: Air, node: u32) -> Air;
     fn regional(&self) -> bool { false }
+    /// Whether parked elements are passed over, because whatever could push them wakes them first.
+    fn skips_parked(&self) -> bool { false }
+    /// The part of the wind blown by engines (`crate::stream`).
+    fn stream(&self, _p: Vec3, _node: u32) -> Vec3 { Vec3::ZERO }
 }
 
 impl<F: Fn(Vec3) -> Vec3> AirField for F {
-    fn at(&self, p: Vec3, base: Air) -> Air { Air { wind: self(p), ..base } }
+    fn at(&self, p: Vec3, base: Air, _node: u32) -> Air { Air { wind: self(p), ..base } }
 }
 
 pub(crate) fn apply_aero_in(world: &mut World, wind: &impl AirField) {
@@ -499,7 +514,7 @@ pub(crate) fn apply_aero_in(world: &mut World, wind: &impl AirField) {
     let air = world.air;
     let wet_on = world.water_present();
     for e in 0..count {
-        if world.weather_parked(e, wind.regional()) {
+        if world.weather_parked(e, wind.skips_parked()) {
             // The following water pass still needs its own wetted fraction.
             if wet_on { world.water_wet[e] = world.wetted_fraction(e); }
             continue;
@@ -513,14 +528,17 @@ pub(crate) fn apply_aero_in(world: &mut World, wind: &impl AirField) {
             continue;
         }
         if !wind.regional() && air.rho0 == 0. { continue; }
-        let air = wind.at(st.pos, air);
+        let first = world.aero_el.node[world.aero_el.node_start[e] as usize];
+        let air = wind.at(st.pos, air, first);
         let rho = air.density(st.py);
         if !(rho > 0.0) {
             continue;
         }
         let velocity = air.wind;
         let u = velocity - st.vel;
-        if world.park.on && world.gust_can_move(rho, velocity) {
+        if world.park.on
+            && (world.gust_can_move(rho, velocity) || crate::stream::pushes(rho, velocity, wind.stream(st.pos, first)))
+        {
             let el = &world.aero_el;
             let s = el.node_start[e] as usize;
             for &n in &el.node[s..s + el.node_count[e] as usize] {
@@ -584,11 +602,12 @@ impl World {
         let el = &self.aero_el;
         let (s, n) = (el.node_start[e] as usize, el.node_count[e] as usize);
         let frame = el.frame[e];
-        if n == 0 || frame[0] == NO_FRAME || frame[1] == NO_FRAME || self.aero_spans_vessels(e) {
+        let loose = el.kind[e] == AERO_DRAG;
+        if n == 0 || (!loose && (frame[0] == NO_FRAME || frame[1] == NO_FRAME)) || self.aero_spans_vessels(e) {
             return None;
         }
         let fg = el.frame_gen[e];
-        let mut live = self.aero_node_live(frame[0], fg[0]) && self.aero_node_live(frame[1], fg[1]);
+        let mut live = loose || (self.aero_node_live(frame[0], fg[0]) && self.aero_node_live(frame[1], fg[1]));
         // A second pair (slots 2 and 3, both set) adds its direction to the first, so a tapered
         // body can name two opposite wall lines whose sideways parts cancel (plan 006, phase 6.3).
         if frame[2] != NO_FRAME && frame[3] != NO_FRAME {
@@ -673,6 +692,12 @@ impl World {
     /// above the Mach count. `None` for a degenerate frame or a non-finite result.
     pub fn element_force(&self, e: usize, u: Vec3, rho: Real, sound: Real, base_allowed: bool) -> Option<(Vec3, bool)> {
         let el = &self.aero_el;
+        if el.kind[e] == AERO_DRAG {
+            // Explicit drag on a light node would overshoot in fast air.
+            let most = 0.5 * self.element_reduced_mass(e) * crate::STEP_HZ as Real;
+            let f = u * (0.5 * rho * el.coef[0][e] * u.length()).min(most);
+            return if f.is_finite() { Some((f, false)) } else { None };
+        }
         let frame = el.frame[e];
         let pair = frame[2] != NO_FRAME && frame[3] != NO_FRAME;
         let at = |k: usize| self.pos[frame[k] as usize];

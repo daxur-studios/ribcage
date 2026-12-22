@@ -55,6 +55,7 @@ mod pipe;
 pub mod water;
 pub mod fire;
 pub mod heat;
+pub mod stream;
 pub mod weather;
 mod regions;
 pub mod wheel;

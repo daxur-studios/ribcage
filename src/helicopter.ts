@@ -28,7 +28,7 @@ import { partNodes } from './landing.ts';
 import type { CustomMember, CustomParams, CustomPoint } from './parts/custom.ts';
 import { Recorder, type Recording } from './recording.ts';
 import { RHO0, SpinningRotor } from './rotor.ts';
-import { addCouple, buildScene, joinedTo, RotorRig, takeKick, type MountedRotor, type RotorScene, type RotorSceneBuilder } from './rotor-rig.ts';
+import { addCouple, blowStreams, buildScene, joinedTo, RotorRig, takeKick, type MountedRotor, type RotorScene, type RotorSceneBuilder } from './rotor-rig.ts';
 import { flatTerrain, heightAt, type Terrain } from './terrain.ts';
 import { World } from './world.ts';
 
@@ -584,7 +584,7 @@ export class HeliSim {
   readonly ctl: HoverController;
   readonly home: HeliPose;
   readonly broken = new Set<number>();
-  /** The rotors' strikes, blade pieces and wash. */
+  /** The rotors' strikes and blade pieces. */
   readonly rig: RotorRig;
   tick = 0;
   breaks = 0;
@@ -603,6 +603,7 @@ export class HeliSim {
     const craftNodes = this.h.flight.loaded.craft.nodes.length;
     if (scene && this.h.flight.segmentOf !== null) throw new Error('a helicopter scene expects a craft with no segment commands');
     this.scene = scene ? buildScene(this.h.flight.setup, craftNodes, this.h.flight.loaded.craft.beams.length, scene) : null;
+    blowStreams(this.h.flight.setup, this.h.rotors, craftNodes);
     this.world = new World(core);
     this.#rec = new Recorder(this.world);
     const setup = this.#rec.setup(this.h.flight.setup);
@@ -655,10 +656,8 @@ export class HeliSim {
       }
       for (const b of cutBeams) batch.breakBeam(b);
     }
-    this.rig.strike(batch, this.tick, { node: this.world.nodeCount, beam: this.world.beamCount });
+    this.rig.strike(batch, this.tick, { node: this.world.nodeCount, beam: this.world.beamCount, element: this.world.aeroCount });
     this.scene?.script?.(this.tick, batch);
-    this.rig.drag(batch);
-    this.rig.wash(batch);
     this.ctl.commands(this.pos, batch, this.tick);
     this.#rec.step(batch);
     if (this.#cutPending || this.#drivePending) {
