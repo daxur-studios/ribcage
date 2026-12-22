@@ -33,6 +33,14 @@ export const SHORTS = {
       ['end','The bending and tearing is real physics. So is wreckage landing on wreckage, and what comes to rest becomes rubble ground. The loose plates and the dust are only drawn.'],
     ],
   },
+  giant: {
+    audio:'giant', page:'giant.html', out:['artifacts','videos','giant'],
+    segments:[
+      ['orbit','A day in nine seconds. Watch the polar lights, and the red storm moving between opposing jets.'],
+      ['drop','Now we are riding with the probe. The upper clouds sweep north. Look for shafts of sunlight through gaps in the ice.'],
+      ['deep','Below one bar, the wind eases. The probe keeps moving sideways as it falls into the last bank of clouds. Watch the pressure climb.'],
+    ],
+  },
   liquids: {
     audio:'liquids', page:'valley.html', out:['artifacts','videos','liquids'],
     segments:[
