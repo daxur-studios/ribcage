@@ -27,7 +27,7 @@ use beam_core::body::NO_BODY;
 use beam_core::command::*;
 use beam_core::event::{EVENT_BREAK, EVENT_JOINT_BROKEN, EVENT_PARK, EVENT_SLEEP};
 use beam_core::park::NODE_PARKED;
-use beam_core::planet_ground::{face_of, face_uv, PlanetGround, PATCH_N};
+use beam_core::planet_ground::{face_of, face_uv, face_w, PlanetGround, PATCH_N};
 use beam_core::real::{Real, Vec3};
 use beam_core::sim::{state_hash, step};
 use beam_core::world::{World, NODE_ALIVE, NODE_FROZEN};
@@ -503,6 +503,68 @@ fn the_drive_over_the_first_seam_gives_one_hash_on_two_runs() {
     assert!(a.reanchors >= 1);
     assert_eq!(a.steps, b.steps);
     assert_eq!(a.hash, b.hash);
+}
+
+/// Plan 038: the carry alone, without a rover. Narrow dents cross a seam at 40 offsets between the
+/// two grids; no place inside both patches may end up shallower. The two grids cut the round ground
+/// into different flats, up to 0.1 mm apart with no dent at all, so each place is judged against the
+/// same two patches undented.
+#[test]
+fn a_narrow_dent_keeps_its_depth_across_a_seam() {
+    const DEPTH: Real = 0.1;
+    let (mut w, _, _) = scene(UNIT, true, false);
+    let g = w.planet_ground.as_mut().unwrap();
+    let n = PATCH_N;
+    let dents: [(&str, fn(usize, usize) -> bool); 3] = [
+        ("one vertex", |i, j| i % 7 == 3 && j % 7 == 3),
+        ("a rut two vertices wide", |i, _| i % 16 < 2),
+        ("a rut four vertices wide", |i, _| i % 16 < 4),
+    ];
+    for (name, hit) in dents {
+        let mut total = 0;
+        for trial in 0..40 {
+            let k = trial as Real;
+            let d = unit(Vec3::new(1.0, 0.98 + 0.00048 * k, 0.1 + 0.0031 * k));
+            let (from, to) = (0, 2);
+            assert_eq!(face_of(d), from);
+            let place = |f: usize| {
+                let (u, v) = face_uv(f, d).unwrap();
+                (Follower::corner(u.clamp(-1.0, 1.0)), Follower::corner(v.clamp(-1.0, 1.0)))
+            };
+            let ((u, v), (u2, v2)) = (place(from), place(to));
+            assert!(g.patch_ok(from as u32, u, v, DU) && g.patch_ok(to as u32, u2, v2, DU));
+            // Every quarter spacing of the old patch that the new one covers too.
+            let places: Vec<Vec3> = (0..16 * (n - 1) * (n - 1))
+                .map(|q| unit(face_w(from, u + (q % (4 * (n - 1))) as Real * 0.25 * DU, v + (q / (4 * (n - 1))) as Real * 0.25 * DU)) * R)
+                .filter(|&q| {
+                    let inside = |x: Real, x0: Real| (1.0..=(n - 2) as Real).contains(&((x - x0) / DU));
+                    face_uv(to, q).is_some_and(|(a, b)| inside(a, u2) && inside(b, v2))
+                })
+                .collect();
+            let mut read = |dented: bool| {
+                g.set_patch(from as u32, u, v, DU);
+                if dented {
+                    let p = g.patch.as_mut().unwrap();
+                    for q in 0..n * n {
+                        if hit(q % n, q / n) {
+                            p.heights[q] -= DEPTH;
+                        }
+                    }
+                }
+                let before: Vec<Real> = places.iter().map(|&q| g.height_along(q)).collect();
+                g.reanchor_patch(to as u32, u2, v2, DU, false);
+                let after: Vec<Real> = places.iter().map(|&q| g.height_along(q)).collect();
+                (before, after)
+            };
+            let (flat, dented) = (read(false), read(true));
+            for q in 0..places.len() {
+                let (was, now) = (flat.0[q] - dented.0[q], flat.1[q] - dented.1[q]);
+                assert!(now >= was - 1e-12, "{name}, offset {trial}: a dent of {was} m became {now} m");
+                total += (was > 0.01) as usize;
+            }
+        }
+        assert!(total > 10_000, "{name}: only {total} dented places");
+    }
 }
 
 // ---- The hop -----------------------------------------------------------------------------------

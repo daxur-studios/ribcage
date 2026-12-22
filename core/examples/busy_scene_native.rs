@@ -1,9 +1,10 @@
 //! The busy scene (plan 038, phase 38.1) natively: replays the recording `scripts/busy-scene-cost.mjs
 //! --record` writes, on one thread, and prints what a step costs in each window of the scene, with
 //! the part of the step that takes it, and the final hash. With `awake` it lists the pieces still
-//! awake at the end instead: how long they have lain still, and how far their nodes wander.
+//! awake at the end instead: how long they have lain still, and how far their nodes wander. With
+//! `full` every step searches for every contact again, which must give the same hash.
 //!
-//! Usage: cargo run --release -p beam-core --example busy_scene_native -- <busy-scene.rcrd> [awake]
+//! Usage: cargo run --release -p beam-core --example busy_scene_native -- <busy-scene.rcrd> [awake|full]
 
 use beam_core::command::{apply_commands, Command, COMMAND_BYTES};
 use beam_core::park::NODE_PARKED;
@@ -45,6 +46,7 @@ fn lists(b: &[u8]) -> Vec<Vec<Command>> {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let lists = lists(&std::fs::read(args.first().expect("usage: busy_scene_native <busy-scene.rcrd> [awake]")).unwrap());
+    let full = args.get(1).is_some_and(|a| a == "full");
     let mut world = World::new();
     let mut res = Vec::new();
     apply_commands(&mut world, &lists[0], &mut res);
@@ -60,6 +62,9 @@ fn main() {
         }
         let t = Instant::now();
         res.clear();
+        if full {
+            world.forget_search();
+        }
         apply_commands(&mut world, list, &mut res);
         let stats = step_with_rule(&mut world, SubstepRule::DEFAULT);
         rows.push((t.elapsed().as_secs_f64() * 1e3, stats.profile));

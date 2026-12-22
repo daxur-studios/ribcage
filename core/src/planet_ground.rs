@@ -410,14 +410,16 @@ impl PlanetGround {
 
     /// Places a fresh patch as [`PlanetGround::set_patch`], then carries the old patch's dents
     /// (phase 20.6). A dent is how far an old vertex lies below its own base height. Each new
-    /// vertex inside the old window sinks below its base by the deepest dent among the four old
-    /// vertices around it. A dent is never made shallower, though it may widen by one old spacing;
-    /// interpolating heights instead would halve a rut one cell wide, since the two grids do not
-    /// line up. Carrying depths, not heights, adds no false dent on a slope. This re-anchors the
+    /// vertex sinks below its base by the deepest dent among the vertices of every old cell that
+    /// the new cells around it reach into. So all four corners of a new cell lie at least as deep
+    /// as anything under it, and a dent is never made shallower, though it may widen by about two
+    /// cells. Taking only the old cell the vertex lies in (until plan 038) let a narrow dent slip
+    /// between the new vertices, and nine tenths of its depth could go; interpolating heights would
+    /// halve a rut one cell wide, since the two grids do not line up. Carrying depths, not heights, adds no false dent on a slope. This re-anchors the
     /// patch on another face, or at another spacing, without losing the ruts it overlaps. With no
     /// old patch it is `set_patch`. With `depths` (a world that tracks them, plan 030) each new
-    /// vertex also takes the deepest erosion of the same four, the rest of its dent as compaction,
-    /// and its height from the two. Caller has checked [`PlanetGround::patch_ok`].
+    /// vertex also takes the deepest erosion of the same vertices, the rest of its dent as
+    /// compaction, and its height from the two. Caller has checked [`PlanetGround::patch_ok`].
     pub fn reanchor_patch(&mut self, face: u32, u0: Real, v0: Real, du: Real, depths: bool) {
         let mut p = self.sampled_patch(face as usize, u0, v0, du);
         if let Some(old) = &self.patch {
@@ -430,22 +432,41 @@ impl PlanetGround {
                     dent.push(if e > 0.0 { e } else { 0.0 });
                 }
             }
-            let last = (n - 2) as Real;
+            // Where the new vertices, and one more row all round, lie in steps of the old lattice.
+            let mut place = Vec::with_capacity((n + 2) * (n + 2));
+            for j in 0..n + 2 {
+                for i in 0..n + 2 {
+                    let d = face_w(face as usize, u0 + (i as Real - 1.0) * du, v0 + (j as Real - 1.0) * du);
+                    place.push(face_uv(old.face as usize, d).map(|(u, v)| ((u - old.u0) / old.du, (v - old.v0) / old.du)));
+                }
+            }
+            let last = (n - 1) as Real;
             for j in 0..n {
                 for i in 0..n {
-                    let d = face_w(face as usize, u0 + i as Real * du, v0 + j as Real * du);
-                    let Some((u, v)) = old.locate(d) else { continue };
-                    let fi = ((u - old.u0) / old.du).floor();
-                    let fj = ((v - old.v0) / old.du).floor();
-                    let i0 = (if fi < 0.0 { 0.0 } else if fi > last { last } else { fi }) as usize;
-                    let j0 = (if fj < 0.0 { 0.0 } else if fj > last { last } else { fj }) as usize;
-                    let a = i0 + j0 * n;
-                    let e = dent[a].max(dent[a + 1]).max(dent[a + n]).max(dent[a + n + 1]);
+                    // The box, on the old lattice, of the new cells round this vertex. A face's
+                    // straight lines are straight on another face too, so their corners bound them.
+                    let (mut lo, mut hi) = ((Real::INFINITY, Real::INFINITY), (Real::NEG_INFINITY, Real::NEG_INFINITY));
+                    for row in j..j + 3 {
+                        for &(x, y) in place[row * (n + 2) + i..][..3].iter().flatten() {
+                            lo = (lo.0.min(x), lo.1.min(y));
+                            hi = (hi.0.max(x), hi.1.max(y));
+                        }
+                    }
+                    if !(lo.0 <= last && lo.1 <= last && hi.0 >= 0.0 && hi.1 >= 0.0) {
+                        continue;
+                    }
+                    let cols = lo.0.floor().max(0.0) as usize..=hi.0.ceil().min(last) as usize;
+                    let (mut e, mut r): (Real, Real) = (0.0, 0.0);
+                    for y in lo.1.floor().max(0.0) as usize..=hi.1.ceil().min(last) as usize {
+                        for a in cols.clone().map(|x| x + y * n) {
+                            e = e.max(dent[a]);
+                            r = r.max(old.removed[a]);
+                        }
+                    }
                     if e > 0.0 {
                         p.heights[i + j * n] -= e;
                     }
                     if depths {
-                        let r = old.removed[a].max(old.removed[a + 1]).max(old.removed[a + n]).max(old.removed[a + n + 1]);
                         let c = e - r;
                         p.removed[i + j * n] = r;
                         p.compaction[i + j * n] = if c > 0.0 { c } else { 0.0 };

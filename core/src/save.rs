@@ -300,7 +300,7 @@ codec!(Collide {
     stats, contact, touching, ghosts, part, self_mode, rest_kind, rest_a, rest_b, rest_m0,
     rest_joint, rest_new, torn, active, act_pending, fold_nodes, fold_rest, fold_joint, driven,
     fold_min_cos, rest_cross_known, rest_cross_any, side,
-});
+} skip { memo = Default::default() });
 codec!(Staged { shift, rot, q });
 codec!(Teleport { ever, staged, moved, events });
 codec!(Impact { vessel_a, vessel_b, node_a, node_b, material, contacts, impulse, speed, point });

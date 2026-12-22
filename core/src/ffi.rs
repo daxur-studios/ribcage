@@ -239,7 +239,7 @@ use crate::world::{BeamSpec, World};
 /// world that never retires are as before.
 ///
 /// 66 changes when parked pieces rest and wake (plan 038, phase 38.1; [`crate::park`]): they park on
-/// soft ground, a command wakes only the craft it names, and a pile creeping under 1 mm/s parks. No
+/// soft ground, a command wakes only the craft it names, and a pile creeping under 1 mm/s, or under 20 mm/s for five seconds, parks. No
 /// command, event or save field is new. A world that never parks hashes as before.
 pub const ABI_VERSION: u32 = 66;
 
@@ -707,7 +707,8 @@ pub unsafe extern "C" fn rc_ruin_step(h: *mut Host) -> u32 {
         let host = &mut *h;
         let scene = host.ruin.as_mut().expect("missing ruin geometry");
         let isl = &mut host.begun.as_mut().unwrap().islands[i as usize];
-        if scene.skip_resting(isl) {
+        // A parked island holds only its node list; the solve passes over it.
+        if !isl.skipped && scene.skip_resting(isl) {
             isl.skipped = true;
             host.outs[i as usize] = Some(crate::task::IslandOut::default());
             continue;

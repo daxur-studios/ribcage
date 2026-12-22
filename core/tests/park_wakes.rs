@@ -191,3 +191,83 @@ fn a_new_piece_in_an_old_slot_earns_its_own_rest() {
     assert_eq!(a, b, "the slot is used again");
     assert!((b..b + 8).all(|i| w.park.still[i as usize] == 0));
 }
+
+/// A cube on rock carried sideways by `mm` millimetres a step: the step it parked on, within 600.
+fn carried(mm: Real, mut also: impl FnMut(&mut World, u32)) -> Option<usize> {
+    let mut w = ground(false);
+    let (a, _) = cube(&mut w, 0.0, 0.0);
+    also(&mut w, a);
+    for s in 1..=600 {
+        for p in &mut w.pos {
+            p.x += mm * 1e-3;
+        }
+        step(&mut w);
+        if w.node_parked(a) {
+            return Some(s);
+        }
+    }
+    None
+}
+
+#[test]
+fn a_piece_creeping_slowly_rests_after_five_seconds_and_a_faster_one_never() {
+    let none = |_: &mut World, _: u32| {};
+    // 10 mm/s: past the plain rule's 1 mm/s, under the slow rest's 20.
+    let at = carried(1.0 / 6.0, none).expect("never rested");
+    assert!((300..=420).contains(&at), "rested at step {at}");
+    // 36 mm/s.
+    assert_eq!(carried(0.6, none), None);
+}
+
+#[test]
+fn a_piece_driven_somewhere_never_rests_slowly() {
+    // A flap hinged on the cube's edge, held by its limits, its motor on and turning nothing: the
+    // creep may be what the motor is for.
+    let flap = |w: &mut World, a: u32, speed: Real| {
+        let ps: Vec<Vec3> = (0..3).map(|k| w.pos[(a + k) as usize]).collect();
+        let b = apply(w, &ps.iter().map(|p| cmd(CMD_ADD_NODE, 0, 0, &[p.x, p.y, p.z, 0.05, RADIUS])).collect::<Vec<_>>());
+        let beam = |i: usize, j: usize| cmd(CMD_ADD_BEAM, b[i], b[j], &[(ps[j] - ps[i]).length(), 1e-7, 0.002, 1.0, 2.0]);
+        apply(w, &[beam(0, 1), beam(0, 2), beam(1, 2)]);
+        let j = apply(w, &[cmd(CMD_ADD_JOINT, a, b[0], &[(a + 1) as Real, b[1] as Real, (a + 2) as Real, b[2] as Real, 0.0, 0.0])]);
+        apply(w, &[cmd(CMD_SET_JOINT_TARGET, j[0], 2, &[speed, 0.0, 1.0])]);
+    };
+    assert!(carried(1.0 / 6.0, |w, a| flap(w, a, 0.0)).is_some(), "a braked piece rests");
+    assert_eq!(carried(1.0 / 6.0, |w, a| flap(w, a, 1.0)), None, "a driven one does not");
+}
+
+#[test]
+fn a_resting_pile_keeps_its_contacts_without_searching_again() {
+    // Two cubes one on the other, twice, and a ball rolling into the first pile. One world forgets
+    // what it kept before every step; both must list the same pairs and move the same.
+    let make = || {
+        let mut w = ground(false);
+        for x in [0.0, 6.0] {
+            cube(&mut w, x, 0.0);
+            cube(&mut w, x + 0.1, 0.92);
+        }
+        w
+    };
+    let (mut kept, mut full) = (make(), make());
+    let (mut rested, mut searched) = (false, false);
+    for s in 0..900 {
+        if s == 500 {
+            for w in [&mut kept, &mut full] {
+                let ball = apply(w, &[cmd(CMD_ADD_NODE, 0, 0, &[-1.5, 0.1, 0.05, 0.01, 0.1])])[0];
+                apply(w, &collide_flags(false, ball, 1));
+                apply(w, &[cmd(CMD_ADD_FORCE, ball, 0, &[100.0 * 60.0 * 8.0, 0.0, 0.0])]);
+            }
+        }
+        full.forget_search();
+        step(&mut kept);
+        step(&mut full);
+        assert_eq!(kept.craft_pairs(), full.craft_pairs(), "step {s}");
+        assert_eq!(state_hash(&kept), state_hash(&full), "step {s}");
+        let parked = (0..kept.node_count()).all(|i| kept.node_parked(i));
+        if parked && s > 0 && kept.craft_search_stats().candidates == 0 && !kept.craft_pairs().is_empty() {
+            rested = true;
+        }
+        searched |= rested && kept.craft_search_stats().candidates > 0;
+    }
+    assert!(rested, "a pile at rest was still searched");
+    assert!(searched, "the ball reached nothing");
+}

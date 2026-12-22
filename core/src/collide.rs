@@ -170,6 +170,68 @@ pub struct Collide {
     /// the pair stays listed. A pair whose direction now points the other way has crossed the
     /// other's centre line and is pushed back along the kept direction. Hashed while non-empty.
     pub side: Vec<(u32, u32, u32, Vec3)>,
+    /// What the last search read and listed, for the vessels that lie still (plan 038, phase 38.1).
+    /// Derived: neither hashed nor saved.
+    pub(crate) memo: SearchMemo,
+}
+
+/// The last search's inputs and pairs, kept once parking was ever on (plan 038, phase 38.1). Two
+/// vessels that both lie exactly still, with every input the same as at the last search, have the
+/// same pairs as then: they are taken from here and not searched for. Wreckage lies in piles, and
+/// a pile's own contacts were most of what a resting field cost. The inputs are compared by value,
+/// so nothing has to tell the memo what changed.
+#[derive(Default)]
+pub(crate) struct SearchMemo {
+    /// Per node slot: its vessel ([`NO_VESSEL`] when dead), place, radius, and whether it is a
+    /// feature, is pinned ground, and has no speed.
+    node: Vec<(u32, Vec3, Real, [bool; 3])>,
+    /// Per beam slot: its two ends when it is alive and a feature, else `u32::MAX` twice.
+    beam: Vec<(u32, u32)>,
+    pairs: Vec<CraftPair>,
+}
+
+impl SearchMemo {
+    /// Takes the search's inputs as they are now; per vessel, whether it has no speed and every
+    /// input of it is what it was at the last call.
+    fn still(&mut self, w: &World, ids: usize) -> Vec<bool> {
+        let mut still = vec![true; ids];
+        let mut moved = |v: u32| {
+            if let Some(s) = still.get_mut(v as usize) {
+                *s = false;
+            }
+        };
+        self.node.resize(w.node_count() as usize, (NO_VESSEL, Vec3::ZERO, 0.0, [false; 3]));
+        for (i, old) in self.node.iter_mut().enumerate() {
+            let k = i as u32;
+            let now = if w.node_alive(k) {
+                let zero = node_velocity(w, k) == Vec3::ZERO;
+                (w.node_vessel(k), w.pos[i], w.radius[i], [w.collide.node_flag(k), node_static(w, k), zero])
+            } else {
+                (NO_VESSEL, Vec3::ZERO, 0.0, [false; 3])
+            };
+            if *old != now {
+                moved(old.0);
+                moved(now.0);
+                *old = now;
+            } else if !now.3[2] {
+                moved(now.0);
+            }
+        }
+        self.beam.resize(w.beam_count() as usize, (u32::MAX, u32::MAX));
+        for (k, old) in self.beam.iter_mut().enumerate() {
+            let b = k as u32;
+            let now = if w.beam_alive(b) && w.collide.beam_flag(b) { (w.beam_a[k], w.beam_b[k]) } else { (u32::MAX, u32::MAX) };
+            if *old != now {
+                for i in [old.0, old.1, now.0, now.1] {
+                    if i < w.node_count() {
+                        moved(w.node_vessel(i));
+                    }
+                }
+                *old = now;
+            }
+        }
+        still
+    }
 }
 
 /// An untagged node (plan 016, 16.1).
@@ -539,6 +601,11 @@ impl World {
         }
         vpairs.sort_unstable();
         stats.vessel_pairs = vpairs.len() as u32;
+        // Vessel pairs that both lie still, unchanged, keep the last search's pairs (phase 38.1).
+        let mut memo = core::mem::take(&mut self.collide.memo);
+        let still = if self.park.ever { self.still_vessels(&mut memo, ids, &torn, &packed) } else { Vec::new() };
+        let both_still = |a: u32, b: u32| a != b && still.get(a as usize) == Some(&true) && still.get(b as usize) == Some(&true);
+        vpairs.retain(|&(a, b)| !both_still(a, b));
         let mut active = vec![false; ids];
         for &(a, b) in &vpairs {
             active[a as usize] = true;
@@ -859,7 +926,14 @@ impl World {
         // Built only when a candidate is of one vessel: an intact craft's search has none, and the
         // list costs a pass over every beam and joint and a sort (plan 025, 25.1).
         let links = if self_on && cand.iter().any(|&(i, j)| feats[i as usize].vessel == feats[j as usize].vessel) {
-            self.live_links()
+            let mut of = vec![false; ids];
+            for &(i, j) in &cand {
+                let v = feats[i as usize].vessel;
+                if v == feats[j as usize].vessel {
+                    of[v as usize] = true;
+                }
+            }
+            self.live_links(&of)
         } else {
             Vec::new()
         };
@@ -923,6 +997,9 @@ impl World {
                     continue;
                 }
                 let (f, g) = (&feats[i as usize], &feats[j as usize]);
+                if both_still(f.vessel, g.vessel) {
+                    continue; // from the memo, below
+                }
                 // One vessel's pair is listed only with an active side; a pair of new nodes alone
                 // was a candidate for the capture only (16.3).
                 if f.vessel == g.vessel && !(f.act || g.act) {
@@ -945,7 +1022,19 @@ impl World {
             }
             pairs
         });
+        let vessels = |p: &CraftPair| {
+            let ns = crate::island::pair_nodes(w, p.kind, p.a, p.b);
+            (w.node_vessel(ns[0]), w.node_vessel(ns[2]))
+        };
+        pairs.extend(memo.pairs.iter().filter(|p| {
+            let (a, b) = vessels(p);
+            both_still(a, b)
+        }));
         pairs.sort_unstable_by(|p, q| (p.kind, p.a, p.b).cmp(&(q.kind, q.a, q.b)));
+        if self.park.ever {
+            memo.pairs.clear();
+            memo.pairs.extend_from_slice(&pairs);
+        }
         stats.pairs = pairs.len() as u32;
         if self_on {
             stats.self_pairs = pairs.iter().filter(|p| self.pair_is_self(p)).count() as u32;
@@ -955,6 +1044,44 @@ impl World {
         }
         self.collide.pairs = pairs;
         self.collide.stats = stats;
+        self.collide.memo = memo;
+    }
+
+    /// Per vessel, whether its pairs with another such vessel may come from the memo. None when
+    /// this search captures rest overlaps ([`crate::rest`]), which reads every candidate; and no
+    /// vessel with a cross-vessel entry there, whose overlap is judged at every search.
+    fn still_vessels(&self, memo: &mut SearchMemo, ids: usize, torn: &[(u32, u32)], packed: &[bool]) -> Vec<bool> {
+        let mut still = memo.still(self, ids);
+        let c = &self.collide;
+        if c.self_on() {
+            if c.self_mode == Some(SELF_FORCED) || !torn.is_empty() || c.rest_new.iter().any(|&w| w != 0) {
+                return Vec::new();
+            }
+            for i in 0..c.rest_kind.len() {
+                let ns = crate::island::pair_nodes(self, c.rest_kind[i], c.rest_a[i], c.rest_b[i]);
+                let (a, b) = (self.node_vessel(ns[0]), self.node_vessel(ns[2]));
+                if a != b {
+                    for v in [a, b] {
+                        if let Some(s) = still.get_mut(v as usize) {
+                            *s = false;
+                        }
+                    }
+                }
+            }
+        }
+        for (v, &p) in packed.iter().enumerate() {
+            if p && v < ids {
+                still[v] = false;
+            }
+        }
+        still
+    }
+
+    /// Forgets what the last search kept, so the next one searches everything. The pairs are the
+    /// same either way; for the test that says so.
+    #[doc(hidden)]
+    pub fn forget_search(&mut self) {
+        self.collide.memo = SearchMemo::default();
     }
 }
 
@@ -1424,8 +1551,10 @@ fn cell_key(ix: i64, iy: i64, iz: i64) -> u64 {
 impl World {
     /// Every direct live link between two nodes, `(lower, higher)`, sorted and without repeats
     /// (plan 016, filter 1): intact beams with live ends, every pair of nodes of a live joint, the
-    /// two hubs of a live wheel.
-    pub(crate) fn live_links(&self) -> Vec<(u32, u32)> {
+    /// two hubs of a live wheel. Only those of the vessels in `of`, by vessel id: a link never
+    /// spans two, and one active part must not cost a pass over the whole world's (plan 038).
+    pub(crate) fn live_links(&self, of: &[bool]) -> Vec<(u32, u32)> {
+        let on = |i: u32| of.get(self.node_vessel(i) as usize) == Some(&true);
         let mut links: Vec<(u32, u32)> = Vec::new();
         let mut add = |a: u32, b: u32| {
             if a != b {
@@ -1434,12 +1563,12 @@ impl World {
         };
         for k in 0..self.beam_count() {
             let (a, b) = (self.beam_a[k as usize], self.beam_b[k as usize]);
-            if self.beam_alive(k) && self.node_alive(a) && self.node_alive(b) {
+            if self.beam_alive(k) && self.node_alive(a) && self.node_alive(b) && on(a) {
                 add(a, b);
             }
         }
         for j in 0..self.joint_count() as usize {
-            if self.joint_nodes_live(j) && !self.joint_dead[j] {
+            if self.joint_nodes_live(j) && !self.joint_dead[j] && on(self.joint_nodes[j][0]) {
                 let ns = self.joint_nodes[j];
                 for x in 0..6 {
                     for y in x + 1..6 {
@@ -1455,7 +1584,7 @@ impl World {
         // Seeds are `(node, joint, side)`, sorted by node, so one pass over the beams finds the hops.
         let mut seeds: Vec<(u32, u32, u8)> = Vec::new();
         for j in 0..self.joint_count() as usize {
-            if self.joint_nodes_live(j) && !self.joint_dead[j] {
+            if self.joint_nodes_live(j) && !self.joint_dead[j] && on(self.joint_nodes[j][0]) {
                 let ns = self.joint_nodes[j];
                 for (x, &n) in ns.iter().enumerate() {
                     seeds.push((n, j as u32, (x >= 3) as u8));
@@ -1467,7 +1596,7 @@ impl World {
             let mut sides: Vec<(u32, u32, u8)> = seeds.clone();
             for k in 0..self.beam_count() {
                 let (a, b) = (self.beam_a[k as usize], self.beam_b[k as usize]);
-                if !(self.beam_alive(k) && self.node_alive(a) && self.node_alive(b)) || self.collide.part_of(a) != self.collide.part_of(b) {
+                if !(self.beam_alive(k) && self.node_alive(a) && self.node_alive(b) && on(a)) || self.collide.part_of(a) != self.collide.part_of(b) {
                     continue;
                 }
                 for (from, to) in [(a, b), (b, a)] {
@@ -1510,6 +1639,7 @@ impl World {
             for k in 0..self.beam_count() {
                 let (a, b) = (self.beam_a[k as usize], self.beam_b[k as usize]);
                 if a != b
+                    && on(a)
                     && self.beam_alive(k)
                     && self.node_alive(a)
                     && self.node_alive(b)

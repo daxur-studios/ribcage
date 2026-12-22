@@ -17,6 +17,13 @@
 //! skipped from that step on. Joints may park: the whole island freezes together, and no rigid
 //! body spans a joint.
 //!
+//! **The slow rest** (plan 038, phase 38.1). Wreckage leaning on other pieces sinks through the pile
+//! at a few millimetres a second for minutes: one contact pass a substep leaves that much. So an
+//! island also parks once every node has moved slower than [`PARK_DRIFT`] in [`SLOW_LEAVE`] steps
+//! (20 mm/s) for [`SLOW_STEPS`] in a row. That could be meant, so it is not offered to an island
+//! with a character, a hull node under water (a ship going down slowly) or a joint being driven
+//! somewhere. Something falling over speeds up well past it before the time is up.
+//!
 //! **Wakes.** A parked island wakes whole, with zero velocity, so waking adds no energy, and goes
 //! back to what its segments were (rigid sleep or live):
 //! - a host force on one of its nodes, or a thruster on one of them with a throttle above zero
@@ -57,10 +64,12 @@ pub const NODE_PARKED: u32 = 8;
 /// A node within this of its anchor, m, counts as still; leaving it moves the anchor there and
 /// restarts the count. One that took [`PARK_STEPS`] or more to leave is slower than the bound and
 /// stays still ([`STILL_SLOW`]): the parts of a pile each creep past their anchors at a different
-/// moment, and would otherwise never all be still at once (plan 038, phase 38.1). Measured from position, not stored velocity: a resting node's stored
-/// velocity keeps the contact solve's per-substep push, and a resting craft's nodes jitter by up
-/// to 0.02 mm a step in a cycle of a few steps (more than any per-step speed bound under 1 mm/s
-/// allows) while staying in place, and one resting on a slope creeps by well under 1 mm/s.
+/// moment, and would otherwise never all be still at once (plan 038, phase 38.1).
+///
+/// Measured from position, not stored velocity: a resting node's stored velocity keeps the contact
+/// solve's per-substep push, and a resting craft's nodes jitter by up to 0.02 mm a step in a cycle
+/// of a few steps (more than any per-step speed bound under 1 mm/s allows) while staying in place,
+/// and one resting on a slope creeps by well under 1 mm/s.
 /// One millimetre over [`PARK_STEPS`] is R5's drift bound before parking.
 pub const PARK_DRIFT: Real = 0.001;
 /// The same bound for an island with a standing character that was told to stand (plan 028, phase
@@ -73,6 +82,15 @@ pub const PARK_STEPS: u32 = crate::sleep::QUIET_STEPS;
 /// In [`Park::still`]: the node took at least [`PARK_STEPS`] over its last [`PARK_DRIFT`]. The
 /// count beside it runs from the new anchor, so a node that then speeds up loses both.
 pub const STILL_SLOW: u32 = 1 << 31;
+/// The part of [`Park::still`] that counts the steps since the anchor moved.
+pub const STILL_COUNT: u32 = 0xffff;
+/// The rest of it, from this bit: the steps in a row at the slow rest's speed before that.
+const CREEP_SHIFT: u32 = 16;
+const CREEP_MAX: u32 = 0x7fff;
+/// A node that takes at least this many steps over [`PARK_DRIFT`] creeps slowly enough to rest.
+pub const SLOW_LEAVE: u32 = 3;
+/// Steps in a row of creeping before the slow rest: five seconds.
+pub const SLOW_STEPS: u32 = 5 * PARK_STEPS;
 /// A movable node with its gap to the ground under this, m, grounds its island.
 pub const PARK_GAP: Real = crate::contact::CONTACT_SKIN;
 
@@ -93,8 +111,8 @@ pub struct Park {
     pub on: bool,
     /// Mode 2 has been sent at least once: the state below is hashed from then.
     pub ever: bool,
-    /// Per node: steps in a row within [`PARK_DRIFT`] of its anchor (saturating), with
-    /// [`STILL_SLOW`]; zero while parked.
+    /// Per node: steps in a row within [`PARK_DRIFT`] of its anchor ([`STILL_COUNT`], saturating),
+    /// the steps in a row it crept before that, and [`STILL_SLOW`]; zero while parked.
     pub still: Vec<u32>,
     /// Per node: its anchor, where its still run began.
     pub last: Vec<Vec3>,
@@ -108,7 +126,7 @@ pub struct Park {
     /// Derived from parked element positions and the moving storm. Latest tick first.
     pub(crate) crossings: Option<Vec<(u64, u32)>>,
     /// Groups parked whole (plan 038, phase 38.2): the movable nodes of each island that was
-    /// skipped parked, every one parked and riding no body, ascending. Remembered between steps
+    /// skipped parked, every one parked, ascending. Remembered between steps
     /// so a group still parked whole is left out of the island build instead of being found
     /// again. Derived from the flags: neither hashed nor saved, and rebuilt by the next steps.
     pub(crate) groups: Vec<Vec<u32>>,
@@ -121,7 +139,12 @@ pub struct Park {
 
 /// A node's still count lets its island park.
 fn still_enough(still: u32) -> bool {
-    still & STILL_SLOW != 0 || still >= PARK_STEPS
+    still & STILL_SLOW != 0 || still & STILL_COUNT >= PARK_STEPS
+}
+
+/// The same for the slow rest.
+fn slow_enough(still: u32) -> bool {
+    (still >> CREEP_SHIFT & CREEP_MAX) + (still & STILL_COUNT) >= SLOW_STEPS
 }
 
 impl World {
@@ -486,6 +509,7 @@ impl World {
             let ground = crate::terrain::ground_of(&self.terrain, &self.planet, &self.planet_ground);
             let mut grounded = false;
             let mut ok = true;
+            let mut creeps = false;
             for &i in &isl.node_world {
                 let u = i as usize;
                 if self.node_flags[u] & NODE_ALIVE == 0 {
@@ -495,7 +519,11 @@ impl World {
                     grounded = true;
                     continue;
                 }
-                if !still_enough(self.park.still[u]) || self.force[u] - self.env_force[u] != Vec3::ZERO {
+                if !still_enough(self.park.still[u]) {
+                    creeps = true;
+                    ok = slow_enough(self.park.still[u]);
+                }
+                if !ok || self.force[u] - self.env_force[u] != Vec3::ZERO {
                     ok = false;
                     break;
                 }
@@ -507,7 +535,7 @@ impl World {
                     grounded |= afloat.binary_search(&i).is_ok();
                 }
             }
-            if !ok || !grounded {
+            if !ok || !grounded || creeps && !self.may_rest_slowly(isl, held, &afloat) {
                 continue;
             }
             let mut first = u32::MAX;
@@ -550,8 +578,7 @@ impl World {
             i < n
                 && w.node_flags[i] & (NODE_ALIVE | NODE_PARKED) == NODE_ALIVE | NODE_PARKED
                 && w.node_flags[i] & (crate::pack::NODE_PACKED | crate::world::NODE_FROZEN) == 0
-                && w.node_body[i] == NO_BODY
-                && w.inv_mass[i] != 0.0
+                && w.park_movable(i)
         };
         let mut active: Vec<bool> = self.park.groups.iter().map(|g| !g.is_empty() && g.iter().all(|&i| whole(self, i))).collect();
         let mut owner = vec![u32::MAX; n];
@@ -591,6 +618,19 @@ impl World {
                         link(&[a, b]);
                     }
                 }
+                // Riders of one body belong together: each is linked to the body's first.
+                let mut first = vec![none; self.body_slot_count() as usize];
+                for i in 0..n {
+                    let b = self.node_body[i];
+                    if b != NO_BODY && self.park_movable(i) {
+                        let f = &mut first[b as usize];
+                        if *f == none {
+                            *f = i as u32;
+                        } else if (owner[*f as usize] == u32::MAX) != (owner[i] == u32::MAX) {
+                            link(&[*f, i as u32]);
+                        }
+                    }
+                }
                 for j in 0..self.joint_nodes.len() {
                     if self.joint_nodes_live(j) && !self.joint_dead[j] {
                         link(&self.joint_nodes[j]);
@@ -619,8 +659,8 @@ impl World {
     }
 
     /// After the islands are built and parked (phase 38.2): the groups to leave out next step. The
-    /// active ones stay; each island skipped this step whose movable nodes are all parked and ride
-    /// no body joins them. Then the build's mask is cleared.
+    /// active ones stay; each island skipped this step whose movable nodes are all parked joins
+    /// them. Then the build's mask is cleared.
     pub(crate) fn park_remember(&mut self, islands: &[Island]) {
         self.park.left_out.clear();
         let active = core::mem::take(&mut self.park.active);
@@ -646,7 +686,6 @@ impl World {
                 }
                 if self.node_flags[u] & NODE_PARKED == 0
                     || self.node_flags[u] & (crate::pack::NODE_PACKED | crate::world::NODE_FROZEN) != 0
-                    || self.node_body[u] != NO_BODY
                 {
                     whole = false;
                     break;
@@ -677,6 +716,25 @@ impl World {
         out
     }
 
+    /// Nothing in the island is meant to move slowly (see the slow rest, above).
+    fn may_rest_slowly(&self, isl: &Island, held: u8, afloat: &[u32]) -> bool {
+        held == 0
+            && !isl.node_world.iter().any(|i| afloat.binary_search(i).is_ok())
+            && !isl.joint_world.iter().any(|&j| {
+                let j = j as usize;
+                if self.joint_kind[j] == crate::joint::JOINT_UNIT && self.joint_spin_cap[j] > 0.0 && self.joint_spin_target[j] != 0.0 {
+                    return true;
+                }
+                !self.joint_locked[j]
+                    && self.joint_cap[j] > 0.0
+                    && match self.joint_mode[j] {
+                        crate::joint::JOINT_ROTOR => self.joint_target[j] != 0.0,
+                        crate::joint::JOINT_SERVO => (self.joint_target[j] - self.joint_angle[j]).abs() > crate::joint::JOINT_MOVE_EPS,
+                        _ => false,
+                    }
+            })
+    }
+
     /// At the end of a step: each unparked movable node's still count. No-op until parking was
     /// ever on.
     pub(crate) fn park_after_step(&mut self) {
@@ -688,14 +746,16 @@ impl World {
             let d = self.pos[i] - self.park.last[i];
             let bound = if self.park.rest[i] { CHARACTER_PARK_DRIFT } else { PARK_DRIFT };
             let limit = bound * bound;
-            let count = self.park.still[i] & !STILL_SLOW;
+            let count = self.park.still[i] & STILL_COUNT;
             if !self.park_movable(i) || self.node_flags[i] & NODE_PARKED != 0 {
                 self.park.last[i] = self.pos[i];
                 self.park.still[i] = 0;
             } else if d.dot(d) >= limit {
                 self.park.last[i] = self.pos[i];
-                self.park.still[i] = if count >= PARK_STEPS { STILL_SLOW } else { 0 };
-            } else if count < STILL_SLOW - 1 {
+                let crept = (self.park.still[i] >> CREEP_SHIFT & CREEP_MAX) + count + 1;
+                self.park.still[i] = if count >= PARK_STEPS { STILL_SLOW } else { 0 }
+                    | if count + 1 >= SLOW_LEAVE { crept.min(CREEP_MAX) << CREEP_SHIFT } else { 0 };
+            } else if count < STILL_COUNT {
                 self.park.still[i] += 1;
             }
         }
