@@ -20,6 +20,8 @@ tags: [scale, fracture, performance]
 - [ ] **41.4 Effects on the world.** The impact sends a shock outwards and leaves a crater. Far city blocks take a damage level, near ones become physical. Asteroids use the same step.
 - [x] **41.5 Towers.** Skyscrapers bend and collapse as coarse frames in place of stacked blocks. First tower built on the shared crash module (page: Tower fall).
 
+- [ ] **41.6 Bridge and structural strength.** A 2 km suspension bridge on the shared crash module: it stands under load, gives way under piled weight, takes a heavy landing and blasts on the deck or a tower. No scripted breaks. Page: Mega bridge. Built and tested; waiting for the look to be accepted.
+
 ## Rules
 
 - No scripted breaks. A plate lets go only beside a beam that broke.
