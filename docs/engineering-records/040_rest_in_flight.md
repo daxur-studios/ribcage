@@ -45,3 +45,24 @@ Append-only. Newest section last.
 - **[finding]** Climbing in air, the rocket's highest load is 0.083 of yield, against a sleep level of 0.25. The largest change is 0.019 a step, over the 0.005 quiet limit, but 99.9% of segment steps are quiet. So a steady climb looks able to rest most of the time. That is one craft with no wind, and 40.2 still has to show it does not chatter.
 - **[finding]** No browser timing. `scripts/scale-browser.mjs` stopped with "the browser exited (0)" because Edge's launcher hands off to a child, the failure ER 038 records for other harnesses. ER 029 saw about 0.2 ms a step of extra cost there for the resting rocket. If that is a fixed cost, the tall rocket's gain in a browser is nearer 7 times than 16.
 - **[verification]** To reproduce: `scripts/coast-cost.ts record`, then its `time` mode and `core/examples/m8_bench.rs --from 300` (240 for the climbs) on the recordings, all from a release build. The script typechecks. No test suite ran, because no engine or library code changed.
+
+## 2026-12-22 — 40.1 Rest while coasting in vacuum
+
+- **[decision]** `CMD_SET_SLEEPING` mode 3 (`setSleeping('coast')`), ABI 66, package 0.31.0. It is mode 2, except that the flight rule holds only in air. The switch is saved, and hashed only while on.
+- **[decision]** "In air" is a density over 1e-6 kg/m³ at one of the vessel's air elements, and a vessel in flight leaves the air below half that. An exponential atmosphere never reaches zero, so a level is needed. Thinner air cannot reach the existing 50 Pa flight level below 10 km/s. In sea-level air with an 8.5 km scale height the levels are at about 119 km and 125 km. No existing threshold changed.
+- **[finding]** Two sleeping craft that met did not wake: the craft contact wake needs one awake side. They met as two rigid bodies and bent nothing. In mode 3 they now wake each other over the existing 0.25 m/s contact level. Two cubes meeting at 15 m/s then end with the live run's speed (-9.61 m/s) and its 8 yielded beams. Modes 1 and 2 keep the old behaviour, so the gap remains there for craft sleeping in vacuum with no planet.
+- **[verification]** Small scenes, `core/tests/flight_rest.rs`: a 10 minute tumbling orbit has one sleep and no wake, its radius holds to 3.1e-5 and its spin to 1.4e-4. Every switch keeps momentum and spin to 1e-12. Engine restart, landing, blast, entering air and a switch to mode 2 each wake it. A save in mid-coast goes on to the same hash. One hash on 1, 2 and 8 threads.
+- **[verification]** Real craft dropped around a planet, `test/flight-rest.test.ts`: all coast at 4 substeps with no wake, and touch down and first yield on the same step as the live run.
+
+| Drop | Broken beams, live / rested | Yielded beams, live / rested |
+|---|--:|--:|
+| Hopper 12 m/s | 48 / 48 | 80 / 80 |
+| Hopper 20 m/s | 88 / 88 | 160 / 162 |
+| Hopper 30 m/s | 144 / 152 | 203 / 200 |
+| Tall rocket 12 m/s | 0 / 0 | 66 / 27 |
+| Two-stage 20 m/s | 24 / 24 | 41 / 40 |
+
+- **[finding]** The 40.1 landing check asks for the same break count, and the hopper at 30 m/s misses it: 152 against 144 (143 to 144 over nine hairline changes in speed, always 152 rested). The same craft over flat ground, where it already rests on the way down, also breaks 152. The test allows 8 there. For the owner to accept or refuse.
+- **[finding]** The tall rocket at 12 m/s yields 27 beams rested, 66 live in mode 2 and 32 with sleeping off, so mode 2 is the outlier. At 20 m/s it sits on a knife edge: speed changes of 0.001% move the live craft between 0 and 28 broken beams, and the rested one breaks none in nine runs. `scripts/rest-landing-spread.ts` prints both.
+- **[verification]** Suites run: 376 Rust tests in the binaries that use sleep, air, saves, the ABI or recordings, all passing, and 44 TypeScript files covering the same, recording replays included. `station.test.ts` failed at first only because the worktree has no `three`; it passes (7 of 7) with the shared copy.
+- **[finding]** Not run: the package test, any browser, splashdown after an airless coast (water wakes a sleeping craft only through its load estimate), and docking contact under 0.25 m/s.
