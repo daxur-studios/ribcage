@@ -12,6 +12,7 @@
 
 import { CommandBatch } from './commands.ts';
 import { BEAM_BROKEN, EVENT_BREAK, type Core } from './core.ts';
+import { hypot3 } from './det-math.ts';
 import { World } from './world.ts';
 
 export const RADIUS = 3200;
@@ -39,12 +40,12 @@ const FASTER = Math.sqrt(MODEL);
 /** Time one step covers, s. */
 export const DT = FASTER / 60;
 /** How high crushed hull holds a joint off the ground, m. Uneven, so wreckage lies in heaps. */
-export const depth = (n: number): number => 25 + 600 * scatter(n + 9000) ** 3;
+export const depth = (n: number): number => { const s = scatter(n + 9000); return 25 + 600 * s * s * s; };
 
 export interface CrashOptions {
   /** Height of the axis above the ground, m. */
   height?: number;
-  /** Nose-down angle, rad. */
+  /** Nose-down slope: the sine of the angle. */
   tilt?: number;
   /** Spin at the start, rad/s. */
   spin?: number;
@@ -63,22 +64,34 @@ export const isWindow = (around: number): boolean => Math.floor(around / 4) % 2 
 export function scatter(n: number): number {
   let h = Math.imul(n + 1, 0x9e3779b1);
   h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
-  return ((h ^ (h >>> 13)) >>> 0) / 2 ** 32;
+  return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
+}
+
+/** Cosine and sine at the middle of each of the 24 cells, by square roots and turns alone, so every machine builds the same hull. */
+function around24(): [number, number][] {
+  const c15 = (Math.sqrt(6) + Math.sqrt(2)) / 4, s15 = (Math.sqrt(6) - Math.sqrt(2)) / 4;
+  let c = Math.sqrt((1 + c15) / 2), s = Math.sqrt((1 - c15) / 2);
+  return Array.from({ length: AROUND }, () => {
+    const at: [number, number] = [c, s];
+    [c, s] = [c * c15 - s * s15, s * c15 + c * s15];
+    return at;
+  });
 }
 
 /** The hull along x, centred on `height`, nose down by `tilt`. */
 export function hull(height: number, tilt: number): Hull {
   const count = RINGS * AROUND + 2;
   const nodes = new Float64Array(count * 3), mass = new Float64Array(count);
+  const level = Math.sqrt(1 - tilt * tilt), circle = around24();
   const put = (n: number, x: number, y: number, z: number, m: number): void => {
-    nodes.set([x * Math.cos(tilt) + y * Math.sin(tilt), height - x * Math.sin(tilt) + y * Math.cos(tilt), z], n * 3);
+    nodes.set([x * level + y * tilt, height - x * tilt + y * level, z], n * 3);
     mass[n] = m;
   };
   const arc = 2 * Math.PI * RADIUS / AROUND;
-  const cap = AREAL * Math.PI * RADIUS ** 2;
+  const cap = AREAL * Math.PI * RADIUS * RADIUS;
   for (let i = 0; i < RINGS; i++) for (let j = 0; j < AROUND; j++) {
-    const end = i === 0 || i === RINGS - 1, a = 2 * Math.PI * (j + 0.5) / AROUND;
-    put(joint(i, j), i * CELL - LENGTH / 2, RADIUS * Math.cos(a), RADIUS * Math.sin(a),
+    const end = i === 0 || i === RINGS - 1, [c, s] = circle[j]!;
+    put(joint(i, j), i * CELL - LENGTH / 2, RADIUS * c, RADIUS * s,
       AREAL * arc * CELL * (end ? 0.5 : 1) + (end ? cap * 0.6 / AROUND : 0));
   }
   put(HUBS[0], -LENGTH / 2 - 900, 0, 0, cap * 0.4);
@@ -86,7 +99,7 @@ export function hull(height: number, tilt: number): Hull {
 
   const beams: Beam[] = [];
   const beam = (a: number, b: number, width: number): void => {
-    const rest = Math.hypot(nodes[a * 3]! - nodes[b * 3]!, nodes[a * 3 + 1]! - nodes[b * 3 + 1]!, nodes[a * 3 + 2]! - nodes[b * 3 + 2]!);
+    const rest = hypot3(nodes[a * 3]! - nodes[b * 3]!, nodes[a * 3 + 1]! - nodes[b * 3 + 1]!, nodes[a * 3 + 2]! - nodes[b * 3 + 2]!);
     const stiffness = YOUNG * SKIN * width / rest * MODEL;
     const weak = 0.8 + 0.4 * scatter(beams.length);
     beams.push({ a, b, rest: rest / MODEL, compliance: 1 / stiffness, damping: 0.04 * Math.sqrt(stiffness * Math.min(mass[a]!, mass[b]!)),
@@ -182,7 +195,7 @@ export class ColonyCrash {
   #axis(): { centre: [number, number, number]; axis: [number, number, number] } {
     const { mass } = this.hull, p = this.pos, c: [number, number, number] = [0, 0, 0];
     for (let n = 0; n < mass.length; n++) for (let k = 0; k < 3; k++) c[k]! += mass[n]! * p[n * 3 + k]! / this.totalMass;
-    const d = [0, 1, 2].map(k => p[HUBS[1] * 3 + k]! - p[HUBS[0] * 3 + k]!), l = Math.hypot(...d);
+    const d = [0, 1, 2].map(k => p[HUBS[1] * 3 + k]! - p[HUBS[0] * 3 + k]!), l = hypot3(d[0]!, d[1]!, d[2]!);
     return { centre: c, axis: [d[0]! / l, d[1]! / l, d[2]! / l] };
   }
 
@@ -194,7 +207,7 @@ export class ColonyCrash {
       const r = [0, 1, 2].map(k => p[n * 3 + k]! - centre[k]!), v = [0, 1, 2].map(k => (p[n * 3 + k]! - q[n * 3 + k]!) / DT);
       const along = r[0]! * axis[0] + r[1]! * axis[1] + r[2]! * axis[2];
       momentum += mass[n]! * (axis[0] * (r[1]! * v[2]! - r[2]! * v[1]!) + axis[1] * (r[2]! * v[0]! - r[0]! * v[2]!) + axis[2] * (r[0]! * v[1]! - r[1]! * v[0]!));
-      inertia += mass[n]! * (r[0]! ** 2 + r[1]! ** 2 + r[2]! ** 2 - along ** 2);
+      inertia += mass[n]! * (r[0]! * r[0]! + r[1]! * r[1]! + r[2]! * r[2]! - along * along);
     }
     return momentum / inertia;
   }
