@@ -34,3 +34,5 @@ Plan: [041](/docs/plans/041_megastructures.md).
 - **Drawing only.** Lumps finer than 500 m, loose plates, dust.
 - **Limits.** Settled wreckage cannot be woken or dug out. The rubble is a height field, so no caves or overhangs. The existing fine deformable patch only goes down and is 32 m wide, so it could not take the deposit.
 - **Compare.** The page takes `?wreck=plain`, `hit` or `rubble`.
+
+**2026-12-22, landing.** Look approved. Merged current master and rechecked: build and types, colony 4/4, contact search, site pages (two hash-test guards fail, as on master).
