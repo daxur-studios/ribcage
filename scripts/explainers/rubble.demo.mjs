@@ -3,8 +3,14 @@
 // the physics, so the film runs at full speed even where the live page would slow down.
 import { fileURLToPath } from 'node:url';
 const { defineVideo } = await import(process.env.STOP_MOTION_LIB ?? '@daxur-studios/stop-motion-ui');
-const { SHORTS } = await import('./run.mjs');
 const base = 'http://127.0.0.1:5199', route = '/web/rubble.html?stepped=1';
+const lines = {
+  field: 'Over nine hundred loose rocks and crates. Each one can move and break. Right now they are all asleep, so they cost very little.',
+  drive: 'Drive in, and only what the rover touches wakes up. Orange means awake. Once a piece stops moving, it goes back to sleep.',
+  crash: 'Now two rovers meet head on. The crates between them smash, and the broken pieces count as wreckage.',
+  blast: 'A blast is the hard case. It wakes hundreds of pieces at once. This film plays at full speed, but the live page slows down here until they settle.',
+  clear: 'What happens to wreckage is up to the game. Keep it forever, fade it out, clear it when things get busy, or, like this, keep only the newest few.',
+};
 export default defineVideo({
   baseURL: base,
   viewport: { width: 1280, height: 800 },
@@ -17,7 +23,7 @@ export default defineVideo({
     url: base + '/web/rubble.html',
     reuseExistingServer: false,
   },
-  segments: SHORTS.rubble.segments.map(([id, text]) => ({ id, audio: `../../artifacts/videos/rubble/audio/${id}.wav`, narration: text, caption: text })),
+  segments: Object.entries(lines).map(([id, text]) => ({ id, audio: `../../artifacts/videos/rubble/audio/${id}.wav`, narration: text, caption: text })),
   async ready(page) {
     await page.goto(base + route);
     await page.waitForFunction(() => document.documentElement.dataset.ready === '1', null, { timeout: 180_000 });
