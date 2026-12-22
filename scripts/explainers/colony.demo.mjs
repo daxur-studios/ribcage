@@ -3,6 +3,7 @@ const { defineVideo } = await import(process.env.STOP_MOTION_LIB ?? '@daxur-stud
 const base = 'http://127.0.0.1:5198', route = '/web/colony.html?stepped=1';
 const lines = {
   whole: 'This space colony is thirty two kilometres long. About eight hundred real joints and nearly five thousand beams hold it together.',
+  inside: 'Inside, the land wraps all the way around you.',
   beams: 'These are the live beams. Spinning the colony faster stretches the hull, and the load climbs from blue towards red.',
   crash: 'Now we drop it. It hits at five hundred metres a second. The nose crumples first, and the breakup runs back along the hull.',
   ground: 'Here is the same crash, seen from the ground.',
@@ -35,7 +36,8 @@ export default defineVideo({
     const broken = n => video.advanceUntil(() => page.evaluate(k => parseInt(document.getElementById('broken').textContent.replace(/,/g, '')) >= k, n), { maxFrames: 2000, timeoutMs: 600_000 });
     const spin = v => page.evaluate(g => { const s = document.getElementById('spin'); s.value = String(g); s.dispatchEvent(new Event('input')); }, v);
     await video.segment('whole', async () => {});
-    await video.segment('beams', async () => { await press('Show beams'); await spin(3); });
+    await video.segment('inside', async () => { await press('Inside'); });
+    await video.segment('beams', async () => { await press('Whole'); await press('Show beams'); await spin(3); });
     await video.segment('crash', async () => { await press('Show beams'); await spin(1); await press('Drop it'); await since(24); });
     await video.segment('ground', async () => { await press('Start again'); await press('From the ground'); await press('Drop it'); await since(26); });
     await video.segment('burst', async () => { await press('Start again'); await press('Whole'); await press('4×'); await spin(8); await broken(900); });
