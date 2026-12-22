@@ -11,7 +11,8 @@ Use the workspace's staged launcher directly. A machine scheduler can also drive
 | Slot | Example command | Work |
 | --- | --- | --- |
 | Shared GPU | `node scripts/explainers/run.mjs threads --stage prepare` | Snapshot the site and recipe, synthesize local speech, check the recorder |
-| Exclusive | `node scripts/explainers/run.mjs threads --stage capture` | Record one uninterrupted browser session |
+| Shared GPU (stepped) | `node scripts/explainers/run.mjs colony --stage capture` | Record a stepped recipe (`captureMode: 'stepped'` + `stepFrame`); pass `--stepped` to the staged launcher (not `run.mjs`) so capture runs in a shared GPU slot |
+| Exclusive (real-time) | `node scripts/explainers/run.mjs threads --stage capture` | Record a real-time continuous browser session without a step hook (do not pass `--stepped`) |
 | Shared GPU | `node scripts/explainers/run.mjs threads --stage render` | Encode, check the audio stream and volume, sample every segment for blank frames |
 
 The take folder under the short's video directory holds the prepared inputs and capture receipt. The final `clip` line identifies the verified MP4 in a new `run-*` directory. Use that path for review. A failed encode or check leaves the captured frames available for a manual retry of the render stage with the same UUID. Successful verification removes those frames.
