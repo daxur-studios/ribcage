@@ -68,7 +68,8 @@ async function start() {
     const { survey:orbit, flying, span, point, view } = cameraAt(path,time,w/h,yaw,pitch);
     const { date, zoom } = view;
     const level = quality.selectedIndex;
-    const ratio = Math.min(1, (span>550 ? 1350 : [900,1350,580][level])/w);
+    // Keep pixel footprints continuous through the change in drawing cost.
+    const ratio = Math.min(1, (orbit ? 1350 : [900,1350,580][level])/w);
     if (canvas.width !== Math.round(w*ratio) || canvas.height !== Math.round(h*ratio)) {
       canvas.width = Math.round(w*ratio);
       canvas.height = Math.round(h*ratio);
@@ -85,8 +86,8 @@ async function start() {
     ctx.shadowColor='#030b1e';
     ctx.strokeStyle='#a3ffef';
     const [x,y,z]=point.km, [east,up,south]=point.wind;
-    if (arrows && span>5500) {
-      ctx.globalAlpha=Math.min(1,(span-5500)/12000);
+    if (arrows && orbit) {
+      ctx.globalAlpha=Math.min(1,approach-time);
       vectors(date,zoom,view.yaw,view.pitch);
       ctx.globalAlpha=1;
     }
@@ -176,14 +177,14 @@ async function start() {
     const rows=[];
     for (const name of ['sphere','aurora','approach','overlap','clear','clouds','rays','fast','fine']) {
       const orbit=name==='sphere'||name==='aurora';
-      const width=orbit||name==='approach'||name==='fine'?1280:name==='fast'?580:900;
+      const width=orbit||name==='fine'?1280:name==='fast'?580:900;
       canvas.width=width;
       canvas.height=Math.round(width*9/16);
       const costs=[];
       for(let i=0;i<65;i++) {
         const f=i/65;
-        const t = orbit ? f*approach : name==='approach' ? 10+4*f :
-          name==='overlap' ? 14.45+.65*f : release+f*(duration-release);
+        const t = orbit ? f*approach : name==='approach' ? 10+5*f :
+          name==='overlap' ? 16+5*f : release+f*(duration-release);
         const {point,view}=cameraAt(path,t,16/9);
         const before=performance.now();
         paint({...view,

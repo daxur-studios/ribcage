@@ -165,6 +165,7 @@ Share the source position, tick, reach and wake checks where physical loads need
   - [x] Sample two distant climate columns in one world without waking unrelated parked craft. Restore both clocks from one date and check a storm crossing during warp. [Fixed sites and a storm moving along a parallel](../../test/air-regions.test.ts).
   - [x] Show a [descending probe](../../web/giant.html), clouds and wind arrows using the same [giant planet field](../../src/giant-wind.ts). Measure visual cost separately. See [ER 034](../engineering-records/034_shared_air.md#2026-12-22--below-the-bands).
   - [x] Follow a drifting opening from the storm's northern flank into the local ice clouds. Check [camera alignment](../../test/giant-descent.test.ts) through the approach. See [ER 034](../engineering-records/034_shared_air.md#2026-12-22--storm-approach).
+  - [x] Hold the horizon in view while individual ice clouds gain depth at different distances. See [ER 034](../engineering-records/034_shared_air.md#2026-12-22--horizon-approach).
   - [ ] Check transitions between regions and combine the background with local weather before live use.
   - [ ] Avoid walking every parked element on edits. Check moving sources during warp.
   - *Observable:* with local wind off, every committed recording keeps its hash; with it on, one hash on 1, 2 and 8 threads and in WebAssembly, also after save and load; two wing tips in different air get different loads; 1,000 parked craft stay asleep in changing light wind; added cost measured against the table.

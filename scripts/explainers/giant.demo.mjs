@@ -23,17 +23,17 @@ export default defineVideo({
       {maxFrames:500,timeoutMs:300_000});
     await video.segment('orbit',async()=>{
       await video.click(page.locator('#play'));
-      await wait(204);
+      await wait(183);
     });
     await video.segment('approach',async()=>{
-      await wait(454);
+      await wait(510);
     });
     await video.segment('drop',async()=>{
       await video.click(page.locator('#wind'));
-      await wait(690);
+      await wait(720);
     });
     await video.segment('deep',async()=>{
-      await wait(820);
+      await wait(840);
       await video.click(page.locator('#wind'));
       await video.advanceUntil(()=>page.evaluate(()=>document.getElementById('play').textContent==='Replay'),
         {maxFrames:300,timeoutMs:300_000});
