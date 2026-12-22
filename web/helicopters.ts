@@ -163,7 +163,7 @@ async function start() {
       skin = quads(p.skins.length, skinPaint);
       skinSpan = p.skins.map((q) => span(q, p.pos));
     }
-    canopies = chutes.map((_, i) => ({ cloth: quads(1, paint(CANOPY[i % 2]!)), load: part(cube, cratePaint), lines: Array.from({ length: 4 }, () => part(cylinder, bladePaint)) }));
+    canopies = chutes.map((_, i) => ({ cloth: quads(1, cloth(CANOPY[i % 2]!)), load: part(cube, cratePaint), lines: Array.from({ length: 4 }, () => part(cylinder, bladePaint)) }));
     people = crowd.map((member, i) => {
       if (!member.walker) return { member, body: quads(6, cratePaint), limbs: [], head: null };
       const coat = member.kind === 'cat' ? catPaint : paint(PEOPLE[i % PEOPLE.length]!);
@@ -173,6 +173,13 @@ async function start() {
   }
 
   const CANOPY = [0xe2553a, 0xffc23a];
+  /** Canopy cloth lets the sky's light through, so it keeps its colour from below. */
+  const cloth = (color: number) => {
+    const m = paint(color);
+    m.emissive.setHex(color);
+    m.emissiveIntensity = 0.55;
+    return m;
+  };
   const at = (pos: Float64Array, n: number, out = new V()) => out.set(pos[3 * n]!, pos[3 * n + 1]!, pos[3 * n + 2]!);
   const mean = (pos: Float64Array, nodes: number[]) => nodes.reduce((s, n) => s.add(at(pos, n)), new V()).divideScalar(nodes.length);
   const span = (q: number[], pos: Float64Array) => Math.max(at(pos, q[0]!).distanceTo(at(pos, q[2]!)), at(pos, q[1]!).distanceTo(at(pos, q[3]!)));
@@ -332,8 +339,8 @@ async function start() {
   function aim(centre: T.Vector3) {
     const first = sim.tick === 0;
     if (id === 'chutes') {
-      camTarget.set(-9, 5, 2);
-      camera.position.set(-2, 8, 29);
+      camTarget.set(-10, 6.2, 2);
+      camera.position.set(-4, 7, 33);
     } else if (id === 'blast') {
       camTarget.set(-5.5, 1.4, 0);
       camera.position.set(-6, 3.6, 16);
