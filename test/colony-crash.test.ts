@@ -2,12 +2,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { ColonyCrash, G, ONE_G_SPIN, RADIUS } from '../src/colony-crash.ts';
+import { ColonyCrash, DT, G, ONE_G_SPIN, RADIUS } from '../src/colony-crash.ts';
 import { Core } from '../src/core.ts';
 import { heartbeat } from './progress.ts';
 
 const core = await Core.load(new Uint8Array(readFileSync(new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url))));
-const run = (c: ColonyCrash, seconds: number): void => { for (let i = 0; i < seconds * 60; i++) { c.step(); heartbeat(c.tick / 60); } };
+const run = (c: ColonyCrash, seconds: number): void => { for (let i = 0; i < seconds / DT; i++) { c.step(); heartbeat(c.tick * DT); } };
 
 test('motors spin the colony up to one g and stop it again without breaking a beam', () => {
   const c = new ColonyCrash(core);
@@ -26,8 +26,8 @@ test('motors spin the colony up to one g and stop it again without breaking a be
 test('spinning far past one g tears the hull apart', () => {
   const c = new ColonyCrash(core, { spin: ONE_G_SPIN });
   try {
-    c.target = ONE_G_SPIN * Math.sqrt(5);
-    run(c, 70);
+    c.target = ONE_G_SPIN * Math.sqrt(8);
+    run(c, 60);
     assert.ok(c.brokenCount > 100, `${c.brokenCount} broken`);
   } finally { c.dispose(); }
 });

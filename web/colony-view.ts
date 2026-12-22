@@ -7,7 +7,7 @@
 import * as T from 'three/webgpu';
 import { attribute, texture } from 'three/tsl';
 import { BEAM_BROKEN } from '../src/core.ts';
-import { AROUND, HUBS, RINGS, joint, scatter, type ColonyCrash } from '../src/colony-crash.ts';
+import { AROUND, DT, HUBS, depth, RINGS, joint, scatter, type ColonyCrash } from '../src/colony-crash.ts';
 
 const KM = 0.001;
 /** Plates per cell, each way. */
@@ -15,7 +15,7 @@ const FINE = 4;
 const SIDE = (RINGS - 1) * AROUND;
 const CELLS = SIDE + 2 * AROUND;
 const PLATES = CELLS * FINE * FINE;
-const PUFFS = 2600;
+const PUFFS = 1500;
 
 function canvas(w: number, h: number, paint: (g: CanvasRenderingContext2D) => void): T.CanvasTexture {
   const c = document.createElement('canvas');
@@ -64,7 +64,8 @@ function hullMap(inside: boolean): T.CanvasTexture {
         g.fillStyle = '#a9adaf';
         g.fillRect(0, y, 4096, strip);
         for (let k = 0; k < 1500; k++) {
-          g.fillStyle = `rgb(${120 + r() * 80} ${122 + r() * 78} ${126 + r() * 76} / .55)`;
+          const grey = 120 + r() * 80;
+          g.fillStyle = `rgb(${grey} ${grey + 2} ${grey + 5} / .55)`;
           g.fillRect(Math.floor(r() * 256) * 16, y + Math.floor(r() * 21) * 16, 16 * (1 + Math.floor(r() * 5)), 16);
         }
         g.fillStyle = '#5b6065';
@@ -78,15 +79,13 @@ function hullMap(inside: boolean): T.CanvasTexture {
 
 function groundMap(): T.CanvasTexture {
   return canvas(2048, 2048, g => {
-    g.fillStyle = '#7d8159';
+    g.fillStyle = '#6f7059';
     g.fillRect(0, 0, 2048, 2048);
     for (let k = 0; k < 9000; k++) {
-      const s = 10 + 50 * scatter(k * 5), x = scatter(k * 5 + 1) * 2048, y = scatter(k * 5 + 2) * 2048;
-      g.fillStyle = `hsl(${48 + scatter(k * 5 + 3) * 55} ${16 + scatter(k * 5 + 4) * 22}% ${31 + scatter(k * 5 + 3) * 20}% / .6)`;
+      const s = 8 + 34 * scatter(k * 5), x = scatter(k * 5 + 1) * 2048, y = scatter(k * 5 + 2) * 2048;
+      g.fillStyle = `hsl(${42 + scatter(k * 5 + 3) * 38} ${10 + scatter(k * 5 + 4) * 14}% ${36 + scatter(k * 5 + 3) * 14}% / .32)`;
       g.fillRect(x, y, s, s * (0.4 + scatter(k * 5 + 4)));
     }
-    g.strokeStyle = '#c9c1a180'; g.lineWidth = 1.5;
-    for (let k = 0; k < 26; k++) { g.beginPath(); g.moveTo(scatter(k) * 2048, 0); g.lineTo(scatter(k + 90) * 2048, 2048); g.stroke(); g.beginPath(); g.moveTo(0, scatter(k + 40) * 2048); g.lineTo(2048, scatter(k + 140) * 2048); g.stroke(); }
   });
 }
 
@@ -132,7 +131,7 @@ export class ColonyView {
     for (const inside of [false, true]) {
       const map = hullMap(inside);
       const m = new T.Mesh(this.#geometry, new T.MeshStandardMaterial({
-        map, side: inside ? T.BackSide : T.FrontSide, flatShading: true, roughness: inside ? 0.95 : 0.6, metalness: inside ? 0 : 0.25,
+        map, side: inside ? T.FrontSide : T.BackSide, flatShading: true, roughness: inside ? 0.95 : 0.6, metalness: inside ? 0 : 0.25,
         ...(inside ? { emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.22 } : {}),
       }));
       m.frustumCulled = false;
@@ -158,23 +157,31 @@ export class ColonyView {
     this.#girders.frustumCulled = false;
     this.#girders.castShadow = true;
 
-    const soft = canvas(128, 128, g => {
-      const s = g.createRadialGradient(64, 64, 4, 64, 64, 63);
-      s.addColorStop(0, '#fff'); s.addColorStop(0.45, '#ffffffa0'); s.addColorStop(1, '#fff0');
-      g.fillStyle = s; g.fillRect(0, 0, 128, 128);
+    // One billow: many small lumps, lit from above, so overlapping puffs keep their shape.
+    const soft = canvas(256, 256, g => {
+      for (let k = 0; k < 70; k++) {
+        const a = scatter(k + 70) * 6.283, d = 78 * Math.sqrt(scatter(k + 170)), size = 22 + 26 * scatter(k + 270);
+        const x = 128 + d * Math.cos(a), y = 128 + d * Math.sin(a), light = Math.round(250 - 0.62 * y + 30 * scatter(k + 370));
+        const blob = g.createRadialGradient(x, y - size * 0.2, 1, x, y, size);
+        blob.addColorStop(0, `rgb(${light} ${light} ${light} / .5)`);
+        blob.addColorStop(1, `rgb(${light - 45} ${light - 45} ${light - 45} / 0)`);
+        g.fillStyle = blob;
+        g.fillRect(0, 0, 256, 256);
+      }
     });
     const quad = new T.PlaneGeometry(1, 1);
     quad.setAttribute('tint', new T.InstancedBufferAttribute(this.#fade, 4).setUsage(T.DynamicDrawUsage));
     const dust = new T.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
     const tint = attribute<'vec4'>('tint', 'vec4');
-    dust.colorNode = tint.xyz;
-    dust.opacityNode = texture(soft).a.mul(tint.w);
+    const billow = texture(soft);
+    dust.colorNode = tint.xyz.mul(billow.rgb);
+    dust.opacityNode = billow.a.mul(tint.w);
     this.#puffs = new T.InstancedMesh(quad, dust, PUFFS);
     this.#puffs.frustumCulled = false;
     this.#puffs.renderOrder = 2;
 
     const ground = groundMap();
-    ground.repeat.set(16, 16);
+    ground.repeat.set(36, 36);
     const plain = new T.Mesh(new T.PlaneGeometry(1200, 1200).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ map: ground, roughness: 1 }));
     plain.receiveShadow = true;
     this.group.add(this.#plating, this.#girders, this.#puffs, plain);
@@ -198,20 +205,20 @@ export class ColonyView {
     const p = sim.pos, w = sim.was;
     for (const n of sim.fresh) {
       const { a, b } = sim.hull.beams[n]!;
-      if (this.#cellsOf[n]!.length && this.#random() < 0.5) this.#emit(
+      if (this.#cellsOf[n]!.length && this.#random() < 0.35) this.#emit(
         (p[a * 3]! + p[b * 3]!) / 2, (p[a * 3 + 1]! + p[b * 3 + 1]!) / 2, (p[a * 3 + 2]! + p[b * 3 + 2]!) / 2,
-        (p[a * 3]! - w[a * 3]!) * 60, (p[a * 3 + 1]! - w[a * 3 + 1]!) * 60, (p[a * 3 + 2]! - w[a * 3 + 2]!) * 60, 420, 2.5, true);
+        (p[a * 3]! - w[a * 3]!) / DT, (p[a * 3 + 1]! - w[a * 3 + 1]!) / DT, (p[a * 3 + 2]! - w[a * 3 + 2]!) / DT, 260, 2, true);
       for (const c of this.#cellsOf[n]!) this.#tear(sim, c, a, b);
     }
     if (!sim.falling) return;
     for (let n = 0; n < p.length / 3; n++) {
       const y = p[n * 3 + 1]!;
-      if (y > 260) continue;
-      const vx = (p[n * 3]! - w[n * 3]!) * 60, vy = (y - w[n * 3 + 1]!) * 60, vz = (p[n * 3 + 2]! - w[n * 3 + 2]!) * 60;
+      if (y > depth(n) + 200) continue;
+      const vx = (p[n * 3]! - w[n * 3]!) / DT, vy = (y - w[n * 3 + 1]!) / DT, vz = (p[n * 3 + 2]! - w[n * 3 + 2]!) / DT;
       const speed = Math.hypot(vx, vy, vz);
-      if (speed < 25 || this.#random() > speed / 1800) continue;
+      if (speed < 25 || this.#random() > speed / 1100) continue;
       const a = this.#random() * 6.283, out = 60 + 0.6 * speed * this.#random();
-      this.#emit(p[n * 3]!, 120, p[n * 3 + 2]!, vx * 0.3 + out * Math.cos(a), 25 + 0.3 * speed * this.#random(), vz * 0.3 + out * Math.sin(a), 700 + 900 * this.#random(), 26 + 26 * this.#random(), false);
+      this.#emit(p[n * 3]!, 120, p[n * 3 + 2]!, vx * 0.3 + out * Math.cos(a), 25 + 0.3 * speed * this.#random(), vz * 0.3 + out * Math.sin(a), 600 + 900 * this.#random(), 24 + 30 * this.#random(), false);
     }
   }
 
@@ -241,7 +248,7 @@ export class ColonyView {
       this.#edges[plate * 6 + k] = (at[1]! - at[0]!) / 2;
       this.#edges[plate * 6 + 3 + k] = (at[3]! - at[0]!) / 2;
       let v = 0;
-      for (const n of joints) v += (sim.pos[n * 3 + k]! - sim.was[n * 3 + k]!) * 15;
+      for (const n of joints) v += (sim.pos[n * 3 + k]! - sim.was[n * 3 + k]!) / DT / 4;
       this.#speed[plate * 3 + k] = v + (this.#random() - 0.5) * 70;
       this.#turn[plate * 3 + k] = (this.#random() - 0.5) * 0.9;
     }
@@ -274,7 +281,7 @@ export class ColonyView {
 
   /** Redraws from the joints. `dt` is the simulated time since the last call, s. */
   update(sim: ColonyCrash, camera: T.Camera, dt: number): void {
-    const p = sim.pos, s = this.#skin, grid = new Float64Array((FINE + 1) ** 2 * 3);
+    const p = sim.shown, s = this.#skin, grid = new Float64Array((FINE + 1) ** 2 * 3);
     for (let c = 0; c < CELLS; c++) {
       const [a, b, d, e] = this.#corners(c), [i, j] = this.#cell(c), side = c < SIDE;
       // The next joints around, so four flat cells draw as one smooth curve until something breaks.
@@ -306,7 +313,7 @@ export class ColonyView {
   }
 
   #beams(sim: ColonyCrash): void {
-    const { ratio, flags } = sim.world.snapshot().beams, p = sim.pos, m = new T.Matrix4(), colour = new T.Color();
+    const { ratio, flags } = sim.world.snapshot().beams, p = sim.shown, m = new T.Matrix4(), colour = new T.Color();
     const a = new T.Vector3(), b = new T.Vector3(), z = new T.Vector3(), x = new T.Vector3(), y = new T.Vector3();
     let n = 0;
     const bar = (from: T.Vector3, to: T.Vector3, width: number): void => {
@@ -320,7 +327,7 @@ export class ColonyView {
     for (const k of this.#drawn) {
       const s = sim.hull.beams[k]!, broken = (flags[k]! & BEAM_BROKEN) !== 0;
       // With the plating on, only the frames show, plus the stumps of whatever snapped.
-      if (!this.structure && !broken && s.a % AROUND !== s.b % AROUND && this.#cellsOf[k]!.length !== 1) continue;
+      if (!this.structure && !broken && (Math.floor(s.a / AROUND) !== Math.floor(s.b / AROUND) || this.#cellsOf[k]!.length !== 2)) continue;
       a.fromArray(p, s.a * 3).multiplyScalar(KM);
       b.fromArray(p, s.b * 3).multiplyScalar(KM);
       if (this.structure) {
@@ -329,11 +336,10 @@ export class ColonyView {
         colour.setHSL(0.55 - 0.55 * load, 0.85, 0.45 + 0.1 * load);
         bar(a, b, 0.05);
       } else if (broken) {
-        const reach = s.rest * KM * (0.12 + 0.22 * scatter(k));
-        const l = a.distanceTo(b) || 1, mid = z.clone();
+        const l = a.distanceTo(b) || 1, reach = Math.min(l, 1.4) * (0.12 + 0.22 * scatter(k)), mid = new T.Vector3();
         colour.set(0x4b4038);
-        mid.lerpVectors(a, b, Math.min(0.5, reach / l)); bar(a, mid.clone(), 0.045);
-        mid.lerpVectors(b, a, Math.min(0.5, reach / l)); bar(b, mid.clone(), 0.045);
+        mid.lerpVectors(a, b, Math.min(0.5, reach / l)); if (a.y > 0.7) bar(a, mid, 0.04);
+        mid.lerpVectors(b, a, Math.min(0.5, reach / l)); if (b.y > 0.7) bar(b, mid, 0.04);
       } else { colour.set(0x747b82); bar(a, b, 0.06); }
     }
     this.#girders.count = n;
@@ -355,7 +361,7 @@ export class ColonyView {
       m.compose(at.set(f[o]!, Math.max(f[o + 1]!, f[o + 6]! * 0.35), f[o + 2]!).multiplyScalar(KM), camera.quaternion, size.set(s, s, s));
       this.#puffs.setMatrixAt(n, m);
       const shade = 0.75 + 0.35 * scatter(n);
-      this.#fade.set(hot ? [2.4, 0.9 + left * 0.8, 0.25, left * 0.9] : [0.6 * shade, 0.52 * shade, 0.42 * shade, 0.5 * Math.min(1, left * 1.6, (1 - left) * 12)], n * 4);
+      this.#fade.set(hot ? [3, 0.7 + left * 0.8, 0.15, left] : [0.5 * shade, 0.41 * shade, 0.31 * shade, 0.75 * Math.min(1, left * 1.4, (1 - left) * 12)], n * 4);
     }
     this.#puffs.instanceMatrix.needsUpdate = true;
     (this.#puffs.geometry.getAttribute('tint') as T.InstancedBufferAttribute).needsUpdate = true;

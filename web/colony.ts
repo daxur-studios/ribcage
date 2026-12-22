@@ -1,7 +1,7 @@
 /** Purpose: the Colony crash page: spin a 32 km colony up or down, then drop it. Value: shows big-beam destruction live. */
 import * as T from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { ColonyCrash, G, ONE_G_SPIN, RADIUS } from '../src/colony-crash.ts';
+import { ColonyCrash, DT, G, ONE_G_SPIN, RADIUS } from '../src/colony-crash.ts';
 import { Core } from '../src/core.ts';
 import { ColonyView } from './colony-view.ts';
 
@@ -36,12 +36,12 @@ async function start(): Promise<void> {
   scene.add(sun, sun.target, new T.HemisphereLight(0xcfe3f5, 0x77705c, 1.5));
 
   let sim: ColonyCrash, view: ColonyView, name: ViewName = 'whole';
-  let paused = false, rate = 1, carry = 0, previous = 0, cost = 0, seen = 0;
+  let paused = false, rate = 1, carry = 0, previous = 0, cost = 0, seen = 0, shownAt = 0;
   const centre = new T.Vector3(), last = new T.Vector3();
   const spin = el('spin') as HTMLInputElement, entry = el('entry') as HTMLSelectElement;
 
   const find = (): T.Vector3 => {
-    const p = sim.pos, m = sim.hull.mass;
+    const p = sim.shown, m = sim.hull.mass;
     centre.set(0, 0, 0);
     for (let n = 0; n < m.length; n++) { const w = m[n]! / sim.totalMass / 1000; centre.x += p[n * 3]! * w; centre.y += p[n * 3 + 1]! * w; centre.z += p[n * 3 + 2]! * w; }
     return centre;
@@ -67,7 +67,7 @@ async function start(): Promise<void> {
     view = new ColonyView(sim);
     view.structure = button('structure').getAttribute('aria-pressed') === 'true';
     scene.add(view.group);
-    carry = 0; seen = 0;
+    carry = 0; seen = 0; shownAt = 0;
     spin.value = '1'; el('spinText').textContent = '1.0 g';
     spin.disabled = entry.disabled = button('drop').disabled = false;
     pause(false);
@@ -101,16 +101,19 @@ async function start(): Promise<void> {
   function draw(now: number): void {
     if (!paused && previous) carry += Math.min(0.1, (now - previous) / 1000) * rate;
     previous = now;
-    const began = performance.now(), from = sim.tick;
-    while (carry >= 1 / 60) {
+    const began = performance.now();
+    while (carry >= DT) {
       const t = performance.now();
       sim.step();
-      cost += 0.05 * (performance.now() - t - cost);
+      cost += (sim.tick < 20 ? 1 / sim.tick : 0.05) * (performance.now() - t - cost);
       view.sample(sim);
-      carry -= 1 / 60;
+      carry -= DT;
       // Slow down rather than freeze when the machine cannot keep up.
-      if (performance.now() - began > 30) { carry = 0; break; }
+      if (!stepped && performance.now() - began > 30) { carry = 0; break; }
     }
+    sim.blend(carry / DT);
+    const time = sim.tick * DT + carry, passed = Math.max(0, time - shownAt);
+    shownAt = time;
     find();
     const follow = centre.clone().sub(last);
     if (name !== 'inside') follow.y *= name === 'whole' ? 0.65 : 0;
@@ -121,28 +124,33 @@ async function start(): Promise<void> {
     controls.update();
     sun.target.position.copy(centre);
     sun.position.copy(centre).add(new T.Vector3(-38, 34, 42));
-    view.update(sim, camera, (sim.tick - from) / 60);
+    view.update(sim, camera, passed);
     renderer.render(scene, camera);
 
     if (now - seen > 150) {
       seen = now;
       const w = sim.spin;
       el('gravity').textContent = sim.impact ? 'Crashed' : (w * w * RADIUS / G).toFixed(2) + ' g';
-      el('load').textContent = (sim.load * 100).toFixed(0) + '%';
+      el('load').textContent = sim.brokenCount > 40 ? 'Past breaking' : (sim.load * 100).toFixed(0) + '%';
       el('broken').textContent = `${sim.brokenCount.toLocaleString('en')} / ${sim.hull.beams.length.toLocaleString('en')}`;
       el('heightLabel').textContent = sim.impact ? 'Impact energy' : 'Height';
       el('height').textContent = sim.impact ? (sim.impact.energy / 4.184e15).toFixed(0) + ' Mt TNT' : centre.y.toFixed(1) + ' km';
-      el('cost').textContent = cost.toFixed(1) + ' ms';
+      el('cost').textContent = (cost / (60 * DT)).toFixed(1) + ' ms per frame';
       el('hint').textContent = paused ? 'Paused. Drag to look around.' :
-        sim.impact ? `Hit the ground at ${sim.impact.speed.toFixed(0)} m/s, ${((sim.tick - sim.impact.tick) / 60).toFixed(0)} s ago.` :
+        sim.impact ? `Hit the ground at ${sim.impact.speed.toFixed(0)} m/s, ${((sim.tick - sim.impact.tick) * DT).toFixed(0)} s ago.` :
         sim.falling ? 'Falling.' :
         sim.brokenCount > 40 ? 'The spin tore it apart.' :
         sim.target !== null && Math.abs(sim.target - w) > 2e-4 ? 'Rim motors are changing the spin.' :
         'Spinning. Change the spin, or drop it.';
     }
-    requestAnimationFrame(draw);
+    if (!stepped) requestAnimationFrame(draw);
   }
+  // `?stepped=1`: a recorder draws each frame itself, `ms` of page time apart, so its pace cannot matter.
+  const stepped = new URLSearchParams(location.search).has('stepped');
+  let clock = 1;
+  if (stepped) Object.assign(window, { stepColony: (ms: number) => draw(clock += ms) });
   requestAnimationFrame(draw);
+  document.documentElement.dataset['ready'] = '1';
 }
 
 start().catch((error: Error) => { el('hint').textContent = 'Could not start: ' + error.message; console.error(error); });

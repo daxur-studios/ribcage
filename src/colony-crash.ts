@@ -3,7 +3,10 @@
  * beams roughly a kilometre long. Rim motors change its spin, and it can be dropped on flat ground.
  * Value: tests whether one engine can break a megastructure in real time. Spin tension, buckling and tearing
  * all come from the live beams. Nothing here is scripted.
- * Notes: SI units. The skin is lumped: each beam stands for the strip of hull it runs along, so its force is
+ * Notes: the engine runs a model at 1/16 size. With gravity unchanged, everything in the model happens four times
+ * sooner (Froude scaling), forces and strains are the same, and one 60 Hz step covers 1/15 s of the real thing.
+ * Big things move slowly enough for that, and it costs a quarter as much. Everything outside is in SI at full size.
+ * The skin is lumped: each beam stands for the strip of hull it runs along, so its force is
  * real but detail finer than a cell (about 0.84 by 1 km) is not. No air, and the ground does not dent.
  */
 
@@ -20,8 +23,8 @@ export const CELL = LENGTH / (RINGS - 1);
 export const G = 9.81;
 /** Spin that gives one g at the hull, rad/s (one turn in 113 s). */
 export const ONE_G_SPIN = Math.sqrt(G / RADIUS);
-/** Rim motors: one g of spin takes 40 s. */
-export const SPIN_RATE = ONE_G_SPIN / 40;
+/** Rim motors: one g of spin takes 20 s. */
+export const SPIN_RATE = ONE_G_SPIN / 20;
 
 /** Hull, soil and water, kg per m² of shell. */
 const AREAL = 10_000;
@@ -30,10 +33,13 @@ const SKIN = 1;
 const YOUNG = 2e11;
 /** 1 GPa steel. A kilometre of hull necks in one place, so the whole beam parts at a few percent. */
 const YIELD = 0.005;
-const BREAK = 0.03;
-/** Joint size against the ground, m: about the depth of the crushed hull. */
-const JOINT = 40;
-const DT = 1 / 60;
+const BREAK = 0.06;
+const MODEL = 16;
+const FASTER = Math.sqrt(MODEL);
+/** Time one step covers, s. */
+export const DT = FASTER / 60;
+/** How high crushed hull holds a joint off the ground, m. Uneven, so wreckage lies in heaps. */
+export const depth = (n: number): number => 25 + 600 * scatter(n + 9000) ** 3;
 
 export interface CrashOptions {
   /** Height of the axis above the ground, m. */
@@ -44,6 +50,7 @@ export interface CrashOptions {
   spin?: number;
 }
 
+/** As the engine takes it, at model size. */
 export interface Beam { a: number; b: number; rest: number; compliance: number; damping: number; yieldStrain: number; breakStrain: number }
 export interface Hull { nodes: Float64Array; mass: Float64Array; beams: Beam[] }
 
@@ -80,16 +87,17 @@ export function hull(height: number, tilt: number): Hull {
   const beams: Beam[] = [];
   const beam = (a: number, b: number, width: number): void => {
     const rest = Math.hypot(nodes[a * 3]! - nodes[b * 3]!, nodes[a * 3 + 1]! - nodes[b * 3 + 1]!, nodes[a * 3 + 2]! - nodes[b * 3 + 2]!);
-    const stiffness = YOUNG * SKIN * width / rest;
+    const stiffness = YOUNG * SKIN * width / rest * MODEL;
     const weak = 0.8 + 0.4 * scatter(beams.length);
-    beams.push({ a, b, rest, compliance: 1 / stiffness, damping: 0.04 * Math.sqrt(stiffness * Math.min(mass[a]!, mass[b]!)),
+    beams.push({ a, b, rest: rest / MODEL, compliance: 1 / stiffness, damping: 0.04 * Math.sqrt(stiffness * Math.min(mass[a]!, mass[b]!)),
       yieldStrain: YIELD * weak, breakStrain: BREAK * weak });
   };
   for (let i = 0; i < RINGS; i++) for (let j = 0; j < AROUND; j++) {
     const end = i === 0 || i === RINGS - 1;
     beam(joint(i, j), joint(i, j + 1), CELL * (end ? 0.5 : 0.8));
-    // A chord across two cells: the frame that keeps a ring round.
-    beam(joint(i, j), joint(i, j + 2), CELL * 0.2);
+    // Chords across two and three cells: the deep frame that keeps a ring round.
+    beam(joint(i, j), joint(i, j + 2), CELL * 0.4);
+    beam(joint(i, j), joint(i, j + 3), CELL * 0.2);
     if (end) beam(joint(i, j), HUBS[i === 0 ? 0 : 1], arc * 0.7);
     else if (i % 8 === 0) beam(joint(i, j), joint(i, j + AROUND / 3), CELL * 0.08); // bulkhead braces
     if (i === RINGS - 1) continue;
@@ -108,6 +116,8 @@ export class ColonyCrash {
   /** Joint positions now and one step ago, m. */
   pos: Float64Array;
   was: Float64Array;
+  /** What to draw, between the two. */
+  readonly shown: Float64Array;
   readonly broken: Uint8Array;
   brokenCount = 0;
   tick = 0;
@@ -124,19 +134,38 @@ export class ColonyCrash {
     this.hull = hull(height, tilt);
     this.world = new World(core);
     const b = new CommandBatch();
-    b.setTerrain(65, 65, -128_000, -128_000, 4000, 0.7);
-    b.setMaxSpeed(20_000);
+    b.setTerrain(65, 65, -256_000 / MODEL, -256_000 / MODEL, 8000 / MODEL, 0.7);
+    b.setMaxSpeed(20_000 / FASTER);
     const { nodes, mass, beams } = this.hull;
-    for (let n = 0; n < mass.length; n++) b.addNode(nodes[n * 3]!, nodes[n * 3 + 1]!, nodes[n * 3 + 2]!, 1 / mass[n]!, JOINT);
+    for (let n = 0; n < mass.length; n++) b.addNode(nodes[n * 3]! / MODEL, nodes[n * 3 + 1]! / MODEL, nodes[n * 3 + 2]! / MODEL, 1 / mass[n]!, depth(n) / MODEL);
     for (const s of beams) b.addBeam(s.a, s.b, s);
-    b.setStructDamp(0, mass.length, 0.03);
     const { rejected } = this.world.apply(b);
     if (rejected) throw new Error(`the colony was refused: ${rejected} commands`);
     this.totalMass = mass.reduce((a, m) => a + m, 0);
     this.pos = nodes.slice();
     this.was = nodes.slice();
     this.broken = new Uint8Array(beams.length);
-    if (spin) this.#turn(spin / DT);
+    this.shown = nodes.slice();
+    // Starting at speed stretches the hull at once. Let that ringing die before anyone looks.
+    this.#damp(3);
+    if (spin) {
+      this.#turn(spin / DT);
+      for (let i = 0; i < 90; i++) this.step();
+      this.tick = 0;
+    }
+    this.#damp(0.03);
+  }
+
+  /** Flex lost to the structure, 1/s. */
+  #damp(rate: number): void {
+    const b = new CommandBatch();
+    b.setStructDamp(0, this.hull.mass.length, rate * FASTER);
+    this.world.apply(b);
+  }
+
+  /** Fills `shown` with the joints `part` (0 to 1) of the way from the last step to this one. */
+  blend(part: number): void {
+    for (let i = 0; i < this.pos.length; i++) this.shown[i] = this.was[i]! + (this.pos[i]! - this.was[i]!) * part;
   }
 
   /** Pushes every joint along its own circle about the axis, `alpha` rad/s², for the coming step. */
@@ -189,7 +218,8 @@ export class ColonyCrash {
     else this.world.stepInFrame({ pivot: [0, 0, 0], residual: [0, 0, 0], omega: [0, 0, 0], alpha: [0, 0, 0] });
     this.tick++;
     this.was.set(this.pos);
-    this.pos.set(this.world.positions());
+    const p = this.world.positions();
+    for (let i = 0; i < p.length; i++) this.pos[i] = p[i]! * MODEL;
     this.fresh.length = 0;
     for (const e of this.world.events()) if (e.kind === EVENT_BREAK && !this.broken[e.index]) {
       this.broken[e.index] = 1;
@@ -198,8 +228,8 @@ export class ColonyCrash {
     }
     if (this.falling && !this.impact) {
       let low = Infinity;
-      for (let n = 1; n < this.pos.length; n += 3) low = Math.min(low, this.pos[n]!);
-      if (low < JOINT + 1) this.impact = { tick: this.tick, ...this.#motion() };
+      for (let n = 0; n < this.hull.mass.length; n++) low = Math.min(low, this.pos[n * 3 + 1]! - depth(n));
+      if (low < 1) this.impact = { tick: this.tick, ...this.#motion() };
     }
   }
 
