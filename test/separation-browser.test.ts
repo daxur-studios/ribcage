@@ -73,7 +73,8 @@ async function runScene(scene: string, layer: 'on' | 'off', steps: readonly numb
     return await Promise.race([
       result,
       new Promise<never>((_, fail) => (timer = setTimeout(() => fail(new Error(`${scene} ${layer}: the page did not report in 150 s`)), 150_000))),
-      new Promise<never>((_, fail) => child.on('exit', (code) => fail(new Error(`the browser exited (${code}) before the page reported`)))),
+      // Edge's launcher hands off to a child and exits 0, so only another code is a failure.
+      new Promise<never>((_, fail) => child.on('exit', (code) => code !== 0 && fail(new Error(`the browser exited (${code}) before the page reported`)))),
     ]);
   } finally {
     clearTimeout(timer);

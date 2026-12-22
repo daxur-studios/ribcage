@@ -87,5 +87,10 @@ pub fn apply_thrust(world: &mut World) {
         let push = if world.gimbals_used { gimballed(world, t, d * (1.0 / len)) * half } else { d * (half / len) };
         world.add_force(tail, push);
         world.add_force(head, push);
+        if let Some(row) = world.engine_burns.as_mut().and_then(|rows| rows.get_mut(t)) {
+            let p = world.pos[tail as usize];
+            let f = push * -2.0;
+            row[..6].copy_from_slice(&[p.x, p.y, p.z, f.x, f.y, f.z]);
+        }
     }
 }

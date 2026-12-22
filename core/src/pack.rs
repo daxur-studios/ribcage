@@ -89,13 +89,19 @@ impl World {
         out
     }
 
-    /// The live nodes of the vessel holding `node`, after forcing the vessel check current.
-    fn pack_members(&mut self, node: u32) -> (u32, Vec<bool>) {
-        let step = self.step_count + 1;
+    /// Forces the vessel check current between steps, on pieces just worked out; its events are
+    /// handed to the coming step.
+    pub(crate) fn vessel_check_now(&mut self, group: &[u32]) {
         let before = self.events.len();
-        self.vessel_check(step);
+        self.vessel_check_on(self.step_count + 1, group);
         let raised: Vec<Event> = self.events.drain(before..).collect();
         self.teleport.events.extend(raised);
+    }
+
+    /// The live nodes of the vessel holding `node`, after forcing the vessel check current.
+    fn pack_members(&mut self, node: u32) -> (u32, Vec<bool>) {
+        let group = self.vessel_groups();
+        self.vessel_check_now(&group);
         let v = self.node_vessel(node);
         let n = self.pos.len();
         let members = (0..n as u32).map(|i| self.node_flags[i as usize] & NODE_ALIVE != 0 && self.node_vessel(i) == v).collect();

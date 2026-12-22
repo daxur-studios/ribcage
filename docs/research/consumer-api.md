@@ -81,6 +81,12 @@ view.update(origin);
 - Beams are drawn between node pairs; `placeBeam(positions, a, b, out)` gives the centre, the quaternion turning +Y onto the beam and its length for a unit cylinder. Keep two position copies and `lerpPositions(prev, curr, alpha, out)` between fixed steps. Copies taken with different origins must be shifted to one origin first.
 - Numbers are in metres, kilograms, seconds; +Y is up.
 
+## Reading individual engines
+
+Call `world.trackEngines(true)` before stepping. After each step, `world.engineBurns()` returns one copy per thruster in index order. Each row gives the start-of-step tail position `nozzle` in metres, the vector `exhaust` in newtons opposite the delivered push after fuel and gimbal, and `fuelKg` drawn by that engine this step. Ignore the position for zero force. An unfed thruster can push with zero fuel. The last partial burn is included even when a flameout event arrives that tick.
+
+The readout is opt-in and absent from hashes, saves and recordings. Turning it off or loading a save clears it. Re-enable it after loading. These optional exports require a core built with engine readings. A game applying exhaust to another world should record the resulting force and heat commands there.
+
 ## Far scenes and the render origin
 
 Added in package 0.4.0 (Plan 015). The core computes in 64 bits around the world origin and never shifts itself; the render origin lives only in the reads that cast to 32 bits, and never changes the state or the hash.
@@ -146,6 +152,18 @@ the step counter and the last step's events all come back. The layout is in `cor
   1 and 8 threads.
 - **Recordings:** a recording starts from its setup, so a run continued from a loaded world is
   not a recording of anything; save the world again instead.
+
+## Removing a piece
+
+`batch.retireVessel(node)` takes the whole vessel holding `node` out of the world: nodes, beams, joints and contacts. Use it for wreckage the game no longer wants. The engine never removes a piece by itself. `Wreckage` gives ready-made policies on top of it (fade, cap, trim when busy): see the [wreckage guide](../guides/wreckage.md).
+
+- **What goes.** The connected piece as it stands then. Craft held by a live joint are one vessel and go together, so undock first to keep one of them.
+- **Refused** (`REJECTED`, nothing removed): a dead or packed node, a vessel holding a character or a seat one is taking.
+- **What wakes.** Parked pieces within about 0.1 m, in case they leaned on it. The rest stay asleep.
+- **Afterwards.** `EVENT_VESSEL_RETIRED` comes with the next step: `index` is the vessel's id, which is never used again, and `value` the number of nodes. The node and beam indices are free and the next piece takes them, so drop any the game kept.
+- **Fuel** in a tank that goes whole goes with it. A leak, fire or waiting blast on it ends with no event.
+- **Several at once.** Put them next to each other in the batch: a run of them shares one pass over the world.
+- It is an ordinary command: recordings replay it and saves keep the result.
 
 ## Teleport and rebase
 
@@ -299,7 +317,7 @@ Upload only when the window changes. The mesh and its lookup are reused on every
 ## Spatial wind
 
 Set the atmosphere once with `setAir` or keep the defaults. Compile each craft with
-`aero: 'world'` to keep that atmosphere. Two independently optional sources add
+`aero: 'world'` to keep that atmosphere. Three independently optional sources add
 to the uniform velocity. Send commands when settings change. The world saves
 them and advances the gust phase on its own 60 Hz clock.
 
@@ -316,7 +334,8 @@ const relative = world.aero().flow;
 `windAt(x,y,z)` returns ambient xyz velocity in m/s for the upcoming step.
 The worker read is `client.read('windAt', x, y, z)`. Each active dry element
 uses its weighted position. Its reported flow subtracts its own velocity.
-Density and sound speed still come from the atmosphere. Vacuum gives no force.
+Read local density in kg/m³ with `world.airDensityAt(x,y,z)`. The atmosphere
+sets sound speed. Vacuum gives no force.
 
 East is +X and north is −Z on flat ground. On a planet they follow the tangent
 plane with a smooth reduction near the poles. Shear adds a fraction of the
@@ -331,9 +350,14 @@ starts a local tornado on the command tick. It adds swirl, inward flow and lift
 to all three sources above. Radius is the outer edge in metres (0.1 to 100,000,
 rounded to millimetres). Peak swirl speed is 0 to 500 m/s at two sevenths of
 the radius. The column fades between six and twelve radii from the base along
-its axis. East and north default to zero and accept ±500 m/s each. The centre
-travels in the initial tangent plane. Replace the track for turns or long trips
-around a planet. Use `setVortex(null)` to clear it. Building shelter in the
+its axis. East and north default to zero and accept ±500 m/s each. On flat
+ground the centre travels in a straight line. On a planet the initial heading
+defines a great circle at the base's distance from the centre. Speed and
+footprint use arc metres at that radius. Lift is radial at the receiver. A
+base at the planet centre has no track. The maximum effective storm radius
+on a curved surface is half a circumference. This replaces the old tangent
+path on planets. Recheck existing planetary storm recordings on this build.
+Use `setVortex(null)` to clear it. Building shelter in the
 harbour is applied by the host after sampling and is local to that scene.
 
 With parking enabled, editing weather checks parked aerodynamic elements
@@ -359,20 +383,70 @@ const motion = {
   cylinder: { axis: 'z', radius: 500, bearing: 0 },
 } as const;
 const localWind = world.windAt(0, 50, 0, motion);
+const density = world.airDensityAt(0, 50, 0, motion);
 world.stepInFrame(motion);
 ```
 
 The pivot is on the spin axis. Bearing measures the patch's local down ray
 from a fixed wall origin in radians, right-handed about positive X or Z.
-Update it when rotating the local basis. A thermal base is now [east arc
+Update it when rotating the local basis. A thermal or vortex base is now [east arc
 metres at the reference radius, inward height, axial metres from pivot].
 East follows increasing bearing, north follows the negative axis. The core
 wraps distances and fits whole gust wavelengths around the wall. Spatial
 wind fades over the last 0.1% of radius at the axis. Uniform setAir wind
-remains in solver axes. Use constant density for this local atmosphere.
-A changed patch or weather setting conservatively wakes rests. Use saveInFrame
-and keep supplying motion after load. This optional extension needs matching
-Wasm. It excludes planet gravity, moving vortices and worker steps.
+remains in solver axes. Storms can cross the seam repeatedly while moving
+along the axis. Nonzero scale height now uses height from the wall for loads,
+flight detection, cooling, fires and parked pressure checks. Use zero scale
+height for constant density. This is a gameplay profile for a rotating habitat.
+
+Changing the patch or frame motion wakes rests. Editing only the weather
+checks individual parked loads. Keep the previous motion with `saveInFrame()`
+and `loadInFrame(saved)`, especially when editing weather before resuming.
+Native hosts call `restore_air_wall` after loading. Supply motion every step.
+Use a matching single-host Wasm build. Planet gravity and worker stepping
+are excluded in these frames.
+
+### Wind on the outside of a cylinder
+
+Set `cylinder.side` to `'outside'` to measure height and lift away from the
+axis. The default is `'inside'`. Bearing and axial coordinates stay the same.
+This option controls air only. Set frame motion and local gravity separately.
+The engine does not add attraction to the exterior, ground contacts or an
+outer sea. Try the [curved air comparison](../../web/curved-air.html).
+
+### Water inside a spinning cylinder
+
+Call `batch.setWater(0, 1000)` for fresh water at the reference radius. A
+positive level moves the surface inward. Use the same motion as for wind.
+Supply steady, nonzero spin about the declared axis, zero residual and
+zero angular acceleration. The cylinder excludes waves and planet gravity.
+Use the matching Wasm and the single-host step.
+
+```ts
+// Every second physics tick, integrate a uniform open reach at 30 Hz.
+// A pump maintains 8 cm of head per metre with equal inflow and outflow.
+speed = core.riverSpeed(speed, 0.08, 2, 9.8);
+const wet = { ...motion, cylinder: { ...motion.cylinder,
+  current: { east: speed, axial: 0, halfWidth: 8 } } };
+const sample = world.cylinderWaterAt(x, y, z, wet);
+world.stepInFrame(wet);
+```
+
+Speed is in m/s. Store it alongside the frame when saving. Without a
+current the water co-rotates. The optional half width in metres tapers
+flow over the outer quarter of each bank. The channel passes through
+bearing zero at axial zero. Oblique channels are local to the patch
+within half a turn of this origin. This is a single virtual pipe face
+with maintained depth, without a varying bed, erosion or feedback from
+the boat. Hosts may supply speeds from another reach instead.
+
+The probe returns signed depth (positive underwater), inward normal
+and fluid velocity in solver axes. The flat water reader does not know
+the frame. Closed compartments use tangent planes at their centroids
+and surface gravity equal to angular speed squared times water radius.
+Keep compartments short compared with the radius. Use wetted aero
+elements to couple the hull to the flow. No extra force or spin speed
+should be added. Terrain contacts and shore limits belong to the host.
 
 ## Heat
 
@@ -606,6 +680,7 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 | 0.27.0 | 62 | Hot metal crumples before it parts and keeps the shape when it cools; `beamStrains()` reads each beam's length change. Pieces that part at a hot beam while overlapping, with self-collision on, are no longer slid apart at a fixed speed; cold tears are unchanged. A node whose beams have all broken, at least one of them hot, stops touching craft, and a node beside a melted beam shrinks to a 0.1 m collision radius. Load older saves with their original build. |
 | 0.28.0 | 63 | Moving vortex (plan 034). Command 99, `setVortex`, adds a travelling storm to wind probes, aerodynamic loads and parked craft wake checks. Load older saves with their original build. Recordings without a vortex keep their physics hashes. |
 | 0.29.0 | 64 | Tanks can leak, catch fire, burn dry or cook off: `setTankFire`, `clearTankFire`, `leakTank`, `tankFire()`, the `tank-leak`, `tank-lit` and `tank-fire-out` events, and `TANK_FIRES` with `tagTankFire` for each fuel. Untagged tanks behave as before. A fire needs heat on to warm the craft; give `compileHeat` the fuel in each node so it is not counted twice. Load older saves with their original build. |
+| 0.30.0 | 65 | One command takes a whole piece out of the world: `retireVessel(node)`, with the `vessel-retired` event; see [Removing a piece](#removing-a-piece). A world that never retires steps and hashes as before. Load older saves with their original build. 0.30.1 adds wreckage policies for the host, `Wreckage`, `fadeAfter`, `capPieces` and `trimWhenBusy` ([wreckage guide](../guides/wreckage.md)), and several `retireVessel` records in a row cost about what one does; no format or hash changes. |
 
 ## Hosting the workers and the wasm
 

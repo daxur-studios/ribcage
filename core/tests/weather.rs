@@ -194,3 +194,53 @@ fn a_gust_at_its_zero_does_not_leave_a_mass_parked() {
         assert!(!w.node_parked(0));
     }
 }
+
+#[test]
+fn planetary_storm_returns_to_a_parked_load_after_the_first_pass() {
+    use beam_core::{command::CMD_SET_PLANET_GROUND, maths::PI, planet::Planet};
+    let mut w = fleet(1, 1.);
+    w.set_planet(Planet::new(Vec3::new(0., -100., 0.), 100., 9.81, 0.));
+    send(&mut w, CMD_SET_PLANET_GROUND, 0, 0, [0.8, 0., 0., 0., 0., 0.]);
+    send(&mut w, CMD_SET_SLEEPING, 2, 0, [0.; 6]);
+    for _ in 0..120 {
+        step(&mut w);
+    }
+    assert!(w.node_parked(0));
+    // Starting a quarter turn ahead, one lap takes 240 ticks. The
+    // 1 m radius disk first touches the station during tick 179.
+    send(&mut w, CMD_SET_VORTEX, 1, 1000, [100., -100., 0., 60., 50.*PI, 0.]);
+    for _ in 0..160 {
+        step(&mut w);
+        assert!(w.node_parked(0));
+    }
+    let mut copy = World::load(&w.save()).unwrap();
+    for t in 160..=180 {
+        step(&mut w);
+        step(&mut copy);
+        assert_eq!(state_hash(&w), state_hash(&copy));
+        assert_eq!(w.node_parked(0), t < 179);
+        if t == 179 {
+            assert!(w.events.iter().any(|e| e.kind == EVENT_UNPARK && e.value == WAKE_WIND as Real));
+        }
+    }
+    assert!((w.aero_flow[0].y - 42.).abs() < 1e-9);
+}
+
+#[test]
+fn earth_scale_storm_stays_on_course_for_a_hundred_laps() {
+    use beam_core::{maths::TAU, planet::Planet};
+    let mut w = World::new();
+    let r = 6_371_000.;
+    w.set_planet(Planet::new(Vec3::ZERO, r, 9.81, 0.));
+    let lap_seconds = 1_000_000;
+    let east = TAU * r / lap_seconds as Real;
+    send(&mut w, CMD_SET_VORTEX, 1, 28000, [0., r, 0., 60., east, 0.]);
+    // Sample a far future clock directly, without simulating 3 years.
+    w.step_count = 401 * lap_seconds * 15;
+    let eye = Vec3::new(r + 10., 0., 0.);
+    let expected = Vec3::new(42., 0., 0.);
+    assert!((w.wind_field().velocity(eye) - expected).length() < 1e-5);
+    assert_eq!(w.wind_field().velocity(eye * -1.), Vec3::ZERO);
+    let copy = World::load(&w.save()).unwrap();
+    assert_eq!(copy.wind_field().velocity(eye), w.wind_field().velocity(eye));
+}

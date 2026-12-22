@@ -14,7 +14,15 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 64;
+export const ABI_VERSION = 65;
+
+/** Last step, in thruster order. Exhaust points opposite to the push on
+ * the craft. Nozzle position is meaningful only for nonzero output. */
+export interface EngineBurn {
+  nozzle: [number, number, number];
+  exhaust: [number, number, number];
+  fuelKg: number;
+}
 
 /** 32-bit floats per debug-view primitive (`RECORD_F32` in core/src/debug.rs): kind, category, a (3), b (3), radius, value, index, sub. */
 export const DEBUG_RECORD_F32 = 12;
@@ -85,13 +93,19 @@ interface Exports {
   ): number;
   rc_add_force(h: number, node: number, fx: number, fy: number, fz: number): void;
   rc_step(h: number): number;
+  rc_air_regions_step?(h: number, previous: number): number;
   rc_wind_at(h: number, x: number, y: number, z: number): number;
   rc_temperature_ptr(h: number): number;
   rc_beam_strength_ptr(h: number): number;
   rc_hot_count(h: number): number;
   rc_tank_fire_ptr(h: number, tank: number): number;
+  rc_channel_step?(h: number, changed: number, ...components: number[]): number;
+  rc_channel_sample?(h: number, x: number, y: number, z: number, ...components: number[]): number;
+  rc_river_speed?(speed: number, head: number, depth: number, gravity: number): number;
   rc_cylinder_step?(h: number, changed: number, ...components: number[]): number;
   rc_cylinder_wind_at?(h: number, ...components: number[]): number;
+  rc_restore_air_wall?(h: number, ...components: number[]): void;
+  rc_air_density_at?(h: number, ...components: number[]): number;
   rc_frame_step?(h: number, changed: number, ...components: number[]): number;
   rc_bench_step(h: number): number;
   rc_state_hash(h: number): bigint;
@@ -144,6 +158,9 @@ interface Exports {
   rc_joint_count(h: number): number;
   rc_tank_count(h: number): number;
   rc_tank_fuel_ptr(h: number): number;
+  rc_track_engines?(h: number, enabled: number): void;
+  rc_burn_count?(h: number): number;
+  rc_burn_ptr?(h: number): number;
   rc_joint_angle_ptr(h: number): number;
   rc_joint_torque_ptr(h: number): number;
   rc_joint_peak_ptr(h: number): number;
@@ -454,6 +471,8 @@ export const EVENT_TANK_LEAK = 32;
 export const EVENT_TANK_LIT = 33;
 /** A tank fire went out: `index` the tank, `value` the fuel left in kg, 0 if it burned dry. */
 export const EVENT_TANK_FIRE_OUT = 34;
+/** A command took a whole vessel out of the world (ABI 65, plan 038, phase 38.3): `index` its id, never used again, `value` how many nodes went. */
+export const EVENT_VESSEL_RETIRED = 35;
 /** Vertices along a side of the ground patch (the flat deform grid or the planet patch). */
 export const PATCH_SIDE = 128;
 /** Patch vertices along a side of an erosion tile (1 m on the flat grid). */
@@ -838,6 +857,18 @@ export class Core {
     return this.#x.rc_step(h);
   }
 
+  /** Experimental single-host step. The caller owns both climate samples. */
+  airRegionsStep(h: HostPtr, rows: Float64Array, previous: number): number {
+    if (!this.#x.rc_air_regions_step) throw new Error('Rebuild the core for regional air');
+    if (!Number.isInteger(previous) || previous < 0 || previous > 32 || rows.length > 9 * 64) {
+      throw new RangeError('Invalid air region count');
+    }
+    this.#inbox(h, new Uint8Array(rows.buffer, rows.byteOffset, rows.byteLength));
+    const n = this.#x.rc_air_regions_step(h, previous);
+    if (n === -1) throw new RangeError('Invalid air regions or incompatible weather, frame, heat or fire');
+    return n;
+  }
+
   /** A copy of every node's temperature in K; empty until a heat command has run. */
   temperatures(h: HostPtr): Float64Array {
     const ptr = this.#x.rc_temperature_ptr(h);
@@ -868,21 +899,66 @@ export class Core {
     if (![x, y, z].every(Number.isFinite)) throw new RangeError('Invalid wind probe position');
     if (wall && (wall.length !== 6 || !wall.every(Number.isFinite) || wall[3] <= 0))
       throw new RangeError('Invalid wind cylinder');
-    if (wall && !this.#x.rc_cylinder_wind_at) throw new Error('Rebuild the core for cylindrical wind');
+    if (wall) this.requireWallAir();
     const ptr = wall ? this.#x.rc_cylinder_wind_at!(h, x, y, z, ...wall) : this.#x.rc_wind_at(h, x, y, z);
-    if (!ptr) throw new Error('Cylindrical wind requires a flat world without a vortex');
+    if (!ptr) throw new Error('Cylindrical wind requires a frame without a planet');
     const v = new Float64Array(this.#x.memory.buffer, ptr, 3);
     return [v[0]!, v[1]!, v[2]!];
+  }
+
+  requireWallAir(): void {
+    if (!this.#x.rc_restore_air_wall || !this.#x.rc_cylinder_wind_at)
+      throw new Error('Rebuild the core for cylindrical wind');
+  }
+
+  restoreWallAir(h: HostPtr, wall: readonly number[]): void {
+    this.#x.rc_restore_air_wall!(h, ...wall);
+  }
+
+  airDensityAt(h: HostPtr, x: number, y: number, z: number, wall?: readonly number[]): number {
+    if (!this.#x.rc_air_density_at) throw new Error('Rebuild the core for local air density');
+    const patch = wall ?? [0, 0, 0, 0, 0, 0];
+    if (patch.length !== 6 || ![x, y, z, ...patch].every(Number.isFinite) || (wall && patch[3] <= 0))
+      throw new RangeError('Invalid air probe');
+    const density = this.#x.rc_air_density_at(h, x, y, z, ...patch);
+    if (Number.isNaN(density)) throw new Error('Cylindrical air requires a frame without a planet');
+    return density;
+  }
+
+  /** One 30 Hz virtual pipe update of a uniform reach. Head is the
+   * maintained drop per metre. Input and result are in m/s. */
+  riverSpeed(speed: number, head: number, depth: number, gravity = 9.81): number {
+    if (!this.#x.rc_river_speed) throw new Error('Rebuild the core for river flow');
+    if (![speed, head, depth, gravity].every(Number.isFinite) ||
+        !(depth > 0) || gravity < 0) throw new RangeError('Invalid river inputs');
+    return this.#x.rc_river_speed(speed, head, depth, gravity);
+  }
+
+  channelSample(h: HostPtr, x: number, y: number, z: number, field: readonly number[]) {
+    if (!this.#x.rc_channel_sample) throw new Error('Rebuild the core for cylinder water');
+    if (field.length !== 18 || ![x, y, z, ...field].every(Number.isFinite)) throw new RangeError('Invalid channel');
+    const ptr = this.#x.rc_channel_sample(h, x, y, z, ...field);
+    if (!ptr) throw new Error('Expected cylinder water with steady spin and no waves');
+    const s = new Float64Array(this.#x.memory.buffer, ptr, 7);
+    return { depth: s[0]!, normal: [s[1]!, s[2]!, s[3]!] as const, velocity: [s[4]!, s[5]!, s[6]!] as const };
   }
 
   /** Local pivot, residual gravity, angular velocity and angular acceleration, xyz each. */
   frameStep(h: HostPtr, changed: boolean, field: readonly number[]): number {
     if (!this.#x.rc_frame_step) throw new Error('Rebuild the core for moving frames');
     if (!field.every(Number.isFinite)) throw new RangeError('Invalid frame motion');
+    if (field.length === 18 && field[12] > 0) {
+      this.requireWallAir();
+      if (!this.#x.rc_channel_step) throw new Error('Rebuild the core for cylinder water');
+      const n = this.#x.rc_channel_step(h, Number(changed), ...field);
+      if (n === -1) throw new Error('Expected steady cylinder spin without waves or planet');
+      return n;
+    }
     if (field.length === 15 && field[12] > 0) {
+      this.requireWallAir();
       if (!this.#x.rc_cylinder_step) throw new Error('Rebuild the core for cylindrical wind');
       const n = this.#x.rc_cylinder_step(h, Number(changed), ...field);
-      if (n === -1) throw new Error('Cylindrical wind requires a flat world without a vortex');
+      if (n === -1) throw new Error('Unsupported cylinder water or planet');
       return n;
     }
     if (field.length !== 12) throw new RangeError('Invalid frame motion');
@@ -1224,6 +1300,24 @@ export class Core {
       torque: new Float64Array(mem, x.rc_joint_torque_ptr(h), n).slice(),
       peak: new Float64Array(mem, x.rc_joint_peak_ptr(h), n).slice(),
     };
+  }
+
+  trackEngines(h: HostPtr, enabled: boolean): void {
+    if (!this.#x.rc_track_engines) throw new Error('Rebuild the core for engine readings');
+    this.#x.rc_track_engines(h, Number(enabled));
+  }
+
+  engineBurns(h: HostPtr): EngineBurn[] {
+    const x = this.#x;
+    if (!x.rc_burn_count || !x.rc_burn_ptr) throw new Error('Rebuild the core for engine readings');
+    const n = x.rc_burn_count(h);
+    if (!n) return [];
+    const a = new Float64Array(x.memory.buffer, x.rc_burn_ptr(h), 7 * n);
+    const burns: EngineBurn[] = [];
+    for (let i = 0; i < a.length; i += 7) {
+      burns.push({ nozzle: [a[i], a[i+1], a[i+2]], exhaust: [a[i+3], a[i+4], a[i+5]], fuelKg: a[i+6] });
+    }
+    return burns;
   }
 
   /** Each tank's fuel in kg after the last step (plan 021), as a copy. */

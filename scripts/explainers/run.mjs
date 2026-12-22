@@ -11,6 +11,18 @@ const [name, ...flags] = process.argv.slice(2);
 
 /** The words spoken in each phase; the recipe holds the same beat order and the pages hold the art. */
 export const SHORTS = {
+  colony: {
+    audio:'colony', page:'colony.html', out:['artifacts','videos','colony'],
+    segments:[
+      ['whole','This space colony is thirty two kilometres long. About eight hundred real joints and nearly five thousand beams hold it together.'],
+      ['inside','Inside, the land wraps all the way around you.'],
+      ['beams','These are the live beams. Spinning the colony faster stretches the hull, and the load climbs from blue towards red.'],
+      ['crash','Now we drop it. It hits at five hundred metres a second. The nose crumples first, and the breakup runs back along the hull.'],
+      ['ground','Here is the same crash, seen from the ground.'],
+      ['burst','Spin it far too fast, and it tears itself apart without touching anything.'],
+      ['end','The bending and tearing is real physics. The loose plates and the dust are only drawn, and wreckage does not yet collide with other wreckage.'],
+    ],
+  },
   liquids: {
     audio:'liquids', page:'valley.html', out:['artifacts','videos','liquids'],
     segments:[
@@ -18,6 +30,57 @@ export const SHORTS = {
       ['water','Pause ten seconds after the breach. The blue front is already well down the valley.'],
       ['runny','Switch to runny lava. The deep channel still moves quickly, but the shallow edges drag.'],
       ['thick','At the very same instant, thick lava piles up near the breach. Watch it advance as more pushes through.'],
+    ],
+  },
+  'curved-air': {
+    audio:'curved-air', page:'curved-air.html', out:['artifacts','videos','curved-air'],
+    segments:[
+      ['planet','Follow the gold arrows. This storm circles a small planet in six seconds. Watch the sensor at the top as it returns.'],
+      ['inside','Inside a spinning habitat, the floor surrounds you. The same updraft points towards the axis. Watch the force arrow point down.'],
+      ['outside','Now move outside. Lift points away from the wall again. Every arrow comes from a surface feeling the wind.'],
+    ],
+  },
+  'plume-duct': {
+    audio:'plume-duct', page:'plume-duct.html', out:['artifacts','videos','plume-duct'],
+    segments:[
+      ['single','Allow just one turn. The first shield redirects the jet. The second stops it and heats up.'],
+      ['full','Now let all eight shields turn the exhaust. The returning jet lifts the plate by a metre, with about a third of the original thrust.'],
+      ['gap','Remove shield three. The jet shoots through the gap into the pad. The plate stays put.'],
+    ],
+  },
+  'plume-sand': {
+    audio:'plume-sand', page:'plume-deflector.html', out:['artifacts','videos','plume-sand'],
+    segments:[
+      ['open','Fire straight into sand. The dotted line marks the original surface. Watch the centre sink by sixty seven centimetres.'],
+      ['heavy','Hold the heavy shield across the jet. The blast digs to the right, leaving the sand under the nozzle untouched.'],
+      ['thin','Swap in thin aluminium. When it melts, the jet punches straight through. Now there are two pits.'],
+      ['sweep','Slide that same thin sheet through the exhaust. Less time in the jet keeps it intact, and spreads the damage.'],
+    ],
+  },
+  'plume-deflector': {
+    audio:'plume-deflector', page:'plume-deflector.html', out:['artifacts','videos','plume-deflector'],
+    segments:[
+      ['open','With the shield clear, the rocket hits the pad. Both panels slide out by seventeen centimetres.'],
+      ['sweep','Slide the shield through the jet. Orange shows direct exhaust. Mint follows the gas down the slope and across the pad.'],
+      ['right','Hold the shield in the middle. The right panel travels over eight metres. Almost nothing moves on the left.'],
+      ['left','Flip the slope. The same rocket now sends the left panel sliding. Watch the shield heat up under the load.'],
+    ],
+  },
+  'plume-crossing': {
+    audio:'plume-crossing', page:'plume-crossing.html', out:['artifacts','videos','plume-crossing'],
+    segments:[
+      ['single','Engine A fires alone. Watch the dots move from the front wheel to the chassis and back to the rear wheel.'],
+      ['half','Both engines at half power. The tyres keep their grip and the rover finishes just half a metre off course.'],
+      ['both','Now both at full power. The second jet catches the sliding rover. It keeps moving even after the jets lose contact.'],
+    ],
+  },
+  'plume-strike': {
+    audio:'plume-strike', page:'landing-wash.html', out:['artifacts','videos','plume-strike'],
+    segments:[
+      ['Bare','This fuel tank already leaks. The rocket heats the wall until the leak catches fire. Watch it keep burning after cutoff.'],
+      ['Thin','Now add four millimetres of aluminium. The dots mark direct hits. The middle strip melts away, exposing the tank just long enough to ignite the leak.'],
+      ['Aluminium','One extra millimetre buys a little time. The shield still fails, but the tank stops five degrees short of ignition.'],
+      ['Steel','With steel, all three strips hold. Watch the shield take the full thrust. The tank stays cold and much less sand blows away.'],
     ],
   },
   'exhaust-site': {

@@ -2,6 +2,11 @@
 //! Square metre cells, solid perimeter. All three models read the same bed and gate.
 use std::cell::RefCell;
 
+// The standalone grid retains its original single precision.
+mod real { pub type Real = f32; }
+#[path = "../src/pipe.rs"]
+mod pipe;
+
 const N: usize = 128;
 const LEN: usize = N * N;
 const DT: f32 = 1.0 / 30.0;
@@ -69,7 +74,7 @@ impl Field {
             let h2 = column * column;
             return (yielded * h2 / (h2 + lava.drag)).clamp(-16. * self.h[j], 16. * self.h[i]);
         }
-        (old * 0.985 + DT * G * head * column).clamp(-16. * self.h[j], 16. * self.h[i])
+        pipe::rate(old, DT, G, head, column, self.h[i], self.h[j])
     }
 
     fn spread(&mut self, pipes: bool, gate: &Gate, dt: f32, lava: Option<&Lava>) {

@@ -1,0 +1,63 @@
+---
+type: Plan
+title: Busy world and wreckage
+description: One shared busy scene with a frame budget, a field covered in loose breakable pieces that wake when touched and park when left, and a wreckage policy each game chooses (keep and save forever, fade over time, or trim when busy), on a Rubble page with a narrated video.
+timestamp: 2026-12-20T00:00:00.000Z
+status: active
+record: /docs/engineering-records/038_busy_world_and_wreckage.md
+tags: [performance, sleep, parking, wreckage, debris, budget, api]
+---
+
+# Plan 038: Busy world and wreckage
+
+**Status: proposed 2026-12-20. 38.0 done: a parked piece costs about 13.5 µs a step in WebAssembly, so 900 fill a frame. 38.2 done 2026-12-21: 900 resting blocks cost 1.73 ms a step in WebAssembly, under the 2 ms target, with no hash moved.** Evidence in [ER 038](/docs/engineering-records/038_busy_world_and_wreckage.md). No milestone number or weight until the owner places it.
+
+**TL;DR.**
+- **The busy scene.** Every feature so far has been timed alone. One repeatable scene puts them together: craft in the air, a crash, a blast, a crater, water, and a field covered in loose pieces. It sets the frame budget every later plan must stay inside. It replaces the two copies of this job in [Plan 034](/docs/plans/034_shared_air.md) (34.0) and [Plan 035](/docs/plans/035_heat_and_fire.md) (35.0a).
+- **Resting pieces should cost almost nothing.** The owner expects a world covered in rocks and wreckage, each piece moving the moment something touches it and going back to rest when left. Parking (`setSleeping('park')`, ABI 37) already freezes a resting island whole and skips it. This plan measures how far that holds with hundreds of pieces, and fixes what does not.
+- **Wreckage is the game's choice.** The engine gets one deterministic, recorded way to retire a piece, and the host gets ready-made policies: keep forever and save (the default, as today), fade a piece that has rested out of sight for a while, or trim oldest or farthest first when the scene is over budget.
+- **Seen on a Rubble page** with a narrated video: drive or crash through a covered field, watch pieces wake, scatter and park again, and switch the wreckage policy.
+
+## Owner intent (2026-12-20)
+
+- Tackle the busy-scene budget and wreckage together.
+- Games differ: some want wreckage to disappear over time or when things get busy, others keep it forever and save it. The engine must support both.
+- The owner assumed wreckage costs very little once asleep, and wants that to be true: a scene where everything is covered in interactable objects (wreckage, rocks, other things) that move as soon as you touch them and go back to sleep once they stop.
+
+Standing rules: honest numbers through the queue, misses written as misses; live destructible beams, never rigid stand-ins; numerics decided against performant, semi-realistic and deterministic, and logged.
+
+## What exists (read before building)
+
+- **Sleep** (Plan 005, 5.8): off unless a world sends `setSleeping`. `true` lets barely loaded segments go rigid; it still runs the per-step passes over every craft (15.12 measured 64 sleeping hoppers at 3.2 ms native, 7 ms browser, before parking existed).
+- **Parking** (Plan 020, 20.3, ABI 37): `setSleeping('park')` freezes a grounded island at rest and skips it until a force, a throttle, a joint command, a touch or another command wakes it. Events `EVENT_PARK` (11) and `EVENT_UNPARK` (12). Wind, craters and blasts already wake parked craft in their reach.
+- **Wrecks in saves** (Plan 024, 24.7): broken pieces are vessels and are saved and loaded.
+- **Visual debris** (Plan 009): a bounded host-side particle pool, outside the core. Plan 009's open question ("should a later pass let the core retire a hand-off piece?") is this plan's 38.3.
+- **No command removed a whole vessel** before 38.3. Only single nodes and beams could be deleted (`CMD_DELETE_NODE`, `CMD_DELETE_BEAM`).
+- Cheap rigid shapes for rocks and scenery are [Plan 031](/docs/plans/031_rigid_solids.md). This plan uses node-beam pieces, so it does not wait for 031; 031 later makes each rock cheaper still.
+
+## Build order and checks
+
+- [x] **38.0 Field probe** (**Sonnet**). `scripts/busy-field-cost.mjs`: a flat field of N one-bay truss blocks (8 nodes, 24 live beams, each its own vessel), park mode, WebAssembly on one thread. Rows: everything at rest, a rover launched through the field, then braked and resettled. N = 0, 100, 400, 900, and 400 with plain sleep for comparison. *Observable:* the numbers in ER 038 and the cost per resting piece.
+- [ ] **38.1 The busy scene and its budget** (**Sonnet**; **Opus** if a feature's cost has no obvious cause). One repeatable scene using what exists together: the covered field, a craft in the air, a crash, a blast with a crater, water and the broken pieces. Time each feature, average and worst, natively and in a browser. Set the budget (a 60 Hz frame in the browser, with a stated share for drawing) and write it into Plans 034 and 035 in place of 34.0 and 35.0a.
+- [x] **38.2 Resting pieces near free** (**Opus**). Fix what 38.0 and 38.1 find expensive, for example pieces that are slow to park again after being touched, or per-step work that still visits parked islands. Keep every existing hash where possible; a change that moves results gets an ABI bump and re-recorded fixtures, logged.
+  - [x] First pass: a parked island is packed as its node list alone. 900 resting blocks 12.18 → 4.91 ms a step in WebAssembly, no hash moved (ER 038).
+  - [x] Second pass: the force, contact search, island list and end-of-step passes skip parked vessels as a group (4.91 → 2.43 ms).
+  - [x] Third pass: the search, the sleep ground test and the estimate skip work for pieces at rest. 900 resting blocks take 1.73 ms mean, 2.34 p95, in WebAssembly on a quiet machine (ER 038).
+- [x] **38.3 Retire a piece** (**Opus**). `CMD_RETIRE_VESSEL` (103, `batch.retireVessel(node)`) removes a whole vessel when the command is applied: its nodes, beams, bodies, joints and contacts go, and the coming step sends `EVENT_VESSEL_RETIRED` (35). Recorded, saved and hashed. Refused for a vessel holding a character or a seat one is taking, and for a packed one. Craft held by a live joint are one vessel, so they go together instead of being refused. Only parked pieces close to it wake. ABI 65, package 0.30.0.
+- [x] **38.4 Wreckage policies** (**Sonnet**). `Wreckage` in `src/wreckage.ts` lists what broke off and asks the game's policies, all going through 38.3's command so replays match: none (keep, the default), `fadeAfter(seconds, { outOfSight })`, `capPieces(n, 'oldest' | 'farthest')` and `trimWhenBusy(ms)`, driven by the measured step cost. What each takes and in what order is in the [wreckage guide](/docs/guides/wreckage.md). Package 0.30.1.
+  - [x] The cost of a removal: records next to each other share one pass over the world. Ten in one batch take 1.78 ms instead of 19.44 at 900 pieces in WebAssembly; one takes 2.22 (ER 038).
+  - [ ] `Wreckage` reads a `World`, so it does not work through `SimClient` (physics in a worker) yet.
+- [ ] **38.5 Rubble page and video** (**Sonnet**; ticks **Haiku**). A Rubble page: a field covered in blocks and rocks, a rover to drive through it, a crash and a blast, the debug view's sleep colours (awake, rigid, parked), a step-time readout, and a policy picker. A narrated video (local Kokoro, one clip per segment), kept local.
+
+### Checks (become the milestone's checks once placed)
+
+- [x] A field of 900 resting pieces costs under a stated time a step in the browser (target set from 38.0, then met in 38.2): under 2 ms, measured 1.73 ms mean (2026-12-21).
+- [ ] Pieces a craft disturbs wake, move and park again within a stated time after they stop, with no piece left awake creeping.
+- [ ] The busy scene stays inside its budget, average and worst, in the browser.
+- [x] Each wreckage policy retires what it says, replays to one hash, and `keep` survives save and load with every piece.
+- [ ] Seen on the Rubble page, with a narrated video kept local.
+
+## Open questions
+
+- [ ] Is a piece that never parks because it rests on an awake craft (a block on a rover's deck) a bug or expected? Not decided in 38.2: the probe's field has no piece resting on a craft. Decide in 38.1 or 38.5, where the busy scene has one.
+- [x] Should `trimWhenBusy` be allowed to retire a piece the player can see? Built (38.4): yes, but last. It takes pieces out of sight first and only then the farthest in view.

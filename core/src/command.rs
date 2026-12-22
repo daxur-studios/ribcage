@@ -557,6 +557,12 @@ pub const CMD_SET_TANK_FLAME: u32 = 101;
 /// Opens a leak in tagged tank `a` at its node `b` (`u32::MAX`: any), lit where it can burn if
 /// `f[0]` is 1 and not if 0. Rejected for a tank that is untagged, burst or empty. Result: 1.
 pub const CMD_LEAK_TANK: u32 = 102;
+/// Takes the vessel holding node `a` out of the world (ABI 65, plan 038, phase 38.3;
+/// [`crate::retire`]): its nodes, beams, bodies and joints go, their slots are free, and only the
+/// parked pieces close to it wake. The coming step sends [`crate::event::EVENT_VESSEL_RETIRED`].
+/// Rejected, and nothing removed, for a node out of range, dead or packed, a vessel holding a
+/// character or a seat one is taking, or a body shared with another vessel. Result: 1.
+pub const CMD_RETIRE_VESSEL: u32 = 103;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -605,6 +611,21 @@ pub fn apply_commands(world: &mut World, cmds: &[Command], results: &mut Vec<u32
                 Some(n) => (n, 1),
                 None => (1, REJECTED),
             },
+            // A run of them shares one pass over the world, each with its own answer.
+            CMD_RETIRE_VESSEL => {
+                let n = rest.iter().take_while(|c| c.kind == CMD_RETIRE_VESSEL).count();
+                let nodes: Vec<u32> = rest[..n].iter().map(|c| c.a).collect();
+                for (c, ok) in rest[..n].iter().zip(world.retire_vessels(&nodes)) {
+                    results.push(if ok { 1 } else { REJECTED });
+                    if !ok {
+                        rejected += 1;
+                    } else if let Some(tape) = world.tape.as_mut() {
+                        tape.last_mut().expect("a tape has a list").push(*c);
+                    }
+                }
+                rest = &rest[n..];
+                continue;
+            }
             _ => (1, apply_one(world, c)),
         };
         if r == REJECTED {

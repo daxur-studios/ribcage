@@ -309,6 +309,10 @@ pub struct World {
     /// The water surface (plan 007, phase 7.4): level, density and up to four Gerstner waves. In
     /// the state hash once `CMD_SET_WATER` has run. Nothing acts on nodes from it yet.
     pub water: crate::water::Water,
+    /// Host motion for this tick only, like the moving frame itself.
+    pub(crate) cylinder_sea: Option<crate::water::CylinderSea>,
+    /// Also used between frame steps for pressure checks on weather edits.
+    pub(crate) cylinder_air: Option<crate::weather::Wall>,
     /// Hull triangles and compartments (plan 007, phase 7.5). In the state hash once one exists.
     pub hull: crate::hull::Hull,
     /// The aero elements (phase 6.2). In the state hash once one exists.
@@ -356,6 +360,9 @@ pub struct World {
     pub energy_monitor: crate::energy_monitor::EnergyMonitor,
     pub debug_force: Vec<Vec3>,
     pub debug_env_force: Vec<Vec3>,
+    /// Optional last-step output, indexed by thruster. Nozzle xyz (m),
+    /// exhaust force xyz (N) and fuel drawn (kg). Never simulation input.
+    pub engine_burns: Option<Vec<[Real; 7]>>,
 }
 
 impl Default for World {
@@ -498,6 +505,8 @@ impl Default for World {
             park: Default::default(),
             pack: Default::default(),
             water: crate::water::Water::default(),
+            cylinder_sea: None,
+            cylinder_air: None,
             hull: crate::hull::Hull::default(),
             aero_el: crate::aero::Elements::default(),
             collide: crate::collide::Collide::default(),
@@ -515,6 +524,7 @@ impl Default for World {
             debug_keep_forces: false,
             energy_monitor: crate::energy_monitor::EnergyMonitor::default(),
             debug_force: Vec::new(),
+            engine_burns: None,
             debug_env_force: Vec::new(),
         }
     }
@@ -698,7 +708,18 @@ impl World {
                 self.delete_beam(b);
             }
         }
-        self.collide.clear_node(i);
+        self.free_node(i);
+    }
+
+    /// The rest of a node's deletion, once no beam touches it.
+    fn free_node(&mut self, i: u32) {
+        self.collide.rest_purge(i, false);
+        self.free_node_slot(i);
+    }
+
+    /// [`World::free_node`] once the rest table has let go of the node.
+    pub(crate) fn free_node_slot(&mut self, i: u32) {
+        self.collide.drop_node(i);
         self.node_flags[i as usize] = 0;
         self.node_gen[i as usize] = self.node_gen[i as usize].wrapping_add(1);
         self.body_node_left(i);
@@ -713,7 +734,13 @@ impl World {
         if self.beam_flags[i as usize] & BEAM_ALIVE == 0 {
             return;
         }
-        self.collide.clear_beam(i);
+        self.collide.rest_purge(i, true);
+        self.free_beam(i);
+    }
+
+    /// The rest of a beam's deletion, once the rest table has let go of it.
+    pub(crate) fn free_beam(&mut self, i: u32) {
+        self.collide.drop_beam(i);
         self.beam_flags[i as usize] = 0;
         self.beam_group[i as usize] = NO_GROUP;
         self.beam_gen[i as usize] = self.beam_gen[i as usize].wrapping_add(1);

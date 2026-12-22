@@ -28,6 +28,7 @@ aside strong{float:right;color:#ffd697}
 #relief{position:static;display:block;width:100%;height:auto;margin:10px 0}
 #legend{font-size:12px;color:#bbced9}
 #temp{color:#ff987e}
+#telemetry{line-height:1.7}#telemetry hr{border:0;border-top:1px solid #365464}
 #time{width:110px;color:#b6d5df}
 input{accent-color:#8de7dc}
 label{gap:4px;cursor:pointer}
@@ -45,6 +46,7 @@ header nav:last-child button{flex:1}
 section{gap:5px}section div{font-size:10px}b{font-size:14px}
 #hint{top:auto;bottom:6px;max-width:94%}#time{width:auto}
 aside{font-size:11px;width:138px;padding:7px}#relief{margin:5px 0}#legend{font-size:10px}
+#guards button{padding:6px}#telemetry{width:127px;line-height:1.45}#telemetry small{letter-spacing:1px}
 section{justify-content:space-evenly}#yard button{padding:6px}footer{gap:6px}
 }
 </style>
@@ -52,20 +54,34 @@ section{justify-content:space-evenly}#yard button{padding:6px}footer{gap:6px}
 <header>
 <div><small>RIBCAGE &nbsp; / &nbsp; AIR LAB</small><h1>Landing wash</h1></div>
 <nav aria-label="Exhaust interaction"><button id="off">Wash off</button><button id="on">Wash on</button></nav>
-<label>Scene &nbsp;<select id="scene"><option value="Panels">Loose panels</option><option value="Yard">Rover &amp; shed</option><option value="Site">Hot exhaust</option></select></label>
+<a href="./plume-crossing.html" style="color:#8de7dc">Twin engines ↗</a>
+<a href="./plume-deflector.html" style="color:#8de7dc">Deflector ↗</a>
+<label>Scene &nbsp;<select id="scene"><option value="Panels">Loose panels</option><option value="Yard">Rover &amp; shed</option><option value="Site">Hot exhaust</option><option value="Strike">Direct strike</option></select></label>
 <nav><button id="reset">Reset</button><button id="play" disabled>Land rocket</button></nav>
 </header>
 <section>
 <div>Foot clearance<b id="height"></b></div><div>Thrust<b id="thrust"></b></div>
 <div id="tank">Fuel<b id="fuel"></b></div><div><span id="metric">Gold average</span><b id="distance"></b></div><div><span id="damage">Violet travel</span><b id="far"></b></div>
-<div id="heat" hidden>Rover peak<b id="temp"></b></div><div id="sand" hidden>Sand lost<b id="eroded"></b></div>
+<div id="heat" hidden><span id="sensor">Rover peak</span><b id="temp"></b></div><div id="sand" hidden>Sand lost<b id="eroded"></b></div>
 </section>
 <article><canvas id="view"></canvas><div id="hint" role="status">Loading the hopper…</div>
 <aside hidden id="profile">Deepest cut <strong id="cut"></strong><canvas id="relief" width="360" height="144"></canvas>
-<div id="legend">3 m slice · depth ×10</div></aside></article>
+<div id="legend">3 m slice · depth ×10</div></aside>
+<aside id="telemetry" hidden>
+<small>LEAKING TANK</small>
+<div>Peak <strong id="peak"></strong></div>
+<div>Ignition <strong id="ignition"></strong></div>
+<div>Fuel burnt <strong id="burnt"></strong></div>
+<hr>
+<div>Shield <strong id="shield"></strong></div>
+<div>Tank <strong id="load"></strong></div>
+<div>Ground <strong id="down"></strong></div>
+<div>Wash <strong id="side"></strong></div>
+</aside></article>
 <footer>
 <nav id="masses" aria-label="Mass per panel"><button id="light">6 kg</button><button id="heavy">12 kg</button> per panel</nav>
 <nav id="yard" hidden aria-label="Protection"><button id="Exposed">Exposed</button><button id="Reinforced">Stronger anchors</button><button id="Barriers">Barriers</button></nav>
+<nav id="guards" hidden aria-label="Tank guard"><button id="Bare">Bare</button><button id="Thin">4 mm Al</button><button id="Aluminium">5 mm Al</button><button id="Steel">5 mm steel</button><label><input id="wide" type="checkbox"> Wide</label></nav>
 <nav id="surface" hidden aria-label="Landing surface"><button id="Sand">Sand</button><button id="Slab">Hard pad</button></nav>
 <nav>
 <label><input id="arrows" type="checkbox" checked> Flow arrows</label>
