@@ -3,12 +3,12 @@
 import { fileURLToPath } from 'node:url';
 const { defineVideo } = await import(process.env.STOP_MOTION_LIB ?? '@daxur-studios/stop-motion-ui');
 const route = '/web/helicopters.html';
-const baseURL = 'http://127.0.0.1:5197';
+const baseURL = 'http://127.0.0.1:5198';
 export default defineVideo({
   baseURL, viewport: { width: 1280, height: 760 }, captureFps: 15,
   browser: process.env.BROWSER_PATH ? { executablePath: process.env.BROWSER_PATH } : { channel: 'chrome' },
   webServer: {
-    command: [process.execPath, fileURLToPath(new URL('../serve.mjs', import.meta.url)), '5197'],
+    command: [process.execPath, fileURLToPath(new URL('../serve.mjs', import.meta.url)), '5198'],
     url: baseURL + route, reuseExistingServer: false,
   },
   segments: ['wash', 'cut', 'tandem', 'blast', 'lowpass', 'crash'].map((id) => ({
