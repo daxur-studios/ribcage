@@ -1,6 +1,7 @@
 import { Core } from '../src/core.ts';
-import { descent, storms, type FlightPoint } from '../src/giant-descent.ts';
+import { decks, descent, storms } from '../src/giant-descent.ts';
 import { giantWind } from '../src/giant-wind.ts';
+import { cameraAt, approach, release, duration } from './giant-camera.ts';
 import { giantSky } from './giant-sky.ts';
 
 const el = (id: string) => document.getElementById(id)!;
@@ -10,7 +11,7 @@ const ctx = overlay.getContext('2d')!;
 const play = el('play') as HTMLButtonElement;
 const seek = el('seek') as HTMLInputElement;
 const quality = el('detail') as HTMLSelectElement;
-const orbitTime = 9, duration = 33;
+
 let time = 0, running = false, yaw = 0, pitch = 0;
 let orbitLight = true, beams = true, arrows = false;
 
@@ -50,15 +51,6 @@ function vectors(date: number, zoom: number, lon: number, lat: number) {
   }
 }
 
-function between(path: FlightPoint[], progress: number): FlightPoint {
-  const k = progress * (path.length - 1), i = Math.floor(k);
-  const a = path[i], b = path[Math.min(i+1,path.length-1)];
-  const mix = (x: number,y: number) => x+(y-x)*(k-i);
-  const pair = (x: readonly number[], y: readonly number[]) => x.map((v,j) => mix(v,y[j]));
-  return {seconds:mix(a.seconds,b.seconds), km:pair(a.km,b.km), wind:pair(a.wind,b.wind),
-    bar:mix(a.bar,b.bar), cloudKm:a.cloudKm.map((d,j)=>pair(d,b.cloudKm[j]))};
-}
-
 async function start() {
   const core = await Core.load(new Uint8Array(await (await fetch('./beam_core.wasm')).arrayBuffer()));
   const path = descent(core);
@@ -72,9 +64,11 @@ async function start() {
     return value;
   });
   function draw() {
-    const orbit = time < orbitTime;
     const w = canvas.clientWidth, h = canvas.clientHeight;
+    const { survey:orbit, flying, span, point, view } = cameraAt(path,time,w/h,yaw,pitch);
+    const { date, zoom } = view;
     const level = quality.selectedIndex;
+    // Keep pixel footprints continuous through the change in drawing cost.
     const ratio = Math.min(1, (orbit ? 1350 : [900,1350,580][level])/w);
     if (canvas.width !== Math.round(w*ratio) || canvas.height !== Math.round(h*ratio)) {
       canvas.width = Math.round(w*ratio);
@@ -84,14 +78,7 @@ async function start() {
       overlay.width = w;
       overlay.height = h;
     }
-    const point = between(path, Math.max(0,(time-orbitTime)/(duration-orbitTime)));
-    const f = Math.min(1,time/orbitTime);
-    const date = orbit ? (f-1)*86400 : point.seconds;
-    const zoom = Math.min(.418,.44*w/h) * (1+1.65*f**7);
-    const lon = yaw + (orbit ? -.47*(1-f) : .16*Math.sin(time*.41));
-    const lat = pitch + (orbit ? .46*Math.sin(f*6.28) :
-      -.23+.32*Math.sin(time*.59)+.51*Math.max(0,(time-28)/5));
-    paint({orbit, date, clockS:time, zoom, yaw:lon, pitch:lat, rays:beams, aurora:orbitLight,
+    paint({...view, rays:beams, aurora:orbitLight,
       steps:[48,72,30][level], clouds:true}, point);
     ctx.clearRect(0,0,w,h);
     ctx.lineWidth=2;
@@ -99,8 +86,13 @@ async function start() {
     ctx.shadowColor='#030b1e';
     ctx.strokeStyle='#a3ffef';
     const [x,y,z]=point.km, [east,up,south]=point.wind;
-    if (arrows && orbit) vectors(date,zoom,lon,lat);
-    if (arrows && !orbit) {
+    if (arrows && orbit) {
+      ctx.globalAlpha=Math.min(1,approach-time);
+      vectors(date,zoom,view.yaw,view.pitch);
+      ctx.globalAlpha=1;
+    }
+    if (arrows && span<17500) {
+      ctx.globalAlpha=Math.min(1,(17500-span)/12000);
       // Map inset, north up. The vertical component has its own readout.
       ctx.fillStyle='#08131ebb';
       ctx.beginPath();
@@ -110,18 +102,22 @@ async function start() {
       ctx.font='bold 12px system-ui';
       ctx.textAlign='center';
       ctx.fillText('N',w*.78,h*.46-41);
-      arrow(w*.78,h*.46+14,east*.4,south*.4);
-      ctx.fillText('WIND',w*.78,h*.46+38);
+      const hIce = decks[0]*1000;
+      const wind = flying ? {x:east,y:-south} : giantWind(date,storms)({x:0,y:0,z:1},hIce,hIce);
+      arrow(w*.78,h*.46+14,wind.x*.4,-wind.y*.4);
+      ctx.fillText(flying?'WIND':'ICE DECK',w*.78,h*.46+38);
+      ctx.globalAlpha=1;
     }
-    el('read').style.display=orbit?'none':'flex';
+    el('read').style.display=flying?'flex':'none';
     const stage = y>31?'High haze':y>17?'Ice clouds':y>8?'Upper clearing':y> -6?'Amber clouds':
       y> -16?'Lower clearing':y> -36?'Deep storm':'Below the clouds';
-    el('label').textContent=orbit?'01   /   Orbital survey':'02   /   Probe telemetry';
-    el('stage').textContent=orbit?'24 hours of weather':stage;
-    el('note').textContent=orbit?'Drag to look around  ·  Time lapse':'Height relative to 1 bar  ·  Flight replay at 8.6×';
+    el('label').textContent=orbit?'01   /   Orbital survey':flying?'03   /   Probe telemetry':'02   /   Storm approach';
+    el('stage').textContent=orbit?'24 hours of weather':flying?stage:'Northern flank';
+    el('note').textContent=orbit?'Drag to look around  ·  Time lapse':!flying?
+      'Camera height  ·  '+Math.round(y).toLocaleString('en-US')+' km above 1 bar':'Height relative to 1 bar  ·  Flight replay at 8.6×';
     [y.toFixed(1)+' km', point.bar.toFixed(2)+' bar', Math.hypot(east,south).toFixed(0)+' m/s',
       up.toFixed(1)+' m/s', Math.hypot(x,z).toFixed(1)+' km'].forEach((s,i)=>metrics[i].textContent=s);
-    el('time').textContent=orbit?'T − '+(-date/3600).toFixed(1)+' h':'T + '+point.seconds.toFixed(1)+' s';
+    el('time').textContent=date<=-360?'T − '+(-date/3600).toFixed(1)+' h':!flying?'T − '+Math.ceil(-date)+' s':'T + '+point.seconds.toFixed(1)+' s';
     el('light').textContent=orbit?'Aurora':'Sun rays';
     for(const [id,on] of Object.entries({orbit,dive:!orbit,wind:arrows,light:orbit?orbitLight:beams}))
       el(id).setAttribute('aria-pressed',String(on));
@@ -132,17 +128,20 @@ async function start() {
   function advance(now: number) {
     if (!running) return;
     time = Math.min(duration,time+Math.max(0,now-previous)/1000);
+    if (time>=approach && time<release) yaw=pitch=0;
     previous=now;
     if (time>=duration) running=false;
     draw();
-    if (running) frame=requestAnimationFrame(advance);
+    if (running && !stepped) frame=requestAnimationFrame(advance);
   }
+  const stepped = new URLSearchParams(location.search).has('stepped');
+  if (stepped) Object.assign(window, { stepGiant:(ms:number)=>advance(previous+ms) });
   let frame = 0;
   play.onclick=()=>{
     running=!running;
-    if (time>=duration) time=0;
+    if (time>=duration) time=yaw=pitch=0;
     previous=performance.now();
-    if (running) frame=requestAnimationFrame(advance);
+    if (running && !stepped) frame=requestAnimationFrame(advance);
     else { cancelAnimationFrame(frame); draw(); }
   };
   function jump(t: number) {
@@ -153,10 +152,10 @@ async function start() {
     draw();
   }
   el('orbit').onclick=()=>jump(0);
-  el('dive').onclick=()=>jump(orbitTime);
+  el('dive').onclick=()=>jump(approach);
   el('wind').onclick=()=>{arrows=!arrows;draw();};
   el('light').onclick=()=>{
-    if(time<orbitTime)orbitLight=!orbitLight;
+    if(time<approach)orbitLight=!orbitLight;
     else beams=!beams;
     draw();
   };
@@ -164,7 +163,7 @@ async function start() {
   seek.oninput=()=>jump(Number(seek.value)*duration/1000);
   canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId);
   canvas.onpointermove=e=>{
-    if (!canvas.hasPointerCapture(e.pointerId)) return;
+    if (!canvas.hasPointerCapture(e.pointerId) || (time>=approach && time<release)) return;
     yaw-=e.movementX*.004;
     pitch=Math.max(-1.16,Math.min(1.16,pitch+e.movementY*.004));
     draw();
@@ -176,7 +175,7 @@ async function start() {
     const gl=canvas.getContext('webgl2')!;
     const pixel=new Uint8Array(4);
     const rows=[];
-    for (const name of ['sphere','aurora','clear','clouds','rays','fast','fine']) {
+    for (const name of ['sphere','aurora','approach','overlap','clear','clouds','rays','fast','fine']) {
       const orbit=name==='sphere'||name==='aurora';
       const width=orbit||name==='fine'?1280:name==='fast'?580:900;
       canvas.width=width;
@@ -184,9 +183,11 @@ async function start() {
       const costs=[];
       for(let i=0;i<65;i++) {
         const f=i/65;
-        const point=between(path,f);
+        const t = orbit ? f*approach : name==='approach' ? 10+5*f :
+          name==='overlap' ? 16+5*f : release+f*(duration-release);
+        const {point,view}=cameraAt(path,t,16/9);
         const before=performance.now();
-        paint({orbit, date:(f-1)*86400, clockS:f*9,zoom:.42,yaw:0,pitch:orbit?.3:-.2,
+        paint({...view,
           rays:!['clear','clouds'].includes(name),aurora:name==='aurora',
           steps:name==='fine'?72:name==='fast'?30:48,clouds:name!=='clear'},point);
         gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);

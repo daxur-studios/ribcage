@@ -145,6 +145,7 @@ export class Tour {
   #movable: number[][] = [];
   #knocking = -1;
   #knockSteps = 0;
+  #passes = 0;
   readonly #knocked: boolean[] = [];
 
   constructor(core: Core, tape: { rec: Recording; info: TapeInfo }, kind: TourKind) {
@@ -187,6 +188,11 @@ export class Tour {
     return this.kind === 'parked' ? Math.min(this.info.crafts.length, this.info.knocks.length) : 0;
   }
 
+  /** Solver passes the last tape step used (0 before the first). */
+  get passes(): number {
+    return this.#passes;
+  }
+
   /** The tape's own mismatch, if the scene has gone off it. */
   get mismatch(): Player['mismatch'] {
     return this.#player.mismatch;
@@ -196,7 +202,7 @@ export class Tour {
   advance(): boolean {
     if (!this.busy) return false;
     if (this.kind === 'tape' || this.#player.step < PARKED_SETTLE) {
-      this.#player.advance();
+      this.#passes = this.#player.advance();
       if (this.kind === 'parked' && this.#player.step === PARKED_SETTLE) this.#settled();
       return true;
     }

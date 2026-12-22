@@ -11,7 +11,7 @@ authored_by: claude-opus-5-6
 
 # Plan 040: Rest in flight
 
-**Status: proposed 2026-12-21. 40.0 done 2026-12-22: go. A coast around a planet costs 16 to 29 times what the same coast costs when the craft may rest. 40.1 done 2026-12-22 as an opt-in mode no scene uses yet: coasts cost 10 to 18 times less. The owner accepted the two checks that fall short (below).** Evidence in [ER 040](/docs/engineering-records/040_rest_in_flight.md). No milestone number or weight until the owner places it.
+**Status: proposed 2026-12-21. 40.0 done 2026-12-22: go. A coast around a planet costs 16 to 29 times what the same coast costs when the craft may rest. 40.1 done 2026-12-22 as an opt-in mode no scene uses yet: coasts cost 10 to 18 times less. The owner accepted the two checks that fall short (below). 40.4 done 2026-12-22: two new Tiny planet scenes use the mode.** Evidence in [ER 040](/docs/engineering-records/040_rest_in_flight.md). No milestone number or weight until the owner places it.
 
 **TL;DR.**
 - A craft around a planet stays fully flexible for its whole flight, even drifting in vacuum with no load on any beam. Resting it (making it rigid until something loads it) would cut the solver passes per step from between 11 and 19 down to 4.
@@ -67,7 +67,8 @@ In both vacuum columns every load reads 0.000 of yield.
   - *Go if* there is at most one wake and one sleep per segment per 10 s, and each run's end state and breakage match the live run within limits stated before the runs.
   - *Stop if* it chatters or changes breakage. Then air keeps today's rule and the finding is logged. A known risk: the substep count is per island, so each switch jolts the parts still live (ER 005).
 - [ ] **40.3 Jointed craft: design only** (weight 1). Legs, wheels and hinges hold live joints, so craft that carry them gain little without this. Decide whether a craft whose joints are locked or holding still can rest as one body per side of each joint, and what a joint between two resting bodies costs. Ends in a recommendation with a measured prototype, not a shipped rule.
-- [ ] **40.4 Use it** (weight 1). Turn the mode on for the planet scenes, show resting parts in the debug view, and record a short narrated video of a warped coast and landing for the owner before it lands.
+- [x] **40.4 Use it** (weight 1). Turn the mode on for the planet scenes, show resting parts in the debug view, and record a short narrated video of a warped coast and landing for the owner before it lands.
+  - *Result 2026-12-22 (ER 040):* two new Tiny planet scenes use the mode (a resting coast with a landing burn, and the same flight without it); the older scenes are unchanged. Resting shows as beam colour on the planet page, not in the debug view. The owner saw the narrated video and approved landing it.
 
 ## Risks
 

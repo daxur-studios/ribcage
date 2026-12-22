@@ -168,3 +168,17 @@ Every other binary is under 10 s. Ignored tests (`cantilever`, `energy`, the `fl
 - **[change]** `warp-page` asserts wall time but was missing from the timed list in [group selection](../../scripts/suite-groups.mjs), so the full runner shared the machine with it. It now runs alone. The 16.7 ms limit is unchanged.
 - **[finding]** The first run of `warp-page` alone failed its two page tests with "Chrome exited before it opened its debugging port (code 0)". The shell had the Windows variable `__COMPAT_LAYER` set. Edge relaunched itself as a new process (`--edge-skip-compat-layer-relaunch`), and the helper was watching the first one. With the variable cleared for that run, both pass. The helper is unchanged, so a shell with this variable can still hit it and leave headless browsers running.
 - **[verification]** Through the machine's test queue: `air_channel` 6 of 6 (5 of 6 before the change), `segment` 7 of 7, suite runner tests 7 of 7, `warp-page` alone 9 of 9 (rover 13.6 ms, cap 20). No full run, and the last-pass date is unchanged.
+
+## 2026-12-22 — Parallelize config replays in four Rust integration binaries
+
+- **[change]** `flight_g6.rs`, `control_scenes.rs`, `mech_scenes.rs` and `self_l6.rs` now decode each recording once per test and run their six `(threads, TaskOrder)` configurations side by side in `std::thread::scope` (matching `threads.rs` and `teleport_matrix.rs`). Test names, fixtures, checkpoints and hashes are unchanged; no core or ABI change.
+- **[verification]** Queued parallel (`cargo test --release --test control_scenes --test mech_scenes --test self_l6 --test flight_g6 -- --test-threads=1`, shared slot; timings are diagnostic): 27 of 27 passed (`control_scenes` 7/7 in 15.19 s, `flight_g6` 4/4 in 319.02 s vs 810.5 s in the 2026-12-18 full run, `mech_scenes` 8/8 in 16.60 s, `self_l6` 8/8 in 16.06 s). No isolated timing run or full suite; the last-pass date is unchanged.
+
+## 2026-12-22 — Split three slow TypeScript test files for parallel execution
+
+- **[change]** Split three of the slowest single-file TypeScript suites so `node --test` runs their independent cases side by side across files (Plan 027, phases 23.2 and 23.5):
+  - `landing.test.ts` → `landing.test.ts` (pad, rough, air-creep, hops) + `landing-scatter-3.test.ts` + `landing-scatter-7.test.ts`, sharing `landing-lib.ts`.
+  - `flight-browser.test.ts` → `flight-browser.test.ts` (`flightrun`) + `flight-browser-2.test.ts` (`gearup`, `hardland`, `wingfold`, `flyit`), sharing `flight-browser-lib.ts`.
+  - `sim-host.test.ts` → `sim-host.test.ts` (unit tests and smaller scenes) + `sim-host-hoppers.test.ts` (16 hoppers on 0 and 1 pool lanes) + `sim-host-hoppers-2.test.ts` (16 hoppers on 2 and 4 pool lanes), sharing `sim-host-lib.ts`.
+  No assertion, hash, fixture, or core/host code changed.
+- **[verification]** `pnpm typecheck` exited 0; `node scripts/build-web.mjs` built `dist/web`; queued parallel GPU run (`RIBCAGE_TEST_CONCURRENCY=4`, shared slot; timings are diagnostic) of all 8 split test files passed **34 of 34** (0 failed, 0 skipped, 547.1 s wall under shared load). No isolated timing run or full suite; the last-pass date is unchanged.

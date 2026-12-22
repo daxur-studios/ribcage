@@ -67,32 +67,44 @@ const CONFIGS: [(u32, TaskOrder); 6] = [
     (8, TaskOrder::Permuted(0x5eed_0802)),
 ];
 
-// Plan 027 phase 23.3: one test per scene and config, so the test harness runs them side by side.
+// Plan 027 phase 23.3: one test per scene, with its six configurations running side by side.
 // Every scene still runs on every config and ends on the same checkpoints and hash.
-fn replay(name: &str, bytes: &[u8], config: usize) {
+fn replay_config(name: &str, rec: &Recording, threads: u32, order: TaskOrder) {
+    let mut w = World::new();
+    w.threads = threads;
+    w.task_order = order;
+    let mut results = Vec::new();
+    assert_eq!(apply_commands(&mut w, &rec.lists[0], &mut results), 0, "{name}: the setup");
+    let mut cps = Vec::new();
+    for (k, list) in rec.lists.iter().enumerate().skip(1) {
+        let refused = apply_commands(&mut w, list, &mut results);
+        assert_eq!(refused, 0, "{name}: commands before step {k} accepted");
+        step(&mut w);
+        if k % rec.interval == 0 {
+            cps.push(state_hash(&w));
+        }
+    }
+    assert_eq!(cps, rec.checkpoints, "{name}: checkpoints on {threads} threads, {order:?}");
+    assert_eq!(state_hash(&w), rec.hash, "{name}: final hash on {threads} threads, {order:?}");
+}
+
+fn replay_all(name: &str, bytes: &[u8]) {
     let rec = read_recording(bytes);
     assert_eq!(rec.abi, ABI_VERSION, "{name}");
     let selfs = rec.lists.iter().flatten().filter(|c| c.kind == CMD_SET_SELF_COLLIDE).count();
     assert!(selfs > 0, "{name} turns self-collision on");
-    {
-        let (threads, order) = CONFIGS[config];
-        let mut w = World::new();
-        w.threads = threads;
-        w.task_order = order;
-        let mut results = Vec::new();
-        assert_eq!(apply_commands(&mut w, &rec.lists[0], &mut results), 0, "{name}: the setup");
-        let mut cps = Vec::new();
-        for (k, list) in rec.lists.iter().enumerate().skip(1) {
-            let refused = apply_commands(&mut w, list, &mut results);
-            assert_eq!(refused, 0, "{name}: commands before step {k} accepted");
-            step(&mut w);
-            if k % rec.interval == 0 {
-                cps.push(state_hash(&w));
-            }
+    std::thread::scope(|s| {
+        let handles: Vec<_> = CONFIGS
+            .iter()
+            .map(|&(threads, order)| {
+                let rec = &rec;
+                s.spawn(move || replay_config(name, rec, threads, order))
+            })
+            .collect();
+        for h in handles {
+            h.join().expect("a replay panicked");
         }
-        assert_eq!(cps, rec.checkpoints, "{name}: checkpoints on {threads} threads, {order:?}");
-        assert_eq!(state_hash(&w), rec.hash, "{name}: final hash on {threads} threads, {order:?}");
-    }
+    });
 }
 
 macro_rules! fixture {
@@ -118,9 +130,7 @@ macro_rules! scene_tests {
             #[test]
             fn $test() {
                 let (name, bytes) = SCENES[$idx];
-                for config in 0..CONFIGS.len() {
-                    replay(name, bytes, config);
-                }
+                replay_all(name, bytes);
             }
         )*
     };

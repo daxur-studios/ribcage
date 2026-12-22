@@ -2,7 +2,7 @@
 // page is built into dist/, then record and render with stop-motion-ui.
 // Value: an explainer of headless work is re-runnable from the repo like any other scenario, while
 // the clip itself stays local in artifacts/.
-// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|heat|heat-craft|tank-fire|fire|blast|blastbare|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes|explosions|helicopters|tower|megabridge|air-streams> [--no-voice] [--skip-build]
+// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|heat|heat-craft|tank-fire|fire|blast|blastbare|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes|explosions|helicopters|tower|megabridge|air-streams|planet-coast> [--no-voice] [--skip-build]
 // Env: STOP_MOTION_CLI (the stop-motion-ui bin) and STOP_MOTION_LIB (its lib/index.mjs) when the
 // package is not installed in this repo; local paths stay in the environment, never in the repo.
 import { runExplainer } from './stages.mjs';
@@ -19,6 +19,17 @@ export const SHORTS = {
       ['settle','Pieces that stop moving leave the physics and become ground, with the same mass. So the crash gets cheaper as it settles, instead of staying expensive.'],
       ['ground','From the ground, the edge is now a bank of rubble. Anything that lands later lands on top of it.'],
       ['end','The rubble heights are real ground. The small lumps, loose plates and dust are only drawn.'],
+    ],
+  },
+  'planet-coast': {
+    audio:'planet-coast', page:'planet.html', out:['artifacts','videos','planet-coast'],
+    segments:[
+      ['launch','This hopper climbs off a tiny planet with its engine at full. It starts fully simulated, in orange. Once the load holds steady it rests: green and rigid.'],
+      ['rest','Engine off. It goes on resting, and the solver does four passes a step instead of nineteen.'],
+      ['coast','Now the coast runs four times faster. In an earlier browser timing, a resting hopper cost eighteen times less per step.'],
+      ['burn','The landing burn wakes it. While the thrust holds steady it can rest again briefly. It touches down at two metres a second, with nothing broken.'],
+      ['hit','Same climb, but no landing burn. It stays resting all the way down, and wakes the moment it touches.'],
+      ['end','Then it breaks like any other crash. A touch, or a change of thrust, wakes it.'],
     ],
   },
   tower: {
@@ -58,6 +69,7 @@ export const SHORTS = {
     audio:'giant', page:'giant.html', out:['artifacts','videos','giant'],
     segments:[
       ['orbit','A day in nine seconds. Watch the polar lights, and the red storm moving between opposing jets.'],
+      ['approach','Watch the horizon as we sweep along the northern edge of the storm. The distant bands stay in view while the ice clouds below us begin to show their height.'],
       ['drop','Now we are riding with the probe. The upper clouds sweep north. Look for shafts of sunlight through gaps in the ice.'],
       ['deep','Below one bar, the wind eases. The probe keeps moving sideways as it falls into the last bank of clouds. Watch the pressure climb.'],
     ],
