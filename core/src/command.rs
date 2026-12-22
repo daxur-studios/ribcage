@@ -79,7 +79,7 @@ pub const CMD_ADD_JOINT: u32 = 15;
 pub const CMD_SET_JOINT_TARGET: u32 = 16;
 /// Switches sleeping on or off (plan 005, phase 5.8; see [`crate::sleep`]): `a` = 1 on, 0 off,
 /// 2 on with parking (ABI 37, plan 020, phase 20.3; see [`crate::park`]), 3 on with
-/// parking and rest in flight for craft coasting in vacuum (ABI 66, plan 040; see
+/// parking and rest in flight for craft coasting in vacuum (ABI 67, plan 040; see
 /// [`crate::sleep::AIR_DENSITY`]); anything else rejects the record. On also switches the
 /// stress estimate on, which it reads. Off wakes every segment it put to sleep at the start of the next step; leaving mode 2 wakes every parked island then too.
 /// Result: 1.
@@ -612,6 +612,21 @@ pub fn apply_commands(world: &mut World, cmds: &[Command], results: &mut Vec<u32
                 Some(n) => (n, 1),
                 None => (1, REJECTED),
             },
+            // A run of them shares one pass over the world, each with its own answer.
+            CMD_RETIRE_VESSEL => {
+                let n = rest.iter().take_while(|c| c.kind == CMD_RETIRE_VESSEL).count();
+                let nodes: Vec<u32> = rest[..n].iter().map(|c| c.a).collect();
+                for (c, ok) in rest[..n].iter().zip(world.retire_vessels(&nodes)) {
+                    results.push(if ok { 1 } else { REJECTED });
+                    if !ok {
+                        rejected += 1;
+                    } else if let Some(tape) = world.tape.as_mut() {
+                        tape.last_mut().expect("a tape has a list").push(*c);
+                    }
+                }
+                rest = &rest[n..];
+                continue;
+            }
             _ => (1, apply_one(world, c)),
         };
         if r == REJECTED {
@@ -815,13 +830,6 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 list[k] = (x as u32, c.f[2 * k + 1]);
             }
             if w.add_tank_nodes(c.a, &list[..n]) {
-                1
-            } else {
-                REJECTED
-            }
-        }
-        CMD_RETIRE_VESSEL => {
-            if w.retire_vessel(c.a) {
                 1
             } else {
                 REJECTED
@@ -1436,6 +1444,7 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 if w.loads.ever {
                     g.canonical(false);
                 }
+                crate::surface_load::wake_moved_window(w, dx, dz);
                 return 1;
             };
             let Some(g) = t.grid.as_ref() else {
@@ -1455,6 +1464,7 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             if w.loads.ever {
                 t.canonical(false);
             }
+            crate::surface_load::wake_moved_window(w, dx, dz);
             1
         }
         CMD_SET_WATER => {

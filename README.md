@@ -40,6 +40,7 @@ In a browser, fetch `beam_core.wasm` and pass its bytes to `Core.load`.
 
 - [Consumer API](docs/research/consumer-api.md): what the package exports, the workers, and how to host them.
 - [Game events](docs/guides/events.md): react to impacts, breaks and splashes.
+- [Wreckage](docs/guides/wreckage.md): keep broken pieces, fade them, cap them, or trim them when busy.
 - [Roadmap](ROADMAP.md): what works today and what is next.
 
 ## Building from source

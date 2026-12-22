@@ -384,15 +384,14 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
     }
     // Parked whole (plan 038, phase 38.2): every movable node parked. `park_islands` skips such an
     // island before any task reads it, so it is packed as its node list alone, not copied into a
-    // solve buffer. Islands with a rigid body keep the full pack: the fracture scene's own rest
-    // check reads their body state before the skip.
+    // solve buffer.
     let parked_whole: Vec<bool> = nodes
         .iter()
         .map(|ns| {
             world.park.ever
                 && ns.iter().all(|&i| {
                     let i = i as usize;
-                    world.node_flags[i] & crate::park::NODE_PARKED != 0 && world.node_body[i] == NO_BODY
+                    world.node_flags[i] & crate::park::NODE_PARKED != 0
                 })
         })
         .collect();

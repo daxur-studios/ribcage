@@ -2,7 +2,7 @@
 // page is built into dist/, then record and render with stop-motion-ui.
 // Value: an explainer of headless work is re-runnable from the repo like any other scenario, while
 // the clip itself stays local in artifacts/.
-// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|heat|heat-craft|tank-fire|fire|blast|blastbare|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes|explosions> [--no-voice] [--skip-build]
+// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|heat|heat-craft|tank-fire|fire|blast|blastbare|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes|explosions|helicopters> [--no-voice] [--skip-build]
 // Env: STOP_MOTION_CLI (the stop-motion-ui bin) and STOP_MOTION_LIB (its lib/index.mjs) when the
 // package is not installed in this repo; local paths stay in the environment, never in the repo.
 import { runExplainer } from './stages.mjs';
@@ -11,6 +11,28 @@ const [name, ...flags] = process.argv.slice(2);
 
 /** The words spoken in each phase; the recipe holds the same beat order and the pages hold the art. */
 export const SHORTS = {
+  wreckage: {
+    audio:'wreckage', page:'colony.html', out:['artifacts','videos','wreckage'],
+    segments:[
+      ['before','This is how the crash used to end. The pieces fell straight through each other, and left a flat mat with hard edges.'],
+      ['crash','Now the hull lands on itself. With the dust and plating hidden, you can see the upper beams come down on the wreckage underneath.'],
+      ['settle','Pieces that stop moving leave the physics and become ground, with the same mass. So the crash gets cheaper as it settles, instead of staying expensive.'],
+      ['ground','From the ground, the edge is now a bank of rubble. Anything that lands later lands on top of it.'],
+      ['end','The rubble heights are real ground. The small lumps, loose plates and dust are only drawn.'],
+    ],
+  },
+  colony: {
+    audio:'colony', page:'colony.html', out:['artifacts','videos','colony'],
+    segments:[
+      ['whole','This space colony is thirty two kilometres long. About eight hundred real joints and nearly five thousand beams hold it together.'],
+      ['inside','Inside, the land wraps all the way around you.'],
+      ['beams','These are the live beams. Spinning the colony faster stretches the hull, and the load climbs from blue towards red.'],
+      ['crash','Now we drop it. It hits at five hundred metres a second. The nose crumples first, and the breakup runs back along the hull.'],
+      ['ground','Here is the same crash, seen from the ground.'],
+      ['burst','Spin it far too fast, and it tears itself apart without touching anything.'],
+      ['end','The bending and tearing is real physics. So is wreckage landing on wreckage, and what comes to rest becomes rubble ground. The loose plates and the dust are only drawn.'],
+    ],
+  },
   liquids: {
     audio:'liquids', page:'valley.html', out:['artifacts','videos','liquids'],
     segments:[
@@ -137,6 +159,17 @@ export const SHORTS = {
       ['glide', 'Now fly the same approach with no brakes. At the ground, the pilot is still dropping at five metres per second.'],
       ['pull', 'Try again. At about seven metres, hold the down arrow. Both sides pull together. Watch the wing level out and the descent slow.'],
       ['speed', 'There is still forward speed. This trial ends just as the feet reach the ground.'],
+    ],
+  },
+  helicopters: {
+    audio: 'helicopters', page: 'helicopters.html', out: ['artifacts','videos','helicopters'],
+    segments: [
+      ['wash', 'Rotors now blow air. As this helicopter lifts off, the wash runs out along the ground. The empty boxes tumble away, the people sway, and the cat holds on.'],
+      ['cut', 'Now cut the tail. It spins, falls and rolls onto its side. The moment the blades touch the ground, they shatter. All that spin goes into the crash, and the pieces fly.'],
+      ['tandem', 'The tandem, with its rear pylon cut. The loose rotor chops into the cabin, then the front one breaks as well. Nothing is left to drag the wreck along.'],
+      ['blast', 'The same rotor part faces forward on this plane. The brakes are on and the engine is at full power. The person behind leans into the blast and is pushed back, and the box rolls away.'],
+      ['lowpass', 'Blades hit people too. A low pass, one person in the way, and the propeller breaks.'],
+      ['crash', 'And a dive into the ground. The propeller shatters, the airframe breaks up, and the wreck tumbles through the people in its path. Every beam here is simulated. Only the dust and sparks are drawn on top.'],
     ],
   },
   parafoil: {

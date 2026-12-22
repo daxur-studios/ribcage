@@ -30,6 +30,7 @@ copyFileSync(join(root, 'web', 'wind.html'), join(dist, 'web', 'wind.html'));
 copyFileSync(join(root, 'web', 'curved-air.html'), join(dist, 'web', 'curved-air.html'));
 copyFileSync(join(root, 'web', 'soar.html'), join(dist, 'web', 'soar.html'));
 copyFileSync(join(root, 'web', 'parafoil.html'), join(dist, 'web', 'parafoil.html'));
+copyFileSync(join(root, 'web', 'helicopters.html'), join(dist, 'web', 'helicopters.html'));
 copyFileSync(join(root, 'web', 'harbour.html'), join(dist, 'web', 'harbour.html'));
 copyFileSync(join(root, 'web', 'wash.html'), join(dist, 'web', 'wash.html'));
 copyFileSync(join(root, 'web', 'landing-wash.html'), join(dist, 'web', 'landing-wash.html'));
@@ -47,6 +48,7 @@ copyFileSync(join(root, 'web', 'masonry.html'), join(dist, 'web', 'masonry.html'
 copyFileSync(join(root, 'web', 'fracture.html'), join(dist, 'web', 'fracture.html'));
 copyFileSync(join(root, 'web', 'impacts.html'), join(dist, 'web', 'impacts.html'));
 copyFileSync(join(root, 'web', 'station.html'), join(dist, 'web', 'station.html'));
+copyFileSync(join(root, 'web', 'colony.html'), join(dist, 'web', 'colony.html'));
 copyFileSync(join(root, 'web', 'decompression.html'), join(dist, 'web', 'decompression.html'));
 // The home page, where `/` lands (plan 011, phase 11.3).
 copyFileSync(join(root, 'web', 'home.html'), join(dist, 'web', 'home.html'));

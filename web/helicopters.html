@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rotors · Ribcage</title>
+<link rel="icon" href="./logo.png">
+<script type="importmap">{"imports":{"three/webgpu":"./vendor/three.webgpu.js"}}</script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0f202d;color:#f2fafc;font:15px/1.4 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{display:flex;flex-direction:column;height:100dvh}
+header,footer,section,nav,label{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer{padding:12px 3%;justify-content:space-between}
+h1{font-size:24px;margin:0;letter-spacing:-.7px}
+small{font-weight:750;color:#8bb7c6;letter-spacing:2px}
+a{color:inherit}
+button{font:inherit;font-weight:650;color:inherit;background:#1e3444;border:1px solid #4b6a7a;border-radius:8px;padding:9px 16px;cursor:pointer}
+button:hover{border-color:white}
+button:disabled{opacity:.45;cursor:default;border-color:#4b6a7a}
+button[aria-pressed=true]{color:#0f2739;background:#8de7dc;border-color:transparent}
+#play{color:#182636;background:#ffbf58;min-width:110px;border-color:transparent}
+.danger{border-color:#e0795e;color:#ffc3b2}
+article{position:relative;flex:1;min-height:300px}
+canvas{width:100%;height:100%;position:absolute;inset:0}
+section{background:#172f40;border-block:1px solid #365464;padding:9px 3%;justify-content:space-between}
+section div{display:grid;color:#bdd1da;font-size:13px}b{font-size:20px;color:white}
+#tilt{color:#ffc263}#spin{color:#baaeff}
+#hint{position:absolute;left:3%;top:12px;background:#0c1b27df;border-radius:8px;padding:8px 12px;max-width:40%}
+#time{width:90px;color:#b6d5df}
+input{accent-color:#8de7dc}
+label{gap:4px;cursor:pointer}
+@media(max-width:720px){
+body{font-size:13px}h1{font-size:20px}header,footer{gap:8px}nav{gap:6px}
+button{padding:8px 9px}#play{min-width:84px}
+section{gap:5px;justify-content:space-evenly}section div{font-size:10px}b{font-size:14px}
+#hint{top:auto;bottom:6px;max-width:94%}
+}
+</style>
+<main>
+<header>
+<div><small><a href="./home.html">RIBCAGE</a> &nbsp; / &nbsp; AIR LAB</small><h1>Rotors</h1></div>
+<nav aria-label="Scene"><button id="single">Single rotor</button><button id="tandem">Tandem</button><button id="blast">Propeller blast</button><button id="lowpass">Low pass</button><button id="crash">Plane crash</button></nav>
+<nav><button id="reset">Reset</button><button id="play" disabled>Take off</button></nav>
+</header>
+<section>
+<div>Height<b id="height"></b></div><div>Tilt<b id="tilt"></b></div>
+<div>Speed<b id="speed"></b></div><div>Rotor spin<b id="spin"></b></div><div>Wash force<b id="wash"></b></div><div>Broken beams<b id="breaks"></b></div>
+</section>
+<article><canvas id="view"></canvas><div id="hint" role="status">Loading…</div></article>
+<footer>
+<nav aria-label="Damage"><button id="cut" class="danger">Cut tail boom</button><button id="drive" class="danger">Stop tail rotor</button></nav>
+<nav><label><input id="slowmo" type="checkbox" checked> Slow motion at impact</label><label><input id="slow" type="checkbox"> Half speed</label></nav>
+<span id="time"></span>
+</footer>
+</main>
+<script type="module" src="./helicopters.js"></script>
+</html>

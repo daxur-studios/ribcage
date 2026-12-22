@@ -155,13 +155,14 @@ the step counter and the last step's events all come back. The layout is in `cor
 
 ## Removing a piece
 
-`batch.retireVessel(node)` takes the whole vessel holding `node` out of the world: nodes, beams, joints and contacts. Use it for wreckage the game no longer wants. The engine never removes a piece by itself.
+`batch.retireVessel(node)` takes the whole vessel holding `node` out of the world: nodes, beams, joints and contacts. Use it for wreckage the game no longer wants. The engine never removes a piece by itself. `Wreckage` gives ready-made policies on top of it (fade, cap, trim when busy): see the [wreckage guide](../guides/wreckage.md).
 
 - **What goes.** The connected piece as it stands then. Craft held by a live joint are one vessel and go together, so undock first to keep one of them.
 - **Refused** (`REJECTED`, nothing removed): a dead or packed node, a vessel holding a character or a seat one is taking.
 - **What wakes.** Parked pieces within about 0.1 m, in case they leaned on it. The rest stay asleep.
 - **Afterwards.** `EVENT_VESSEL_RETIRED` comes with the next step: `index` is the vessel's id, which is never used again, and `value` the number of nodes. The node and beam indices are free and the next piece takes them, so drop any the game kept.
 - **Fuel** in a tank that goes whole goes with it. A leak, fire or waiting blast on it ends with no event.
+- **Several at once.** Put them next to each other in the batch: a run of them shares one pass over the world.
 - It is an ordinary command: recordings replay it and saves keep the result.
 
 ## Teleport and rebase
@@ -679,8 +680,9 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 | 0.27.0 | 62 | Hot metal crumples before it parts and keeps the shape when it cools; `beamStrains()` reads each beam's length change. Pieces that part at a hot beam while overlapping, with self-collision on, are no longer slid apart at a fixed speed; cold tears are unchanged. A node whose beams have all broken, at least one of them hot, stops touching craft, and a node beside a melted beam shrinks to a 0.1 m collision radius. Load older saves with their original build. |
 | 0.28.0 | 63 | Moving vortex (plan 034). Command 99, `setVortex`, adds a travelling storm to wind probes, aerodynamic loads and parked craft wake checks. Load older saves with their original build. Recordings without a vortex keep their physics hashes. |
 | 0.29.0 | 64 | Tanks can leak, catch fire, burn dry or cook off: `setTankFire`, `clearTankFire`, `leakTank`, `tankFire()`, the `tank-leak`, `tank-lit` and `tank-fire-out` events, and `TANK_FIRES` with `tagTankFire` for each fuel. Untagged tanks behave as before. A fire needs heat on to warm the craft; give `compileHeat` the fuel in each node so it is not counted twice. Load older saves with their original build. |
-| 0.30.0 | 65 | One command takes a whole piece out of the world: `retireVessel(node)`, with the `vessel-retired` event; see [Removing a piece](#removing-a-piece). A world that never retires steps and hashes as before. Load older saves with their original build. |
-| 0.31.0 | 66 | Craft coasting in vacuum may rest: `setSleeping('coast')` is `'park'` plus rest in flight, so a long coast around a planet costs far less. Planes, rovers and craft with live joints do not gain. The other modes step and hash as before. Load older saves with their original build. |
+| 0.30.0 | 65 | One command takes a whole piece out of the world: `retireVessel(node)`, with the `vessel-retired` event; see [Removing a piece](#removing-a-piece). A world that never retires steps and hashes as before. Load older saves with their original build. 0.30.1 adds wreckage policies for the host, `Wreckage`, `fadeAfter`, `capPieces` and `trimWhenBusy` ([wreckage guide](../guides/wreckage.md)), and several `retireVessel` records in a row cost about what one does; no format or hash changes. |
+| 0.31.0 | 66 | Pieces rest in more places and wake for less (plan 038). They park on soft ground, on the deform grid and on a planet's fine patch, and wake when the ground beside them sinks. Steering, wheel, decoupler, parachute, fuel and build commands wake only the craft they name; before, any of them woke every parked piece in the world. A pile creeping under 1 mm/s parks, and so does one creeping under 20 mm/s for five seconds, unless it is afloat, holds a character or has a joint being driven somewhere. A blast too weak to slide a resting piece a millimetre leaves it asleep. A dent narrower than a ground cell keeps its depth when a planet's fine patch moves to another face; it could lose nine tenths of it. `CommandBatch.append(bytes)` adds whole records. Load older saves with their original build. Recordings that never park, and carry no dent across a face edge, keep their physics hashes. |
+| 0.32.0 | 67 | Craft coasting in vacuum may rest: `setSleeping('coast')` is `'park'` plus rest in flight, so a long coast around a planet costs far less. Planes, rovers and craft with live joints do not gain. The other modes step and hash as before. Load older saves with their original build. |
 
 ## Hosting the workers and the wasm
 

@@ -127,6 +127,24 @@ impl World {
         self.seg_mass[segment as usize] = total;
     }
 
+    /// [`World::recompute_segment_mass`] for each of `segments` in one pass, the same sums.
+    pub(crate) fn recompute_segment_masses(&mut self, segments: &[u32]) {
+        if segments.is_empty() {
+            return;
+        }
+        let mut on = vec![false; self.seg_mass.len()];
+        for &s in segments {
+            on[s as usize] = true;
+            self.seg_mass[s as usize] = 0.0;
+        }
+        for i in 0..self.pos.len() {
+            let s = self.node_segment[i];
+            if s != NO_SEGMENT && on[s as usize] && self.node_flags[i] & crate::world::NODE_ALIVE != 0 && self.inv_mass[i] != 0.0 {
+                self.seg_mass[s as usize] += 1.0 / self.inv_mass[i];
+            }
+        }
+    }
+
     /// Called when a node's slot is freed: it leaves its segment.
     pub(crate) fn release_node_segment(&mut self, node: u32) {
         let s = self.node_segment[node as usize];
