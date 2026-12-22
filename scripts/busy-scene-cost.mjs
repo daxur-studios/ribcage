@@ -1,10 +1,11 @@
 // Purpose: what the busy scene (src/busy-scene.ts, Plan 038, phase 38.1) costs a step, all together
 // and with one feature left out at a time, in WebAssembly on one thread. Under Node by default;
 // --browser runs the same code in a headless browser on the page's main thread (needs
-// `pnpm build:web`). --record writes the run to artifacts/busy-field/busy-scene.rcrd for the native
+// `pnpm build:web`); with --pool it times the whole scene instead with the simulation in a worker and
+// 0, 1, 3 and 5 pool workers beside it (`SimClient`), message round trip included. --record writes the run to artifacts/busy-field/busy-scene.rcrd for the native
 // timing (core/examples/busy_scene_native.rs). --look prints what happened instead of leaving
 // features out.
-// Usage: ae queue run --exclusive --label "ribcage busy scene cost" -- node --experimental-strip-types scripts/busy-scene-cost.mjs [--browser] [--look] [--record] [--blocks 900]
+// Usage: ae queue run --exclusive --label "ribcage busy scene cost" -- node --experimental-strip-types scripts/busy-scene-cost.mjs [--browser [--pool]] [--look] [--record] [--blocks 900]
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -23,7 +24,7 @@ const progress = (done, total, message) => console.log(JSON.stringify({ type: 'p
 
 /** One run, timed. Sent to the browser as text too, so it uses only its arguments. */
 function timeScene(mods, core, crafts, blocks, without, keep) {
-  const { World, CommandBatch, busyScene, BUSY_STEPS, BUSY_WINDOWS } = mods;
+  const { World, CommandBatch, busyScene, BUSY_STEPS } = mods;
   const scene = busyScene(crafts, blocks, without);
   const w = new World(core);
   const { rejected } = w.apply(scene.setup);
@@ -41,7 +42,12 @@ function timeScene(mods, core, crafts, blocks, without, keep) {
   }
   const hash = w.stateHash.toString(16).padStart(16, '0');
   w.free();
-  const row = { without, nodes: scene.nodes, beams: scene.beams, hash, over: 0, windows: {} };
+  return summary(mods, { without, nodes: scene.nodes, beams: scene.beams, hash }, ms);
+}
+
+/** The run's row: mean, p95 and worst in each window, and the steps longer than a 60 Hz frame. */
+function summary({ BUSY_WINDOWS }, about, ms) {
+  const row = { ...about, over: 0, windows: {} };
   for (const { name, from, to } of BUSY_WINDOWS) {
     const v = [...ms.slice(from, to)].sort((a, b) => a - b);
     row.windows[name] = { mean: v.reduce((a, b) => a + b, 0) / v.length, p95: v[Math.floor(v.length * 0.95)], worst: v[v.length - 1] };
@@ -50,10 +56,31 @@ function timeScene(mods, core, crafts, blocks, without, keep) {
   return row;
 }
 
+/** The whole scene through `SimClient` with `pool` pool workers. Runs in the browser only. */
+async function timePooled(mods, SimClient, wasm, crafts, blocks, pool) {
+  const { CommandBatch, busyScene, BUSY_STEPS } = mods;
+  const scene = busyScene(crafts, blocks);
+  const sim = await SimClient.start({ wasm, pool, simUrl: '/src/sim-worker.js', poolUrl: '/src/pool-worker.js' });
+  const { running, note } = await sim.stats();
+  if (sim.mode !== 'worker' || running !== pool) throw new Error(`asked for ${pool} pool workers, got ${running} (${sim.mode}: ${note || sim.note})`);
+  if ((await sim.apply(scene.setup)).rejected !== 0) throw new Error('the core refused a setup record');
+  const ms = new Float64Array(BUSY_STEPS);
+  for (let s = 0; s < BUSY_STEPS; s++) {
+    const batch = new CommandBatch();
+    scene.script(s, batch);
+    const t = performance.now();
+    await sim.steps([batch.bytes.slice()]);
+    ms[s] = performance.now() - t;
+  }
+  const hash = (await sim.stateHash()).toString(16).padStart(16, '0');
+  sim.close();
+  return summary(mods, { without: [], pool, nodes: scene.nodes, beams: scene.beams, hash }, ms);
+}
+
 function print(rows) {
   for (const r of rows) {
     const w = Object.entries(r.windows).map(([k, t]) => `${k} ${t.mean.toFixed(2)}/${t.p95.toFixed(2)}/${t.worst.toFixed(2)}`).join('  ');
-    console.log(`${r.without.length ? `without ${r.without.join(',')}` : 'everything'} (${r.nodes} nodes, ${r.beams} beams, hash ${r.hash}, ${r.over} steps over 16.7 ms)\n  mean/p95/worst ms: ${w}`);
+    console.log(`${r.without.length ? `without ${r.without.join(',')}` : 'everything'}${r.pool === undefined ? '' : `, worker + ${r.pool} pool`} (${r.nodes} nodes, ${r.beams} beams, hash ${r.hash}, ${r.over} steps over 16.7 ms)\n  mean/p95/worst ms: ${w}`);
   }
   console.log(JSON.stringify({ type: 'result', rows }));
 }
@@ -127,11 +154,25 @@ async function inBrowser() {
   const page = `<!doctype html><meta charset="utf-8"><script type="module">
     const post = (path, body) => fetch(path, { method: 'POST', body: JSON.stringify(body) });
     try {
-      const timeScene = ${timeScene.toString()};
+      ${summary.toString()}
+      ${timeScene.toString()}
+      ${timePooled.toString()}
       const { Core } = await import('/src/core.js');
       const mods = { ...(await import('/src/world.js')), ...(await import('/src/commands.js')), ...(await import('/src/busy-scene.js')) };
       const crafts = await (await fetch('/crafts')).json();
-      const core = await Core.load(await (await fetch('/core.wasm')).arrayBuffer());
+      const wasm = await (await fetch('/core.wasm')).arrayBuffer();
+      if (${flag('pool')}) {
+        const { SimClient } = await import('/src/sim-client.js');
+        const rows = [];
+        const pools = [0, 1, 3, 5];
+        for (const [i, pool] of pools.entries()) {
+          await post('/progress', { done: i, total: pools.length, message: '' });
+          rows.push(await timePooled(mods, SimClient, wasm, crafts, ${blocks}, pool));
+        }
+        await post('/result', { rows, isolated: crossOriginIsolated });
+        throw null;
+      }
+      const core = await Core.load(wasm);
       timeScene(mods, core, crafts, ${Math.min(blocks, 100)}, []);
       const rows = [];
       const runs = ${JSON.stringify(RUNS)};
@@ -140,7 +181,7 @@ async function inBrowser() {
         rows.push(timeScene(mods, core, crafts, ${blocks}, without));
       }
       await post('/result', { rows, isolated: crossOriginIsolated });
-    } catch (e) { await post('/result', { error: String(e.stack ?? e) }); }
+    } catch (e) { if (e) await post('/result', { error: String(e.stack ?? e) }); }
   </script>`;
   const MIME = { '.js': 'text/javascript', '.json': 'application/json', '.wasm': 'application/wasm' };
   let got;
