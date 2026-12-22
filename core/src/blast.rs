@@ -70,7 +70,11 @@
 //! impulse loads past their strain, as in any crash.
 //!
 //! **Wakes and events.** Every segment with a node taking a share wakes in that step with
-//! [`WAKE_BLAST`], and every parked node taking one unparks with it. A front's first step is the
+//! [`WAKE_BLAST`], and every parked node taking one unparks with it. A parked node pushed too weakly
+//! to shift takes nothing and stays parked (plan 038, phase 38.1): the ground's grip would stop it
+//! within [`PARK_DRIFT`], the distance that already counts as lying still, so the push goes into the
+//! ground as a pinned node's does (`World::front_wakes`). Without this a blast woke every resting
+//! piece within its reach, and a covered field was solved whole for a second. A front's first step is the
 //! one after its command; at its start the core sends one [`EVENT_EXPLOSION`] per new front, before
 //! that step's other events: `index` is the front's row in that step's blast list (`rc_blast_ptr`),
 //! `value` its yield. The list has a row for every front live in the step, [`BLAST_ROW`] numbers,
@@ -87,12 +91,17 @@ use crate::pack::NODE_PACKED;
 use crate::real::{Real, Vec3};
 use crate::segment::{NO_SEGMENT, SEG_BLAST_OWN_RADIUS};
 use crate::terrain::MIN_FOOTPRINT_RADIUS;
+use crate::park::{NODE_PARKED, PARK_DRIFT};
 use crate::vessel::NO_VESSEL;
 use crate::world::{World, BEAM_ALIVE, BEAM_BROKEN, NODE_ALIVE, NODE_FROZEN};
 use crate::STEP_SECONDS;
 
 /// Wake reason: a blast reached one of the segment's nodes (plan 022, phase 22.1).
 pub const WAKE_BLAST: u32 = 14;
+
+/// The least share of its weight the ground's grip is taken to hold a parked node with, against a
+/// blast. Lower than any dry ground's friction, for slopes and for what leans on it.
+const HOLD: Real = 0.3;
 
 /// The floor of the law's scaled distance, m/kg^(1/3): closer nodes take the value here.
 pub const Z_FLOOR: Real = 0.96;
@@ -455,8 +464,9 @@ impl World {
     }
 
     /// Gives hit `h` of front `f` what its share grew by up to `t1` seconds after the blast, as a
-    /// force for this step, and lists the nodes that took some in `took`.
-    fn front_give(&mut self, f: &mut Front, h: &mut Hit, t1: Real, took: &mut Vec<u32>) {
+    /// force for this step, and lists the nodes that took some in `took`. A parked node's part waits
+    /// in `held` with the size of its whole impulse, for [`World::front_wakes`].
+    fn front_give(&mut self, f: &mut Front, h: &mut Hit, t1: Real, took: &mut Vec<u32>, held: &mut Vec<(u32, Vec3, Real)>) {
         if !(h.taken < 1.0) {
             return;
         }
@@ -472,10 +482,44 @@ impl World {
                 continue;
             }
             let part = jv * s;
-            self.add_env_force(i, part * (1.0 / STEP_SECONDS));
-            f.total = f.total + part;
-            f.size += part.length();
-            took.push(i);
+            if self.node_flags[i as usize] & NODE_PARKED != 0 {
+                held.push((i, part, jv.length()));
+                continue;
+            }
+            self.front_push(f, i, part, took);
+        }
+    }
+
+    fn front_push(&mut self, f: &mut Front, i: u32, part: Vec3, took: &mut Vec<u32>) {
+        self.add_env_force(i, part * (1.0 / STEP_SECONDS));
+        f.total = f.total + part;
+        f.size += part.length();
+        took.push(i);
+    }
+
+    /// The parked nodes' parts of a step of front `f`. One whose whole impulses (its own, its
+    /// walls' and its beams' together) would set it moving no faster than [`HOLD`] of its weight
+    /// stops within [`PARK_DRIFT`], `v² < 2 · HOLD · g · PARK_DRIFT` (0.08 m/s on Earth), takes
+    /// nothing. Judged for each node by its own mass, so a light panel on a heavy craft still takes
+    /// its push. A vessel with a node in water has no grip and always takes it.
+    fn front_wakes(&mut self, f: &mut Front, held: &mut Vec<(u32, Vec3, Real)>, took: &mut Vec<u32>) {
+        if held.is_empty() {
+            return;
+        }
+        let mut wet: Vec<u32> = self.sleep_afloat_nodes().iter().map(|&i| self.node_vessel(i)).collect();
+        wet.sort_unstable();
+        wet.dedup();
+        held.sort_by_key(|h| h.0);
+        for one in held.chunk_by(|a, b| a.0 == b.0) {
+            let i = one[0].0;
+            let v = one.iter().map(|h| h.2).sum::<Real>() * self.inv_mass[i as usize];
+            let g = crate::planet::gravity_at(&self.planet, self.pos[i as usize]).length();
+            if v * v < 2.0 * HOLD * g * PARK_DRIFT && wet.binary_search(&self.node_vessel(i)).is_err() {
+                continue;
+            }
+            for &(_, part, _) in one {
+                self.front_push(f, i, part, took);
+            }
         }
     }
 
@@ -495,7 +539,7 @@ impl World {
     /// One step of front `f`'s nodes, up to `t1` seconds after the blast: the nodes it reached
     /// take their shares, and every node it reaches now is frozen and takes its first, in one
     /// ascending walk.
-    fn front_nodes(&mut self, f: &mut Front, w3: Real, t1: Real, took: &mut Vec<u32>) {
+    fn front_nodes(&mut self, f: &mut Front, w3: Real, t1: Real, took: &mut Vec<u32>, held: &mut Vec<(u32, Vec3, Real)>) {
         let old = core::mem::take(&mut f.nodes);
         let mut hits = Vec::with_capacity(old.len());
         let mut c = 0;
@@ -503,7 +547,7 @@ impl World {
             if c < old.len() && old[c].id as usize == i {
                 let mut h = old[c];
                 c += 1;
-                self.front_give(f, &mut h, t1, took);
+                self.front_give(f, &mut h, t1, took, held);
                 hits.push(h);
                 continue;
             }
@@ -519,7 +563,7 @@ impl World {
             let first = f.gives.len();
             self.front_freeze(f, i, j, dir);
             let mut h = Self::front_hit(f, i as u32, z, w3, first);
-            self.front_give(f, &mut h, t1, took);
+            self.front_give(f, &mut h, t1, took, held);
             hits.push(h);
         }
         hits.extend_from_slice(&old[c..]);
@@ -528,7 +572,7 @@ impl World {
 
     /// The same for front `f`'s surfaces: a surface reached now freezes its impulse split over its
     /// nodes by weight.
-    fn front_surfaces(&mut self, f: &mut Front, w3: Real, t1: Real, took: &mut Vec<u32>) {
+    fn front_surfaces(&mut self, f: &mut Front, w3: Real, t1: Real, took: &mut Vec<u32>, held: &mut Vec<(u32, Vec3, Real)>) {
         let old = core::mem::take(&mut f.surfaces);
         let mut hits = Vec::with_capacity(old.len());
         let mut c = 0;
@@ -536,7 +580,7 @@ impl World {
             if c < old.len() && old[c].id as usize == e {
                 let mut h = old[c];
                 c += 1;
-                self.front_give(f, &mut h, t1, took);
+                self.front_give(f, &mut h, t1, took, held);
                 hits.push(h);
                 continue;
             }
@@ -555,7 +599,7 @@ impl World {
                 }
             }
             let mut h = Self::front_hit(f, e as u32, z, w3, first);
-            self.front_give(f, &mut h, t1, took);
+            self.front_give(f, &mut h, t1, took, held);
             hits.push(h);
         }
         hits.extend_from_slice(&old[c..]);
@@ -565,7 +609,7 @@ impl World {
     /// The same for front `f`'s beams (phase 22.2c), once any beam has had a blast width: a beam
     /// reached now freezes its impulse, half on each end node that can take it; one end on is
     /// reached with nothing to give.
-    fn front_beams(&mut self, f: &mut Front, w3: Real, t1: Real, took: &mut Vec<u32>) {
+    fn front_beams(&mut self, f: &mut Front, w3: Real, t1: Real, took: &mut Vec<u32>, held: &mut Vec<(u32, Vec3, Real)>) {
         if !self.beam_blast_on {
             return;
         }
@@ -576,7 +620,7 @@ impl World {
             if c < old.len() && old[c].id as usize == k {
                 let mut h = old[c];
                 c += 1;
-                self.front_give(f, &mut h, t1, took);
+                self.front_give(f, &mut h, t1, took, held);
                 hits.push(h);
                 continue;
             }
@@ -592,7 +636,7 @@ impl World {
                 }
             }
             let mut h = Self::front_hit(f, k as u32, z, w3, first);
-            self.front_give(f, &mut h, t1, took);
+            self.front_give(f, &mut h, t1, took, held);
             hits.push(h);
         }
         hits.extend_from_slice(&old[c..]);
@@ -623,10 +667,11 @@ impl World {
                 }
             }
             let w3 = cbrt(f.yield_kg);
-            let mut took = Vec::new();
-            self.front_nodes(f, w3, t1, &mut took);
-            self.front_surfaces(f, w3, t1, &mut took);
-            self.front_beams(f, w3, t1, &mut took);
+            let (mut took, mut held) = (Vec::new(), Vec::new());
+            self.front_nodes(f, w3, t1, &mut took, &mut held);
+            self.front_surfaces(f, w3, t1, &mut took, &mut held);
+            self.front_beams(f, w3, t1, &mut took, &mut held);
+            self.front_wakes(f, &mut held, &mut took);
             took.sort_unstable();
             took.dedup();
             f.reached = merge(&f.reached, &took);

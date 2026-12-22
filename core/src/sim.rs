@@ -591,6 +591,14 @@ pub fn state_hash(world: &World) -> u64 {
                 mix(&mut h, f as u64);
             }
         }
+        // Rest in flight (plan 040), only while on: modes 0 to 2 hash as before.
+        if sl.flight_rest {
+            mix(&mut h, 1);
+            mix(&mut h, sl.wet.len() as u64);
+            for &x in &sl.wet {
+                mix(&mut h, x as u64);
+            }
+        }
     }
     // Vessels (phase 5.10), only once a split has happened: before it every node is in vessel 0 and
     // the world hashes as before. Every node slot's vessel, in index order, and the next id.

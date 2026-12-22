@@ -257,7 +257,7 @@ codec!(Estimate {
 });
 codec!(Sleep {
     on, ever, primed, asleep, live_steps, quiet_steps, damp_left, ratio, ref_measured,
-    ref_estimate, settle_left, throttle, near, pushed, flying, flight_ever, afloat, checks,
+    ref_estimate, settle_left, throttle, near, pushed, flying, flight_ever, flight_rest, wet, afloat, checks,
 } skip { planes = crate::sleep::PlaneMemo::default() });
 codec!(Park { on, ever, still, last, pending, wake_all } skip { rest = Vec::new(), crossings = None, groups = Vec::new(), active = Vec::new(), left_out = Vec::new() });
 codec!(Pack { ever, list });
@@ -300,7 +300,7 @@ codec!(Collide {
     stats, contact, touching, ghosts, part, self_mode, rest_kind, rest_a, rest_b, rest_m0,
     rest_joint, rest_new, torn, active, act_pending, fold_nodes, fold_rest, fold_joint, driven,
     fold_min_cos, rest_cross_known, rest_cross_any, side,
-});
+} skip { memo = Default::default() });
 codec!(Staged { shift, rot, q });
 codec!(Teleport { ever, staged, moved, events });
 codec!(Impact { vessel_a, vessel_b, node_a, node_b, material, contacts, impulse, speed, point });
@@ -330,6 +330,7 @@ codec!(Erosion { loose, density, scour, rate, kappa });
 codec!(Craters { radius, depth, dig, density });
 codec!(ErosionRow { tile_i, tile_j, material, vertices, mass, volume, point, throw });
 codec!(SurfaceLoads { ever, list, changed, erosion, craters, rows } skip {
+    sunk = Vec::new(),
     // Per-vertex sums, all zero between steps.
     sum_p = Vec::new(),
     sum_pr = Vec::new(),

@@ -149,7 +149,7 @@ Share the source position, tick, reach and wake checks where physical loads need
 
 ## Phases
 
-- [ ] **34.0 Busy scene and budget.** Record the shared baseline once. Reuse it if already available.
+- [x] **34.0 Busy scene and budget.** Built as [Plan 038](/docs/plans/038_busy_world_and_wreckage.md)'s 38.1: at most 10 ms a step on average and 16.7 at worst, in a worker with 3 pool workers. The blast and the crash's first contact miss it today; no phase here may take a window over its budget or make those two slower.
   - [x] Measure the mixed browser scene and wind samples separately.
   - [x] Compare integrated flight with local wind enabled and disabled.
 - [ ] **34.1 One wind read** (**Opus**). The shared read, height wind, gusts and rising columns. Forces and flight detection use it. Weather no longer reset by spawning a craft.
@@ -163,7 +163,8 @@ Share the source position, tick, reach and wake checks where physical loads need
   - [x] Keep curved storm tracks, local density and wake checks in the engine. Test a full cylinder circuit and long planetary tracks. Exterior air has its own up direction. Gravity stays with the frame.
   - [x] Compare an external climate sample with local Wasm wind and drag at the same date, altitude and direction. Check pressure changes, vacuum and [local lift](../../test/planet-air.test.ts).
   - [x] Sample two distant climate columns in one world without waking unrelated parked craft. Restore both clocks from one date and check a storm crossing during warp. [Fixed sites and a storm moving along a parallel](../../test/air-regions.test.ts).
-  - [ ] Show a descending probe, clouds and wind arrows using the same [giant planet field](../../src/giant-wind.ts). Measure visual cost separately. Check transitions between regions and combine the background with local weather before live use.
+  - [x] Show a [descending probe](../../web/giant.html), clouds and wind arrows using the same [giant planet field](../../src/giant-wind.ts). Measure visual cost separately. See [ER 034](../engineering-records/034_shared_air.md#2026-12-22--below-the-bands).
+  - [ ] Check transitions between regions and combine the background with local weather before live use. Check that a landmark under the orbital camera survives the approach into the local clouds.
   - [ ] Avoid walking every parked element on edits. Check moving sources during warp.
   - *Observable:* with local wind off, every committed recording keeps its hash; with it on, one hash on 1, 2 and 8 threads and in WebAssembly, also after save and load; two wing tips in different air get different loads; 1,000 parked craft stay asleep in changing light wind; added cost measured against the table.
   - *Debug and scale checks:* show the wind view before flight tuning. Match selected probes to the physics samples across an origin shift and a longitude seam. Check local up near a pole. Vary camera, arrow density and visibility without changing hashes or waking sleepers. A gust crossing entirely within a warp interval wakes the exposed group in time.

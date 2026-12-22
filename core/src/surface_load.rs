@@ -55,6 +55,9 @@ use crate::real::{Real, Vec3};
 pub const MAX_LOAD_RADIUS_MM: u32 = 1_000_000;
 /// Why a parked island woke: the ground under one of its nodes was pressed by a surface load.
 pub const WAKE_GROUND: u32 = 13;
+/// A stamp that lowers a vertex by less than this, m, wakes nothing. A piece beside another that is
+/// still easing into soft ground would otherwise be woken by every last micrometre of it.
+pub(crate) const WAKE_SINK: Real = 1e-5;
 /// [`SurfaceLoads::changed`] when no vertex moved.
 pub const NO_CHANGE: [u32; 4] = [u32::MAX, u32::MAX, 0, 0];
 /// Deepest one vertex may erode in a step, metres (60 cm/s). **[assumption]** as the sink limit:
@@ -137,6 +140,9 @@ pub struct SurfaceLoads {
     /// from loads, erosion and contact stamps alike; [`NO_CHANGE`] (`i0 > i1`) when none did. In
     /// no hash.
     pub changed: [u32; 4],
+    /// Scratch (plan 038, phase 38.1): the vertices the step's stamps lowered by [`WAKE_SINK`] or
+    /// more, for the parked pieces beside them. Emptied by the same step.
+    pub(crate) sunk: Vec<u32>,
     /// The erosion columns (phase 30.2).
     pub erosion: Erosion,
     /// The crater columns (plan 022, phase 22.3b).
@@ -181,6 +187,7 @@ impl Default for SurfaceLoads {
             ever: false,
             list: Vec::new(),
             changed: NO_CHANGE,
+            sunk: Vec::new(),
             erosion: Erosion::default(),
             craters: crate::crater::Craters::default(),
             rows: Vec::new(),
@@ -561,6 +568,9 @@ pub(crate) fn settle<G: Ground>(g: &G, c: Cols, touched: &[u32], loads: &mut Sur
                     c.heights[v] = h;
                 }
                 grow(&mut loads.changed, v, n);
+                if cur - c.heights[v] >= WAKE_SINK {
+                    loads.sunk.push(v as u32);
+                }
             }
         }
     }
@@ -704,6 +714,7 @@ pub(crate) fn begin(world: &mut crate::world::World) {
 /// [`EVENT_GROUND_CHANGED`]: crate::event::EVENT_GROUND_CHANGED
 pub(crate) fn ground_pass(world: &mut crate::world::World, stamps: &[crate::terrain::Stamp], step: u64) {
     world.loads.changed = NO_CHANGE;
+    world.loads.sunk.clear();
     world.loads.rows.clear();
     let any_loads = !world.loads.list.is_empty();
     let blasts = core::mem::take(&mut world.blast.craters);
@@ -738,8 +749,88 @@ pub(crate) fn ground_pass(world: &mut crate::world::World, stamps: &[crate::terr
         let rows = world.loads.rows.len() as u32;
         world.events.push(crate::event::Event { kind: crate::event::EVENT_GROUND_CHANGED, index: rows, step, value: mass });
     }
-    if (any_loads || !plans.is_empty()) && world.park.ever {
-        wake_ground(world, changed, on_patch);
+    if world.park.ever {
+        if any_loads || !plans.is_empty() {
+            wake_ground(world, changed, on_patch);
+        } else if !world.loads.sunk.is_empty() {
+            wake_sunk(world, on_patch);
+        }
+    }
+}
+
+/// Queues a [`WAKE_GROUND`] for every parked node with a vertex in [`SurfaceLoads::sunk`] under it:
+/// within its radius and one lattice step. Vertex by vertex, not by their rectangle, because two
+/// craft driving at opposite ends of the patch would wake everything between them.
+fn wake_sunk(world: &mut crate::world::World, planet: Option<(Vec3, Real)>) {
+    let sunk = core::mem::take(&mut world.loads.sunk);
+    let n = if planet.is_some() { crate::planet_ground::PATCH_N } else { crate::terrain::GRID_N };
+    let mut low = vec![false; n * n];
+    for &v in &sunk {
+        low[v as usize] = true;
+    }
+    let [i0, j0, i1, j1] = world.loads.changed.map(|x| x as Real);
+    for k in 0..world.pos.len() {
+        if world.node_flags[k] & crate::park::NODE_PARKED == 0 {
+            continue;
+        }
+        let Some((x, z, m)) = lattice_place(world, k, 0.0, planet) else { continue };
+        let (xa, xb, za, zb) = ((x - m).max(i0), (x + m).min(i1), (z - m).max(j0), (z + m).min(j1));
+        if xa > xb || za > zb {
+            continue;
+        }
+        let hit = (za.ceil() as usize..=zb.floor() as usize).any(|j| (xa.ceil() as usize..=xb.floor() as usize).any(|i| low[i + j * n]));
+        if hit {
+            world.park.pending.push((k as u32, WAKE_GROUND));
+        }
+    }
+    world.loads.sunk = sunk;
+}
+
+/// Node `k`'s place on the grid's or the patch's lattice, in steps from its corner vertex, and how
+/// many steps its radius, `extra` metres and one more step reach. `None` with no lattice, or for a
+/// node behind the patch's face.
+fn lattice_place(world: &crate::world::World, k: usize, extra: Real, planet: Option<(Vec3, Real)>) -> Option<(Real, Real, Real)> {
+    let (p, r) = (world.pos[k], world.radius[k] + extra);
+    if let Some(grid) = world.terrain.as_ref().and_then(|t| t.grid.as_ref()) {
+        let cell = crate::terrain::GRID_CELL;
+        return Some(((p.x - grid.x0) / cell, (p.z - grid.z0) / cell, r / cell + 1.0));
+    }
+    let (centre, radius) = planet?;
+    let patch = world.planet_ground.as_ref()?.patch.as_ref()?;
+    let (u, v) = crate::planet_ground::face_uv(patch.face as usize, p - centre)?;
+    // Metres to lattice steps, generously: a face unit spans at most `R / |w|²` metres.
+    Some(((u - patch.u0) / patch.du, (v - patch.v0) / patch.du, r * (1.0 + u * u + v * v) / (radius * patch.du) + 1.0))
+}
+
+/// After the grid or the patch moved by `di`, `dj` lattice steps (plan 038, phase 38.1): queues a
+/// [`WAKE_GROUND`] for every parked node that is not wholly inside both windows or wholly outside
+/// both. Inside both, each vertex kept its height; outside both, the ground there is another's.
+pub(crate) fn wake_moved_window(world: &mut crate::world::World, di: Real, dj: Real) {
+    if !world.park.ever {
+        return;
+    }
+    let planet = world.planet.as_ref().map(|p| (p.centre, p.radius));
+    let n = if world.terrain.is_some() { crate::terrain::GRID_N } else { crate::planet_ground::PATCH_N };
+    let last = (n - 1) as Real;
+    // 1 inside, -1 outside, 0 across the edge.
+    let side = |x: Real, z: Real, m: Real| {
+        if x - m >= 0.0 && x + m <= last && z - m >= 0.0 && z + m <= last {
+            1
+        } else if x + m < 0.0 || x - m > last || z + m < 0.0 || z - m > last {
+            -1
+        } else {
+            0
+        }
+    };
+    for k in 0..world.pos.len() {
+        if world.node_flags[k] & crate::park::NODE_PARKED == 0 {
+            continue;
+        }
+        let Some((x, z, m)) = lattice_place(world, k, 0.0, planet) else { continue };
+        let (now, was) = (side(x, z, m), side(x + di, z + dj, m));
+        if now == 0 || now != was {
+            world.park.pending.push((k as u32, WAKE_GROUND));
+        }
     }
 }
 
