@@ -52,7 +52,7 @@ const GROUND_HALF = GROUND_CELL * (GROUND_N - 1) / 2;
 export const BULK = 300;
 /** Tallest mound one joint leaves, m. */
 const MOUND = 120;
-/** At rest: this close to the ground (m), this slow (m/s), for this many steps. */
+/** At rest: this close to the ground (m), this slow (m/s), for this many steps. Four times as many on top of other wreckage. */
 const NEAR = 15, SLOW = 12, CALM = 12;
 /** Fastest the ground comes up, m a step. */
 const RISE = 4;
@@ -168,7 +168,9 @@ export class ColonyCrash {
   groundTick = 0;
   readonly #collide: boolean;
   readonly #due = new Map<number, number>();
-  readonly #calm: Uint8Array;
+  readonly #calm: Float64Array;
+  /** Settled joints still holding a live one: fixed in place, not yet deleted. */
+  readonly #anchors = new Set<number>();
   readonly #beamsOf: number[][];
   /** Beams that broke during the last step. */
   readonly fresh: number[] = [];
@@ -186,7 +188,7 @@ export class ColonyCrash {
     this.rest = Float64Array.from(mass, (_, n) => collide || rubble ? thin(n) : depth(n));
     this.settled = new Uint8Array(mass.length);
     this.#collide = collide;
-    this.#calm = new Uint8Array(mass.length);
+    this.#calm = new Float64Array(mass.length);
     this.#beamsOf = Array.from(mass, () => []);
     beams.forEach((s, k) => { this.#beamsOf[s.a]!.push(k); this.#beamsOf[s.b]!.push(k); });
     for (let n = 0; n < mass.length; n++) b.addNode(nodes[n * 3]! / MODEL, nodes[n * 3 + 1]! / MODEL, nodes[n * 3 + 2]! / MODEL, 1 / mass[n]!, this.rest[n]! / MODEL);
@@ -194,7 +196,7 @@ export class ColonyCrash {
     if (collide) {
       b.allCollide('beams', beams.map(s => s.skin));
       for (let n = 0; n < mass.length; n++) b.setPartTags(n, 1, n);
-      b.setContact(0.6, 100 / FASTER);
+      b.setContact(0.6, 40 / FASTER);
     }
     const { rejected } = this.world.apply(b);
     if (rejected) throw new Error(`the colony was refused: ${rejected} commands`);
@@ -306,14 +308,18 @@ export class ColonyCrash {
       : g[k]! + a * (g[k + GROUND_N + 1]! - g[k + GROUND_N]!) + c * (g[k + GROUND_N]! - g[k]!);
   }
 
-  /** Joints lying still, with nothing live hanging on them, leave the simulation. Their hull becomes ground of the same mass. */
+  /**
+   * Joints lying still, among others lying still, are fixed in place, and their hull becomes ground of the same mass.
+   * They leave the simulation once nothing live is tied to them. Sooner, and falling hull squirts their neighbours into the air.
+   */
   #settle(ground: Float64Array): void {
     const { mass, beams } = this.hull, p = this.pos, q = this.was, slow = SLOW * DT, b = new CommandBatch();
     for (let n = 0; n < mass.length; n++) {
       if (this.settled[n]) continue;
       const i = n * 3, moved = hypot3(p[i]! - q[i]!, p[i + 1]! - q[i + 1]!, p[i + 2]! - q[i + 2]!);
-      const still = moved < slow && p[i + 1]! - this.rest[n]! - this.groundAt(p[i]!, p[i + 2]!) < NEAR;
-      this.#calm[n] = still ? Math.min(CALM, this.#calm[n]! + 1) : 0;
+      // On the ground, or still for so long that it must be lying on other wreckage.
+      const low = p[i + 1]! - this.rest[n]! - this.groundAt(p[i]!, p[i + 2]!) < NEAR;
+      this.#calm[n] = moved >= slow ? 0 : Math.min(CALM, this.#calm[n]! + (low ? 1 : 0.25));
     }
     let sent = 0;
     for (let n = 0; n < mass.length; n++) {
@@ -322,10 +328,34 @@ export class ColonyCrash {
       this.settled[n] = 1;
       this.settledCount++;
       this.#deposit(p[n * 3]!, p[n * 3 + 2]!, mass[n]! / BULK);
+      b.setInvMass(n, 0);
+      this.#anchors.add(n);
+      sent++;
+    }
+    for (const n of this.#anchors) {
+      if (this.#beamsOf[n]!.some(k => !this.broken[k] && !this.settled[beams[k]!.a === n ? beams[k]!.b : beams[k]!.a])) continue;
+      this.#anchors.delete(n);
       b.deleteNode(n);
       sent++;
     }
+    // Ground that rises under a live joint, or under the middle of a live beam (which also rests on it), throws it into the air. So there it waits.
+    const under = new Set<number>();
+    const guard = (x: number, y: number, z: number, fall: number): void => {
+      if (y - this.groundAt(x, z) > 60 + 3 * fall) return;
+      const k = Math.floor((x + GROUND_HALF) / GROUND_CELL) + Math.floor((z + GROUND_HALF) / GROUND_CELL) * GROUND_N;
+      for (const at of [k, k + 1, k + GROUND_N, k + GROUND_N + 1]) under.add(at);
+    };
+    if (this.#due.size) {
+      for (let n = 0; n < mass.length; n++) if (!this.settled[n]) guard(p[n * 3]!, p[n * 3 + 1]! - this.rest[n]!, p[n * 3 + 2]!, Math.abs(p[n * 3 + 1]! - q[n * 3 + 1]!));
+      for (let k = 0; k < beams.length; k++) {
+        const { a, b: e } = beams[k]!;
+        if (this.broken[k] || (this.settled[a] && this.settled[e])) continue;
+        guard((p[a * 3]! + p[e * 3]!) / 2, (p[a * 3 + 1]! + p[e * 3 + 1]!) / 2 - Math.min(this.rest[a]!, this.rest[e]!), (p[a * 3 + 2]! + p[e * 3 + 2]!) / 2,
+          Math.abs(p[a * 3 + 1]! + p[e * 3 + 1]! - q[a * 3 + 1]! - q[e * 3 + 1]!) / 2);
+      }
+    }
     for (const [k, left] of this.#due) {
+      if (under.has(k)) continue;
       const up = Math.min(RISE, left);
       ground[k]! += up;
       if (left > up) this.#due.set(k, left - up); else this.#due.delete(k);

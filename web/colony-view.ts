@@ -6,7 +6,6 @@
  */
 import * as T from 'three/webgpu';
 import { attribute, texture } from 'three/tsl';
-import { BEAM_BROKEN } from '../src/core.ts';
 import { AROUND, DT, GROUND_CELL, GROUND_N, HUBS, RINGS, joint, scatter, type ColonyCrash } from '../src/colony-crash.ts';
 
 const KM = 0.001;
@@ -16,6 +15,8 @@ const SIDE = (RINGS - 1) * AROUND;
 const CELLS = SIDE + 2 * AROUND;
 const PLATES = CELLS * FINE * FINE;
 const PUFFS = 1500;
+/** Damage count of a cell with no plates left on it. */
+const GONE = 255;
 /** Rubble: most raised ground cells drawn, and facets along each. */
 const HEAPS = 4000, LUMPS = 4;
 const RUBBLE = [0x8d8a84, 0x6f6a62, 0xa5a19a, 0x54504a, 0x7a6a55, 0x27384a, 0x9a8468].map(c => new T.Color(c));
@@ -249,6 +250,7 @@ export class ColonyView {
         (p[a * 3]! - w[a * 3]!) / DT, (p[a * 3 + 1]! - w[a * 3 + 1]!) / DT, (p[a * 3 + 2]! - w[a * 3 + 2]!) / DT, 260, 2, true);
       for (const c of this.#cellsOf[n]!) this.#tear(sim, c, a, b);
     }
+    this.#overstretched(sim);
     if (!sim.falling) return;
     for (let n = 0; n < p.length / 3; n++) {
       const y = p[n * 3 + 1]!;
@@ -261,12 +263,25 @@ export class ColonyView {
     }
   }
 
+  /** Plating is not rubber: a cell whose joints have drifted apart lets go of all its plates. */
+  #overstretched(sim: ColonyCrash): void {
+    const far = (at: Float64Array, a: number, b: number): number => Math.hypot(at[a * 3]! - at[b * 3]!, at[a * 3 + 1]! - at[b * 3 + 1]!, at[a * 3 + 2]! - at[b * 3 + 2]!);
+    for (let c = 0; c < CELLS; c++) {
+      if (this.#hurt[c] === GONE) continue;
+      const [a, b, d, e] = this.#corners(c);
+      if (![[a, b], [b, d], [d, e], [e, a], [a, d], [b, e]].some(([p, q]) => far(sim.pos, p!, q!) > 1.2 * far(sim.hull.nodes, p!, q!))) continue;
+      this.#hurt[c] = GONE;
+      for (let k = 0; k < FINE * FINE; k++) this.#release(sim, c, c * FINE * FINE + k);
+    }
+  }
+
   #emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number, hot: boolean): void {
     this.#puff.set([x, y, z, vx, vy, vz, size, life, hot ? -life : life], this.#nextPuff * 9);
     this.#nextPuff = (this.#nextPuff + 1) % PUFFS;
   }
 
   #tear(sim: ColonyCrash, c: number, a: number, b: number): void {
+    if (this.#hurt[c] === GONE) return;
     const hurt = ++this.#hurt[c]!, corner = this.#corners(c), ends = [corner.indexOf(a), corner.indexOf(b)].sort();
     const edge = ends.join('');
     for (let k = 0; k < FINE * FINE; k++) {
@@ -353,7 +368,7 @@ export class ColonyView {
   }
 
   #beams(sim: ColonyCrash): void {
-    const { ratio, flags } = sim.world.snapshot().beams, p = sim.shown, m = new T.Matrix4(), colour = new T.Color();
+    const { ratio } = sim.world.snapshot().beams, p = sim.shown, m = new T.Matrix4(), colour = new T.Color();
     const a = new T.Vector3(), b = new T.Vector3(), z = new T.Vector3(), x = new T.Vector3(), y = new T.Vector3();
     let n = 0;
     const bar = (from: T.Vector3, to: T.Vector3, width: number): void => {
@@ -365,7 +380,7 @@ export class ColonyView {
       this.#girders.setColorAt(n++, colour);
     };
     for (const k of this.#drawn) {
-      const s = sim.hull.beams[k]!, broken = (flags[k]! & BEAM_BROKEN) !== 0;
+      const s = sim.hull.beams[k]!, broken = sim.broken[k] === 1;
       // With the plating on, only the frames show, plus the stumps of whatever snapped.
       if (!this.structure && !broken && (Math.floor(s.a / AROUND) !== Math.floor(s.b / AROUND) || this.#cellsOf[k]!.length !== 2)) continue;
       a.fromArray(p, s.a * 3).multiplyScalar(KM);

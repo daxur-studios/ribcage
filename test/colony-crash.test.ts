@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { BULK, ColonyCrash, DT, G, GROUND_CELL, ONE_G_SPIN, RADIUS } from '../src/colony-crash.ts';
+import { BULK, ColonyCrash, DT, G, GROUND_CELL, GROUND_N, ONE_G_SPIN, RADIUS } from '../src/colony-crash.ts';
 import { Core } from '../src/core.ts';
 import { heartbeat } from './progress.ts';
 
@@ -64,15 +64,21 @@ test('wreckage lands on wreckage and settles into ground of the same mass, the s
     try {
       c.drop(400, 150);
       let touches = 0, most = Infinity;
-      for (let i = 0; i < 40 / DT; i++) {
+      const half = GROUND_CELL * (GROUND_N - 1) / 2;
+      for (let i = 0; i < 110 / DT; i++) {
+        const before = c.ground!.slice();
         c.step();
+        for (let n = 0; n < mass.length; n++) if (!c.settled[n] && c.pos[n * 3 + 1]! - c.rest[n]! - c.groundAt(c.pos[n * 3]!, c.pos[n * 3 + 2]!) < 10) {
+          const k = Math.floor((c.pos[n * 3]! + half) / GROUND_CELL) + Math.floor((c.pos[n * 3 + 2]! + half) / GROUND_CELL) * GROUND_N;
+          for (const at of [k, k + 1, k + GROUND_N, k + GROUND_N + 1]) assert.equal(c.ground![at], before[at], `the ground rose under live joint ${n} and would throw it`);
+        }
         heartbeat(c.tick * DT);
         if (!c.impact) continue;
         touches += c.world.craftPairs().kind.length;
-        if (i % 15 === 0) { const e = energy(); assert.ok(e < most * 1.01, `energy rose from ${most} to ${e} J at step ${i}`); most = Math.min(most, e); }
+        if (i % 15 === 0) { const e = energy(); assert.ok(e <= most * 1.01, `energy rose from ${most} to ${e} J at step ${i}`); most = Math.min(most, e); }
       }
       assert.ok(touches > 100, `${touches} touches`);
-      assert.ok(c.settledCount > 300, `${c.settledCount} settled`);
+      assert.ok(c.settledCount > 700, `${c.settledCount} settled`);
       const buried = mass.reduce((a, m, n) => a + m * c.settled[n]!, 0);
       const risen = c.ground!.reduce((a, h) => a + h, 0) * GROUND_CELL * GROUND_CELL * BULK;
       assert.ok(risen <= buried * 1.0001 && risen > buried * 0.95, `${risen} kg of new ground from ${buried} kg of wreckage`);
