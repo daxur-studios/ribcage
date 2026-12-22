@@ -28,28 +28,54 @@ float n(vec3 p){return textureLod(field,p/64.,0.).r;}
 float fb(vec3 p){
   return .55*n(p)+.26*n(p*2.07)+.13*n(p*4.19)+.06*n(p*8.49);
 }
+// Sample a storm's own cloud layers in its moving east/north frame.
+// The last noise coordinate changes fastest across the flow, stretching
+// cloud wisps along arcs without winding the planet's belts into a spiral.
+vec4 stormCloud(vec2 local,float angle,int id){
+  float d=length(local);
+  vec2 flow=turn(angle*(1.-.65*d*d))*local;
+  float seed=float(id)*13.71;
+  vec3 cell=vec3(flow*3.5,seed);
+  float eddy=fb(cell);
+  float edge=d+.22*(eddy-.5)+.075*(fb(cell*3.1)-.5);
+  vec3 v=vec3(flow*4.,edge*12.+seed);
+  v+=1.2*(vec3(n(v),n(v.yzx),n(v.zxy))-.5);
+  float wisp=fb(v);
+  float veil=fb(v*2.8+1.6*wisp);
+  float billow=.26*eddy+.42*wisp+.32*veil;
+  float streak=smoothstep(.58,.69,veil+.21*(wisp-.5));
+  vec3 cream=mix(vec3(.46,.28,.2),vec3(1.18,1.06,.9),smoothstep(.27,.68,billow));
+  vec3 rust=mix(vec3(.46,.11,.056),vec3(1.13,.56,.28),smoothstep(.23,.76,billow));
+  float heart=1.-smoothstep(.32,.72,edge+.36*(wisp-.5));
+  vec3 centre=id==0?rust:mix(cream,vec3(.97,.93,.84),.53);
+  float cover=(1.-smoothstep(.53,.96,edge+.38*(veil-.5)))*(1.-smoothstep(.8,1.,d));
+  vec3 tint=mix(cream,centre,heart)*(.65+.7*veil);
+  return vec4(mix(tint,vec3(1.16,1.,.79),streak*(.53-.29*heart)),cover);
+}
 vec3 planet(vec3 p){
   float lat=p.y;
-  // Short backwards trace in the zonal flow. Twist around each current
-  // eye in its tangent plane, preserving the unwarped point for lighting.
-  float mark=0.,small=0.;
+  vec4 storm=vec4(0.);
+  vec3 offset=vec3(0.);
   for(int i=0;i<${storms.length};i++){
     vec3 c=eye[i].xyz;
-    vec3 q=p-c;
-    float r=length(q)/eye[i].w;
-    if(r<1.){
+    float radius=eye[i].w;
+    vec3 q=(p-c)/radius;
+    if(dot(q,q)<1.){
       vec3 east=normalize(vec3(c.z,0.,-c.x));
       vec3 north=cross(c,east);
-      vec2 local=vec2(dot(q,east),1.48*dot(q,north));
-      float d=length(local)/eye[i].w;
-      float a=spin[i]*pow(max(0.,1.-d*d),2.);
-      local=turn(a)*local;
-      p=normalize(c+local.x*east+local.y/1.48*north);
-      float oval=1.-smoothstep(.33,.76,d+.24*(fb(p*48.)-.5));
-      if(i==0)mark=oval;else small=max(small,oval);
+      vec2 local=vec2(dot(q,east),dot(q,north));
+      local.y*=i==0?1.58:1.18+.26*sin(float(i));
+      float d=length(local);
+      if(d<1.){
+        vec4 cloud=stormCloud(local,spin[i],i);
+        if(cloud.a>storm.a)storm=cloud;
+        // Sample nearer the midline to bow the passing belts around the oval.
+        offset-=north*radius*local.y*.41*(1.-smoothstep(.48,1.,d));
+      }
     }
   }
-  p.xz=turn(date*100./70000000.*cos(18.84956*lat)*(1.-mark))*p.xz;
+  p=normalize(p+offset);
+  p.xz=turn(date*100./70000000.*cos(18.84956*lat))*p.xz;
   // Fold long, fine ribbons into the boundaries of the broad belts.
   vec3 v=p*vec3(9.,24.,9.);
   for(int i=0;i<4;i++){
@@ -63,9 +89,7 @@ vec3 planet(vec3 p){
   vec3 gas=mix(vec3(.195,.086,.072),vec3(.84,.46,.23),smoothstep(.06,.45,stripe));
   gas=mix(gas,vec3(1.12,.96,.74),smoothstep(.4,.73,stripe));
   gas=mix(gas,vec3(.69,.78,.79),smoothstep(.74,.98,stripe));
-  gas=mix(gas,vec3(.96,.27,.113)*(.24+stripe+.47*lace),mark);
-  gas=mix(gas,vec3(1.,.94,.8),small*.83);
-  return gas*(.68+.55*lace);
+  return mix(gas*(.68+.55*lace),storm.rgb,storm.a);
 }
 vec3 globe(vec2 uv){
   vec2 xy=uv/zoom;
@@ -265,7 +289,7 @@ export function giantSky(canvas: HTMLCanvasElement){
         const lon=s.longitude+s.drift*view.date, c=Math.cos(s.latitude);
         return [c*Math.sin(lon),Math.sin(s.latitude),c*Math.cos(lon),2*Math.sin(s.radius/2)];
       }));
-      gl.uniform1fv(loc('spin'),storms.map(s=>Math.sign(s.swirlMS)*6.5-s.swirlMS*view.date/(70000000*s.radius)));
+      gl.uniform1fv(loc('spin'),storms.map(s=>-s.swirlMS*view.date/(70000000*s.radius)));
     }
     gl.drawArrays(gl.TRIANGLES,0,3);
   };
