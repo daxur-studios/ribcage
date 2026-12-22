@@ -4,12 +4,12 @@ import { fileURLToPath } from 'node:url';
 const { defineVideo } = await import(process.env.STOP_MOTION_LIB ?? '@daxur-studios/stop-motion-ui');
 const base = 'http://127.0.0.1:5199', route = '/web/planet.html?stepped=1&scene=';
 const lines = {
-  launch: 'This hopper climbs off a tiny planet with its engine at full. Orange beams are fully simulated, flexing and breakable.',
-  rest: 'Engine off. With nothing loading it, the hopper rests. Green beams are rigid, and the solver does four passes a step instead of nineteen.',
+  launch: 'This hopper climbs off a tiny planet with its engine at full. It starts fully simulated, in orange. Once the load holds steady it rests: green and rigid.',
+  rest: 'Engine off. It goes on resting, and the solver does four passes a step instead of nineteen.',
   coast: 'Now the coast runs four times faster. In an earlier browser timing, a resting hopper cost eighteen times less per step.',
-  burn: 'The landing burn wakes it, so it is flexing again well before the ground. It touches down at two metres a second, with nothing broken.',
+  burn: 'The landing burn wakes it. While the thrust holds steady it can rest again briefly. It touches down at two metres a second, with nothing broken.',
   hit: 'Same climb, but no landing burn. It stays resting all the way down, and wakes the moment it touches.',
-  end: 'Then it breaks like any other crash. Resting only changes what happens while nothing is touching or pushing it.',
+  end: 'Then it breaks like any other crash. A touch, or a change of thrust, wakes it.',
 };
 export default defineVideo({
   baseURL: base,

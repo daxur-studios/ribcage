@@ -43,7 +43,7 @@ const SCENES: SceneDef[] = [
   { id: 'hop', label: 'Far-side hop (vacuum)', file: 'planet-hop-vacuum.rcrd.gz', kind: 'tape', speed: 2, dist: 20, caption: 'A hopper leaps toward the far side of the planet and lands there, under gravity toward the centre.' },
   { id: 'hop-air', label: 'Far-side hop (air)', file: 'planet-hop-air.rcrd.gz', kind: 'tape', speed: 4, dist: 20, caption: 'The same hop through thin air.' },
   { id: 'raft', label: 'Raft on the round sea', file: 'planet-raft.rcrd.gz', kind: 'tape', speed: 2, dist: 18, caption: 'A raft settles on a sea that wraps a 100 m planet, then parks.' },
-  { id: 'coast-land', label: 'Long coast, landing burn (resting)', file: 'planet-coast-land.rcrd.gz', kind: 'tape', speed: 4, dist: 18, resting: true, caption: 'A hopper climbs, cuts its engine and coasts. While nothing loads it, it rests (green): it goes rigid and costs far less to simulate. The landing burn wakes it (orange).' },
+  { id: 'coast-land', label: 'Long coast, landing burn (resting)', file: 'planet-coast-land.rcrd.gz', kind: 'tape', speed: 4, dist: 18, resting: true, caption: 'A hopper climbs, cuts its engine and coasts. While its load holds steady it rests (green): it goes rigid and costs far less to simulate. A touch or a change of thrust wakes it (orange).' },
   { id: 'coast-hit', label: 'Long coast, no landing burn (resting)', file: 'planet-coast-hit.rcrd.gz', kind: 'tape', speed: 4, dist: 18, resting: true, caption: 'The same climb with no landing burn: the resting hopper wakes the moment it touches, and breaks.' },
 ];
 
