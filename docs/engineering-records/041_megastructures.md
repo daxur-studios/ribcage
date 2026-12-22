@@ -46,3 +46,7 @@ Plan: [041](/docs/plans/041_megastructures.md).
 - **Observed.** Cutting halfway up leaves the top folded over and hanging on the stump, still swinging at 90 s: there is no air to damp it.
 - **Cost.** About 1 to 3 ms per step while falling (single runs, shared machine).
 
+
+## 2026-12-22, tower landed (41.5)
+
+The look was approved and the branch landed after merging master. Ran on the merged code: wasm build, typecheck, colony-crash 4/4, tower-crash 3/3, contact_search 11/11, site pages 140 of 142 (the effects-browser and separation-browser hash pages already failed on master). No full suites.
