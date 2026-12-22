@@ -80,11 +80,12 @@ if (mode === 'record') {
   mkdirSync(dir, { recursive: true });
   const index: Entry[] = [];
   for (const craft of CRAFT) {
-    for (const planet of [false, true]) {
+    for (const where of ['flat', 'planet', 'coast'] as const) {
       const f = prepareDrop(fixture(craft), PAD, SPEED, undefined, { aero: false });
-      if (planet) f.setup.setPlanet({ centre: [0, -600_000, 0], radius: 600_000, g0: 9.81 });
-      const where = planet ? 'planet' : 'flat';
-      index.push(record(`${craft}-${where}`, `${craft} coasting, ${planet ? 'planet' : 'no planet'}`, f.setup, STEPS, FROM));
+      if (where !== 'flat') f.setup.setPlanet({ centre: [0, -600_000, 0], radius: 600_000, g0: 9.81 });
+      // Phase 40.1: the same planet coast with rest in flight.
+      if (where === 'coast') f.setup.setSleeping('coast');
+      index.push(record(`${craft}-${where}`, `${craft} coasting, ${where === 'flat' ? 'no planet' : where === 'planet' ? 'planet' : 'planet, rest in flight'}`, f.setup, STEPS, FROM));
     }
   }
   const none = new Uint8Array(0);

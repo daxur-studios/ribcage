@@ -901,10 +901,12 @@ export class CommandBatch {
    * under load or on a trigger. On also switches the stress estimate on. Off wakes every sleeping
    * segment at the start of the next step. Off by default. `'park'` is on with parking (ABI 37,
    * plan 020, phase 20.3): a grounded island at rest is frozen whole and skipped until a force, a
-   * throttle, a joint command, a touch or another command wakes it.
+   * throttle, a joint command, a touch or another command wakes it. `'coast'` is `'park'` plus rest
+   * in flight (ABI 66, plan 040): a craft coasting in vacuum, around a planet too, may go rigid
+   * until something loads it. In air the flight rule of the other modes holds.
    */
-  setSleeping(on: boolean | 'park'): number {
-    return this.#push(CMD_SET_SLEEPING, on === 'park' ? 2 : on ? 1 : 0, 0, []);
+  setSleeping(on: boolean | 'park' | 'coast'): number {
+    return this.#push(CMD_SET_SLEEPING, on === 'coast' ? 3 : on === 'park' ? 2 : on ? 1 : 0, 0, []);
   }
 
   /**

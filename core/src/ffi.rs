@@ -237,7 +237,11 @@ use crate::world::{BeamSpec, World};
 /// 65 lets one command take a whole vessel out of the world (plan 038, phase 38.3):
 /// `CMD_RETIRE_VESSEL` (103) and `EVENT_VESSEL_RETIRED` (35). The save's layout and the hash of a
 /// world that never retires are as before.
-pub const ABI_VERSION: u32 = 65;
+///
+/// 66 adds rest in flight (plan 040, phase 40.1): `CMD_SET_SLEEPING` mode 3 is mode 2 plus sleep
+/// for craft coasting in vacuum. Saves carry the switch, and it is hashed only while on, so a world
+/// in modes 0 to 2 hashes as before.
+pub const ABI_VERSION: u32 = 66;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

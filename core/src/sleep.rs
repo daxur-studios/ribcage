@@ -41,6 +41,10 @@
 //! 20.2, brief D4) a vessel not grounded is in flight whatever the dynamic pressure, so an
 //! airless coast cannot fall asleep in mid-air; with none the old rule stands, bit for bit.
 //!
+//! **Rest in flight (plan 040, phase 40.1).** In `CMD_SET_SLEEPING` mode 3 the flight rule holds only
+//! in air ([`AIR_DENSITY`]), so a coast in vacuum may sleep under the usual rule, around a planet
+//! too, and two sleeping craft that meet over [`CONTACT_WAKE_SPEED`] wake each other.
+//!
 //! **Afloat (plan 007, phase 7.7).** A vessel with a hull node under the local water surface at
 //! the step's start is *afloat*, and afloat counts as grounded: entering water clears the flight
 //! latch, and a craft afloat and not in flight may sleep under the usual rule. Buoyancy and water
@@ -138,6 +142,14 @@ pub const WAKE_FLIGHT: u32 = 9;
 /// phase 8.6).
 pub const WAKE_CRAFT: u32 = 10;
 
+/// Air density, kg/m³, above which a vessel counts as in air under rest in flight (plan 040, phase
+/// 40.1). Thinner air cannot reach [`FLIGHT_Q`] below 10 km/s: `½ · 1e-6 · 10,000² = 50 Pa`. An
+/// exponential atmosphere never ends, so "no air" needs a level.
+pub const AIR_DENSITY: Real = 1e-6;
+/// The level a vessel already in flight must fall below to leave the air: half, so a craft
+/// tumbling at the edge does not switch back and forth.
+pub const AIR_DENSITY_LEAVE: Real = 0.5e-6;
+
 /// Dynamic pressure, Pa, above which a vessel with no node in contact range enters flight (plan
 /// 006, "Settled": 50 Pa, about 9 m/s at sea level) **[assumption]**.
 pub const FLIGHT_Q: Real = 50.0;
@@ -194,6 +206,9 @@ pub struct Sleep {
     /// Some vessel has been in flight: from then the flight latch is in the state hash, so a
     /// world that never flew hashes as before.
     pub flight_ever: bool,
+    /// Rest in flight (`CMD_SET_SLEEPING` mode 3, plan 040): the flight rule holds only in air
+    /// ([`AIR_DENSITY`]), so a coast in vacuum may sleep. Hashed while on.
+    pub flight_rest: bool,
     /// Per segment: 1 when its vessel had a hull node under the local water surface at the start
     /// of the last step (phase 7.7). Derived each step from hashed state, so not hashed itself.
     pub afloat: Vec<u32>,
@@ -505,6 +520,9 @@ impl World {
     /// relative speed is the one its margin was made from, `(margin - skin) / dt`. Runs one
     /// [`World::sleep_wake_pass`]; if it woke anything, the estimate's start velocities are taken
     /// again (thrust and air set forces only, so no velocity moved since they were taken).
+    ///
+    /// Only an awake side wakes a sleeping one, except with [`Sleep::flight_rest`] (plan 040): two
+    /// craft can then meet while both rest, so over [`CONTACT_WAKE_SPEED`] they wake each other.
     pub(crate) fn sleep_wake_crafts(&mut self, fresh: &[bool], step: u64) {
         if !self.sleep.on || !self.sleep.asleep.iter().any(|&a| a != 0) {
             return;
@@ -527,8 +545,9 @@ impl World {
                 continue;
             }
             let ns = pair_nodes(self, pair.kind, pair.a, pair.b);
+            let rest_hit = self.sleep.flight_rest && speed > CONTACT_WAKE_SPEED;
             for (mine, other) in [(&ns[0..2], &ns[2..4]), (&ns[2..4], &ns[0..2])] {
-                if other.iter().any(|&i| i != NO_NODE && live(self, i)) {
+                if other.iter().any(|&i| i != NO_NODE && (live(self, i) || (rest_hit && asleep(self, i)))) {
                     for &i in mine {
                         if i != NO_NODE && asleep(self, i) {
                             trig.push((self.node_segment[i as usize] as usize, speed > CRASH_WAKE_SPEED));
@@ -712,6 +731,11 @@ impl World {
     /// wake on entry: nothing can fall asleep after it), and `sleep_after_step` puts none to sleep.
     /// Never-live segments are not asleep, so they stay rigid. An element belongs to the vessel of
     /// its first node. Integer work and `+ - * /` in ascending index order.
+    ///
+    /// Plan 040, phase 40.1: with [`Sleep::flight_rest`] all of this holds only while the vessel is
+    /// in air, an element of it where the density is over [`AIR_DENSITY`]. Out of air it is not in
+    /// flight, its latch clears, and the ordinary load rule decides. A vessel with no air elements
+    /// feels no air, so it is never in it.
     fn sleep_flight(&mut self, wake: &mut [u32], wind: &impl crate::aero::AirField) {
         if self.aero_el.kind.is_empty() && !self.sleep.flight_ever && !self.water.ever && self.planet.is_none() {
             return;
@@ -721,6 +745,7 @@ impl World {
         let mut grounded = vec![false; nv];
         let mut latched = vec![false; nv];
         let mut q = vec![0.0 as Real; nv];
+        let mut rho = vec![0.0 as Real; nv];
         for i in 0..self.pos.len() {
             if self.node_segment[i] == NO_SEGMENT || self.node_flags[i] & NODE_ALIVE == 0 {
                 continue;
@@ -767,10 +792,13 @@ impl World {
             }
         }
         for e in 0..self.aero_el.kind.len() {
-            if let Some((n, qe)) = self.aero_dynamic_pressure(e, wind) {
+            if let Some((n, qe, density)) = self.aero_dynamic_pressure(e, wind) {
                 let v = self.node_vessel(n) as usize;
                 if v < nv && qe > q[v] {
                     q[v] = qe;
+                }
+                if v < nv && density > rho[v] {
+                    rho[v] = density;
                 }
             }
         }
@@ -784,7 +812,11 @@ impl World {
             let v = self.segment_vessel(s as u32) as usize;
             // Phase 20.2 (D4): with a planet, a vessel not grounded is in flight whatever the
             // dynamic pressure, so an airless coast cannot fall asleep in mid-air.
-            let fly = v < nv && !grounded[v] && (self.planet.is_some() || latched[v] || q[v] > FLIGHT_Q);
+            let mut fly = v < nv && !grounded[v] && (self.planet.is_some() || latched[v] || q[v] > FLIGHT_Q);
+            // Plan 040: with rest in flight, only in air.
+            if fly && self.sleep.flight_rest {
+                fly = rho[v] > if latched[v] { AIR_DENSITY_LEAVE } else { AIR_DENSITY };
+            }
             self.sleep.flying[s] = fly as u32;
             if fly {
                 self.sleep.flight_ever = true;

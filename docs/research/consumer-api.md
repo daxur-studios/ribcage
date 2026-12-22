@@ -680,6 +680,7 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 | 0.28.0 | 63 | Moving vortex (plan 034). Command 99, `setVortex`, adds a travelling storm to wind probes, aerodynamic loads and parked craft wake checks. Load older saves with their original build. Recordings without a vortex keep their physics hashes. |
 | 0.29.0 | 64 | Tanks can leak, catch fire, burn dry or cook off: `setTankFire`, `clearTankFire`, `leakTank`, `tankFire()`, the `tank-leak`, `tank-lit` and `tank-fire-out` events, and `TANK_FIRES` with `tagTankFire` for each fuel. Untagged tanks behave as before. A fire needs heat on to warm the craft; give `compileHeat` the fuel in each node so it is not counted twice. Load older saves with their original build. |
 | 0.30.0 | 65 | One command takes a whole piece out of the world: `retireVessel(node)`, with the `vessel-retired` event; see [Removing a piece](#removing-a-piece). A world that never retires steps and hashes as before. Load older saves with their original build. |
+| 0.31.0 | 66 | Craft coasting in vacuum may rest: `setSleeping('coast')` is `'park'` plus rest in flight, so a long coast around a planet costs far less. Planes, rovers and craft with live joints do not gain. The other modes step and hash as before. Load older saves with their original build. |
 
 ## Hosting the workers and the wasm
 
