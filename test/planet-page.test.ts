@@ -41,6 +41,8 @@ const SCENES: Scene[] = [
   { id: 'raft', kind: 'tape', bytes: fixture('planet-raft'), served: 'planet-raft.rcrd.gz' },
   { id: 'parked', kind: 'parked', bytes: fixture('planet-parked'), served: 'planet-parked.rcrd.gz' },
   { id: 'hop', kind: 'tape', bytes: fixture('planet-hop-vacuum'), served: 'planet-hop-vacuum.rcrd.gz' },
+  { id: 'coast-land', kind: 'tape', bytes: fixture('planet-coast-land'), served: 'planet-coast-land.rcrd.gz' },
+  { id: 'coast-hit', kind: 'tape', bytes: fixture('planet-coast-hit'), served: 'planet-coast-hit.rcrd.gz' },
   { id: 'lap', kind: 'tape', bytes: () => (existsSync(join(TAPES, 'drive-lap-250.rcrd')) ? new Uint8Array(readFileSync(join(TAPES, 'drive-lap-250.rcrd'))) : null), served: 'planet-lap.rcrd.gz' },
 ];
 const cp = new Checkpoints(SCENES.length * 2, 'planet page');
