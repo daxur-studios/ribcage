@@ -377,8 +377,7 @@ fn on_planet(u: Real, v: Real) -> (Vec3, Vec3) {
 
 #[test]
 fn a_parked_ball_beside_a_crater_at_the_patch_edge_wakes() {
-    // A node on the patch itself never parks (its stamp keeps pressing): as `surface_load.rs`,
-    // one ball just past the patch's edge and one far off.
+    // As `surface_load.rs`: one ball just past the patch's edge and one far off.
     let mut w = planet_world();
     let ball = |w: &mut World, u: Real| {
         let (g, inward) = on_planet(u, 0.0);

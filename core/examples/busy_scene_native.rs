@@ -2,14 +2,17 @@
 //! --record` writes, on one thread, and prints what a step costs in each window of the scene, with
 //! the part of the step that takes it, and the final hash. With `awake` it lists the pieces still
 //! awake at the end instead: how long they have lain still, and how far their nodes wander. With
-//! `full` every step searches for every contact again, which must give the same hash.
+//! `full` every step searches for every contact again, which must give the same hash. With `slow`
+//! it also prints what the four slowest steps of each window solved, and each step that woke 20
+//! pieces or more, with the reasons (`WAKE_*` in `core/src/park.rs` and beside it). A number after that sets the threads (1).
 //!
-//! Usage: cargo run --release -p beam-core --example busy_scene_native -- <busy-scene.rcrd> [awake|full]
+//! Usage: cargo run --release -p beam-core --example busy_scene_native -- <busy-scene.rcrd> [awake|full|slow|time] [threads]
 
 use beam_core::command::{apply_commands, Command, COMMAND_BYTES};
+use beam_core::event::EVENT_UNPARK;
 use beam_core::park::NODE_PARKED;
 use beam_core::real::{Real, Vec3};
-use beam_core::sim::{state_hash, step_with_rule, Profile};
+use beam_core::sim::{state_hash, step_with_rule, Profile, StepStats};
 use beam_core::solver::SubstepRule;
 use beam_core::world::World;
 use std::collections::BTreeMap;
@@ -48,9 +51,11 @@ fn main() {
     let lists = lists(&std::fs::read(args.first().expect("usage: busy_scene_native <busy-scene.rcrd> [awake]")).unwrap());
     let full = args.get(1).is_some_and(|a| a == "full");
     let mut world = World::new();
+    world.threads = args.get(2).map_or(1, |t| t.parse().expect("threads"));
     let mut res = Vec::new();
     apply_commands(&mut world, &lists[0], &mut res);
     let mut rows: Vec<(f64, Profile)> = Vec::new();
+    let mut solved: Vec<(usize, StepStats, usize)> = Vec::new();
     let mut before: Vec<Vec3> = Vec::new();
     let steps = lists.len() - 1;
     for (s, list) in lists[1..].iter().enumerate() {
@@ -68,6 +73,14 @@ fn main() {
         apply_commands(&mut world, list, &mut res);
         let stats = step_with_rule(&mut world, SubstepRule::DEFAULT);
         rows.push((t.elapsed().as_secs_f64() * 1e3, stats.profile));
+        let mut why: BTreeMap<u32, usize> = BTreeMap::new();
+        for e in world.events.iter().filter(|e| e.kind == EVENT_UNPARK) {
+            *why.entry(e.value as u32).or_default() += 1;
+        }
+        if args.get(1).is_some_and(|a| a == "slow") && why.values().sum::<usize>() >= 20 {
+            println!("step {}: woke pieces by reason {why:?}", s + 1);
+        }
+        solved.push((s, stats, (0..world.pos.len()).filter(|&i| world.node_flags[i] & NODE_PARKED == 0).count()));
     }
     if args.get(1).is_some_and(|a| a == "awake") {
         let mut awake: BTreeMap<u32, (usize, u32, Real, Vec3)> = BTreeMap::new();
@@ -93,6 +106,16 @@ fn main() {
                 "{name}: mean {:.2} p95 {:.2} worst {:.2} ms; forces {:.2} search {:.2} touch {:.2} build {:.2} tasks {:.2} merge {:.2} after {:.2}",
                 ms.iter().sum::<f64>() / n as f64, ms[n * 95 / 100], ms[n - 1],
                 part(|p| p.forces), part(|p| p.search), part(|p| p.touch), part(|p| p.build), part(|p| p.tasks), part(|p| p.merge), part(|p| p.after)
+            );
+        }
+    }
+    if args.get(1).is_some_and(|a| a == "slow") {
+        solved.sort_by(|a, b| rows[b.0].0.total_cmp(&rows[a.0].0));
+        let slowest = WINDOWS.iter().flat_map(|&(_, from, to)| solved.iter().filter(move |x| (from..to).contains(&x.0)).take(4));
+        for (s, st, awake) in slowest {
+            println!(
+                "step {}: {:.1} ms, tasks {:.1}; {awake} nodes awake, {} islands, most substeps {}, {} beam solves, {} ground and {} beam contacts, {} craft contacts of {} pairs",
+                s + 1, rows[*s].0, st.profile.tasks as f64 / 1e6, st.islands, st.max_substeps, st.beam_solves, st.contacts, st.beam_contacts, st.craft_contacts, st.craft_pairs
             );
         }
     }

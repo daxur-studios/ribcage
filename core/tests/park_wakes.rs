@@ -271,3 +271,48 @@ fn a_resting_pile_keeps_its_contacts_without_searching_again() {
     assert!(rested, "a pile at rest was still searched");
     assert!(searched, "the ball reached nothing");
 }
+
+/// A blast wakes the pieces it would shift and no others. The rule says a resting piece it leaves
+/// asleep would have slid under a millimetre: the same field with no parking says how far each went.
+/// A light part on a heavy piece takes its push however far off, so it cannot hide behind the mass.
+#[test]
+fn a_blast_wakes_only_the_pieces_it_would_shift() {
+    let far = 46.0;
+    let field = |park: bool, blast: bool| {
+        let mut w = ground(false);
+        let mut cubes: Vec<u32> = (0..20).map(|k| cube(&mut w, 4.0 + 2.0 * k as Real, 0.0).0).collect();
+        // The last cube, past them all, carries a 100 g mast.
+        let last = cube(&mut w, far, 0.0).0;
+        let mast = apply(&mut w, &[cmd(CMD_ADD_NODE, 0, 0, &[far, 1.2, 0.0, 10.0, RADIUS])])[0];
+        let beams: Vec<_> = (0..8)
+            .filter(|k| k & 2 != 0)
+            .map(|k| cmd(CMD_ADD_BEAM, last + k, mast, &[(w.pos[mast as usize] - w.pos[(last + k) as usize]).length(), 1e-7, 0.002, 1.0, 2.0]))
+            .collect();
+        apply(&mut w, &beams);
+        cubes.push(last);
+        settle(&mut w);
+        if !park {
+            apply(&mut w, &[cmd(CMD_SET_SLEEPING, 0, 0, &[])]);
+        }
+        let from = w.pos.clone();
+        if blast {
+            w.blast(Vec3::new(0.0, 0.3, 0.0), 50.0, 60.0, u32::MAX).expect("the blast is taken");
+        }
+        let mut woke = woken(&mut w, 60);
+        woke.retain(|e| cubes.contains(&e.0));
+        let went: Vec<Real> = cubes.iter().map(|&c| w.pos[c as usize].x - from[c as usize].x).collect();
+        (cubes, woke, went)
+    };
+    let (cubes, woke, went) = field(true, true);
+    let (still, blown) = (field(false, false).2, field(false, true).2);
+    let slept: Vec<usize> = (0..20).filter(|&k| woke.iter().all(|e| e.0 != cubes[k])).collect();
+    println!("asleep from {:?} m; blown {:?} mm", slept.first().map(|&k| 4 + 2 * k), (0..20).map(|k| ((blown[k] - still[k]) * 1e4).round() / 10.0).collect::<Vec<_>>());
+    assert!((3..18).contains(&slept.len()), "{slept:?} slept on");
+    assert!(slept.windows(2).all(|p| p[1] == p[0] + 1) && slept.last() == Some(&19), "the near ones wake, the far ones do not: {slept:?}");
+    for &k in &slept {
+        assert_eq!(went[k], 0.0, "a parked cube moved");
+        let slid = blown[k] - still[k];
+        assert!(slid.abs() < 0.001, "the cube at {} m slept through a push of {slid} m", 4 + 2 * k);
+    }
+    assert!(woke.iter().any(|&e| e == (cubes[20], beam_core::blast::WAKE_BLAST as Real)), "the mast took no push: {woke:?}");
+}
