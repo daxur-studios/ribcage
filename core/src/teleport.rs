@@ -259,25 +259,9 @@ impl World {
             if !self.body_alive(b) {
                 continue;
             }
-            let members: Vec<u32> = (0..segs as u32).filter(|&s| self.seg_body[s as usize] == b).collect();
-            let has = members.iter().any(|&s| self.vessel.seg[s as usize] == v);
-            let away: Vec<u32> = members.iter().copied().filter(|&s| self.vessel.seg[s as usize] != v).collect();
-            if !has || away.is_empty() {
-                continue;
-            }
-            self.release(&away);
-            let mut others: Vec<u32> = away.iter().map(|&s| self.vessel.seg[s as usize]).collect();
-            others.sort_unstable();
-            others.dedup();
-            for o in others {
-                let share: Vec<u32> = away.iter().copied().filter(|&s| self.vessel.seg[s as usize] == o).collect();
-                let _ = self.make_rigid(&share);
-            }
-            for &s in &members {
-                let u = s as usize;
-                if u < self.sleep.asleep.len() && self.sleep.asleep[u] != 0 {
-                    self.sleep.settle_left[u] = crate::sleep::SETTLE_STEPS;
-                }
+            let of = |s: usize| self.seg_body[s] == b;
+            if (0..segs).any(|s| of(s) && self.vessel.seg[s] == v) && (0..segs).any(|s| of(s) && self.vessel.seg[s] != v) {
+                self.divide_body(b, v);
             }
         }
     }

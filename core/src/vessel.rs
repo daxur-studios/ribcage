@@ -383,25 +383,7 @@ impl World {
         }
         let (p0, l0, e0) = self.sleep_totals();
         for &b in &cut {
-            let home = self.vessel.seg[b as usize];
-            let members: Vec<u32> = (0..segs as u32).filter(|&s| self.seg_body[s as usize] == b).collect();
-            let away: Vec<u32> = members.iter().copied().filter(|&s| self.vessel.seg[s as usize] != home).collect();
-            self.release(&away);
-            // Each other vessel's share, lowest vessel first, made rigid again.
-            let mut vessels: Vec<u32> = away.iter().map(|&s| self.vessel.seg[s as usize]).collect();
-            vessels.sort_unstable();
-            vessels.dedup();
-            for v in vessels {
-                let share: Vec<u32> = away.iter().copied().filter(|&s| self.vessel.seg[s as usize] == v).collect();
-                let _ = self.make_rigid(&share);
-            }
-            // A sleeping share's body was just re-formed: it settles again.
-            for &s in &members {
-                let u = s as usize;
-                if u < self.sleep.asleep.len() && self.sleep.asleep[u] != 0 {
-                    self.sleep.settle_left[u] = SETTLE_STEPS;
-                }
-            }
+            self.divide_body(b, self.vessel.seg[b as usize]);
         }
         let (p1, l1, e1) = self.sleep_totals();
         self.vessel.checks.push(SwitchCheck {
@@ -413,6 +395,28 @@ impl World {
             spin_after: l1,
             energy_after: e1,
         });
+    }
+
+    /// Divides body `b` by vessel: `home`'s share stays in it, every other share is made a body of its own.
+    pub(crate) fn divide_body(&mut self, b: u32, home: u32) {
+        let members: Vec<u32> = (0..self.seg_body.len() as u32).filter(|&s| self.seg_body[s as usize] == b).collect();
+        let away: Vec<u32> = members.iter().copied().filter(|&s| self.vessel.seg[s as usize] != home).collect();
+        self.release(&away);
+        // Each other vessel's share, lowest vessel first, made rigid again.
+        let mut vessels: Vec<u32> = away.iter().map(|&s| self.vessel.seg[s as usize]).collect();
+        vessels.sort_unstable();
+        vessels.dedup();
+        for v in vessels {
+            let share: Vec<u32> = away.iter().copied().filter(|&s| self.vessel.seg[s as usize] == v).collect();
+            let _ = self.make_rigid(&share);
+        }
+        // A sleeping share's body was just re-formed: it settles again.
+        for &s in &members {
+            let u = s as usize;
+            if u < self.sleep.asleep.len() && self.sleep.asleep[u] != 0 {
+                self.sleep.settle_left[u] = SETTLE_STEPS;
+            }
+        }
     }
 
     /// True when the seam's two segments are in one vessel (always, before the first split).

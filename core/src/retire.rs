@@ -6,8 +6,12 @@
 //! bodies and joints go; contacts are found again each step, so they go with them.
 //!
 //! **Refused, and nothing removed,** for a dead node, a packed vessel, a vessel holding a
-//! character (standing, or in a seat), one a character is about to sit in, and a rigid body
-//! shared with another vessel.
+//! character (standing, or in a seat), one a character is about to sit in, and one with a rigid
+//! segment that lies partly in another vessel.
+//!
+//! **Piles.** Sleeping pieces that touch are one rigid body ([`crate::sleep`]). When one of them goes,
+//! that body is divided into one for each piece, as a break divides it, so nothing is left hanging
+//! from what has gone.
 //!
 //! **Slots are used again.** A new piece takes the freed node and beam slots. Everything that keeps
 //! a generation beside an index (thrusters, joints, wheels, hulls, aero elements, tanks) sees that by
@@ -102,8 +106,16 @@ impl World {
             return done;
         }
         self.vessel_check_now(&group);
-        // A body ridden from two pieces keeps both.
+        // A body ridden from two pieces is a sleeping pile, divided below. A segment that lies in
+        // both cannot be: it keeps both.
         let mut rider = vec![u32::MAX; self.body_slot_count() as usize];
+        let mut pile = vec![false; rider.len()];
+        let mut torn = vec![false; rider.len()];
+        for (s, &b) in self.seg_body.iter().enumerate() {
+            if b != NO_BODY && self.vessel.torn.get(s).copied().unwrap_or(false) {
+                torn[b as usize] = true;
+            }
+        }
         for i in 0..n {
             let b = self.node_body[i];
             if b == NO_BODY || !self.node_alive(i as u32) {
@@ -113,8 +125,11 @@ impl World {
             if *first == u32::MAX {
                 *first = group[i];
             } else if *first != group[i] {
-                no[group[i] as usize] = true;
-                no[*first as usize] = true;
+                pile[b as usize] = true;
+                if torn[b as usize] {
+                    no[group[i] as usize] = true;
+                    no[*first as usize] = true;
+                }
             }
         }
         // `turn[r]`: which of the pieces to go the one with lowest node `r` is.
@@ -135,6 +150,20 @@ impl World {
         }
         let turn: Vec<u32> = group.iter().map(|&r| turn[r as usize]).collect();
         let gone: Vec<bool> = turn.iter().map(|&t| t != u32::MAX).collect();
+
+        if pile.contains(&true) {
+            let mut leaves = vec![false; pile.len()];
+            for i in 0..n {
+                if gone[i] && self.node_body[i] != NO_BODY {
+                    leaves[self.node_body[i] as usize] = true;
+                }
+            }
+            for b in 0..pile.len() {
+                if pile[b] && leaves[b] {
+                    self.divide_body(b as u32, self.vessel.seg[b]);
+                }
+            }
+        }
 
         self.retire_wakes(&gone, &turn, going.len());
         self.retire_references(&gone);

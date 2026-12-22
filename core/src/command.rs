@@ -562,7 +562,7 @@ pub const CMD_LEAK_TANK: u32 = 102;
 /// [`crate::retire`]): its nodes, beams, bodies and joints go, their slots are free, and only the
 /// parked pieces close to it wake. The coming step sends [`crate::event::EVENT_VESSEL_RETIRED`].
 /// Rejected, and nothing removed, for a node out of range, dead or packed, a vessel holding a
-/// character or a seat one is taking, or a body shared with another vessel. Result: 1.
+/// character or a seat one is taking, or a rigid segment lying partly in another. Result: 1.
 pub const CMD_RETIRE_VESSEL: u32 = 103;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;

@@ -234,6 +234,72 @@ function killTree(child: ChildProcess): void {
   }
 }
 
+/** A page a test drives itself. */
+export interface OpenPage {
+  /** Runs `expression` in the page, waits for it if it is a promise, and returns its value. */
+  run<R = unknown>(expression: string, timeoutMs?: number): Promise<R>;
+  /** A JPEG of what the page shows. */
+  shot(): Promise<Buffer>;
+  close(): Promise<void>;
+}
+
+/** Opens `/web/<path>` from the built pages in a headless browser. `gpu` uses the machine's own instead of the software one. */
+export async function openPage(path: string, opts: { width?: number; height?: number; gpu?: boolean } = {}): Promise<OpenPage> {
+  if (browserPath === undefined) throw new Error("no browser found for the page tests");
+  const server = createServer((req, res) => {
+    const file = normalize(join(DIST, decodeURIComponent((req.url ?? "/").split("?")[0]!)));
+    if (!file.startsWith(DIST) || !existsSync(file)) {
+      res.statusCode = 404;
+      res.end();
+      return;
+    }
+    res.setHeader("content-type", MIME[extname(file)] ?? "application/octet-stream");
+    res.end(readFileSync(file));
+  });
+  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/web/`;
+  const userData = mkdtempSync(join(tmpdir(), "ribcage-page-"));
+  const drawing = opts.gpu ? ["--enable-gpu", "--ignore-gpu-blocklist"] : ["--disable-gpu", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+  const child = spawn(
+    browserPath,
+    ["--headless=new", ...drawing, "--no-sandbox", "--no-first-run", "--no-default-browser-check", `--window-size=${opts.width ?? 1280},${opts.height ?? 800}`, "--remote-debugging-port=0", `--user-data-dir=${userData}`, base + path],
+    { stdio: "ignore", detached: process.platform !== "win32" },
+  );
+  let spawnError: Error | null = null;
+  child.once("error", (e) => (spawnError = e));
+  let cdp: Cdp | null = null;
+  const close = async (): Promise<void> => {
+    cdp?.close();
+    await stopBrowser(child, userData);
+    server.close();
+    try {
+      rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    } catch {
+      // A leftover temp profile is not a test result.
+    }
+  };
+  try {
+    const port = await waitForPort(userData, child, () => spawnError, 20_000);
+    cdp = await connect((await waitForTarget(port, base, 20_000)).webSocketDebuggerUrl!);
+  } catch (e) {
+    await close();
+    throw e;
+  }
+  const tools = cdp;
+  return {
+    async run<R>(expression: string, timeoutMs = 60_000): Promise<R> {
+      const r = (await tools.call("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, timeoutMs)) as { result?: { value?: R }; exceptionDetails?: { exception?: { description?: string } } };
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? "the page threw");
+      return r.result?.value as R;
+    },
+    async shot() {
+      const r = (await tools.call("Page.captureScreenshot", { format: "jpeg", quality: 80 }, 60_000)) as { data: string };
+      return Buffer.from(r.data, "base64");
+    },
+    close,
+  };
+}
+
 /**
  * Loads `web/craft.html` (or `opts.page`) as `?<query>&webgl=1`, waits until the page prints a hash or says it could not
  * start, and returns the DOM. The page is asked over DevTools, so the dump never catches it

@@ -74,4 +74,19 @@ for (const p of wreckage.pieces) opacity.set(p.vessel, Math.min(1, Math.max(0, (
 
 - A world save keeps every piece. Keep `wreckage.state()` beside it (plain JSON) and pass it as `state` when loading, or the loaded game no longer knows which pieces are wreckage or how long they have rested.
 - A policy may read the camera and the clock and a run still replays to the same hash: the recording holds the commands. Do not run `Wreckage` during a replay.
-- `Wreckage` reads a `World` directly. With `SimClient` the world lives in the worker and only commands and copies cross, so it cannot be used there yet.
+
+## Physics in a worker
+
+With `SimClient` the world lives in the worker, so give `Wreckage` a `WreckageFeed` in place of both the world and the event stream. Ask for its reads after each frame's steps:
+
+```ts
+const feed = new WreckageFeed();
+const wreckage = new Wreckage(feed, feed, { policies: [capPieces(300)] });
+
+const frame = await client.frame({ lists, after: [...WreckageFeed.READS, ['bodies']], events: true });
+feed.take(frame); // its reads come first in `after`; yours follow
+batch = new CommandBatch();
+wreckage.update(batch, { stepMs: Math.max(...frame.stepMs) });
+```
+
+A frame may hold several steps, and pieces that break twice within it are still told apart. `guard`, `add` and `remove` need a frame to have been taken, except that `guard` may be called before the first. The [Rubble page](../../web/rubble.ts) is a working example.

@@ -12,7 +12,7 @@ export * from './commands.ts';
 export * from './world.ts';
 export * from './events.ts';
 // What the game does with its wreckage: keep, fade, cap or trim (plan 038). Guide: docs/guides/wreckage.md.
-export { Wreckage, fadeAfter, capPieces, trimWhenBusy, type WreckPiece, type WreckageView, type WreckagePolicy, type WreckageState, type WreckageOptions, type WreckageInput } from './wreckage.ts';
+export { Wreckage, WreckageFeed, fadeAfter, capPieces, trimWhenBusy, type WreckPiece, type WreckageView, type WreckagePolicy, type WreckageState, type WreckageOptions, type WreckageInput, type WreckageReads, type WreckageEvents } from './wreckage.ts';
 export { STEP_SECONDS, GRAVITY } from './design.ts';
 
 // The render origin for a far scene: pass it to `World.snapshot` (Plan 015).
