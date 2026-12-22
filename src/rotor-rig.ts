@@ -244,11 +244,11 @@ export class RotorRig {
     }
   }
 
-  /** Force of the air on the scene's people and boxes on the last step, N, summed over their nodes. */
+  /** Force of the air on the scene's people and boxes on the last step, N, summed over their nodes (0 before the first step). */
   windForce(world: World): number {
     const { force } = world.aero();
     let sum = 0;
-    for (let e = this.#drag[0]; e < this.#drag[1]; e++) sum += Math.sqrt(force[3 * e]! ** 2 + force[3 * e + 1]! ** 2 + force[3 * e + 2]! ** 2);
+    for (let e = this.#drag[0]; e < Math.min(this.#drag[1], force.length / 3); e++) sum += Math.sqrt(force[3 * e]! ** 2 + force[3 * e + 1]! ** 2 + force[3 * e + 2]! ** 2);
     return sum;
   }
 

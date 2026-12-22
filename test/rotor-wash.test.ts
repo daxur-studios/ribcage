@@ -32,6 +32,7 @@ test('taking off blows the box away and sways the human, and nobody far off feel
   let force = 0;
   let near = 0;
   let far = 0;
+  assert.equal(sim.rig.windForce(sim.world), 0, 'no force is read before the first step');
   try {
     for (let s = 0; s < 60 * 6; s++) {
       sim.step();
