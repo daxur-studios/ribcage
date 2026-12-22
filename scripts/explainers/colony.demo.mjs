@@ -8,7 +8,7 @@ const lines = {
   crash: 'Now we drop it. It hits at five hundred metres a second. The nose crumples first, and the breakup runs back along the hull.',
   ground: 'Here is the same crash, seen from the ground.',
   burst: 'Spin it far too fast, and it tears itself apart without touching anything.',
-  end: 'The bending and tearing is real physics. The loose plates and the dust are only drawn, and wreckage does not yet collide with other wreckage.',
+  end: 'The bending and tearing is real physics. So is wreckage landing on wreckage, and what comes to rest becomes rubble ground. The loose plates and the dust are only drawn.',
 };
 export default defineVideo({
   baseURL: base,

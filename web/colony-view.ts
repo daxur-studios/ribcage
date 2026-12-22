@@ -346,7 +346,7 @@ export class ColonyView {
       }
     }
     (this.#geometry.getAttribute('position') as T.BufferAttribute).needsUpdate = true;
-    this.#plating.visible = !this.structure;
+    this.#plating.visible = this.#puffs.visible = !this.structure;
     this.#beams(sim);
     this.#rubble(sim);
     this.#dust(camera, dt);

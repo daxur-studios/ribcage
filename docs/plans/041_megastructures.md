@@ -15,7 +15,7 @@ tags: [scale, fracture, performance]
 ## Phases
 
 - [x] **41.1 Crash test.** A spinning colony, 3.2 km in radius and 32 km long. Motors change its spin, too much spin tears it, and a drop breaks it on flat ground. Same result every run. Page: Colony crash. Look accepted 2026-12-22.
-- [ ] **41.2 Wreckage against wreckage.** Kilometre-long pieces collide with each other. The contact search is tuned for metre-sized parts, so measure at model scale first.
+- [ ] **41.2 Wreckage against wreckage.** Hull lands on hull while it moves. A joint at rest with nothing live hanging on it leaves the simulation, and its mass becomes rubble ground. Built and tested; look awaiting approval. Later, hand the deposit to the shared destructible ground, with its materials and overhangs, once that ground can be raised.
 - [ ] **41.3 Handoff.** The section around the player gets normal-size beams, driven by the coarse structure through the moving frame, with no visible jump.
 - [ ] **41.4 Effects on the world.** The impact sends a shock outwards and leaves a crater. Far city blocks take a damage level, near ones become physical. Asteroids use the same step.
 - [ ] **41.5 Towers.** Skyscrapers bend and collapse as coarse frames in place of stacked blocks.

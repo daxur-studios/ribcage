@@ -20,3 +20,15 @@ Plan: [041](/docs/plans/041_megastructures.md).
 - **Drawing only.** 13,000 plates, sparks and dust. They fall and settle but push on nothing. No air, and the ground does not dent.
 - **Tests.** `test/colony-crash.test.ts`: spin up to 1 g and back with nothing broken, 8 g tears the hull, and a 500 m/s crash gives the same state hash twice.
 - **Cost.** Alone on the machine, WebAssembly, one thread: median 6.0 ms a step while whole, 3 to 4 ms once wrecked, worst 7.4 ms. A step covers four 60 Hz frames, so 1.5 ms a frame on average, but the whole step lands in one frame unless it runs on a worker (`scripts/colony-cost.ts`).
+
+## 2026-12-22 · 41.2 Wreckage against wreckage
+
+- **Question.** Real contact, raised rubble ground, or a mix, in real time.
+- **Contact search.** With 1 m cells nearly every beam (about 60 m in the model) passed the cell limit and was tried against all the others: 30 to 106 ms a step for at most 200 touches. The search now fits its cell to the features when their boxes average over 8 m. The pairs are the same, tested against brute force and against a 1 m cell. That alone took it to 11 to 20 ms.
+- **Less to search.** Only hoop and lengthwise beams collide, and the search starts at the first ground touch.
+- **Rubble.** A joint within 15 m of the ground and under 12 m/s for 0.8 s, whose live beams all lead to joints like it, is deleted. Its mass goes into the ground as a mound at most 120 m high, at 300 kg/m³ (assumed: crushed hull with voids). The ground rises at most 4 m a step.
+- **Mix chosen.** Contact while it moves, ground once it rests. One run on a shared machine, median ms a step by 5 s window: 6.5 falling, 8.9 at the worst of the crash, 1.1 a minute after the drop. Without either, 8.8 falling and 4.6 at the end on a busier machine, so compare the shape and not the exact figures. A step covers four frames.
+- **Checks.** Energy never rises by more than 1% after impact, new ground weighs what the settled joints weighed, and two runs give the same hash.
+- **Drawing only.** Lumps finer than 500 m, loose plates, dust.
+- **Limits.** Settled wreckage cannot be woken or dug out. The rubble is a height field, so no caves or overhangs. The existing fine deformable patch only goes down and is 32 m wide, so it could not take the deposit.
+- **Compare.** The page takes `?wreck=plain`, `hit` or `rubble`.
