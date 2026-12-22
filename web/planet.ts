@@ -1,21 +1,23 @@
 /**
  * Purpose: plan 020, phase 20.8. The "Tiny planet" page: the round world of milestone 20 on the page's own drawing path.
  * Six craft rest on both poles and four points of the equator (park, knock one, only it wakes), a rover laps the planet
- * leaving ruts, a hopper makes the far-side hop, and a raft floats on the round sea. Every scene is a recorded run of
+ * leaving ruts, a hopper makes the far-side hop, another coasts high and resting (plan 040), and a raft floats on the round sea. Every scene is a recorded run of
  * the core (`core/tests/parked.rs`, `planet_drive.rs`, `planet_threads.rs`) played back through `src/planet-tour.ts`: gravity,
  * contact, sleep and the ruts all come from the core, and the host only draws.
  * Value: the hash on the page is Node's for the same scene (test/planet-page.test.ts holds them equal), and the ground a
  * person sees is the ground the core stands the craft on: the coarse mesh is the face grids, the fine patch is read back
  * from the core's own height samples (`groundSample`), so a rut is drawn where the core cut it.
  * Query: `?scene=parked|lap|hop|hop-air|raft`, `?view=<craft 1..6>|planet|follow`, `?speed=1|2|4|16|0`, `?skip=<steps>`
- * (play that many steps before the first frame), `?auto=1` (play to the end with no drawing until then), `?report=1`
+ * (play that many steps before the first frame), `?stepped=1` (a recorder calls `stepPlanet(ms)` for each frame), `?auto=1` (play to the end with no drawing until then), `?report=1`
  * (post the result to `POST /result`), `?webgl=1`.
  * Notes: the camera's up is the local up (away from the planet's centre); positions are drawn relative to a render origin
  * that follows the craft, so the sphere's 250 m radius never costs the craft its precision.
  */
 
 import { BufferAttribute, BufferGeometry, DirectionalLight, DoubleSide, HemisphereLight, Light, Mesh, MeshStandardMaterial, SphereGeometry, Vector3 } from 'three/webgpu';
+import { SEG_NEVER_LIVE } from '../src/commands.ts';
 import { Core, NODE_ALIVE, NODE_PARKED } from '../src/core.ts';
+import { beamModeColours, segmentModes } from '../src/segment-view.ts';
 import { PARKED_SETTLE, readTape, Tour, type TapeInfo, type TourKind } from '../src/planet-tour.ts';
 import type { Recording } from '../src/recording.ts';
 import { faceAxes, faceW, planetBaseAt, type PlanetGround } from '../src/terrain.ts';
@@ -31,6 +33,8 @@ interface SceneDef {
   /** Camera distance from the craft, metres. */
   dist: number;
   caption: string;
+  /** Show which parts rest: beams coloured by state, and the tag says resting or awake. */
+  resting?: boolean;
 }
 
 const SCENES: SceneDef[] = [
@@ -39,6 +43,8 @@ const SCENES: SceneDef[] = [
   { id: 'hop', label: 'Far-side hop (vacuum)', file: 'planet-hop-vacuum.rcrd.gz', kind: 'tape', speed: 2, dist: 20, caption: 'A hopper leaps toward the far side of the planet and lands there, under gravity toward the centre.' },
   { id: 'hop-air', label: 'Far-side hop (air)', file: 'planet-hop-air.rcrd.gz', kind: 'tape', speed: 4, dist: 20, caption: 'The same hop through thin air.' },
   { id: 'raft', label: 'Raft on the round sea', file: 'planet-raft.rcrd.gz', kind: 'tape', speed: 2, dist: 18, caption: 'A raft settles on a sea that wraps a 100 m planet, then parks.' },
+  { id: 'coast-land', label: 'Long coast, landing burn (resting)', file: 'planet-coast-land.rcrd.gz', kind: 'tape', speed: 4, dist: 18, resting: true, caption: 'A hopper climbs, cuts its engine and coasts. While its load holds steady it rests (green): it goes rigid and costs far less to simulate. A touch or a change of thrust wakes it (orange).' },
+  { id: 'coast-hit', label: 'Long coast, no landing burn (resting)', file: 'planet-coast-hit.rcrd.gz', kind: 'tape', speed: 4, dist: 18, resting: true, caption: 'The same climb with no landing burn: the resting hopper wakes the moment it touches, and breaks.' },
 ];
 
 const PARKED_NAMES = ['north pole · legs', 'south pole · legs', 'equator +x · rover', 'equator -x · tower', 'equator +z · stack', 'equator -z · tank'];
@@ -132,9 +138,10 @@ function coarseMesh(g: PlanetGround | null, radius: number): Mesh {
         const k = (f * n * n + i + j * n) * 3;
         for (let a = 0; a < 3; a++) pos[k + a] = (w[a]! / len) * (radius + h);
         const t = real && hMax > hMin ? (h - hMin) / (hMax - hMin) : 0.5;
-        col[k] = 0.2 + 0.18 * t;
-        col[k + 1] = 0.26 + 0.2 * t;
-        col[k + 2] = 0.2 + 0.1 * t;
+        const check = g !== null && !real && ((i >> 2) + (j >> 2)) & 1 ? 0.75 : 1;
+        col[k] = (0.2 + 0.18 * t) * check;
+        col[k + 1] = (0.26 + 0.2 * t) * check;
+        col[k + 2] = (0.2 + 0.1 * t) * check;
       }
     }
   }
@@ -356,7 +363,16 @@ function draw(): void {
   }
   snap = world.snapshot(origin);
   stage.setRenderOrigin(origin);
-  stage.drawSnapshot(snap, snap.positions);
+  let beamRgb: Uint8Array | null = null;
+  let resting = false;
+  if (l.def.resting === true) {
+    const seg = world.segments();
+    const sleep = world.sleep();
+    beamRgb = new Uint8Array(snap.beams.flags.length * 3);
+    beamModeColours(snap.beams.ends, seg.nodeSegment, segmentModes(seg, sleep), beamRgb);
+    resting = sleep.asleep.length > 0 && sleep.asleep.every((a, i) => a !== 0 || (seg.flags[i]! & SEG_NEVER_LIVE) !== 0);
+  }
+  stage.drawSnapshot(snap, snap.positions, beamRgb);
   for (const m of [l.coarse, l.sea]) if (m !== null) m.position.set(centre[0] - origin[0], centre[1] - origin[1], centre[2] - origin[2]);
   const cam = stage.camera;
   if (g < 0 || focus === null) {
@@ -404,6 +420,11 @@ function draw(): void {
     const name = l.def.kind === 'parked' ? `${c + 1}` : 'craft';
     tag.className = `tag ${status}`;
     tag.textContent = `${name} · ${status}`;
+    if (l.def.resting === true) {
+      const height = Math.hypot(f[0] - centre[0], f[1] - centre[1], f[2] - centre[2]) - radius;
+      tag.className = `tag ${resting ? 'parked' : 'awake'}`;
+      tag.textContent = `${resting ? 'resting' : 'awake'} · ${l.tour.passes} solver passes a step · ${height.toFixed(0)} m up`;
+    }
     // Hidden when it is on the far side of the planet, as seen from the camera.
     const p = new Vector3(f[0] - origin[0], f[1] - origin[1], f[2] - origin[2]);
     const camWorld = cam.position;
@@ -461,8 +482,11 @@ function stepFor(ms: number, max: number): number {
   return n;
 }
 
+/** A recorder's `?stepped=1`: it draws each frame itself, `ms` of page time apart, so its pace cannot matter. */
+const stepped = params.has('stepped');
+
 function frame(now: number): void {
-  requestAnimationFrame(frame);
+  if (!stepped) requestAnimationFrame(frame);
   const l = cur;
   if (l === null) return;
   const dt = lastTime === 0 ? 0 : Math.min(0.1, (now - lastTime) / 1000);
@@ -475,7 +499,7 @@ function frame(now: number): void {
       owed = 0;
     } else {
       owed += dt * 60 * speed;
-      const n = stepFor(12, Math.floor(owed));
+      const n = stepFor(stepped ? Infinity : 12, Math.floor(owed));
       owed = n < Math.floor(owed) ? 0 : owed - n;
     }
   }
@@ -568,7 +592,11 @@ async function main(): Promise<void> {
     drawing = saved;
   }
   readout();
-  requestAnimationFrame(frame);
+  if (stepped) {
+    let clock = 1;
+    Object.assign(window, { stepPlanet: (ms: number) => frame((clock += ms)) });
+    frame(clock);
+  } else requestAnimationFrame(frame);
   if (auto) {
     try {
       if (drawing) draw();

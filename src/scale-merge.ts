@@ -11,7 +11,7 @@
 
 import {
   COMMAND_BYTES, CMD_ADD_HEAT_POINT, CMD_ADD_TANK, CMD_LEAK_TANK, CMD_RETIRE_VESSEL, CMD_SET_FUEL, CMD_SET_TANK_EXPLOSIVE, CMD_SET_TANK_FIRE, CMD_SET_TANK_FLAME, CMD_SET_BEAM_HEAT, CMD_SET_HEAT, CMD_SET_HEAT_MATERIAL, CMD_SET_HEAT_POWER, CMD_SET_NODE_HEAT,
-  CMD_SET_TEMPERATURE, CMD_SET_THERMAL, CMD_SET_VORTEX, CMD_SET_WEATHER,
+  CMD_SET_STREAM, CMD_SET_TEMPERATURE, CMD_SET_THERMAL, CMD_SET_VORTEX, CMD_SET_WEATHER,
 } from './commands.ts';
 
 const NONE = 0xffff_ffff;
@@ -172,6 +172,10 @@ export class Merger {
         case 38:
           seta(a + b.groups);
           for (let i = 0; i < bb; i++) set(i, g(i) + b.beams);
+          break;
+        case CMD_SET_STREAM:
+          seta(a + b.thrusters);
+          set(2, g(2) + b.nodes);
           break;
         case CMD_RETIRE_VESSEL:
         case CMD_SET_NODE_HEAT:

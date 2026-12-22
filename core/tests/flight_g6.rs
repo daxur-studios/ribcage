@@ -73,11 +73,7 @@ const EXPECTED: [(&str, u64); 4] = [
     ("takeoff.rcrd", 0x947874c1dcd79636),
 ];
 
-fn replay(name: &str, bytes: &[u8], expected: u64, config: usize) {
-    let rec = read_recording(bytes);
-    assert_eq!(rec.abi, ABI_VERSION, "{name}");
-    assert_eq!(rec.hash, expected, "{name}: the recording's own hash");
-    let (threads, order) = CONFIGS[config];
+fn replay_config(name: &str, rec: &Recording, expected: u64, threads: u32, order: TaskOrder) {
     let mut w = World::new();
     w.threads = threads;
     w.task_order = order;
@@ -101,6 +97,25 @@ fn replay(name: &str, bytes: &[u8], expected: u64, config: usize) {
     assert_eq!(got, rec.hash, "{name}: final hash on {threads} threads, {order:?}");
 }
 
+fn replay_all(name: &str, bytes: &[u8], expected: u64) {
+    let rec = read_recording(bytes);
+    assert_eq!(rec.abi, ABI_VERSION, "{name}");
+    assert_eq!(rec.hash, expected, "{name}: the recording's own hash");
+    // Plan 027 phase 23.3: the configurations are independent worlds, so they run side by side.
+    std::thread::scope(|s| {
+        let handles: Vec<_> = CONFIGS
+            .iter()
+            .map(|&(threads, order)| {
+                let rec = &rec;
+                s.spawn(move || replay_config(name, rec, expected, threads, order))
+            })
+            .collect();
+        for h in handles {
+            h.join().expect("a replay panicked");
+        }
+    });
+}
+
 macro_rules! scene_tests {
     ($($test:ident => $idx:literal, $file:literal),* $(,)?) => {
         $(
@@ -108,9 +123,7 @@ macro_rules! scene_tests {
             fn $test() {
                 let (name, expected) = EXPECTED[$idx];
                 let bytes: &[u8] = include_bytes!(concat!("../../test/fixtures/", $file));
-                for config in 0..CONFIGS.len() {
-                    replay(name, bytes, expected, config);
-                }
+                replay_all(name, bytes, expected);
             }
         )*
     };

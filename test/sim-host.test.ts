@@ -7,54 +7,13 @@
  * stops the simulation for good.
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import { CommandBatch } from "../src/commands.ts";
 import { Core } from "../src/core.ts";
-import { assignIslands, measureCopyShare, PoolFailure, SimHost, type Lane } from "../src/sim-host.ts";
+import { assignIslands, measureCopyShare, PoolFailure, SimHost } from "../src/sim-host.ts";
 import { b3ThreadScene, hopperThreadScene, joinThreadScene, recordingThreadScene, type ThreadScene } from "../src/thread-scenes.ts";
 import { World } from "../src/world.ts";
-
-const WASM = new Uint8Array(readFileSync(new URL("../target/wasm32-unknown-unknown/release/beam_core.wasm", import.meta.url)));
-const fixture = (name: string) => new Uint8Array(readFileSync(new URL(`./fixtures/${name}`, import.meta.url)));
-
-/** A pool lane on its own core, answering on a later turn as a worker would. */
-class CoreLane implements Lane {
-  islands = 0;
-  failAfter: number;
-  readonly #core: Core;
-  readonly #h: number;
-  constructor(core: Core, failAfter = Infinity) {
-    this.#core = core;
-    this.#h = core.hostNew();
-    this.failAfter = failAfter;
-  }
-  async solve(tasks: Uint8Array[]): Promise<Uint8Array[]> {
-    await new Promise((r) => setTimeout(r, 0));
-    if (--this.failAfter < 0) throw new PoolFailure("lane failed (test)");
-    this.islands += tasks.length;
-    return tasks.map((t) => this.#core.taskRun(this.#h, t)!);
-  }
-  close(): void {}
-}
-
-async function runScene(scene: ThreadScene, pool: number): Promise<{ hash: bigint; pooled: number }> {
-  const lanes = await Promise.all(Array.from({ length: pool }, async () => new CoreLane(await Core.load(WASM))));
-  const host = new SimHost(await Core.load(WASM), lanes);
-  for (let s = 0; s < scene.steps; s++) await host.call("steps", [[concat(scene.before(s))]]);
-  const hash = (await host.call("read", ["stateHash"])) as bigint;
-  return { hash, pooled: lanes.reduce((n, l) => n + l.islands, 0) };
-}
-
-function concat(parts: Uint8Array[]): Uint8Array {
-  const out = new Uint8Array(parts.reduce((n, p) => n + p.byteLength, 0));
-  let o = 0;
-  for (const p of parts) {
-    out.set(p, o);
-    o += p.byteLength;
-  }
-  return out;
-}
+import { concat, CoreLane, fixture, runScene, WASM } from "./sim-host-lib.ts";
 
 test("islands go to lanes longest first, and weightless ones stay home", () => {
   // Pool lanes first: 9 to lane 1, 5 to lane 2; lane 0 (lightest only when strictly so) takes 3
@@ -64,8 +23,8 @@ test("islands go to lanes longest first, and weightless ones stay home", () => {
   assert.deepEqual(assignIslands([1, 1, 1, 1], 1), [[0, 1, 2, 3]]);
 });
 
+// 16 hoppers runs across sim-host-hoppers.test.ts and sim-host-hoppers-2.test.ts so the pool lanes run side by side.
 const SCENES: [string, () => ThreadScene][] = [
-  ["16 hoppers", () => hopperThreadScene(fixture("hard-landing-rigid.rcrd"))],
   ["join and separate", () => joinThreadScene()],
   ["collide-hopper.rcrd", () => recordingThreadScene("collide-hopper", fixture("collide-hopper.rcrd"))],
   ["collide-head-on.rcrd", () => recordingThreadScene("collide-head-on", fixture("collide-head-on.rcrd"))],

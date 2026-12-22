@@ -190,6 +190,11 @@ export class World {
     this.#core.setEstimate(this.#h, on);
   }
 
+  /** How many aero elements the world holds. */
+  get aeroCount(): number {
+    return this.#core.aeroCount(this.#h);
+  }
+
   /** What each aero element did in the last step (empty before any element exists). */
   aero(): AeroView {
     return this.#core.aero(this.#h);

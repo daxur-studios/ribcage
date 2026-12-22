@@ -50,6 +50,7 @@ copyFileSync(join(root, 'web', 'fracture.html'), join(dist, 'web', 'fracture.htm
 copyFileSync(join(root, 'web', 'impacts.html'), join(dist, 'web', 'impacts.html'));
 copyFileSync(join(root, 'web', 'station.html'), join(dist, 'web', 'station.html'));
 copyFileSync(join(root, 'web', 'colony.html'), join(dist, 'web', 'colony.html'));
+copyFileSync(join(root, 'web', 'tower.html'), join(dist, 'web', 'tower.html'));
 copyFileSync(join(root, 'web', 'decompression.html'), join(dist, 'web', 'decompression.html'));
 // The Rubble field page (plan 038, phase 38.5).
 copyFileSync(join(root, 'web', 'rubble.html'), join(dist, 'web', 'rubble.html'));
@@ -129,7 +130,7 @@ copyFileSync(join(root, 'web', 'debug.html'), join(dist, 'web', 'debug.html'));
 copyFileSync(join(root, 'test', 'fixtures', 'raft-breach.rcrd'), join(dist, 'web', 'raft-breach.rcrd'));
 const b3 = join(root, 'artifacts', 'timing-m8', 'b3.rcrd');
 if (existsSync(b3)) copyFileSync(b3, join(dist, 'web', 'debug-b3.rcrd'));
-for (const f of ['parked', 'raft', 'hop-vacuum', 'hop-air']) copyFileSync(join(root, 'test', 'fixtures', `planet-${f}.rcrd.gz`), join(dist, 'web', `planet-${f}.rcrd.gz`));
+for (const f of ['parked', 'raft', 'hop-vacuum', 'hop-air', 'coast-land', 'coast-hit']) copyFileSync(join(root, 'test', 'fixtures', `planet-${f}.rcrd.gz`), join(dist, 'web', `planet-${f}.rcrd.gz`));
 const lap = join(root, 'artifacts', 'planet-r9', 'drive-lap-250.rcrd');
 if (existsSync(lap)) writeFileSync(join(dist, 'web', 'planet-lap.rcrd.gz'), gzipSync(readFileSync(lap), { level: 9 }));
 

@@ -111,7 +111,7 @@ test('the blast behind a held plane drives a person back and blows a box away', 
 
 test('the propeller hits a person in its path and shatters', (t) => {
   const crowd: CrowdMember[] = [];
-  const sim = new PropPlaneSim(core, { mode: 'fly', x: -60, height: 0.25, scene: crowdRound([{ kind: 'human', x: 0, z: 0.7 }, { kind: 'human', x: 30, z: 9 }], crowd, true) });
+  const sim = new PropPlaneSim(core, { mode: 'fly', x: -60, height: 0.25, scene: crowdRound([{ kind: 'human', x: 0, z: 0.7 }, { kind: 'human', x: 30, z: -9 }], crowd, true) });
   try {
     const w = new Watch(sim, crowd);
     for (let s = 0; s < 60 * 4; s++) w.step();

@@ -357,7 +357,16 @@ footprint use arc metres at that radius. Lift is radial at the receiver. A
 base at the planet centre has no track. The maximum effective storm radius
 on a curved surface is half a circumference. This replaces the old tangent
 path on planets. Recheck existing planetary storm recordings on this build.
-Use `setVortex(null)` to clear it. Building shelter in the
+Use `setVortex(null)` to clear it.
+
+`batch.setStream(thruster, { radius: 4, reach: 6, craft: { first: 0, count: 80 } })`
+makes that thruster blow, for a rotor, a propeller or a fan. Send it once. The core
+reads the delivered thrust each step, so the wind follows the throttle and stops with
+it. It is a column against the push, `reach` radii long, that spreads along ground
+within four radii. It adds to the sources above for every element and for `windAt`,
+leaving out the craft's own nodes. Parked craft it can push wake. It is not blocked by
+what stands in it, and there is none in vacuum. Give people, boxes and debris drag
+with `addAeroElement(4, [dragArea])` and one node, and all wind pushes them. Building shelter in the
 harbour is applied by the host after sampling and is local to that scene.
 
 With parking enabled, editing weather checks parked aerodynamic elements
@@ -682,7 +691,8 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 | 0.29.0 | 64 | Tanks can leak, catch fire, burn dry or cook off: `setTankFire`, `clearTankFire`, `leakTank`, `tankFire()`, the `tank-leak`, `tank-lit` and `tank-fire-out` events, and `TANK_FIRES` with `tagTankFire` for each fuel. Untagged tanks behave as before. A fire needs heat on to warm the craft; give `compileHeat` the fuel in each node so it is not counted twice. Load older saves with their original build. |
 | 0.30.0 | 65 | One command takes a whole piece out of the world: `retireVessel(node)`, with the `vessel-retired` event; see [Removing a piece](#removing-a-piece). A world that never retires steps and hashes as before. Load older saves with their original build. 0.30.1 adds wreckage policies for the host, `Wreckage`, `fadeAfter`, `capPieces` and `trimWhenBusy` ([wreckage guide](../guides/wreckage.md)), and several `retireVessel` records in a row cost about what one does; no format or hash changes. |
 | 0.31.0 | 66 | Pieces rest in more places and wake for less (plan 038). They park on soft ground, on the deform grid and on a planet's fine patch, and wake when the ground beside them sinks. Steering, wheel, decoupler, parachute, fuel and build commands wake only the craft they name; before, any of them woke every parked piece in the world. A pile creeping under 1 mm/s parks, and so does one creeping under 20 mm/s for five seconds, unless it is afloat, holds a character or has a joint being driven somewhere. A blast too weak to slide a resting piece a millimetre leaves it asleep. A dent narrower than a ground cell keeps its depth when a planet's fine patch moves to another face; it could lose nine tenths of it. `CommandBatch.append(bytes)` adds whole records. Load older saves with their original build. Recordings that never park, and carry no dent across a face edge, keep their physics hashes. |
-| 0.32.0 | 67 | Craft coasting in vacuum may rest: `setSleeping('coast')` is `'park'` plus rest in flight, so a long coast around a planet costs far less. Air, water, the ground, thrust, a blast or a touch wakes it; entering water has its own wake reason, 18 (`WAKE_WATER`). Planes, rovers and craft with live joints do not gain. The other modes step and hash as before. Load older saves with their original build. 0.32.1 (same ABI): `Wreckage` works with physics in a worker: `WreckageFeed` gives it a `SimClient` frame's events and reads. `retireVessel` can take one piece out of a sleeping pile, whose pieces share a rigid body; before, it was refused. It still refuses a vessel with a rigid segment lying partly in another. `FrameResult.stepMs` has the cost of each step, and `hash: false` in a frame's arguments skips the final hash. No saved format changes. A recording that holds a removal refused by 0.31.0 or 0.32.0 replays differently. |
+| 0.32.0 | 67 | Craft coasting in vacuum may rest: `setSleeping('coast')` is `'park'` plus rest in flight, so a long coast around a planet costs far less. Air, water, the ground, thrust, a blast or a touch wakes it; entering water has its own wake reason, 18 (`WAKE_WATER`). Planes, rovers and craft with live joints do not gain. The other modes step and hash as before. Load older saves with their original build. |
+| 0.33.0 | 68 | Engines blow wind (plan 034). Command 104, `setStream`, ties a stream to a thruster; wings, parachutes, sails, loose drag and the wind probe all read it with the weather. Aero element kind 4 is drag with no frame, for people, boxes and debris. Load older saves with their original build. Recordings with neither keep their physics hashes. 0.33.1 (same ABI): `Wreckage` works with physics in a worker: `WreckageFeed` gives it a `SimClient` frame's events and reads. `retireVessel` can take one piece out of a sleeping pile, whose pieces share a rigid body; before, it was refused. It still refuses a vessel with a rigid segment lying partly in another. `FrameResult.stepMs` has the cost of each step, and `hash: false` in a frame's arguments skips the final hash. No saved format changes. A recording that holds a removal refused by 0.31.0, 0.32.0 or 0.33.0 replays differently. |
 
 ## Hosting the workers and the wasm
 
