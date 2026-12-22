@@ -19,3 +19,4 @@ Plan: [041](/docs/plans/041_megastructures.md).
 - **Heaps.** Joints rest 25 to 625 m above the ground, by a fixed scatter, to stand for crushed hull. This is a stand-in until wreckage collides with wreckage (41.2).
 - **Drawing only.** 13,000 plates, sparks and dust. They fall and settle but push on nothing. No air, and the ground does not dent.
 - **Tests.** `test/colony-crash.test.ts`: spin up to 1 g and back with nothing broken, 8 g tears the hull, and a 500 m/s crash gives the same state hash twice.
+- **Cost.** Alone on the machine, WebAssembly, one thread: median 6.0 ms a step while whole, 3 to 4 ms once wrecked, worst 7.4 ms. A step covers four 60 Hz frames, so 1.5 ms a frame on average, but the whole step lands in one frame unless it runs on a worker (`scripts/colony-cost.ts`).
