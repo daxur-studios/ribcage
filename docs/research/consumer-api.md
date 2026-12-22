@@ -356,7 +356,16 @@ footprint use arc metres at that radius. Lift is radial at the receiver. A
 base at the planet centre has no track. The maximum effective storm radius
 on a curved surface is half a circumference. This replaces the old tangent
 path on planets. Recheck existing planetary storm recordings on this build.
-Use `setVortex(null)` to clear it. Building shelter in the
+Use `setVortex(null)` to clear it.
+
+`batch.setStream(thruster, { radius: 4, reach: 6, craft: { first: 0, count: 80 } })`
+makes that thruster blow, for a rotor, a propeller or a fan. Send it once. The core
+reads the delivered thrust each step, so the wind follows the throttle and stops with
+it. It is a column against the push, `reach` radii long, that spreads along ground
+within four radii. It adds to the sources above for every element and for `windAt`,
+leaving out the craft's own nodes. Parked craft it can push wake. It is not blocked by
+what stands in it, and there is none in vacuum. Give people, boxes and debris drag
+with `addAeroElement(4, [dragArea])` and one node, and all wind pushes them. Building shelter in the
 harbour is applied by the host after sampling and is local to that scene.
 
 With parking enabled, editing weather checks parked aerodynamic elements
@@ -680,6 +689,7 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 | 0.28.0 | 63 | Moving vortex (plan 034). Command 99, `setVortex`, adds a travelling storm to wind probes, aerodynamic loads and parked craft wake checks. Load older saves with their original build. Recordings without a vortex keep their physics hashes. |
 | 0.29.0 | 64 | Tanks can leak, catch fire, burn dry or cook off: `setTankFire`, `clearTankFire`, `leakTank`, `tankFire()`, the `tank-leak`, `tank-lit` and `tank-fire-out` events, and `TANK_FIRES` with `tagTankFire` for each fuel. Untagged tanks behave as before. A fire needs heat on to warm the craft; give `compileHeat` the fuel in each node so it is not counted twice. Load older saves with their original build. |
 | 0.30.0 | 65 | One command takes a whole piece out of the world: `retireVessel(node)`, with the `vessel-retired` event; see [Removing a piece](#removing-a-piece). A world that never retires steps and hashes as before. Load older saves with their original build. |
+| 0.31.0 | 66 | Engines blow wind (plan 034). Command 104, `setStream`, ties a stream to a thruster; wings, parachutes, sails, loose drag and the wind probe all read it with the weather. Aero element kind 4 is drag with no frame, for people, boxes and debris. Load older saves with their original build. Recordings with neither keep their physics hashes. |
 
 ## Hosting the workers and the wasm
 

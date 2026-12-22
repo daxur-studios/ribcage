@@ -1,5 +1,5 @@
 // Purpose: plan 039, phases 39.4 and 39.10: rotors on a page. Two helicopters among people and boxes,
-// a held plane blowing on what stands behind it, a low pass, and a dive into the ground. Every beam,
+// a held plane blowing on what stands behind it or parachutes past it, a low pass, and a dive into the ground. Every beam,
 // skin panel, person and blade piece is drawn from the live node positions.
 // Value: the owner can watch the wash push people, cut a tail and see the blades shatter, in the same
 // scenes the headless tests measure. Dust and sparks are drawing only; they follow the wash the
@@ -7,11 +7,11 @@
 import * as T from 'three/webgpu';
 import { Core } from '../src/core.ts';
 import { HeliSim, HOVER_HEIGHT, poseOf } from '../src/helicopter.ts';
-import { CRASH_CROWD, CRASH_DIVE, crowdRound, PAD_CROWD, PROP_BLAST_SPOTS, type CrowdMember } from '../src/helipad.ts';
+import { CHUTE_SPOTS, CRASH_CROWD, CRASH_DIVE, crowdRound, PAD_CROWD, parachutes, PROP_BLAST_SPOTS, type Chute, type CrowdMember } from '../src/helipad.ts';
 import type { Cat } from '../src/parts/cat.ts';
 import type { Walker } from '../src/parts/walker.ts';
 import { PropPlaneSim } from '../src/prop-plane.ts';
-import { RHO0, washAt, type V3 } from '../src/rotor.ts';
+import type { V3 } from '../src/rotor.ts';
 
 const el = (id: string) => document.getElementById(id)!;
 const checked = (id: string) => (el(id) as HTMLInputElement).checked;
@@ -21,10 +21,10 @@ const driveButton = el('drive') as HTMLButtonElement;
 const V = T.Vector3, up = new V(0, 1, 0);
 const deg = 180 / Math.PI;
 
-const SCENES = ['single', 'tandem', 'blast', 'lowpass', 'crash'] as const;
+const SCENES = ['single', 'tandem', 'blast', 'chutes', 'lowpass', 'crash'] as const;
 type SceneId = (typeof SCENES)[number];
 /** Seconds each scene runs before it stops. */
-const SECONDS: Record<SceneId, number> = { single: 30, tandem: 30, blast: 12, lowpass: 8, crash: 10 };
+const SECONDS: Record<SceneId, number> = { single: 30, tandem: 30, blast: 12, chutes: 9, lowpass: 8, crash: 10 };
 /** Slow motion after a shattering strike: how slow, and for how many steps. */
 const SLOW = 0.2, SLOW_STEPS = 45;
 /** The torso's six faces over its eight corners (bit 0 x, bit 1 y, bit 2 z). */
@@ -73,6 +73,8 @@ async function start() {
   let id: SceneId = SCENES.find((s) => s === new URLSearchParams(location.search).get('scene')) ?? 'single';
   let sim: HeliSim | PropPlaneSim;
   let crowd: CrowdMember[] = [];
+  let chutes: Chute[] = [];
+  let canopies: { cloth: T.Mesh; load: T.Mesh; lines: T.Mesh[] }[] = [];
   let beams: T.InstancedMesh;
   let rotors: { group: T.Group; disc: T.Mesh; blades: T.Group }[] = [];
   let pieces: T.Mesh[] = [];
@@ -161,6 +163,7 @@ async function start() {
       skin = quads(p.skins.length, skinPaint);
       skinSpan = p.skins.map((q) => span(q, p.pos));
     }
+    canopies = chutes.map((_, i) => ({ cloth: quads(1, paint(CANOPY[i % 2]!)), load: part(cube, cratePaint), lines: Array.from({ length: 4 }, () => part(cylinder, bladePaint)) }));
     people = crowd.map((member, i) => {
       if (!member.walker) return { member, body: quads(6, cratePaint), limbs: [], head: null };
       const coat = member.kind === 'cat' ? catPaint : paint(PEOPLE[i % PEOPLE.length]!);
@@ -169,6 +172,7 @@ async function start() {
     });
   }
 
+  const CANOPY = [0xe2553a, 0xffc23a];
   const at = (pos: Float64Array, n: number, out = new V()) => out.set(pos[3 * n]!, pos[3 * n + 1]!, pos[3 * n + 2]!);
   const mean = (pos: Float64Array, nodes: number[]) => nodes.reduce((s, n) => s.add(at(pos, n)), new V()).divideScalar(nodes.length);
   const span = (q: number[], pos: Float64Array) => Math.max(at(pos, q[0]!).distanceTo(at(pos, q[2]!)), at(pos, q[1]!).distanceTo(at(pos, q[3]!)));
@@ -268,6 +272,13 @@ async function start() {
       rod(pieces[i]!, at(pos, n0, a), at(pos, n1, b), 0.05);
       pieces[i]!.scale.z = 0.2;
     });
+    chutes.forEach((c, i) => {
+      const v = canopies[i]!;
+      place(v.cloth, [c.canopy], pos);
+      v.load.position.copy(at(pos, c.load, b));
+      v.load.scale.setScalar(0.45);
+      v.lines.forEach((l, k) => rod(l, at(pos, c.canopy[k]!, a), b, 0.015));
+    });
     for (const one of people) {
       place(one.body, FACES.map((f) => f.map((k) => one.member.nodes[k]!)), pos);
       if (one.member.walker) drawWalker(one.limbs, one.head, one.member.walker, pos);
@@ -291,7 +302,7 @@ async function start() {
     el('speed').textContent = now.speed.toFixed(0) + ' m/s';
     const main = sim.rig.rotors[0]!.spin;
     el('spin').textContent = main.intact ? ((100 * main.omega) / main.omega0).toFixed(0) + '%' : 'Shattered';
-    el('wash').textContent = sim.rig.washForce.reduce((x, y) => x + y, 0).toFixed(0) + ' N';
+    el('wash').textContent = sim.rig.windForce(sim.world).toFixed(0) + ' N';
     el('breaks').textContent = String(sim.broken.size);
     el('time').textContent = (sim.tick / 60).toFixed(1) + ' s';
     el('hint').textContent = hint(height, shattered);
@@ -305,10 +316,11 @@ async function start() {
       single: 'One main rotor, and a tail rotor to cancel its torque. People and boxes stand in its wash.',
       tandem: 'Two large rotors turning opposite ways, so no tail rotor is needed.',
       blast: 'The plane is chocked. Run the engine up and watch what stands behind it.',
+      chutes: 'Two parachutes come down behind the plane: red through its blast, yellow beside it.',
       lowpass: 'A plane skims the ground towards someone standing in the way.',
       crash: 'The pilot dives into the ground with the engine running.',
     }[id];
-    if (!h) return id === 'blast' ? 'The propeller blast drives the person back and rolls the box away.'
+    if (!h) return id === 'chutes' ? 'The red parachute is swept away. The yellow one comes straight down.' : id === 'blast' ? 'The propeller blast drives the person back and rolls the box away.'
       : shattered ? 'The propeller has shattered. Its blades fly off and the thrust is gone.' : id === 'crash' ? 'Diving.' : 'Skimming the ground.';
     if (shattered) return shattered === h.h.rotors.length ? 'Both rotors have shattered. Nothing is left to drag the wreck.' : 'A rotor has shattered. Its blades fly off.';
     if (h.lossStep < 0) return height < HOVER_HEIGHT - 1 ? 'Lifting off. The wash runs out along the ground.' : 'Hovering. Try a failure below.';
@@ -319,7 +331,10 @@ async function start() {
   /** Follows the craft with a slow camera, so a spin or a fall stays readable. */
   function aim(centre: T.Vector3) {
     const first = sim.tick === 0;
-    if (id === 'blast') {
+    if (id === 'chutes') {
+      camTarget.set(-9, 5, 2);
+      camera.position.set(-2, 8, 29);
+    } else if (id === 'blast') {
       camTarget.set(-5.5, 1.4, 0);
       camera.position.set(-6, 3.6, 16);
     } else {
@@ -341,7 +356,7 @@ async function start() {
       for (let k = 0; k < 3; k++) {
         const turn = 2 * Math.PI * rnd(), out = level ? 0 : R * (0.6 + 2.5 * rnd());
         const p: V3 = level ? [f.hub[0] - f.axis[0] * R * (2 + 6 * rnd()), 0.15 + 0.5 * rnd(), f.hub[2] + (rnd() - 0.5) * 1.6 * R] : [f.hub[0] + out * Math.cos(turn), 0.1 + 0.3 * rnd(), f.hub[2] + out * Math.sin(turn)];
-        const u = washAt(r.spin, f, r.spin.thrust, RHO0, p, rig.ground);
+        const u = sim.world.windAt(...p);
         if (Math.hypot(...u) > 5) grain(p, [u[0] * 0.5, 0.4 + rnd(), u[2] * 0.5], 0.9 + 0.6 * rnd(), 0.03 + 0.05 * rnd());
       }
     }
@@ -372,7 +387,7 @@ async function start() {
 
   function stepOnce() {
     const p = plane();
-    if (p && id === 'blast') p.throttle = Math.min(1, sim.tick / 90);
+    if (p && (id === 'blast' || id === 'chutes')) p.throttle = Math.min(1, sim.tick / 90);
     if (p && id === 'crash' && sim.tick === CRASH_DIVE.step) p.slope = CRASH_DIVE.slope;
     sim.step();
     effects();
@@ -381,8 +396,10 @@ async function start() {
   function reset() {
     sim?.free();
     crowd = [];
+    chutes = [];
     sim = id === 'single' || id === 'tandem' ? new HeliSim(core, id, undefined, crowdRound(PAD_CROWD, crowd, true))
       : id === 'blast' ? new PropPlaneSim(core, { mode: 'held', scene: crowdRound(PROP_BLAST_SPOTS, crowd) })
+      : id === 'chutes' ? new PropPlaneSim(core, { mode: 'held', scene: parachutes(CHUTE_SPOTS, chutes) })
       : id === 'lowpass' ? new PropPlaneSim(core, { mode: 'fly', x: -110, height: 0.25, scene: crowdRound([{ kind: 'human', x: 0, z: 0.7 }, { kind: 'human', x: 6, z: 8 }, { kind: 'crate', x: -3, z: -2.5 }], crowd, true) })
       : new PropPlaneSim(core, { mode: 'fly', x: CRASH_DIVE.x, height: CRASH_DIVE.height, scene: crowdRound(CRASH_CROWD, crowd, true) });
     running = false;
@@ -390,7 +407,7 @@ async function start() {
     slowUntil = -1;
     seed = 1;
     for (const g of grains) g.life = 0;
-    play.textContent = heli() ? 'Take off' : id === 'blast' ? 'Run engine' : 'Fly';
+    play.textContent = heli() ? 'Take off' : id === 'blast' || id === 'chutes' ? 'Run engine' : 'Fly';
     for (const k of SCENES) el(k).setAttribute('aria-pressed', String(k === id));
     cutButton.hidden = driveButton.hidden = !heli();
     cutButton.textContent = id === 'single' ? 'Cut tail boom' : 'Cut rear pylon';

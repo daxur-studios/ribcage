@@ -563,6 +563,12 @@ pub const CMD_LEAK_TANK: u32 = 102;
 /// Rejected, and nothing removed, for a node out of range, dead or packed, a vessel holding a
 /// character or a seat one is taking, or a body shared with another vessel. Result: 1.
 pub const CMD_RETIRE_VESSEL: u32 = 103;
+/// Ties a wind to thruster `a`, or takes it away (ABI 66, plan 034, phase 34.8; see
+/// [`crate::stream`]): `b` = 1 sets it, 0 clears it; `f` = disc radius (m, 0.05 to 100), column length
+/// (radii, 1 to 40), then the emitting craft's first node and how many nodes it has, which feel
+/// nothing (0 nodes: everything feels it). Rejected for an unknown thruster or a number out of
+/// range. Result: 1.
+pub const CMD_SET_STREAM: u32 = 104;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -1203,6 +1209,18 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             }
             w.change_weather(next);
             1
+        }
+        CMD_SET_STREAM => {
+            let [radius, reach, first, count, ..] = c.f;
+            let index = |x: Real| x >= 0.0 && x <= u32::MAX as Real && x == x.floor();
+            let ok = match c.b {
+                0 => w.clear_stream(c.a),
+                1 if finite(&c.f) && index(first) && index(count) => w.set_stream(crate::stream::Stream {
+                    thruster: c.a, radius, reach, own_first: first as u32, own_count: count as u32,
+                }),
+                _ => false,
+            };
+            if ok { 1 } else { REJECTED }
         }
         CMD_SET_HEAT => {
             let [air, sky, exchange, emissivity, water, _] = c.f;

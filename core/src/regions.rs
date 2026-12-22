@@ -2,6 +2,7 @@
 //! motion, the caller owns these snapshots, including the last one on load.
 use crate::{
     aero::{Air, AirField},
+    island::NO_NODE,
     real::{Real, Vec3},
     weather::WAKE_WIND,
     world::World,
@@ -21,8 +22,9 @@ struct Regions<'a>(&'a [Region]);
 
 impl AirField for Regions<'_> {
     fn regional(&self) -> bool { true }
+    fn skips_parked(&self) -> bool { true }
 
-    fn at(&self, p: Vec3, base: Air) -> Air {
+    fn at(&self, p: Vec3, base: Air, _node: u32) -> Air {
         for r in self.0 {
             if (p - r.centre).length_squared() <= r.radius2 {
                 return r.air;
@@ -43,7 +45,7 @@ impl Regions<'_> {
             let nodes = &el.node[s..s + el.node_count[e] as usize];
             if !nodes.iter().any(|&n| world.node_parked(n)) { continue; }
             let Some(st) = world.element_state(e) else { continue };
-            if self.at(st.pos, world.air) != previous.at(st.pos, world.air) {
+            if self.at(st.pos, world.air, NO_NODE) != previous.at(st.pos, world.air, NO_NODE) {
                 for &n in nodes {
                     if world.node_parked(n) {
                         world.park.pending.push((n, WAKE_WIND));

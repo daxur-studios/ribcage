@@ -10,7 +10,7 @@ use crate::{
 pub const WAKE_WIND: u32 = 15;
 // Gameplay threshold for changes to parked loads, in Pa. Active craft
 // always receive the actual flow, however small.
-const REST_PRESSURE: Real = 1.;
+pub(crate) const REST_PRESSURE: Real = 1.;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Breeze {

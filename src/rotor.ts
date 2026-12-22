@@ -18,9 +18,8 @@
  *   heavy node shatters the blades: a share of the spin's angular momentum reaches the hub as a blow
  *   along the blade's backward path, and the rest leaves with blade pieces, new live beams thrown
  *   along the blade's path. A light node is thrown along the blade's path and slows the rotor.
- * - Wash: a column of air down through the disc that narrows to 0.7 R and slows with distance, and
- *   an outward flow along the ground once the column reaches it. Each receiver node has an area; the
- *   force is `½ ρ |u| u A` on the air's speed relative to the node; the total is capped at the thrust.
+ * - Wash: the rotor's thruster blows a core stream (`CommandBatch.setStream`, plan 034, phase 34.8), so
+ *   whatever feels wind feels it. Nothing here pushes anything.
  *
  * Host maths: `+ - * /`, `sqrt` and a short polynomial sine and cosine, so commands are the same
  * bytes everywhere.
@@ -28,7 +27,6 @@
 
 import { CommandBatch } from './commands.ts';
 import { dampingFor, member } from './parts/material.ts';
-import type { Stream } from './wash.ts';
 
 export type V3 = [number, number, number];
 
@@ -410,99 +408,4 @@ function shed(rotor: SpinningRotor, f: RotorFrame, w: StrikeWorld, batch: Comman
     pieces.push({ nodes, beams });
   }
   return pieces;
-}
-
-/**
- * The wind a rotor blows at `p`: a column down through the disc and, near the ground, an outward
- * flow from where the column lands. `thrust` is the delivered thrust, `rho` the density.
- */
-export function washAt(rotor: SpinningRotor, f: RotorFrame, thrust: number, rho: number, p: V3, ground: (x: number, z: number) => number): V3 {
-  if (!(thrust > 0) || !(rho > 0)) return [0, 0, 0];
-  const R = rotor.d.radius;
-  const vi = rotor.added(thrust, rho, rotor.inflow);
-  const wdir = mul(f.axis, -1);
-  const off = sub(p, f.hub);
-  const s = dot(off, wdir);
-  const radial = sub(off, mul(wdir, s));
-  const r = len(radial);
-  const out: V3 = [0, 0, 0];
-  const L = rotor.d.wakeRadii * R;
-  const gy = ground(p[0], p[2]);
-  const above = p[1] - gy;
-  // Where the column meets the ground, if it points down enough to.
-  let landing = Infinity;
-  if (wdir[1] < -0.3) landing = (f.hub[1] - ground(f.hub[0], f.hub[2])) / -wdir[1];
-  if (s > 0 && s < L && s < landing + 0.5) {
-    const sn = Math.min(1, s / R);
-    // Past 2 R the column slows by mixing, and widens as it does, so its momentum is kept.
-    const mix = 1 + Math.max(0, s - 2 * R) / (0.5 * L);
-    const rw = R * (1 - 0.3 * sn) * mix;
-    if (r < rw) {
-      const q = r / rw;
-      const shape = 1 - q * q * q * q;
-      const speed = vi * (1 + sn) * shape / mix;
-      // Near the ground the column turns outward: fade its downward part over the last half metre.
-      const fade = landing < Infinity ? Math.min(1, Math.max(0, above / 0.5)) : 1;
-      out[0] += wdir[0] * speed * fade;
-      out[1] += wdir[1] * speed * fade;
-      out[2] += wdir[2] * speed * fade;
-    }
-  }
-  // Outwash: the column spreads along the ground as a wall jet at up to twice the wake speed, full
-  // while the disc is within a radius of the ground and gone by four; flat out to 2 R, then falling as
-  // 2R/r, gone by 8 R. Its layer is 1 m deep under the disc and thickens as it spreads; full speed in
-  // its lower half, none at its top.
-  if (landing < 4 * R) {
-    const c = add(f.hub, mul(wdir, landing));
-    const dx = p[0] - c[0];
-    const dz = p[2] - c[2];
-    const rr = Math.sqrt(dx * dx + dz * dz);
-    const layer = 1 + 0.15 * rr;
-    if (rr > 0.3 * R && rr < 8 * R && above < layer && above > -0.5) {
-      const strength = 2 * vi * Math.min(1, Math.max(0, 4 / 3 - landing / (3 * R)));
-      const reach = Math.min(1, (2 * R) / rr) * Math.min(1, (8 * R - rr) / R) * Math.min(1, (rr - 0.3 * R) / (0.5 * R));
-      const speed = strength * reach * Math.min(1, 2 * (1 - Math.max(0, above) / layer));
-      out[0] += (dx / rr) * speed;
-      out[2] += (dz / rr) * speed;
-    }
-  }
-  return out;
-}
-
-/** The rotor's wash as a Plan 034 `Stream`, so the wash stand's receivers and budget take it as they take any other source. */
-export function streamOf(rotor: SpinningRotor, f: RotorFrame, rho: number, ground: (x: number, z: number) => number): Stream {
-  const thrust = rotor.intact ? rotor.thrust : 0;
-  return { thrust, sample: (x, y, z) => washAt(rotor, f, thrust, rho, [x, y, z], ground) };
-}
-
-/**
- * Pushes the receivers with a rotor's wash: `receivers` maps a node to its exposed area (m²); nodes
- * in `skip` (the emitting craft) are left out. The summed force is capped at the delivered thrust.
- * Returns the force delivered, N.
- */
-export function blow(rotor: SpinningRotor, f: RotorFrame, rho: number, receivers: ReadonlyMap<number, number>, skip: ReadonlySet<number>, pos: Float64Array, vel: Float64Array, ground: (x: number, z: number) => number, batch: CommandBatch): number {
-  const T = rotor.thrust;
-  if (!(T > 0) || !(rho > 0)) return 0;
-  const reach = Math.max(rotor.d.wakeRadii, 8) * rotor.d.radius + 2;
-  const forces: [number, V3][] = [];
-  let demand = 0;
-  for (const [n, area] of receivers) {
-    if (skip.has(n)) continue;
-    const p = at(pos, n);
-    const off = sub(p, f.hub);
-    if (Math.abs(off[0]) > reach || Math.abs(off[1]) > reach || Math.abs(off[2]) > reach) continue;
-    const u = washAt(rotor, f, T, rho, p, ground);
-    if (u[0] === 0 && u[1] === 0 && u[2] === 0) continue;
-    const rel = sub(u, at(vel, n));
-    // Only the air's own direction pushes: no suction from a node outrunning the wash.
-    const speed = len(u);
-    const along = dot(rel, u) / speed;
-    if (along <= 0) continue;
-    const load = 0.5 * rho * along * along * area;
-    demand += load;
-    forces.push([n, mul(u, load / speed)]);
-  }
-  const share = demand > T ? T / demand : 1;
-  for (const [n, F] of forces) batch.addForce(n, F[0] * share, F[1] * share, F[2] * share);
-  return demand * share;
 }

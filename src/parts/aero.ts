@@ -18,6 +18,8 @@ export const AERO_STATION = 1;
 export const AERO_STRIP = 2;
 /** Kind number of a plate (phase 6.5): `coef` `[A, C_f]`, frame `[edge A start, edge A end, edge B start, edge B end]`; deflection is the deploy fraction 0 to 1. */
 export const AERO_PLATE = 3;
+/** Kind number of loose drag (plan 034, phase 34.8), for people, boxes and debris: `coef` `[drag area]`, no frame. */
+export const AERO_DRAG = 4;
 /** π, written out: the generators must not depend on an engine's constant. */
 export const PI = 3.141592653589793;
 /** Skin friction coefficient of a smooth tube wall, turned into an axial drag coefficient per bay. */

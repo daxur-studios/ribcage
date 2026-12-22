@@ -195,6 +195,8 @@ export const CMD_SET_TANK_FLAME = 101;
 export const CMD_LEAK_TANK = 102;
 /** Takes a whole vessel out of the world. See `CommandBatch.retireVessel`. */
 export const CMD_RETIRE_VESSEL = 103;
+/** The wind a thruster blows. See `CommandBatch.setStream`. */
+export const CMD_SET_STREAM = 104;
 /** No heat material, for `setBeamHeat`. */
 export const NO_HEAT_MATERIAL = 0xffff_ffff;
 
@@ -1034,8 +1036,20 @@ export class CommandBatch {
   }
 
   /**
+   * Makes thruster `thruster` blow wind (plan 034, phase 34.8), or stop with null. Send it once: each
+   * step the core works the wind out from the thrust that thruster delivers. It is a column against the
+   * push, as wide as a disc of `radius` metres (0.05 to 100) and `reach` radii long (1 to 40), that turns
+   * outward along ground within four radii. Every aero element feels it on top of the weather, except
+   * those of the craft's own nodes (`count` of them from `first`; leave `craft` out to push everything).
+   */
+  setStream(thruster: number, stream: { radius: number; reach: number; craft?: { first: number; count: number } } | null): number {
+    if (stream === null) return this.#push(CMD_SET_STREAM, thruster, 0, []);
+    return this.#push(CMD_SET_STREAM, thruster, 1, [stream.radius, stream.reach, stream.craft?.first ?? 0, stream.craft?.count ?? 0]);
+  }
+
+  /**
    * Adds an aero element (plan 006, phase 6.2). Kind 1 is a body station; `coef` is
-   * `[A_front, C_A, A_base, A_plan, C_base]`; kind 2 is a wing strip, `[S, A, C_D0, tau, C_f]`, kind 3 a plate, `[A, C_f]` (finite, zero or more; missing ones are zero). The
+   * `[A_front, C_A, A_base, A_plan, C_base]`; kind 2 is a wing strip, `[S, A, C_D0, tau, C_f]`, kind 3 a plate, `[A, C_f]`, kind 4 loose drag, `[drag area]`, which needs no frame (finite, zero or more; missing ones are zero). The
    * return value is the record's position in the batch (the core's result slot holds the element index; elements count up from 0 in the order added). Follow with `addAeroNode` for each node and `setAeroFrame`.
    * Set `coef[5]` to 1 to require that the frame and weighted nodes remain on one vessel.
    */

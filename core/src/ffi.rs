@@ -237,7 +237,10 @@ use crate::world::{BeamSpec, World};
 /// 65 lets one command take a whole vessel out of the world (plan 038, phase 38.3):
 /// `CMD_RETIRE_VESSEL` (103) and `EVENT_VESSEL_RETIRED` (35). The save's layout and the hash of a
 /// world that never retires are as before.
-pub const ABI_VERSION: u32 = 65;
+///
+/// 66 lets engines blow wind (plan 034, phase 34.8): `CMD_SET_STREAM` (104) and the loose drag
+/// element (kind 4). Saves carry the streams. A world with neither steps and hashes as before.
+pub const ABI_VERSION: u32 = 66;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -432,7 +435,8 @@ pub unsafe extern "C" fn rc_air_regions_step(h: *mut Host, previous: u32) -> u32
 #[no_mangle]
 pub unsafe extern "C" fn rc_wind_at(h: *mut Host, x: Real, y: Real, z: Real) -> *const Real {
     let host = &mut *h;
-    let v = host.world.field_on(None).velocity(Vec3::new(x, y, z));
+    let p = Vec3::new(x, y, z);
+    let v = host.world.field_on(None).velocity(p) + host.world.stream_at(p);
     host.wind_out = [v.x, v.y, v.z];
     host.wind_out.as_ptr()
 }
