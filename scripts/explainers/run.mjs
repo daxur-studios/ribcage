@@ -2,7 +2,7 @@
 // page is built into dist/, then record and render with stop-motion-ui.
 // Value: an explainer of headless work is re-runnable from the repo like any other scenario, while
 // the clip itself stays local in artifacts/.
-// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|heat|heat-craft|tank-fire|fire|blast|blastbare|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes|explosions|helicopters> [--no-voice] [--skip-build]
+// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|heat|heat-craft|tank-fire|fire|blast|blastbare|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes|explosions|helicopters|tower> [--no-voice] [--skip-build]
 // Env: STOP_MOTION_CLI (the stop-motion-ui bin) and STOP_MOTION_LIB (its lib/index.mjs) when the
 // package is not installed in this repo; local paths stay in the environment, never in the repo.
 import { runExplainer } from './stages.mjs';
@@ -19,6 +19,16 @@ export const SHORTS = {
       ['settle','Pieces that stop moving leave the physics and become ground, with the same mass. So the crash gets cheaper as it settles, instead of staying expensive.'],
       ['ground','From the ground, the edge is now a bank of rubble. Anything that lands later lands on top of it.'],
       ['end','The rubble heights are real ground. The small lumps, loose plates and dust are only drawn.'],
+    ],
+  },
+  tower: {
+    audio:'tower', page:'tower.html', out:['artifacts','videos','tower'],
+    segments:[
+      ['standing','This skyscraper is one point six kilometres tall. About two hundred and fifty real joints hold it up. It breaks and settles with the same code as the space colony.'],
+      ['side','I cut the columns on three sides of the bottom storey. Nothing else is scripted. It leans, buckles, and comes down.'],
+      ['settle','What falls and stops becomes rubble ground, as before. What is still standing stays live.'],
+      ['base','Start again, and cut the whole base instead. It drops into itself and falls a different way.'],
+      ['end','The glass, loose panes and dust are only drawn. The beams and the rubble heights are real.'],
     ],
   },
   colony: {

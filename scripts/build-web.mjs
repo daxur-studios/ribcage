@@ -49,6 +49,7 @@ copyFileSync(join(root, 'web', 'fracture.html'), join(dist, 'web', 'fracture.htm
 copyFileSync(join(root, 'web', 'impacts.html'), join(dist, 'web', 'impacts.html'));
 copyFileSync(join(root, 'web', 'station.html'), join(dist, 'web', 'station.html'));
 copyFileSync(join(root, 'web', 'colony.html'), join(dist, 'web', 'colony.html'));
+copyFileSync(join(root, 'web', 'tower.html'), join(dist, 'web', 'tower.html'));
 copyFileSync(join(root, 'web', 'decompression.html'), join(dist, 'web', 'decompression.html'));
 // The home page, where `/` lands (plan 011, phase 11.3).
 copyFileSync(join(root, 'web', 'home.html'), join(dist, 'web', 'home.html'));
