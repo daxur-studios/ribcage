@@ -37,6 +37,7 @@ export const SHORTS = {
     audio:'giant', page:'giant.html', out:['artifacts','videos','giant'],
     segments:[
       ['orbit','A day in nine seconds. Watch the polar lights, and the red storm moving between opposing jets.'],
+      ['approach','We follow the northern edge of that storm. As we close in, look for a golden opening in the ice clouds.'],
       ['drop','Now we are riding with the probe. The upper clouds sweep north. Look for shafts of sunlight through gaps in the ice.'],
       ['deep','Below one bar, the wind eases. The probe keeps moving sideways as it falls into the last bank of clouds. Watch the pressure climb.'],
     ],

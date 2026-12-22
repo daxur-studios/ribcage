@@ -1,6 +1,7 @@
 // The far view shades one sphere. Only the nearby camera marches a cloud
 // volume. Distances there are kilometres, except for the probe close-up.
-import { decks, storms, type FlightPoint } from '../src/giant-descent.ts';
+import { approach, focal, release } from './giant-camera.ts';
+import { decks, radiusM, storms, type FlightPoint } from '../src/giant-descent.ts';
 
 const vertex = `#version 300 es
 void main(){
@@ -18,7 +19,8 @@ uniform vec2 drift[3];
 uniform vec4 eye[${storms.length}];
 uniform float spin[${storms.length}];
 uniform float date,clockS,zoom,yaw,pitch;
-uniform bool orbit,aurora,rays,clouds;
+uniform float volume,probe;
+uniform bool aurora,rays,clouds;
 uniform int steps;
 out vec4 colour;
 const vec3 sun=vec3(.56,.34,-.757);
@@ -75,7 +77,7 @@ vec3 planet(vec3 p){
     }
   }
   p=normalize(p+offset);
-  p.xz=turn(date*100./70000000.*cos(18.84956*lat))*p.xz;
+  p.xz=turn(date*100./${radiusM}.0*cos(18.84956*lat))*p.xz;
   // Fold long, fine ribbons into the boundaries of the broad belts.
   vec3 v=p*vec3(9.,24.,9.);
   for(int i=0;i<4;i++){
@@ -91,6 +93,49 @@ vec3 planet(vec3 p){
   gas=mix(gas,vec3(.69,.78,.79),smoothstep(.74,.98,stripe));
   return mix(gas*(.68+.55*lace),storm.rgb,storm.a);
 }
+// A wind-carried clearing on the northern flank. The same edge controls
+// the distant ice cover, nearby density and shadows. Coordinates in km,
+// east and south, relative to the advected entry column.
+float ice(vec2 q){
+  // A broken arc of warmer air erodes the deck. Taper both ends so
+  // the opening doesn't continue as a stripe across the planet.
+  float across=q.y+.55*q.x-.012*q.x*q.x-1.;
+  float rim=abs(across)+.003*q.x*q.x;
+  if(rim>23.)return 1.;
+  rim+=14.*(n(vec3(q*.056,7.))-.5)+6.*(n(vec3(q*.18,5.))-.5)
+      +3.*(n(vec3(q*.44,3.))-.5);
+  return smoothstep(1.5,12.,rim);
+}
+
+// Keep the finer eddies in kilometre coordinates. Feeding the largest
+// warps back into every octave magnifies texture quantisation on approach.
+vec3 flank(vec3 base,vec2 q,float span){
+  vec3 p=vec3(q*.00072,9.3);
+  float cloud=0.;
+  float weight=0.;
+  for(int i=0;i<6;i++){
+    float w=1.-smoothstep(80.,460.,span*.00072*pow(3.3,float(i)));
+    if(w==0.)break;
+    vec3 warp=vec3(n(p.yzx),n(p.zxy),n(p))-.5;
+    vec3 v=p*2.+1.55*warp;
+    cloud+=w*(fb(v)-.5);
+    weight+=w*w;
+    p=3.3*p+vec3(3.,7.,1.);
+  }
+  float billow=cloud/sqrt(max(1.,weight));
+  vec3 rust=mix(base*.64,vec3(1.05,.59,.32),smoothstep(-.19,.17,billow));
+  vec3 frost=mix(vec3(.48,.36,.36),vec3(1.13,.98,.8),smoothstep(-.17,.21,billow));
+  vec3 col=mix(rust,frost,smoothstep(-.1,.18,billow));
+  if(span<2400.){
+    vec3 v=vec3(q*.225,0.);
+    v+=.54*(n(v*.71)-.5);
+    float peaks=.46*n(v)+.27*n(v*2.22)+.27*n(v*4.83);
+    vec3 rolls=mix(vec3(.53,.42,.43),vec3(1.1,.94,.8),peaks+.9*billow);
+    vec3 amber=vec3(1.1,.75,.42)+.35*billow;
+    col=mix(col,mix(amber,rolls,ice(q)),1.-smoothstep(180.,2400.,span));
+  }
+  return mix(base,col,1.-smoothstep(2000.,26000.,span));
+}
 vec3 globe(vec2 uv){
   vec2 xy=uv/zoom;
   float r=length(xy);
@@ -104,7 +149,10 @@ vec3 globe(vec2 uv){
   if(r<1.){
     p.yz=turn(-pitch)*p.yz;
     p.xz=turn(-yaw)*p.xz;
-    col=planet(p)*(.06+1.03*pow(max(mu,0.),.58))*pow(z,.23);
+    vec3 surface=planet(p);
+    float span=${radiusM/1000}.0/zoom;
+    if(span<26000.)surface=flank(surface,p.xy*vec2(1.,-1.)*${radiusM/1000}.0-drift[0],span);
+    col=surface*(.06+1.03*pow(max(mu,0.),.58))*pow(z,.23);
     col+=vec3(.41,.68,.91)*pow(1.-z,3.)*max(.12,mu);
     col+=vec3(.04,.075,.115)*smoothstep(-.4,.3,mu);
   }
@@ -115,7 +163,7 @@ vec3 globe(vec2 uv){
     for(int i=0;i<20;i++){
       vec3 q=vec3(xy,top-span*(float(i)+.5)/20.);
       q.yz=turn(-pitch)*q.yz;
-      q.xz=turn(-yaw-clockS*.12)*q.xz;
+      q.xz=turn(-yaw-(clockS+${release-approach}.0)*.12)*q.xz;
       float h=(length(q)-1.)*15.3;
       vec3 a=normalize(q);
       float line=abs(a.y)-.895+.09*(fb(a*8.)-.5);
@@ -138,6 +186,7 @@ float density(vec3 p, bool detail){
   float f=n(v)*.46+n(2.22*v)*.27;
   if(detail)f+=.15*n(4.83*v)+.08*n(11.*v)+.04*n(22.*v);
   else f+=.135;
+  if(i==0)f+=.052-.36*(1.-ice(p.xz-drift[0]));
   return smoothstep(.414,.69,f-.255*h*h)*(1.-smoothstep(.68,1.,abs(h)));
 }
 vec3 sky(vec3 rd,vec2 uv){
@@ -155,12 +204,19 @@ vec3 sky(vec3 rd,vec2 uv){
   // Internal sheet lightning, a soft local pulse in the deep deck.
   float pulse=exp(-pow(abs(clockS-25.9)*4.,2.))+.86*exp(-pow(abs(clockS-28.65)*3.,2.));
   vec3 bolt=vec3(clockS<27.?6.:-4.,-26.,-19.);
+  // Skip vacuum on the way in. Measure step size from the top of the
+  // atmosphere so the same deck stays resolved hundreds of km away.
+  float start=max(camera.y-39.,0.)/max(.001,-rd.y);
+  // Concentrate samples around the ice deck when looking down from above.
+  float above=smoothstep(30.,39.,camera.y)*smoothstep(.05,.45,-rd.y);
+  float rate=mix(4.54,3.1,above);
+  float scale=mix(1.7,5.9,above);
   for(int i=0;i<72;i++){
     if(i>=steps || through<.018)break;
     float t=(float(i)+jitter)/float(steps);
-    float d=1.7*(exp(4.54*t)-1.);
-    float ds=(d+1.7)*4.54/float(steps);
-    vec3 p=camera+rd*d;
+    float d=scale*(exp(rate*t)-1.);
+    float ds=(d+scale)*rate/float(steps);
+    vec3 p=camera+rd*(start+d);
     if(p.y>39. && rd.y>0.)break;
     if(p.y< -50. && rd.y<0.)break;
     float rho=density(p,true);
@@ -204,7 +260,8 @@ float hull(vec3 p){
   return min(min(min(shield,body),cap),min(drum(p,.9,.016,.32),drum(p,1.21,.052,.04)));
 }
 vec3 payload(vec2 uv,vec3 bg){
-  vec2 q=(uv+vec2(min(.128,.16*size.x/size.y),.032))*9.;
+  if(probe<=.001)return bg;
+  vec2 q=uv*(9./probe)+vec2(min(.128,.16*size.x/size.y),.032)*9.;
   if(length(q)>1.55)return bg;
   vec3 p=vec3(q,2.);
   vec3 rd=vec3(0.,0.,-1.);
@@ -237,13 +294,13 @@ vec3 payload(vec2 uv,vec3 bg){
 }
 void main(){
   vec2 uv=(gl_FragCoord.xy-.5*size)/size.y;
-  vec3 c;
-  if(orbit)c=globe(uv);
-  else {
-    vec3 rd=normalize(vec3(uv,-.76));
-    rd.yz=turn(pitch)*rd.yz;
+  vec3 c=vec3(0.);
+  if(volume<1.)c=globe(uv);
+  if(volume>0.){
+    vec3 rd=normalize(vec3(uv,-${focal}));
+    rd.yz=turn(pitch-1.570796327)*rd.yz;
     rd.xz=turn(yaw)*rd.xz;
-    c=payload(uv,sky(rd,uv));
+    c=mix(c,payload(uv,sky(rd,uv)),volume);
   }
   colour=vec4(clamp(c,0.,1.),1.);
 }`;
@@ -273,7 +330,7 @@ export function giantSky(canvas: HTMLCanvasElement){
   gl.texImage3D(gl.TEXTURE_3D,0,gl.R8,64,64,64,0,gl.RED,gl.UNSIGNED_BYTE,noise);
   gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-  return (view:{orbit:boolean; date:number; clockS:number; zoom:number; yaw:number; pitch:number;
+  return (view:{volume:number; probe:number; date:number; clockS:number; zoom:number; yaw:number; pitch:number;
     rays:boolean; aurora:boolean; clouds:boolean; steps:number},point:FlightPoint)=>{
     const {width,height}=canvas;
     gl.viewport(0,0,width,height);
@@ -284,12 +341,12 @@ export function giantSky(canvas: HTMLCanvasElement){
     }
     gl.uniform3fv(loc('camera'),point.km);
     gl.uniform2fv(loc('drift'),point.cloudKm.flat());
-    if(view.orbit){
+    if(view.volume<1){
       gl.uniform4fv(loc('eye'),storms.flatMap(s=>{
         const lon=s.longitude+s.drift*view.date, c=Math.cos(s.latitude);
         return [c*Math.sin(lon),Math.sin(s.latitude),c*Math.cos(lon),2*Math.sin(s.radius/2)];
       }));
-      gl.uniform1fv(loc('spin'),storms.map(s=>-s.swirlMS*view.date/(70000000*s.radius)));
+      gl.uniform1fv(loc('spin'),storms.map(s=>-s.swirlMS*view.date/(radiusM*s.radius)));
     }
     gl.drawArrays(gl.TRIANGLES,0,3);
   };
