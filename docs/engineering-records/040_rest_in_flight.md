@@ -66,3 +66,12 @@ Append-only. Newest section last.
 - **[finding]** The tall rocket at 12 m/s yields 27 beams rested, 66 live in mode 2 and 32 with sleeping off, so mode 2 is the outlier. At 20 m/s it sits on a knife edge: speed changes of 0.001% move the live craft between 0 and 28 broken beams, and the rested one breaks none in nine runs. `scripts/rest-landing-spread.ts` prints both.
 - **[verification]** Suites run: 376 Rust tests in the binaries that use sleep, air, saves, the ABI or recordings, all passing, and 44 TypeScript files covering the same, recording replays included. `station.test.ts` failed at first only because the worktree has no `three`; it passes (7 of 7) with the shared copy.
 - **[finding]** Not run: the package test, any browser, splashdown after an airless coast (water wakes a sleeping craft only through its load estimate), and docking contact under 0.25 m/s.
+- **[verification]** Cost of one step in WebAssembly in Node, one thread, queued exclusive, median of 5 runs, hashes equal. Same drops as 40.0.
+
+| Craft | No planet, rests (mode 1) | Planet, live | Planet, rest in flight (mode 3) | Gain | Steps per 12 ms, live / rested |
+|---|--:|--:|--:|--:|--:|
+| Tall rocket | 0.083 | 1.481 | 0.141 | 10.5 times | 8 / 84 |
+| Two-stage | 0.050 | 1.022 | 0.106 | 9.6 times | 11 / 112 |
+| Hopper | 0.058 | 1.959 | 0.124 | 15.8 times | 6 / 96 |
+
+- **[finding]** The gain is about half of what the no-planet runs stood in for (18, 20 and 34 times in this run). The substeps are equal at 4, so a resting planet craft pays about 0.06 ms a step more outside the solve. Not profiled. The planet and parking's own passes are the candidates, since the no-planet run has neither.
