@@ -6,8 +6,7 @@
  */
 import * as T from 'three/webgpu';
 import { attribute, texture } from 'three/tsl';
-import { BEAM_BROKEN } from '../src/core.ts';
-import { AROUND, DT, HUBS, depth, RINGS, joint, scatter, type ColonyCrash } from '../src/colony-crash.ts';
+import { AROUND, DT, GROUND_CELL, GROUND_N, HUBS, RINGS, joint, scatter, type ColonyCrash } from '../src/colony-crash.ts';
 
 const KM = 0.001;
 /** Plates per cell, each way. */
@@ -16,6 +15,11 @@ const SIDE = (RINGS - 1) * AROUND;
 const CELLS = SIDE + 2 * AROUND;
 const PLATES = CELLS * FINE * FINE;
 const PUFFS = 1500;
+/** Damage count of a cell with no plates left on it. */
+const GONE = 255;
+/** Rubble: most raised ground cells drawn, and facets along each. */
+const HEAPS = 4000, LUMPS = 4;
+const RUBBLE = [0x8d8a84, 0x6f6a62, 0xa5a19a, 0x54504a, 0x7a6a55, 0x27384a, 0x9a8468].map(c => new T.Color(c));
 
 function canvas(w: number, h: number, paint: (g: CanvasRenderingContext2D) => void): T.CanvasTexture {
   const c = document.createElement('canvas');
@@ -107,6 +111,8 @@ export class ColonyView {
   readonly #puffs: T.InstancedMesh;
   readonly #fade = new Float32Array(PUFFS * 4);
   readonly #puff = new Float32Array(PUFFS * 9);
+  readonly #heap = new T.BufferGeometry();
+  #heapTick = 0;
   #nextPuff = 0;
   #seed = 1;
   /** Shows the live beams, coloured by load, in place of the plating. */
@@ -184,7 +190,41 @@ export class ColonyView {
     ground.repeat.set(36, 36);
     const plain = new T.Mesh(new T.PlaneGeometry(1200, 1200).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ map: ground, roughness: 1 }));
     plain.receiveShadow = true;
-    this.group.add(this.#plating, this.#girders, this.#puffs, plain);
+    for (const name of ['position', 'color']) this.#heap.setAttribute(name, new T.BufferAttribute(new Float32Array(HEAPS * LUMPS * LUMPS * 18), 3).setUsage(T.DynamicDrawUsage));
+    this.#heap.setDrawRange(0, 0);
+    const heap = new T.Mesh(this.#heap, new T.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 }));
+    heap.frustumCulled = false;
+    heap.receiveShadow = heap.castShadow = true;
+    this.group.add(this.#plating, this.#girders, this.#puffs, plain, heap);
+  }
+
+  /** The raised ground, with lumps finer than the physics knows about. */
+  #rubble(sim: ColonyCrash): void {
+    const g = sim.ground;
+    if (!g || sim.groundTick < this.#heapTick + 4) return;
+    this.#heapTick = sim.groundTick;
+    const at = this.#heap.getAttribute('position') as T.BufferAttribute, tint = this.#heap.getAttribute('color') as T.BufferAttribute;
+    const p = at.array as Float32Array, c = tint.array as Float32Array, half = GROUND_CELL * (GROUND_N - 1) / 2, wide = GROUND_N * LUMPS;
+    let n = 0;
+    const put = (i: number, j: number, colour: T.Color): void => {
+      const x = i / LUMPS * GROUND_CELL - half, z = j / LUMPS * GROUND_CELL - half, high = sim.groundAt(x, z), k = i + j * wide;
+      const lump = scatter(k + 3e6);
+      p[n] = (x + (scatter(k + 1e6) - 0.5) * 90) * KM;
+      p[n + 1] = (high * (0.45 + 1.3 * lump * lump) - 3) * KM;
+      p[n + 2] = (z + (scatter(k + 2e6) - 0.5) * 90) * KM;
+      c[n++] = colour.r; c[n++] = colour.g; c[n++] = colour.b;
+    };
+    for (let j = 0; j < GROUND_N - 1; j++) for (let i = 0; i < GROUND_N - 1; i++) {
+      const k = i + j * GROUND_N;
+      if (Math.max(g[k]!, g[k + 1]!, g[k + GROUND_N]!, g[k + GROUND_N + 1]!) < 2 || n + LUMPS * LUMPS * 18 > p.length) continue;
+      for (let v = j * LUMPS; v < (j + 1) * LUMPS; v++) for (let u = i * LUMPS; u < (i + 1) * LUMPS; u++) {
+        const one = RUBBLE[Math.floor(scatter(u + v * wide) * RUBBLE.length)]!, two = RUBBLE[Math.floor(scatter(u + v * wide + 5e6) * RUBBLE.length)]!;
+        put(u, v, one); put(u, v + 1, one); put(u + 1, v + 1, one);
+        put(u, v, two); put(u + 1, v + 1, two); put(u + 1, v, two);
+      }
+    }
+    this.#heap.setDrawRange(0, n / 3);
+    at.needsUpdate = tint.needsUpdate = true;
   }
 
   #cell(c: number): [number, number] {
@@ -210,15 +250,28 @@ export class ColonyView {
         (p[a * 3]! - w[a * 3]!) / DT, (p[a * 3 + 1]! - w[a * 3 + 1]!) / DT, (p[a * 3 + 2]! - w[a * 3 + 2]!) / DT, 260, 2, true);
       for (const c of this.#cellsOf[n]!) this.#tear(sim, c, a, b);
     }
+    this.#overstretched(sim);
     if (!sim.falling) return;
     for (let n = 0; n < p.length / 3; n++) {
       const y = p[n * 3 + 1]!;
-      if (y > depth(n) + 200) continue;
+      if (sim.settled[n] || y > sim.rest[n]! + 200 + sim.groundAt(p[n * 3]!, p[n * 3 + 2]!)) continue;
       const vx = (p[n * 3]! - w[n * 3]!) / DT, vy = (y - w[n * 3 + 1]!) / DT, vz = (p[n * 3 + 2]! - w[n * 3 + 2]!) / DT;
       const speed = Math.hypot(vx, vy, vz);
       if (speed < 25 || this.#random() > speed / 1100) continue;
       const a = this.#random() * 6.283, out = 60 + 0.6 * speed * this.#random();
       this.#emit(p[n * 3]!, 120, p[n * 3 + 2]!, vx * 0.3 + out * Math.cos(a), 25 + 0.3 * speed * this.#random(), vz * 0.3 + out * Math.sin(a), 600 + 900 * this.#random(), 24 + 30 * this.#random(), false);
+    }
+  }
+
+  /** Plating is not rubber: a cell whose joints have drifted apart lets go of all its plates. */
+  #overstretched(sim: ColonyCrash): void {
+    const far = (at: Float64Array, a: number, b: number): number => Math.hypot(at[a * 3]! - at[b * 3]!, at[a * 3 + 1]! - at[b * 3 + 1]!, at[a * 3 + 2]! - at[b * 3 + 2]!);
+    for (let c = 0; c < CELLS; c++) {
+      if (this.#hurt[c] === GONE) continue;
+      const [a, b, d, e] = this.#corners(c);
+      if (![[a, b], [b, d], [d, e], [e, a], [a, d], [b, e]].some(([p, q]) => far(sim.pos, p!, q!) > 1.2 * far(sim.hull.nodes, p!, q!))) continue;
+      this.#hurt[c] = GONE;
+      for (let k = 0; k < FINE * FINE; k++) this.#release(sim, c, c * FINE * FINE + k);
     }
   }
 
@@ -228,6 +281,7 @@ export class ColonyView {
   }
 
   #tear(sim: ColonyCrash, c: number, a: number, b: number): void {
+    if (this.#hurt[c] === GONE) return;
     const hurt = ++this.#hurt[c]!, corner = this.#corners(c), ends = [corner.indexOf(a), corner.indexOf(b)].sort();
     const edge = ends.join('');
     for (let k = 0; k < FINE * FINE; k++) {
@@ -254,9 +308,9 @@ export class ColonyView {
     }
   }
 
-  #plate(plate: number, dt: number, falling: boolean): void {
+  #plate(sim: ColonyCrash, plate: number, dt: number): void {
     const at = this.#at, v = this.#speed, e = this.#edges, w = this.#turn, o = plate * 3;
-    const rest = 25 + 110 * scatter(plate) ** 2;
+    const falling = sim.falling, rest = falling ? 25 + 110 * scatter(plate) ** 2 + sim.groundAt(at[o]!, at[o + 2]!) : 0;
     if (dt > 0 && this.#loose[plate] === 1) {
       if (falling) v[o + 1]! -= 9.81 * dt;
       for (let k = 0; k < 3; k++) at[o + k]! += v[o + k]! * dt;
@@ -298,7 +352,7 @@ export class ColonyView {
       }
       for (let k = 0; k < FINE * FINE; k++) {
         const plate = c * FINE * FINE + k;
-        if (this.#loose[plate]) { if (this.#loose[plate] === 1) this.#plate(plate, dt, sim.falling); continue; }
+        if (this.#loose[plate]) { if (this.#loose[plate] === 1) this.#plate(sim, plate, dt); continue; }
         const u = Math.floor(k / FINE), v = k % FINE, g = (u * (FINE + 1) + v) * 3, row = (FINE + 1) * 3, o = plate * 12;
         for (let q = 0; q < 3; q++) {
           s[o + q] = grid[g + q]!; s[o + 3 + q] = grid[g + row + q]!;
@@ -307,13 +361,14 @@ export class ColonyView {
       }
     }
     (this.#geometry.getAttribute('position') as T.BufferAttribute).needsUpdate = true;
-    this.#plating.visible = !this.structure;
+    this.#plating.visible = this.#puffs.visible = !this.structure;
     this.#beams(sim);
+    this.#rubble(sim);
     this.#dust(camera, dt);
   }
 
   #beams(sim: ColonyCrash): void {
-    const { ratio, flags } = sim.world.snapshot().beams, p = sim.shown, m = new T.Matrix4(), colour = new T.Color();
+    const { ratio } = sim.world.snapshot().beams, p = sim.shown, m = new T.Matrix4(), colour = new T.Color();
     const a = new T.Vector3(), b = new T.Vector3(), z = new T.Vector3(), x = new T.Vector3(), y = new T.Vector3();
     let n = 0;
     const bar = (from: T.Vector3, to: T.Vector3, width: number): void => {
@@ -325,13 +380,13 @@ export class ColonyView {
       this.#girders.setColorAt(n++, colour);
     };
     for (const k of this.#drawn) {
-      const s = sim.hull.beams[k]!, broken = (flags[k]! & BEAM_BROKEN) !== 0;
+      const s = sim.hull.beams[k]!, broken = sim.broken[k] === 1;
       // With the plating on, only the frames show, plus the stumps of whatever snapped.
       if (!this.structure && !broken && (Math.floor(s.a / AROUND) !== Math.floor(s.b / AROUND) || this.#cellsOf[k]!.length !== 2)) continue;
       a.fromArray(p, s.a * 3).multiplyScalar(KM);
       b.fromArray(p, s.b * 3).multiplyScalar(KM);
       if (this.structure) {
-        if (broken) continue;
+        if (broken || sim.settled[s.a] || sim.settled[s.b]) continue;
         const load = Math.min(1, Math.abs(ratio[k]!));
         colour.setHSL(0.55 - 0.55 * load, 0.85, 0.45 + 0.1 * load);
         bar(a, b, 0.05);

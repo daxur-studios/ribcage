@@ -64,7 +64,7 @@ pub const PAIR_SPHERE_CAPSULE: u32 = 1;
 /// Two surface beams' capsules. `a < b`, both beam indices.
 pub const PAIR_CAPSULE_CAPSULE: u32 = 2;
 
-/// Cell size of the surface grid, metres, when none is set (0.5, 1 and 2 m give the same pairs;
+/// Cell size of the surface grid, metres, when none is set and parts are of ordinary size (0.5, 1 and 2 m give the same pairs;
 /// 1 m and 2 m tied fastest on B3's layout, 0.5 m was slower; ER 008 phase 8.4).
 pub const DEFAULT_CELL_SIZE: Real = 1.0;
 
@@ -104,7 +104,7 @@ pub struct Collide {
     pub shape_b: Vec<u32>,
     pub shape_radius: Vec<Real>,
     pub shape_vessel: Vec<u32>,
-    /// Not hashed. Grid cell size, metres; 0 means [`DEFAULT_CELL_SIZE`]. Any size gives the same
+    /// Not hashed. Grid cell size, metres; 0 fits it to the features ([`fitting_cell_size`]). Any size gives the same
     /// pairs; only the time changes.
     pub cell_size: Real,
     /// Not hashed. Nodes or beams were added, or flags set, since the last vessel check: the next
@@ -843,9 +843,10 @@ impl World {
         stats.kept = (kept.len() + skept.len()) as u32;
 
         // Level 3: the sorted cell-key grid, with a sweep for small self searches.
-        let size = if c.cell_size > 0.0 { c.cell_size } else { DEFAULT_CELL_SIZE };
+        let set_size = c.cell_size;
         let grid = |list: &[u32], self_stage: bool| -> Vec<(u32, u32)> {
             let boxof = |f: &Feature| if self_stage { (f.slo, f.shi) } else { (f.lo, f.hi) };
+            let size = if set_size > 0.0 { set_size } else { fitting_cell_size(list.iter().map(|&n| boxof(&feats[n as usize]))) };
             // A feature over too many cells comes back as `(BIG_KEY, n)`, in list order.
             let all_keys: Vec<(u64, u32)> = crate::task::par_chunks(pool, workers, list.len(), chunks, &|lo, hi| {
                 let mut keys = Vec::new();
@@ -1227,6 +1228,20 @@ fn self_candidate(f: &Feature, g: &Feature) -> bool {
         && f.part1 != g.part1
         && (f.act || g.act || f.new || g.new)
         && !(f.sleep && g.sleep)
+}
+
+/// The grid cell when none is set: [`DEFAULT_CELL_SIZE`], or the mean box side when boxes average
+/// more than 8 m a side (plan 041, 41.2). Such boxes would nearly all pass
+/// [`MAX_CELLS_PER_FEATURE`] and be tried against everything. Any size gives the same pairs.
+fn fitting_cell_size(boxes: impl Iterator<Item = (Vec3, Vec3)>) -> Real {
+    let (mut sum, mut count) = (0.0, 0u32);
+    for (lo, hi) in boxes {
+        let d = hi - lo;
+        sum += (d.x + d.y + d.z) / 3.0;
+        count += 1;
+    }
+    let mean = if count > 0 { sum / count as Real } else { 0.0 };
+    if mean.is_finite() && mean > 8.0 * DEFAULT_CELL_SIZE { mean } else { DEFAULT_CELL_SIZE }
 }
 
 /// Fast folding can put the same two beams in dozens of grid cells. For a
