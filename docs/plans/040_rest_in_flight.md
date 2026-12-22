@@ -11,11 +11,11 @@ authored_by: claude-opus-5-6
 
 # Plan 040: Rest in flight
 
-**Status: proposed 2026-12-21, nothing built.** Evidence in [ER 040](/docs/engineering-records/040_rest_in_flight.md). No milestone number or weight until the owner places it.
+**Status: proposed 2026-12-21. 40.0 done 2026-12-22: go. A coast around a planet costs 16 to 29 times what the same coast costs when the craft may rest. No engine code changed yet; 40.1 waits for the owner.** Evidence in [ER 040](/docs/engineering-records/040_rest_in_flight.md). No milestone number or weight until the owner places it.
 
 **TL;DR.**
 - A craft around a planet stays fully flexible for its whole flight, even drifting in vacuum with no load on any beam. Resting it (making it rigid until something loads it) would cut the solver passes per step from between 11 and 19 down to 4.
-- The first step is a timing, because passes are not milliseconds. If a coast is already cheap, the plan stops there.
+- Timed in WebAssembly, the tall rocket drops from 2.21 to 0.14 ms a step, so 87 steps fit a 12 ms frame budget in place of 5.
 - Airless coasts come first. Steady flight in air is a separate phase with its own go or stop.
 - **It does not help planes or rovers.** Wings are barred from resting and jointed parts cannot rest, so both stay at full cost with or without the flight rule. Jointed craft get a design phase. Wings are out of scope.
 
@@ -52,7 +52,7 @@ In both vacuum columns every load reads 0.000 of yield.
 
 ## Phases and checks
 
-- [ ] **40.0 Time a coast** (weight 1). A repeatable script times the tall rocket, two-stage rocket and hopper coasting in vacuum, with and without a planet, natively and in WebAssembly, through the queue on an exclusive slot. The run without a planet stands in for the result of this plan. It also times one rocket climbing in air, and reads its highest load and its largest change per step under thrust.
+- [x] **40.0 Time a coast** (weight 1). Done 2026-12-22 (ER 040): go. `scripts/coast-cost.ts`. A repeatable script times the tall rocket, two-stage rocket and hopper coasting in vacuum, with and without a planet, natively and in WebAssembly, through the queue on an exclusive slot. The run without a planet stands in for the result of this plan. It also times one rocket climbing in air, and reads its highest load and its largest change per step under thrust.
   - *Check:* a table in ER 040 with ms per step, substeps and warp steps per 12 ms frame.
   - *Stop if* the rocket's planet coast costs less than twice its no-planet coast in WebAssembly. Much of the browser cost at 4 substeps looked fixed per call rather than physics (ER 029).
 - [ ] **40.1 Rest while coasting in vacuum** (weight 3). In the new mode, a vessel in flight may sleep when no air acts on it. Entering air wakes it and restores today's rule.

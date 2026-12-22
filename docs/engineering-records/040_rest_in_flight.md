@@ -24,3 +24,24 @@ Append-only. Newest section last.
 - **[decision]** Airless coasts come first and air is a separate go or stop, because loads in vacuum read zero while air can load a craft between two steps.
 - **[decision]** A new sleeping mode rather than a change to the old ones, so no recording or golden moves.
 - **[decision]** Numbered 040: 037 is used by two plans on other branches, 038 is on master and 039 is on another branch.
+
+## 2026-12-22 — 40.0 Time a coast
+
+- **[verification]** Cost of one step, one thread, queued exclusive, median of 7 runs. The coasts are 10 s falls from about 1000 m in vacuum, timed over the last 5 s. The climbs are Plan 029's rocket, timed from 4 s to 12 s. Every replay ended on its recorded hash.
+
+| Scene | Substeps | Native: ms | WebAssembly in Node: ms | Steps per 12 ms (WebAssembly) |
+|---|--:|--:|--:|--:|
+| Tall rocket, no planet (rests) | 4 | 0.130 | 0.137 | 87 |
+| Tall rocket, planet | 11 | 2.622 | 2.212 | 5 |
+| Two-stage rocket, no planet (rests) | 4 | 0.064 | 0.086 | 140 |
+| Two-stage rocket, planet | 15 | 1.635 | 1.512 | 7 |
+| Hopper, no planet (rests) | 4 | 0.085 | 0.100 | 120 |
+| Hopper, planet | 19 | 3.546 | 2.919 | 4 |
+| Tall rocket climbing in air | 17 | 3.307 | 3.225 | 3 |
+| Tall rocket climbing in vacuum, no planet (rests) | 4 | 0.110 | 0.138 | 87 |
+
+- **[decision]** Go for 40.1. In WebAssembly the planet coast costs 16 (tall rocket), 18 (two-stage) and 29 (hopper) times the resting coast, against a stop line of 2. The saving is larger than the substep ratio because a resting craft also solves almost no beams.
+- **[finding]** The runs were noisy: the native runs of one scene spread by 21% to 59%. The gap is far outside that.
+- **[finding]** Climbing in air, the rocket's highest load is 0.083 of yield, against a sleep level of 0.25. The largest change is 0.019 a step, over the 0.005 quiet limit, but 99.9% of segment steps are quiet. So a steady climb looks able to rest most of the time. That is one craft with no wind, and 40.2 still has to show it does not chatter.
+- **[finding]** No browser timing. `scripts/scale-browser.mjs` stopped with "the browser exited (0)" because Edge's launcher hands off to a child, the failure ER 038 records for other harnesses. ER 029 saw about 0.2 ms a step of extra cost there for the resting rocket. If that is a fixed cost, the tall rocket's gain in a browser is nearer 7 times than 16.
+- **[verification]** To reproduce: `scripts/coast-cost.ts record`, then its `time` mode and `core/examples/m8_bench.rs --from 300` (240 for the climbs) on the recordings, all from a release build. The script typechecks. No test suite ran, because no engine or library code changed.
