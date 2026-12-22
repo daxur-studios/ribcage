@@ -257,12 +257,17 @@ impl Collide {
 
     /// A deleted slot is unflagged, so a reused slot starts clean.
     pub fn clear_node(&mut self, i: u32) {
+        self.rest_purge(i, false);
+        self.drop_node(i);
+    }
+
+    /// [`Collide::clear_node`] once the rest table has let go of the node.
+    pub(crate) fn drop_node(&mut self, i: u32) {
         put(&mut self.node, i, false);
         if let Some(t) = self.part.get_mut(i as usize) {
             *t = NO_PART;
         }
         put(&mut self.rest_new, i, false);
-        self.rest_purge(i, false);
         self.act_forget(i);
     }
 
@@ -283,8 +288,13 @@ impl Collide {
     }
 
     pub fn clear_beam(&mut self, i: u32) {
-        put(&mut self.beam, i, false);
         self.rest_purge(i, true);
+        self.drop_beam(i);
+    }
+
+    /// [`Collide::clear_beam`] once the rest table has let go of the beam.
+    pub(crate) fn drop_beam(&mut self, i: u32) {
+        put(&mut self.beam, i, false);
     }
 
     /// The craft contact friction coefficient and recovery cap in force.

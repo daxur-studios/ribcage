@@ -611,6 +611,21 @@ pub fn apply_commands(world: &mut World, cmds: &[Command], results: &mut Vec<u32
                 Some(n) => (n, 1),
                 None => (1, REJECTED),
             },
+            // A run of them shares one pass over the world, each with its own answer.
+            CMD_RETIRE_VESSEL => {
+                let n = rest.iter().take_while(|c| c.kind == CMD_RETIRE_VESSEL).count();
+                let nodes: Vec<u32> = rest[..n].iter().map(|c| c.a).collect();
+                for (c, ok) in rest[..n].iter().zip(world.retire_vessels(&nodes)) {
+                    results.push(if ok { 1 } else { REJECTED });
+                    if !ok {
+                        rejected += 1;
+                    } else if let Some(tape) = world.tape.as_mut() {
+                        tape.last_mut().expect("a tape has a list").push(*c);
+                    }
+                }
+                rest = &rest[n..];
+                continue;
+            }
             _ => (1, apply_one(world, c)),
         };
         if r == REJECTED {
@@ -814,13 +829,6 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 list[k] = (x as u32, c.f[2 * k + 1]);
             }
             if w.add_tank_nodes(c.a, &list[..n]) {
-                1
-            } else {
-                REJECTED
-            }
-        }
-        CMD_RETIRE_VESSEL => {
-            if w.retire_vessel(c.a) {
                 1
             } else {
                 REJECTED

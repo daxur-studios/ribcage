@@ -233,6 +233,39 @@ fn a_save_between_the_command_and_its_step_runs_on_alike() {
     assert_eq!(parked, 1);
 }
 
+/// Consecutive records share one pass (`World::retire_vessels`). The answers, the coming events and
+/// every later hash are those of one record at a time, with a repeat, a dead node and a packed piece
+/// among them.
+#[test]
+fn a_run_of_records_does_what_they_do_one_by_one() {
+    let mut a = field();
+    let at: Vec<u32> = (0..12).map(|k| cube(&mut a, (k % 4) as Real * 1.5, (k / 4) as Real * 0.9)).collect();
+    let packed = cube(&mut a, -4.0, 0.0);
+    settle(&mut a);
+    apply(&mut a, &[cmd(CMD_PACK_VESSEL, packed, 0, &[])]);
+    let mut b = World::load(&a.save()).expect("the save loads");
+    let list: Vec<Command> = [at[0], at[5] + 3, at[0] + 1, packed, 9999, at[1], at[6], at[5]].map(retire).to_vec();
+    let mut together = Vec::new();
+    assert_eq!(apply_commands(&mut a, &list, &mut together), 4);
+    assert_eq!(together, [1, 1, REJECTED, REJECTED, REJECTED, 1, 1, REJECTED]);
+    let mut single = Vec::new();
+    for c in &list {
+        let mut r = Vec::new();
+        apply_commands(&mut b, &[*c], &mut r);
+        single.extend(r);
+    }
+    assert_eq!(together, single);
+    for s in 0..300 {
+        step(&mut a);
+        step(&mut b);
+        assert_eq!(state_hash(&a), state_hash(&b), "step {s}");
+        assert_eq!(a.events, b.events, "step {s}");
+        if s == 0 {
+            assert_eq!(a.events.iter().filter(|e| e.kind == EVENT_VESSEL_RETIRED).count(), 4);
+        }
+    }
+}
+
 // ---- Recorded craft ----------------------------------------------------------------------------
 
 const SCENES: &[(&str, &[u8])] = &[

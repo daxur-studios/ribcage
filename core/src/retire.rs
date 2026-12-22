@@ -18,6 +18,9 @@
 //! box comes within [`WAKE_REACH`] (and their radii) of the vessel's. The rest of a resting field
 //! stays asleep. The box is read from the state, so a loaded save wakes the same pieces.
 //!
+//! **Several at once.** Consecutive records are one pass over the world ([`World::retire_vessels`]),
+//! so ten cost about what one does. The answers and the world are those of one record at a time.
+//!
 //! The coming step reports it with [`crate::event::EVENT_VESSEL_RETIRED`].
 
 use crate::body::NO_BODY;
@@ -62,41 +65,81 @@ impl Reach {
 }
 
 impl World {
-    /// `CMD_RETIRE_VESSEL` (module docs). `false` and nothing removed when refused.
+    /// One `CMD_RETIRE_VESSEL` (module docs). `false` and nothing removed when refused.
     pub fn retire_vessel(&mut self, node: u32) -> bool {
-        if node >= self.node_count() || !self.node_alive(node) || self.node_packed(node) {
-            return false;
-        }
+        self.retire_vessels(&[node])[0]
+    }
+
+    /// A run of `CMD_RETIRE_VESSEL`, answered one by one as if each came alone, but walking the
+    /// world once for all of them: a piece that goes changes no other piece's connections.
+    pub fn retire_vessels(&mut self, nodes: &[u32]) -> Vec<bool> {
         let n = self.pos.len();
-        // Refused before the vessel check, which may hand out ids.
+        let mut done = vec![false; nodes.len()];
+        if !nodes.iter().any(|&i| i < self.node_count() && self.node_alive(i) && !self.node_packed(i)) {
+            return done;
+        }
+        // Refused before the vessel check, which may hand out ids. `no[r]`: the piece whose
+        // lowest node is `r` stays, or a record before has taken it.
         let group = self.vessel_groups();
-        let on = |i: u32| group.get(i as usize) == Some(&group[node as usize]);
-        if (0..n as u32).any(|i| on(i) && self.node_packed(i)) {
-            return false;
+        let mut no = vec![false; n];
+        for i in 0..n {
+            if !self.node_alive(i as u32) || self.node_packed(i as u32) {
+                no[group[i] as usize] = true;
+            }
         }
         for c in 0..self.chars.len() {
-            let s = &self.chars[c];
-            let sits = s.seat_state != crate::character::SEAT_NONE && on(s.seat_node);
-            if self.character_live(c) && (on(s.node) || sits) {
-                return false;
+            if self.character_live(c) {
+                let s = &self.chars[c];
+                no[group[s.node as usize] as usize] = true;
+                if s.seat_state != crate::character::SEAT_NONE {
+                    if let Some(&g) = group.get(s.seat_node as usize) {
+                        no[g as usize] = true;
+                    }
+                }
             }
         }
-        let (vessel, gone) = self.pack_members(node);
-        let mut ridden = vec![false; self.body_slot_count() as usize];
+        if !nodes.iter().any(|&i| (i as usize) < n && !no[group[i as usize] as usize]) {
+            return done;
+        }
+        self.vessel_check_now(&group);
+        // A body ridden from two pieces keeps both.
+        let mut rider = vec![u32::MAX; self.body_slot_count() as usize];
         for i in 0..n {
-            if gone[i] && self.node_body[i] != NO_BODY {
-                ridden[self.node_body[i] as usize] = true;
+            let b = self.node_body[i];
+            if b == NO_BODY || !self.node_alive(i as u32) {
+                continue;
+            }
+            let first = &mut rider[b as usize];
+            if *first == u32::MAX {
+                *first = group[i];
+            } else if *first != group[i] {
+                no[group[i] as usize] = true;
+                no[*first as usize] = true;
             }
         }
-        let shared = |i: usize| !gone[i] && self.node_alive(i as u32) && self.node_body[i] != NO_BODY && ridden[self.node_body[i] as usize];
-        if (0..n).any(shared) {
-            return false;
+        // `turn[r]`: which of the pieces to go the one with lowest node `r` is.
+        let mut turn = vec![u32::MAX; n];
+        let mut going: Vec<(u32, u32)> = Vec::new(); // (vessel id, nodes)
+        for (k, &i) in nodes.iter().enumerate() {
+            if i as usize >= n || no[group[i as usize] as usize] {
+                continue;
+            }
+            let r = group[i as usize] as usize;
+            no[r] = true;
+            turn[r] = going.len() as u32;
+            going.push((self.node_vessel(i), 0));
+            done[k] = true;
         }
+        if going.is_empty() {
+            return done;
+        }
+        let turn: Vec<u32> = group.iter().map(|&r| turn[r as usize]).collect();
+        let gone: Vec<bool> = turn.iter().map(|&t| t != u32::MAX).collect();
 
-        self.retire_wakes(&gone);
+        self.retire_wakes(&gone, &turn, going.len());
         self.retire_references(&gone);
 
-        // The bodies come apart once, and each segment's mass is summed once, not once per node.
+        // The bodies come apart once, and the segments' masses are summed in one pass.
         let mut segments: Vec<u32> = (0..n).filter(|&i| gone[i]).map(|i| self.node_segment[i]).filter(|&s| s != NO_SEGMENT).collect();
         segments.sort_unstable();
         segments.dedup();
@@ -106,30 +149,30 @@ impl World {
                 self.node_segment[i] = NO_SEGMENT;
             }
         }
-        for &s in &segments {
-            self.recompute_segment_mass(s);
-        }
-        for k in 0..self.beam_count() {
-            if self.beam_on(k, &gone) {
-                self.delete_beam(k);
+        self.recompute_segment_masses(&segments);
+        let cut: Vec<bool> = (0..self.beam_count()).map(|k| self.beam_on(k, &gone)).collect();
+        self.collide.rest_purge_all(&gone, &cut);
+        for k in 0..cut.len() {
+            if cut[k] {
+                self.free_beam(k as u32);
             }
         }
-        let mut count = 0u32;
         for i in 0..n {
             if gone[i] {
-                self.free_node(i as u32);
-                count += 1;
+                self.free_node_slot(i as u32);
+                going[turn[i] as usize].1 += 1;
             }
         }
         self.retire_tanks();
         // Handed to the coming step, which clears the event list first; saved with the world.
-        self.teleport.events.push(Event {
+        let step = self.step_count + 1;
+        self.teleport.events.extend(going.iter().map(|&(index, count)| Event {
             kind: EVENT_VESSEL_RETIRED,
-            index: vessel,
-            step: self.step_count + 1,
+            index,
+            step,
             value: count as Real,
-        });
-        true
+        }));
+        done
     }
 
     /// Whether beam slot `k` is in use, broken or not, with an end on a marked node.
@@ -138,22 +181,27 @@ impl World {
         self.beam_flags[u] & BEAM_ALIVE != 0 && (gone[self.beam_a[u] as usize] || gone[self.beam_b[u] as usize])
     }
 
-    /// Wakes the parked pieces that may have leaned on the vessel (module docs).
-    fn retire_wakes(&mut self, gone: &[bool]) {
+    /// Wakes the parked pieces that may have leaned on one of the `count` vessels (module docs).
+    /// `turn` is the vessel each node goes with.
+    fn retire_wakes(&mut self, gone: &[bool], turn: &[u32], count: usize) {
         if !self.park.ever {
             return;
         }
         // Worked out from the parked positions, so it is found again.
         self.park.crossings = None;
-        let mut mine = Reach::EMPTY;
+        let mut boxes = vec![Reach::EMPTY; count];
+        let mut all = Reach::EMPTY;
         for i in 0..gone.len() {
             if gone[i] {
-                mine = mine.add(self.pos[i], self.radius[i] + WAKE_REACH);
+                let b = &mut boxes[turn[i] as usize];
+                *b = b.add(self.pos[i], self.radius[i] + WAKE_REACH);
+                all = all.add(self.pos[i], self.radius[i] + WAKE_REACH);
             }
         }
+        let near_one = |r: &Reach| all.meets(r) && boxes.iter().any(|b| b.meets(r));
         let mut near: Vec<u32> = Vec::new();
         for i in 0..gone.len() {
-            if !gone[i] && self.node_parked(i as u32) && mine.meets(&Reach::EMPTY.add(self.pos[i], self.radius[i])) {
+            if !gone[i] && self.node_parked(i as u32) && near_one(&Reach::EMPTY.add(self.pos[i], self.radius[i])) {
                 near.push(i as u32);
             }
         }
@@ -167,7 +215,7 @@ impl World {
             if gone[i] || gone[j] || !(self.node_parked(a) || self.node_parked(b)) {
                 continue;
             }
-            if mine.meets(&Reach::EMPTY.add(self.pos[i], self.radius[i]).add(self.pos[j], self.radius[j])) {
+            if near_one(&Reach::EMPTY.add(self.pos[i], self.radius[i]).add(self.pos[j], self.radius[j])) {
                 near.push(if self.node_parked(a) { a } else { b });
             }
         }
