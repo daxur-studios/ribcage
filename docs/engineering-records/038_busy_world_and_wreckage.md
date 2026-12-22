@@ -57,3 +57,27 @@ tags: [performance, sleep, parking, wreckage, debris, budget]
 - **[decision]** Wreckage is a piece joined by a beam that broke in that step or the one before to what it came off, or whatever comes off wreckage. "Something broke in that step" was tried first and counted freshly built blocks. A fired decoupler sends no break event, so a dropped stage is not wreckage. A broken joint does not name its pieces, so any split in its step or the next counts; `guard(node)` protects craft that matter.
 - **[decision]** `trimWhenBusy` may take a piece in view, but only after all those out of sight.
 - **[verification]** Queued: `pnpm typecheck`; `test/wreckage.test.ts` (6 tests); 34 Rust binaries (261 passed) and 18 that replay recordings or saves (115 passed); 67 TypeScript files (332 passed, 1 skipped) and the three timing files alone (31 passed). One more failed at first: the version rule wants a patch number when the ABI stays, so 0.31.0 became 0.30.1.
+
+## 2026-12-22
+
+- **[change]** 38.1, the busy scene (`src/busy-scene.ts`, 1,800 steps, 7,843 nodes, 23,980 beams) and `scripts/busy-scene-cost.mjs`. One hash (`8578f305f6272201`) in Node, in the browser on the page's thread and with 0, 1, 3 and 5 pool workers, and natively on 1, 2, 4 and 8 threads.
+- **[finding]** At first no block ever rested: a piece on soft ground never parked, and any steering or wheel command woke every parked piece in the world. Both changed (ABI 66).
+- **[decision]** The slow rest: an island whose nodes have all crept under 20 mm/s for five seconds parks. Wreckage leaning on other pieces sinks through the pile at 2 to 7 mm/s, even without friction, and would stay awake. Not for a character, a hull node under water, or a driven joint. The creep itself is an open finding.
+- **[change]** A resting pile is cheaper: vessel pairs that both lie still keep the last search's contact pairs, parked groups of rigid bodies are left out of the island build, and the self-contact link list covers only the vessels asked about. The last two took the "after" window from 18.3 to 9.4 ms natively on a shared machine. The scene's hash did not move.
+- **[fix]** An older fault: moving a planet's fine patch to another cube face could drop over 90% of a dent narrower than the two grids' offset. Each new vertex now takes the deepest dent under all the new cells around it, so a dent keeps its depth and may widen by about two cells. Found because the rover of the round-the-planet test now parks before it drives and so takes a slightly different line.
+- **[decision]** Re-recorded: the crowd's hash and the tapes `planet-hop-vacuum`, `planet-hop-air` and `planet-raft`. With the slow rest switched off the crowd and both hops give their old hashes, and the raft does with the creep count off. The raft moves the same to the last bit; the count is part of the hashed state.
+- **[change]** A blast that would slide a parked node under a millimetre leaves it asleep, judged by each node's own mass, never for a craft in water. No gain in this scene: its blocks catch enough to be shoved out to the field's corners.
+- **[finding]** Tried and dropped: keeping weakly blasted pieces rigid. Blast window 42.6 ms mean natively, 37.4 at the loosest limit (1 m/s a step).
+- **[finding]** Browser, ms a step, mean / worst, queued exclusive:
+
+  | Window | Page's thread | Worker alone | + 1 pool | + 3 pool | + 5 pool |
+  |---|---|---|---|---|---|
+  | Calm | 3.5 / 3.8 | 4.6 / 6.1 | 4.3 / 6.3 | 4.1 / 6.1 | 4.2 / 9.9 |
+  | Crash | 13.7 / 54.7 | 16.8 / 84.5 | 12.8 / 85.4 | 9.2 / 75.2 | 12.5 / 78.9 |
+  | Blast | 30.0 / 76.8 | 43.5 / 99.6 | 32.0 / 74.2 | 25.5 / 65.4 | 23.3 / 54.9 |
+  | Settling | 9.2 / 12.9 | 13.5 / 24.2 | 11.1 / 16.9 | 8.5 / 14.5 | 7.5 / 13.0 |
+  | After | 6.7 / 12.3 | 10.4 / 19.2 | 8.9 / 17.9 | 6.4 / 14.9 | 6.1 / 13.8 |
+
+  The page's thread was timed in an earlier run, so compare that column with care. The field alone, all resting: 1.2 mean, 2.1 worst.
+- **[finding]** The three largest costs, by leaving one out (page's thread): the blast takes its window from 14.1 to 30.0 ms, the crash its own from 3.1 to 13.7, the plane adds 1.5 ms to a calm step.
+- **[decision]** The budget is 10 ms mean in each window and 16.7 worst, in a worker with 3 pool workers. The blast misses both. The crash misses the worst: at first contact one step lists 11,896 contact pairs among five islands.

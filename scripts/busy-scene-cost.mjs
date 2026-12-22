@@ -2,7 +2,7 @@
 // and with one feature left out at a time, in WebAssembly on one thread. Under Node by default;
 // --browser runs the same code in a headless browser on the page's main thread (needs
 // `pnpm build:web`); with --pool it times the whole scene instead with the simulation in a worker and
-// 0, 1, 3 and 5 pool workers beside it (`SimClient`), message round trip included. --record writes the run to artifacts/busy-field/busy-scene.rcrd for the native
+// 0, 1, 3 and 5 pool workers beside it (`SimClient`), message round trip included, and says how the run with 3 stands against the budget. --record writes the run to artifacts/busy-field/busy-scene.rcrd for the native
 // timing (core/examples/busy_scene_native.rs). --look prints what happened instead of leaving
 // features out.
 // Usage: ae queue run --exclusive --label "ribcage busy scene cost" -- node --experimental-strip-types scripts/busy-scene-cost.mjs [--browser [--pool]] [--look] [--record] [--blocks 900]
@@ -20,6 +20,9 @@ const blocks = at > 0 ? Number(process.argv[at + 1]) : 900;
 const fixture = (name) => readFileSync(join(root, 'test', 'fixtures', `${name}.craft.json`), 'utf8');
 const crafts = { plane: fixture('plane'), raft: fixture('raft'), hopper: fixture('hopper') };
 const RUNS = [[], ['plane'], ['raft'], ['crash'], ['blast'], ['plane', 'raft', 'crash', 'blast']];
+/** The frame budget (Plan 038), ms a step in the browser with the simulation in a worker and 3 pool
+ * workers: the mean in each window, and one 60 Hz frame for the worst step. */
+const BUDGET = { mean: 10, worst: 1000 / 60 };
 const progress = (done, total, message) => console.log(JSON.stringify({ type: 'progress', done, total, unit: 'runs', message }));
 
 /** One run, timed. Sent to the browser as text too, so it uses only its arguments. */
@@ -81,6 +84,10 @@ function print(rows) {
   for (const r of rows) {
     const w = Object.entries(r.windows).map(([k, t]) => `${k} ${t.mean.toFixed(2)}/${t.p95.toFixed(2)}/${t.worst.toFixed(2)}`).join('  ');
     console.log(`${r.without.length ? `without ${r.without.join(',')}` : 'everything'}${r.pool === undefined ? '' : `, worker + ${r.pool} pool`} (${r.nodes} nodes, ${r.beams} beams, hash ${r.hash}, ${r.over} steps over 16.7 ms)\n  mean/p95/worst ms: ${w}`);
+  }
+  for (const [name, t] of Object.entries(rows.find((r) => r.pool === 3)?.windows ?? {})) {
+    const over = ['mean', 'worst'].filter((k) => t[k] > BUDGET[k]);
+    console.log(`budget, ${name}: ${over.length ? `OVER in ${over.map((k) => `${k} (${t[k].toFixed(1)} of ${BUDGET[k].toFixed(1)} ms)`).join(' and ')}` : 'inside'}`);
   }
   console.log(JSON.stringify({ type: 'result', rows }));
 }

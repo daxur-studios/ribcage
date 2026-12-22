@@ -158,7 +158,7 @@ Order: 35.0a, 35.0, 35.1, 35.2, hot air and ground, 35.2b, 35.3, 35.4, 35.4c, th
 
 ## Phases
 
-- [ ] **35.0a Busy scene and budget** (weight 1, **Sonnet**). One repeatable scene using what exists together: craft in air, a crash, an explosion, a crater, broken pieces and water. Time per feature, average and worst, in a browser.
+- [x] **35.0a Busy scene and budget** (weight 1, **Sonnet**). Built as [Plan 038](/docs/plans/038_busy_world_and_wreckage.md)'s 38.1: at most 10 ms a step on average and 16.7 at worst, in a worker with 3 pool workers. The blast and the crash's first contact miss it today; no phase here may take a window over its budget or make those two slower.
   - *Observable:* a table of cost per feature and the largest three named; a stated budget for a 60 Hz game, leaving room for drawing and game code; one command to rerun it.
 - [ ] **35.0 Laws and numbers** (weight 1, **Opus**). Source the strength tables, the entry heating constant, ablator and burn numbers. A small native trial heats one tube and one plate and times the face and shadow pass.
   - *Observable:* a table in the ER with a source per number; the plate reaches the balance temperature worked out by hand within 1%; cost per 1,000 faces stated.
