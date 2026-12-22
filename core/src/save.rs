@@ -330,6 +330,7 @@ codec!(Erosion { loose, density, scour, rate, kappa });
 codec!(Craters { radius, depth, dig, density });
 codec!(ErosionRow { tile_i, tile_j, material, vertices, mass, volume, point, throw });
 codec!(SurfaceLoads { ever, list, changed, erosion, craters, rows } skip {
+    sunk = Vec::new(),
     // Per-vertex sums, all zero between steps.
     sum_p = Vec::new(),
     sum_pr = Vec::new(),

@@ -237,7 +237,11 @@ use crate::world::{BeamSpec, World};
 /// 65 lets one command take a whole vessel out of the world (plan 038, phase 38.3):
 /// `CMD_RETIRE_VESSEL` (103) and `EVENT_VESSEL_RETIRED` (35). The save's layout and the hash of a
 /// world that never retires are as before.
-pub const ABI_VERSION: u32 = 65;
+///
+/// 66 changes when parked pieces rest and wake (plan 038, phase 38.1; [`crate::park`]): they park on
+/// soft ground, a command wakes only the craft it names, and a pile creeping under 1 mm/s parks. No
+/// command, event or save field is new. A world that never parks hashes as before.
+pub const ABI_VERSION: u32 = 66;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

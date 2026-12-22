@@ -1,0 +1,193 @@
+//! Plan 038, phase 38.1: a resting piece stays parked unless something reaches it.
+//!
+//! Expected values come from the rule. Pieces park on soft ground, and wake when the ground right
+//! beside one of their nodes is pressed down and not when it is pressed anywhere else. Moving the
+//! deform grid wakes what stands where the grid's window comes or goes. A command that names one
+//! craft wakes that craft alone, and building something wakes nothing it does not touch.
+
+#[path = "support/parts.rs"]
+#[allow(dead_code)]
+mod parts;
+
+use beam_core::command::*;
+use beam_core::event::EVENT_UNPARK;
+use beam_core::park::WAKE_GROUND;
+use beam_core::real::{Real, Vec3};
+use beam_core::sim::{state_hash, step};
+use beam_core::world::World;
+use parts::{apply, cmd, collide_flags, rock};
+
+const RADIUS: Real = 0.05;
+const PARK: (u32, u32) = (CMD_SET_SLEEPING, 2);
+
+/// A 0.8 m cube of eight 20 kg nodes at the corners, every pair joined, its feet at height `y`.
+/// Returns its first node and first beam.
+fn cube(w: &mut World, x: Real, y: Real) -> (u32, u32) {
+    let mut adds = Vec::new();
+    let mut ps = Vec::new();
+    for k in 0..8 {
+        let pick = |bit: u32| if k & bit != 0 { 0.4 } else { -0.4 };
+        let p = Vec3::new(x + pick(1), y + RADIUS + if k & 2 != 0 { 0.8 } else { 0.0 }, pick(4));
+        adds.push(cmd(CMD_ADD_NODE, 0, 0, &[p.x, p.y, p.z, 0.05, RADIUS]));
+        ps.push(p);
+    }
+    let ns = apply(w, &adds);
+    let mut beams = Vec::new();
+    for i in 0..8 {
+        for j in i + 1..8 {
+            beams.push(cmd(CMD_ADD_BEAM, ns[i], ns[j], &[(ps[j] - ps[i]).length(), 1e-7, 0.002, 1.0, 2.0]));
+        }
+    }
+    let ks = apply(w, &beams);
+    let mut flags = Vec::new();
+    for &i in &ns {
+        flags.extend(collide_flags(false, i, 1));
+    }
+    for &k in &ks {
+        flags.extend(collide_flags(true, k, 1));
+    }
+    apply(w, &flags);
+    (ns[0], ks[0])
+}
+
+/// Flat rock, or sand all over with the 32 m deform grid from (-16, -16).
+fn ground(sand: bool) -> World {
+    let mut w = World::new();
+    if sand {
+        apply(
+            &mut w,
+            &[
+                cmd(CMD_SET_TERRAIN, 2, 2, &[-100.0, -100.0, 200.0, 0.8]),
+                cmd(CMD_SET_SURFACE, 1, 0, &[5.0e6, 2.0e4, 0.55, 50.0e3, 0.5]),
+                cmd(CMD_SURFACE_CELLS, 0, 1, &[1.0]),
+                cmd(CMD_SET_DEFORM_GRID, 0, 0, &[-16.0, -16.0]),
+            ],
+        );
+    } else {
+        apply(&mut w, &rock());
+    }
+    apply(&mut w, &[cmd(PARK.0, PARK.1, 0, &[]), cmd(CMD_SET_CONTACT, 0, 0, &[0.5, 2.0])]);
+    w
+}
+
+fn settle(w: &mut World) -> u32 {
+    for s in 1..=1800 {
+        step(w);
+        if (0..w.node_count()).all(|i| !w.node_alive(i) || w.node_parked(i)) {
+            return s;
+        }
+    }
+    let awake: Vec<_> = (0..w.node_count()).filter(|&i| w.node_alive(i) && !w.node_parked(i)).map(|i| (i, w.park.still[i as usize], w.pos[i as usize])).collect();
+    panic!("never parked: {awake:?}");
+}
+
+/// The first nodes of the parked pieces that woke over `steps` steps, with the reasons.
+fn woken(w: &mut World, steps: usize) -> Vec<(u32, Real)> {
+    let mut out = Vec::new();
+    for _ in 0..steps {
+        step(w);
+        out.extend(w.events.iter().filter(|e| e.kind == EVENT_UNPARK).map(|e| (e.index, e.value)));
+    }
+    out
+}
+
+#[test]
+fn pieces_park_on_soft_ground_and_wake_when_it_is_pressed_beside_them() {
+    let mut w = ground(true);
+    let cubes: Vec<u32> = [-6.0, 0.0, 6.0, 40.0].iter().map(|&x| cube(&mut w, x, 0.0).0).collect();
+    let took = settle(&mut w);
+    assert!(took < 600, "settled only after {took} steps");
+    assert!(w.pos[cubes[1] as usize].y < RADIUS, "the sand did not give");
+    let quiet = state_hash(&w);
+    assert!(woken(&mut w, 60).is_empty(), "something woke by itself");
+    assert_ne!(quiet, state_hash(&w), "the step count is hashed");
+    // A 200 kg ball lands 0.15 m from a foot of the middle cube, and one far from every cube.
+    apply(&mut w, &[cmd(CMD_ADD_NODE, 0, 0, &[0.55, 0.1, 0.4, 0.005, RADIUS]), cmd(CMD_ADD_NODE, 0, 0, &[-10.0, 0.1, 5.0, 0.005, RADIUS])]);
+    let woke = woken(&mut w, 120);
+    assert!(!woke.is_empty(), "the sand sank beside the middle cube and it slept on");
+    assert!(woke.iter().all(|&e| e == (cubes[1], WAKE_GROUND as Real)), "{woke:?}");
+    // The balls slide about in the pits they made; the cubes rest again.
+    woken(&mut w, 600);
+    assert!(cubes.iter().all(|&c| (c..c + 8).all(|i| w.node_parked(i))), "a cube never rested again");
+}
+
+#[test]
+fn a_save_between_the_press_and_the_wake_runs_on_the_same() {
+    let mut w = ground(true);
+    let c = cube(&mut w, 0.0, 0.0).0;
+    settle(&mut w);
+    apply(&mut w, &[cmd(CMD_ADD_NODE, 0, 0, &[0.55, 0.06, 0.4, 0.005, RADIUS])]);
+    for _ in 0..200 {
+        step(&mut w);
+        if !w.park.pending.is_empty() {
+            assert!(w.node_parked(c));
+            let mut twin = World::load(&w.save()).expect("the save loads");
+            for _ in 0..120 {
+                step(&mut w);
+                step(&mut twin);
+                assert_eq!(state_hash(&w), state_hash(&twin));
+            }
+            return;
+        }
+    }
+    panic!("the press never asked for a wake");
+}
+
+#[test]
+fn moving_the_grid_wakes_only_what_its_window_comes_to_or_leaves() {
+    let mut w = ground(true);
+    // The window runs from -16 to 15.75 m, and 2 m farther east after the move.
+    let cubes: Vec<u32> = [-15.0, 0.0, 17.0, 40.0].iter().map(|&x| cube(&mut w, x, 0.0).0).collect();
+    settle(&mut w);
+    apply(&mut w, &[cmd(CMD_MOVE_DEFORM_GRID, 0, 0, &[8.0, 0.0])]);
+    let woke: Vec<u32> = woken(&mut w, 1).iter().map(|e| e.0).collect();
+    assert_eq!(woke, [cubes[0], cubes[2]]);
+    settle(&mut w);
+}
+
+#[test]
+fn a_command_wakes_the_craft_it_names_and_no_other() {
+    let mut w = ground(false);
+    let (a, _) = cube(&mut w, -4.0, 0.0);
+    let (b, beam) = cube(&mut w, 0.0, 0.0);
+    let (c, _) = cube(&mut w, 4.0, 0.0);
+    // A plate on the middle cube, facing up, folded.
+    let e = apply(&mut w, &[cmd(CMD_ADD_AERO_ELEMENT, 3, 0, &[0.5, 0.0, 0.0])])[0];
+    apply(&mut w, &[cmd(CMD_ADD_AERO_NODE, e, b + 2, &[1.0]), cmd(CMD_SET_AERO_FRAME, e, b + 2, &[(b + 3) as Real, (b + 2) as Real, (b + 6) as Real])]);
+    settle(&mut w);
+    for (what, command) in [
+        ("a wing command", cmd(CMD_SET_AERO_DEFLECTION, e, 0, &[0.5])),
+        ("a joined beam", cmd(CMD_ADD_BEAM, b, b + 7, &[1.386, 1e-7, 0.002, 1.0, 2.0])),
+        ("a broken beam", cmd(CMD_BREAK_BEAM, beam, 0, &[])),
+        ("a deleted beam", cmd(CMD_DELETE_BEAM, beam + 1, 0, &[])),
+    ] {
+        apply(&mut w, &[command]);
+        let woke: Vec<u32> = woken(&mut w, 1).iter().map(|e| e.0).collect();
+        assert_eq!(woke, [b], "{what}");
+        settle(&mut w);
+    }
+    // A new cube is built off to the side and one on top of the last: only what is landed on wakes.
+    cube(&mut w, 8.0, 0.0);
+    assert!(woken(&mut w, 120).is_empty(), "building beside them woke something");
+    cube(&mut w, 4.0, 1.1);
+    let woke: Vec<u32> = woken(&mut w, 120).iter().map(|e| e.0).collect();
+    assert!(!woke.is_empty() && woke.iter().all(|&i| i == c), "{woke:?}, not {c}");
+    settle(&mut w);
+    assert!(w.node_parked(a));
+}
+
+#[test]
+fn a_new_piece_in_an_old_slot_earns_its_own_rest() {
+    let mut w = ground(false);
+    let a = cube(&mut w, 0.0, 0.0).0;
+    for _ in 0..50 {
+        step(&mut w);
+    }
+    assert!(!w.node_parked(a) && w.park.still[a as usize] > 0, "still counting");
+    for i in a..a + 8 {
+        apply(&mut w, &[cmd(CMD_DELETE_NODE, i, 0, &[])]);
+    }
+    let b = cube(&mut w, 0.0, 0.0).0;
+    assert_eq!(a, b, "the slot is used again");
+    assert!((b..b + 8).all(|i| w.park.still[i as usize] == 0));
+}

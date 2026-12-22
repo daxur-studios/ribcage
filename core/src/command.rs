@@ -1442,6 +1442,7 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 if w.loads.ever {
                     g.canonical(false);
                 }
+                crate::surface_load::wake_moved_window(w, dx, dz);
                 return 1;
             };
             let Some(g) = t.grid.as_ref() else {
@@ -1461,6 +1462,7 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             if w.loads.ever {
                 t.canonical(false);
             }
+            crate::surface_load::wake_moved_window(w, dx, dz);
             1
         }
         CMD_SET_WATER => {

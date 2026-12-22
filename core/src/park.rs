@@ -24,6 +24,10 @@
 //! - a joint target or lock command on one of its joints, or a mass command on one of its nodes;
 //! - an island that holds parked and unparked movable nodes (a live craft touching it, the 8.6
 //!   touch rule, or a node joined to it);
+//! - soft ground that moved under it (plan 038, phase 38.1): a stamp, a surface load or a crater
+//!   lowered a vertex of the deform grid or the planet's fine patch beside one of its nodes. Moving
+//!   that grid or patch wakes only what stands at the edges of its old or new window.
+//! - a build, wing, wheel, decoupler, parachute or fuel command: only the craft it names;
 //! - changing an indexed terrain window wakes only the groups over its old or new footprint.
 //!   An atomic frame shift moves the parking anchors with the craft and leaves them parked.
 //! - weather edits check the pressure change at parked elements. Strong periodic gusts
@@ -51,7 +55,9 @@ use crate::world::{World, NODE_ALIVE};
 pub const NODE_PARKED: u32 = 8;
 
 /// A node within this of its anchor, m, counts as still; leaving it moves the anchor there and
-/// restarts the count. Measured from position, not stored velocity: a resting node's stored
+/// restarts the count. One that took [`PARK_STEPS`] or more to leave is slower than the bound and
+/// stays still ([`STILL_SLOW`]): the parts of a pile each creep past their anchors at a different
+/// moment, and would otherwise never all be still at once (plan 038, phase 38.1). Measured from position, not stored velocity: a resting node's stored
 /// velocity keeps the contact solve's per-substep push, and a resting craft's nodes jitter by up
 /// to 0.02 mm a step in a cycle of a few steps (more than any per-step speed bound under 1 mm/s
 /// allows) while staying in place, and one resting on a slope creeps by well under 1 mm/s.
@@ -64,6 +70,9 @@ pub const PARK_DRIFT: Real = 0.001;
 pub const CHARACTER_PARK_DRIFT: Real = 0.004;
 /// Still steps in a row before an island may park: one second, the sleep pass's quiet run.
 pub const PARK_STEPS: u32 = crate::sleep::QUIET_STEPS;
+/// In [`Park::still`]: the node took at least [`PARK_STEPS`] over its last [`PARK_DRIFT`]. The
+/// count beside it runs from the new anchor, so a node that then speeds up loses both.
+pub const STILL_SLOW: u32 = 1 << 31;
 /// A movable node with its gap to the ground under this, m, grounds its island.
 pub const PARK_GAP: Real = crate::contact::CONTACT_SKIN;
 
@@ -84,7 +93,8 @@ pub struct Park {
     pub on: bool,
     /// Mode 2 has been sent at least once: the state below is hashed from then.
     pub ever: bool,
-    /// Per node: steps in a row within [`PARK_DRIFT`] of its anchor (saturating), zero while parked.
+    /// Per node: steps in a row within [`PARK_DRIFT`] of its anchor (saturating), with
+    /// [`STILL_SLOW`]; zero while parked.
     pub still: Vec<u32>,
     /// Per node: its anchor, where its still run began.
     pub last: Vec<Vec3>,
@@ -107,6 +117,11 @@ pub struct Park {
     /// Per node, only while the islands are built: its active group, or `u32::MAX`. Empty
     /// otherwise, and then the build leaves nothing out.
     pub(crate) left_out: Vec<u32>,
+}
+
+/// A node's still count lets its island park.
+fn still_enough(still: u32) -> bool {
+    still & STILL_SLOW != 0 || still >= PARK_STEPS
 }
 
 impl World {
@@ -172,7 +187,50 @@ impl World {
             CMD_RETIRE_VESSEL => {}
             // A leak wakes its craft when it runs (plan 035, phase 35.2b).
             CMD_SET_TANK_FIRE | CMD_SET_TANK_FLAME | CMD_LEAK_TANK => {}
-            CMD_SET_JOINT_TARGET | CMD_SET_JOINT_LOCK | CMD_SET_JOINT_PIN_BREAK | CMD_SET_JOINT_HURT => {
+            // The grid's or the patch's move queued the wakes at the edges of its windows.
+            CMD_MOVE_DEFORM_GRID => {}
+            // New slots, and settings that move nothing at rest. A new piece that touches a parked
+            // one wakes it by the touch rule.
+            CMD_ADD_NODE | CMD_ADD_SEGMENT | CMD_ADD_BREAK_GROUP | CMD_ADD_GROUP_BEAMS | CMD_ADD_COMPARTMENT | CMD_ADD_AERO_ELEMENT
+            | CMD_ADD_FEED | CMD_SET_PART | CMD_SET_SELF_COLLIDE | CMD_SET_COLLIDE | CMD_SET_STRUCT_DAMP => {}
+            // The craft at both ends.
+            CMD_ADD_BEAM | CMD_ADD_THRUSTER | CMD_ADD_JOINT | CMD_ADD_SLIDER | CMD_ADD_WHEEL | CMD_ADD_WHEEL_UNIT | CMD_ADD_HULL_TRI
+            | CMD_ADD_COARSE_SHAPE | CMD_DOCK => self.park.pending.extend([(c.a, WAKE_COMMAND), (c.b, WAKE_COMMAND)]),
+            CMD_SET_NODE_SEGMENT => self.park.pending.push((c.a, WAKE_COMMAND)),
+            // A new craft's segment is the newest, so it is looked for from the end.
+            CMD_MAKE_RIGID | CMD_RELEASE_RIGID => {
+                for s in [c.a, if c.kind == CMD_MAKE_RIGID { c.b } else { NO_SEGMENT }] {
+                    if s != NO_SEGMENT {
+                        if let Some(i) = self.node_segment.iter().rposition(|&x| x == s) {
+                            self.park.pending.push((i as u32, WAKE_COMMAND));
+                        }
+                    }
+                }
+            }
+            // Both sides of a beam that is gone, or slack.
+            CMD_BREAK_BEAM | CMD_DELETE_BEAM | CMD_SET_BEAM_ROPE => self.park_wake_beam(c.a),
+            CMD_FIRE_DECOUPLER => {
+                for k in self.group_beams.get(c.a as usize).cloned().unwrap_or_default() {
+                    self.park_wake_beam(k);
+                }
+            }
+            CMD_SET_AERO_DEFLECTION | CMD_ADD_AERO_NODE | CMD_SET_AERO_FRAME => self.park_wake_element(c.a),
+            CMD_DEPLOY_CHUTE => {
+                if let Some(&e) = self.chutes.plate.get(c.a as usize) {
+                    self.park_wake_element(e);
+                }
+            }
+            // `CMD_ADD_CHUTE` names the plate, which is on the craft.
+            CMD_ADD_CHUTE => self.park_wake_element(c.a),
+            // Fuel is weight. `CMD_ADD_TANK` with no nodes names no tank yet.
+            CMD_SET_FUEL => self.park_wake_tank(c.a),
+            CMD_ADD_TANK => {
+                if c.b != 0 {
+                    self.park_wake_tank(c.a);
+                }
+            }
+            CMD_SET_JOINT_TARGET | CMD_SET_JOINT_LOCK | CMD_SET_JOINT_PIN_BREAK | CMD_SET_JOINT_HURT | CMD_SET_SLIDER_SPRING | CMD_SET_UNIT
+            | CMD_SET_UNIT_SPIN => {
                 if let Some(ns) = self.joint_nodes.get(c.a as usize) {
                     self.park.pending.push((ns[0], WAKE_JOINT));
                 }
@@ -192,6 +250,26 @@ impl World {
                     self.park.wake_all = WAKE_COMMAND;
                 }
             }
+        }
+    }
+
+    fn park_wake_beam(&mut self, k: u32) {
+        if let (Some(&a), Some(&b)) = (self.beam_a.get(k as usize), self.beam_b.get(k as usize)) {
+            self.park.pending.extend([(a, WAKE_COMMAND), (b, WAKE_COMMAND)]);
+        }
+    }
+
+    fn park_wake_element(&mut self, e: u32) {
+        let el = &self.aero_el;
+        let Some((&first, &count)) = el.node_start.get(e as usize).zip(el.node_count.get(e as usize)) else { return };
+        for k in first..first + count {
+            self.park.pending.push((el.node[k as usize], WAKE_COMMAND));
+        }
+    }
+
+    fn park_wake_tank(&mut self, t: u32) {
+        for &i in self.fuel.nodes.get(t as usize).into_iter().flatten() {
+            self.park.pending.push((i, WAKE_COMMAND));
         }
     }
 
@@ -344,17 +422,6 @@ impl World {
         }
     }
 
-    /// Whether any live node of `nodes` is over the planet ground's fine patch (its window on the
-    /// anchor face, edge included). False with no patch.
-    fn over_planet_patch(&self, nodes: &[u32]) -> bool {
-        let (Some(planet), Some(patch)) = (self.planet.as_ref(), self.planet_ground.as_ref().and_then(|g| g.patch.as_ref())) else {
-            return false;
-        };
-        nodes
-            .iter()
-            .any(|&i| self.node_flags[i as usize] & NODE_ALIVE != 0 && patch.locate(self.pos[i as usize] - planet.centre).is_some())
-    }
-
     /// After the islands are built: the touch wake, then the park rule, then each island holding
     /// a parked node is marked skipped. No-op until parking was ever on.
     pub(crate) fn park_islands(&mut self, islands: &mut [Island], step: u64) {
@@ -363,7 +430,6 @@ impl World {
         }
         self.park_size();
         let afloat: Vec<u32> = if self.park.on { self.sleep_afloat_nodes() } else { Vec::new() };
-        let stamps = self.terrain.as_ref().is_some_and(|t| t.grid.is_some());
         let packing = self.any_packed();
         let chars = self.park_characters();
         self.park.rest.fill(false);
@@ -401,13 +467,9 @@ impl World {
                 isl.skipped = true;
                 continue;
             }
-            // The park rule. A deform grid is never parked on: a stamp could move the ground under it.
-            if !self.park.on || !self.sleep.on || live == 0 || stamps {
-                continue;
-            }
-            // Nor is the planet's fine patch (phase 20.4): an island with a node over its window
-            // stays awake.
-            if self.over_planet_patch(&isl.node_world) {
+            // The park rule. Soft ground too (plan 038, phase 38.1): a parked island presses
+            // nothing, and ground that moves under it wakes it (`surface_load::ground_pass`).
+            if !self.park.on || !self.sleep.on || live == 0 {
                 continue;
             }
             // A character waiting to get up lies still and must not be frozen there; one that
@@ -433,7 +495,7 @@ impl World {
                     grounded = true;
                     continue;
                 }
-                if self.park.still[u] < PARK_STEPS || self.force[u] - self.env_force[u] != Vec3::ZERO {
+                if !still_enough(self.park.still[u]) || self.force[u] - self.env_force[u] != Vec3::ZERO {
                     ok = false;
                     break;
                 }
@@ -626,12 +688,16 @@ impl World {
             let d = self.pos[i] - self.park.last[i];
             let bound = if self.park.rest[i] { CHARACTER_PARK_DRIFT } else { PARK_DRIFT };
             let limit = bound * bound;
-            if !self.park_movable(i) || self.node_flags[i] & NODE_PARKED != 0 || d.dot(d) >= limit {
+            let count = self.park.still[i] & !STILL_SLOW;
+            if !self.park_movable(i) || self.node_flags[i] & NODE_PARKED != 0 {
                 self.park.last[i] = self.pos[i];
                 self.park.still[i] = 0;
-                continue;
+            } else if d.dot(d) >= limit {
+                self.park.last[i] = self.pos[i];
+                self.park.still[i] = if count >= PARK_STEPS { STILL_SLOW } else { 0 };
+            } else if count < STILL_SLOW - 1 {
+                self.park.still[i] += 1;
             }
-            self.park.still[i] = self.park.still[i].saturating_add(1);
         }
     }
 }
