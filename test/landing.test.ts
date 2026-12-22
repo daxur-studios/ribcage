@@ -2,30 +2,23 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import test from "node:test";
 import { CommandBatch } from "../src/commands.ts";
-import { Core, EVENT_BREAK, EVENT_FREEZE, EVENT_YIELD } from "../src/core.ts";
-import type { Flight } from "../src/flight.ts";
+import type { Core } from "../src/core.ts";
 import {
   HOP_STEPS,
   PAD,
   ROUGH_SPOTS,
   centreOf,
   hopCommands,
-  joinedLegs,
-  lostLegs,
   partNodes,
   prepareDrop,
   prepareHop,
-  scatterSpots,
-  tiltDegrees,
   type Spot,
 } from "../src/landing.ts";
 import { decodeRecording, encodeRecording, Recorder, replayRecording } from "../src/recording.ts";
-import { heightAt } from "../src/terrain.ts";
 import { World } from "../src/world.ts";
-import { Checkpoints, heartbeat } from "./progress.ts";
+import { commonBands, HOPPER, loadCore, STEPS, watch, type Landing } from "./landing-lib.ts";
+import { Checkpoints } from "./progress.ts";
 
-const WASM_PATH = new URL("../target/wasm32-unknown-unknown/release/beam_core.wasm", import.meta.url);
-const HOPPER = readFileSync(new URL("./fixtures/hopper.craft.json", import.meta.url), "utf8");
 const FIXTURE = new URL("./fixtures/hard-landing.rcrd", import.meta.url);
 /** The same hop with the engine and pod rigid (plan 005, phase 5.4), recorded on purpose. */
 const RIGID_FIXTURE = new URL("./fixtures/hard-landing-rigid.rcrd", import.meta.url);
@@ -35,104 +28,6 @@ const RIGID_FIXTURE = new URL("./fixtures/hard-landing-rigid.rcrd", import.meta.
 const RIGID_HOP_HASH = 0x6d3680249960f548n;
 /** The rigid hop with `aero: false`: the phase 5.10 hash, kept as the regression for "no air changes nothing". */
 const RIGID_HOP_NO_AIR_HASH = 0xc494b461cf57c8a5n;
-
-async function loadCore(): Promise<Core> {
-  return Core.load(new Uint8Array(readFileSync(WASM_PATH)));
-}
-
-/** Steps a drop is run for: 20 s. Touchdown is within the first second, so the last 2 s are 17 to 19 s after it. */
-const STEPS = 1200;
-/** "At rest": no body node faster than this, in metres per second, in the rest window. */
-const REST_SPEED = 0.25;
-
-interface Landing {
-  touchStep: number;
-  steps: number;
-  yields: number;
-  broken: Set<number>;
-  freezes: number;
-  /** Deepest a node's surface went below the ground, in metres (negative when never below). */
-  deepest: number;
-  /** Fastest any node moved in the whole run, m/s. */
-  fastest: number;
-  /** Fastest body node (tank, pod, engine) and fastest leg node in the rest window, m/s. */
-  bodyRest: number;
-  legRest: number;
-  tilt: number;
-  /** Legs still connected to the pod (the walk), and legs lost (cut off, or a crush bay of under three members). */
-  legs: boolean[];
-  lost: boolean[];
-  final: Float64Array;
-}
-
-/** Runs a world from `flight.setup` for `steps` steps with `commands` per step, and reads the landing off it. */
-function watch(core: Core, flight: Flight, steps: number, commands?: (batch: CommandBatch, step: number) => void, untilAsleep = false): Landing {
-  const craft = flight.loaded.craft;
-  const world = new World(core);
-  world.apply(flight.setup);
-  const body = new Set([...partNodes(craft, "tank"), ...partNodes(craft, "pod"), ...partNodes(craft, "engine")]);
-  const out: Landing = { touchStep: -1, steps, yields: 0, broken: new Set(), freezes: 0, deepest: -Infinity, fastest: 0, bodyRest: 0, legRest: 0, tilt: 0, legs: [], lost: [], final: new Float64Array(0) };
-  let prev = world.positions().slice();
-  const restFrom = steps - 120;
-  for (let s = 0; s < steps; s++) {
-    const batch = new CommandBatch();
-    commands?.(batch, s);
-    world.apply(batch);
-    world.step();
-    heartbeat((s + 1) / 60);
-    for (const e of world.events()) {
-      if (e.kind === EVENT_YIELD) out.yields++;
-      else if (e.kind === EVENT_BREAK) out.broken.add(e.index);
-      else if (e.kind === EVENT_FREEZE) out.freezes++;
-    }
-    const p = world.positions();
-    let low = Infinity;
-    for (const [i, n] of craft.nodes.entries()) {
-      const d = heightAt(flight.field, p[3 * i]!, p[3 * i + 2]!) - (p[3 * i + 1]! - n.radius);
-      if (d > out.deepest) out.deepest = d;
-      const c = -d;
-      if (c < low) low = c;
-      const v = Math.hypot(p[3 * i]! - prev[3 * i]!, p[3 * i + 1]! - prev[3 * i + 1]!, p[3 * i + 2]! - prev[3 * i + 2]!) * 60;
-      if (v > out.fastest) out.fastest = v;
-      if (s >= restFrom) {
-        if (body.has(i)) out.bodyRest = Math.max(out.bodyRest, v);
-        else out.legRest = Math.max(out.legRest, v);
-      }
-    }
-    if (out.touchStep < 0 && s > 20 && low < 0.002) out.touchStep = s;
-    prev = p.slice();
-    // Plan 027 phase 23.3: with `untilAsleep`, end the run once every segment is asleep. A sleeping craft
-    // does not move, break, yield or freeze until something wakes it, and nothing does in a drop, so the
-    // rest of the run would add nothing: no events, rest speeds of 0, the same final positions. `steps`
-    // stays the nominal length, so the rest-window checks read the same. LANDING_FULL=1 runs every step.
-    if (untilAsleep && !process.env.LANDING_FULL && s > 20) {
-      const asleep = world.sleep().asleep;
-      if (asleep.length > 0 && asleep.every((a) => a === 1)) break;
-    }
-  }
-  out.final = world.positions().slice();
-  out.tilt = tiltDegrees(craft, out.final);
-  out.legs = joinedLegs(craft, out.broken);
-  out.lost = lostLegs(craft, out.broken);
-  world.free();
-  return out;
-}
-
-/** The safety checks every run must pass, whatever the speed or spot: no sinking, no clamped node, no frozen island. */
-function safetyBands(label: string, r: Landing): void {
-  const radius = 0.05; // every node of the hopper has this radius
-  assert.ok(r.deepest < radius + 0.01, `${label}: a node went ${r.deepest.toFixed(3)} m below the ground`);
-  assert.ok(r.fastest < 100, `${label}: a node reached ${r.fastest.toFixed(1)} m/s (clamped nodes would sit at 1000)`);
-  assert.equal(r.freezes, 0, `${label}: an island froze`);
-}
-
-/** The safety checks and the rest window: the checks every chosen run must pass. */
-function commonBands(label: string, r: Landing, unbrokenAtRest: boolean, restSpeed = REST_SPEED): void {
-  safetyBands(label, r);
-  assert.ok(r.touchStep > 0 && r.touchStep + 900 <= r.steps - 120, `${label}: touchdown at step ${r.touchStep}, so the rest window (the last 2 s) starts under 15 s after it`);
-  assert.ok(r.bodyRest < restSpeed, `${label}: the body still moves at ${r.bodyRest.toFixed(2)} m/s at the end`);
-  if (unbrokenAtRest) assert.ok(r.legRest < restSpeed, `${label}: a leg still moves at ${r.legRest.toFixed(2)} m/s at the end`);
-}
 
 test("the hopper stands 20 s on the pad without a single yield", async () => {
   const core = await loadCore();
@@ -206,39 +101,6 @@ test("the rest window with the air on: the creep ER 004 noted is not air's job",
   // spot at the median. Plan 013: not the worst spot, since rough-e with the air off now slips once at
   // 19 to 20 s inside the window (0.415 m/s, at rest by 24 s; ER 013), a one-run max, not a creep.
   assert.ok(median(restOn) >= median(restOff) / 3, `air closed the creep after all: ${median(restOff)} -> ${median(restOn)}`);
-});
-
-/** How many unchosen spots (`scatterSpots`) the claims below are read on. */
-const SCATTER = 30;
-
-test("on 30 unchosen spots a 3 m/s touchdown is nearly always clean", async (t) => {
-  const core = await loadCore();
-  let clean = 0;
-  const cp = new Checkpoints(SCATTER, "unchosen spots");
-  for (const spot of scatterSpots(SCATTER)) {
-    const r = watch(core, prepareDrop(HOPPER, spot, 3), STEPS, undefined, true);
-    cp.next(spot.name);
-    if (r.broken.size === 0 && r.tilt < 15) clean++;
-    safetyBands(`3 m/s ${spot.name}`, r);
-  }
-  t.diagnostic(`3 m/s: ${clean} of ${SCATTER} clean (nothing broken, tilt under 15°)`);
-  assert.ok(clean >= 24, `only ${clean} of ${SCATTER} unchosen spots are clean at 3 m/s`);
-});
-
-test("on 30 unchosen spots a 7 m/s touchdown usually loses a leg", async (t) => {
-  const core = await loadCore();
-  let lostOne = 0;
-  let tipped = 0;
-  const cp = new Checkpoints(SCATTER, "unchosen spots");
-  for (const spot of scatterSpots(SCATTER)) {
-    const r = watch(core, prepareDrop(HOPPER, spot, 7), STEPS, undefined, true);
-    cp.next(spot.name);
-    if (r.lost.some((l) => l)) lostOne++;
-    if (r.tilt > 60) tipped++;
-    safetyBands(`7 m/s ${spot.name}`, r);
-  }
-  t.diagnostic(`7 m/s: a leg lost on ${lostOne} of ${SCATTER}, craft tipped on ${tipped}`);
-  assert.ok(lostOne >= 22, `a leg was lost on only ${lostOne} of ${SCATTER} unchosen spots at 7 m/s`);
 });
 
 /**
