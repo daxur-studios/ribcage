@@ -414,6 +414,18 @@ pub unsafe extern "C" fn rc_step(h: *mut Host) -> u32 {
     step(&mut (*h).world)
 }
 
+/// Optional single-host step. Inbox holds previous then current air regions,
+/// each centre xyz, radius, wind xyz, density and sound speed in SI units.
+/// Returns u32::MAX for bad samples or unsupported environments.
+/// # Safety
+/// A live host between steps.
+#[no_mangle]
+pub unsafe extern "C" fn rc_air_regions_step(h: *mut Host, previous: u32) -> u32 {
+    let host = &mut *h;
+    assert!(host.begun.is_none());
+    crate::regions::step(&mut host.world, &host.inbox, previous as usize).unwrap_or(u32::MAX)
+}
+
 /// Ambient velocity xyz in m/s at the start of the next step.
 /// # Safety
 /// A live host between steps. Copy the three values before reusing the host.

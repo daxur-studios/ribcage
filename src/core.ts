@@ -93,6 +93,7 @@ interface Exports {
   ): number;
   rc_add_force(h: number, node: number, fx: number, fy: number, fz: number): void;
   rc_step(h: number): number;
+  rc_air_regions_step?(h: number, previous: number): number;
   rc_wind_at(h: number, x: number, y: number, z: number): number;
   rc_temperature_ptr(h: number): number;
   rc_beam_strength_ptr(h: number): number;
@@ -854,6 +855,18 @@ export class Core {
   /** One fixed 60 Hz step; returns the largest substep count any island used. */
   step(h: HostPtr): number {
     return this.#x.rc_step(h);
+  }
+
+  /** Experimental single-host step. The caller owns both climate samples. */
+  airRegionsStep(h: HostPtr, rows: Float64Array, previous: number): number {
+    if (!this.#x.rc_air_regions_step) throw new Error('Rebuild the core for regional air');
+    if (!Number.isInteger(previous) || previous < 0 || previous > 32 || rows.length > 9 * 64) {
+      throw new RangeError('Invalid air region count');
+    }
+    this.#inbox(h, new Uint8Array(rows.buffer, rows.byteOffset, rows.byteLength));
+    const n = this.#x.rc_air_regions_step(h, previous);
+    if (n === -1) throw new RangeError('Invalid air regions or incompatible weather, frame, heat or fire');
+    return n;
   }
 
   /** A copy of every node's temperature in K; empty until a heat command has run. */

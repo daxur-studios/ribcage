@@ -712,7 +712,7 @@ impl World {
     /// wake on entry: nothing can fall asleep after it), and `sleep_after_step` puts none to sleep.
     /// Never-live segments are not asleep, so they stay rigid. An element belongs to the vessel of
     /// its first node. Integer work and `+ - * /` in ascending index order.
-    fn sleep_flight(&mut self, wake: &mut [u32], wind: &impl Fn(Vec3) -> Vec3) {
+    fn sleep_flight(&mut self, wake: &mut [u32], wind: &impl crate::aero::AirField) {
         if self.aero_el.kind.is_empty() && !self.sleep.flight_ever && !self.water.ever && self.planet.is_none() {
             return;
         }
@@ -826,7 +826,7 @@ impl World {
 
     /// Phase 5.8, at the start of a step: the before-the-solve wakes. No-op unless sleeping was
     /// ever switched on.
-    pub(crate) fn sleep_before_solve(&mut self, step: u64, wind: &impl Fn(Vec3) -> Vec3) {
+    pub(crate) fn sleep_before_solve(&mut self, step: u64, wind: &impl crate::aero::AirField) {
         // Segments a blast reached since the last step (plan 022, phase 22.1): taken every step.
         let blasted = core::mem::take(&mut self.blast.wake);
         // Segments heat left close to failing, or melted through (plan 035).

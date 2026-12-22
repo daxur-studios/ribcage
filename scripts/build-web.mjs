@@ -30,6 +30,7 @@ copyFileSync(join(root, 'web', 'wind.html'), join(dist, 'web', 'wind.html'));
 copyFileSync(join(root, 'web', 'curved-air.html'), join(dist, 'web', 'curved-air.html'));
 copyFileSync(join(root, 'web', 'soar.html'), join(dist, 'web', 'soar.html'));
 copyFileSync(join(root, 'web', 'parafoil.html'), join(dist, 'web', 'parafoil.html'));
+copyFileSync(join(root, 'web', 'helicopters.html'), join(dist, 'web', 'helicopters.html'));
 copyFileSync(join(root, 'web', 'harbour.html'), join(dist, 'web', 'harbour.html'));
 copyFileSync(join(root, 'web', 'wash.html'), join(dist, 'web', 'wash.html'));
 copyFileSync(join(root, 'web', 'landing-wash.html'), join(dist, 'web', 'landing-wash.html'));

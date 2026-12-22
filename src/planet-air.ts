@@ -1,6 +1,7 @@
 // Plan 034 experiment. A climate snapshot belongs to the caller. No second
 // weather clock, saved inventory or dependency on a particular climate model.
 import type { CommandBatch } from './commands.ts';
+import type { World } from './world.ts';
 
 type XYZ = readonly [number, number, number];
 type Vector = { x: number; y: number; z: number };
@@ -8,7 +9,7 @@ type Vector = { x: number; y: number; z: number };
 /** Planet-fixed +Y north, longitude zero at +Z, east towards +X there.
  * Prepare once per absolute date. Return ground-relative m/s, including any
  * resolved vertical motion. Height for surface shear is clearance in metres. */
-export type ClimateWind = (direction: Vector, clearanceM: number) => Vector;
+export type ClimateWind = (direction: Vector, clearanceM: number, altitudeM: number) => Vector;
 
 export interface AirColumn {
   radiusM: number;
@@ -94,7 +95,7 @@ export function planetAir(column: AirColumn) {
     const p = a.p * pressureRatio(dH, a.t, t, gOverR);
     const densityKgM3 = p / (gasConstant * t);
     if (!positive(densityKgM3)) throw new RangeError('Density outside numeric range');
-    const v = background({ x: x / r, y: -z / r, z: y / r }, Math.max(0, h - terrainM));
+    const v = background({ x: x / r, y: -z / r, z: y / r }, Math.max(0, h - terrainM), h);
     const wind: XYZ = [v.x, v.z, -v.y];
     if (!wind.every(Number.isFinite)) throw new RangeError('Invalid climate wind');
     return { altitudeM: h, wind, pressurePa: p, densityKgM3,
@@ -109,4 +110,75 @@ export function planetAir(column: AirColumn) {
  * but setAir requires a positive value even when density disables aero. */
 export function setPatchAir(batch: CommandBatch, sample: PlanetAir): void {
   batch.setAir(sample.densityKgM3, 0, sample.wind, sample.densityKgM3 === 0 ? 1 : sample.soundMS);
+}
+
+/** One resolved sample across an occupied ball in local world metres.
+ * Put the most specific region first. Outside all balls the world's Air applies. */
+export interface AirRegion {
+  centre: XYZ;
+  radiusM: number;
+  sample: PlanetAir;
+}
+
+interface RegionSave {
+  world: Uint8Array;
+  tick: number;
+  previous: Float64Array;
+}
+
+/** Experimental single-host driver. Keep the planet centre fixed between
+ * steps. Use this for every step, including one empty step to leave it.
+ * Save the game's climate inventory separately at the same date. */
+export class RegionalAir {
+  readonly #world: World;
+  // Two frames of at most 32 balls. Copy down only after a successful step.
+  readonly #rows = new Float64Array(2 * 32 * 9);
+  #used = 0;
+  #tick = 0;
+
+  constructor(world: World) { this.#world = world; }
+
+  /** Absolute date of the next sample, in 60 Hz ticks. */
+  get tick() { return this.#tick; }
+
+  /** A later date is for an already cleared interval of parked time only.
+   * The caller checks storm tracks and any other wake sources before jumping. */
+  step(at: (seconds: number) => readonly AirRegion[], tick = this.#tick) {
+    if (!Number.isSafeInteger(tick + 1) || !Number.isSafeInteger(tick) || tick < this.#tick) {
+      throw new RangeError('Invalid climate date');
+    }
+    const regions = at(tick / 60);
+    if (regions.length > 32) throw new RangeError('Too many air regions');
+    const start = this.#used;
+    const rows = this.#rows.subarray(0, start + regions.length * 9);
+    let i = start;
+    for (const { centre, radiusM, sample } of regions) {
+      rows.set(centre, i);
+      rows[i + 3] = radiusM;
+      rows.set(sample.wind, i + 4);
+      rows[i + 7] = sample.densityKgM3;
+      rows[i + 8] = sample.densityKgM3 === 0 ? 1 : sample.soundMS;
+      i += 9;
+    }
+    const n = this.#world.core.airRegionsStep(this.#world.host, rows, start / 9);
+    rows.copyWithin(0, start);
+    this.#used = i - start;
+    this.#tick = tick + 1;
+    return n;
+  }
+
+  save(): RegionSave {
+    return { world: this.#world.save(), tick: this.#tick, previous: this.#rows.slice(0, this.#used) };
+  }
+
+  load(saved: RegionSave) {
+    if (!Number.isSafeInteger(saved.tick) || saved.tick < 0 || saved.previous.length > 32 * 9 ||
+        saved.previous.length % 9 !== 0 || !saved.previous.every(Number.isFinite)) {
+      throw new RangeError('Invalid regional save');
+    }
+    this.#world.load(saved.world);
+    this.#rows.set(saved.previous);
+    this.#used = saved.previous.length;
+    this.#tick = saved.tick;
+  }
 }
