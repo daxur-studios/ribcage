@@ -557,6 +557,12 @@ pub const CMD_SET_TANK_FLAME: u32 = 101;
 /// Opens a leak in tagged tank `a` at its node `b` (`u32::MAX`: any), lit where it can burn if
 /// `f[0]` is 1 and not if 0. Rejected for a tank that is untagged, burst or empty. Result: 1.
 pub const CMD_LEAK_TANK: u32 = 102;
+/// Takes the vessel holding node `a` out of the world (ABI 65, plan 038, phase 38.3;
+/// [`crate::retire`]): its nodes, beams, bodies and joints go, their slots are free, and only the
+/// parked pieces close to it wake. The coming step sends [`crate::event::EVENT_VESSEL_RETIRED`].
+/// Rejected, and nothing removed, for a node out of range, dead or packed, a vessel holding a
+/// character or a seat one is taking, or a body shared with another vessel. Result: 1.
+pub const CMD_RETIRE_VESSEL: u32 = 103;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -808,6 +814,13 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 list[k] = (x as u32, c.f[2 * k + 1]);
             }
             if w.add_tank_nodes(c.a, &list[..n]) {
+                1
+            } else {
+                REJECTED
+            }
+        }
+        CMD_RETIRE_VESSEL => {
+            if w.retire_vessel(c.a) {
                 1
             } else {
                 REJECTED

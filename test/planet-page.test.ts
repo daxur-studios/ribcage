@@ -87,7 +87,8 @@ async function runPage(scene: string): Promise<Report> {
     return await Promise.race([
       result,
       new Promise<never>((_, fail) => (timer = setTimeout(() => fail(new Error(`${scene}: the page did not report in 330 s`)), 330_000))),
-      new Promise<never>((_, fail) => child.on('exit', (code) => fail(new Error(`the browser exited (${code}) before the page reported`)))),
+      // Edge's launcher hands off to a child and exits 0, so only another code is a failure.
+      new Promise<never>((_, fail) => child.on('exit', (code) => code !== 0 && fail(new Error(`the browser exited (${code}) before the page reported`)))),
     ]);
   } finally {
     clearTimeout(timer);

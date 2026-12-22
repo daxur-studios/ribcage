@@ -37,6 +37,7 @@ pub mod planet_ground;
 pub mod planet_mesh;
 pub mod real;
 pub mod rest;
+pub mod retire;
 pub mod save;
 pub mod seat;
 pub mod segment;

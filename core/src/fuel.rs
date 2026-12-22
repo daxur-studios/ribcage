@@ -105,7 +105,7 @@ impl World {
             if !self.node_alive(n) || self.inv_mass[n as usize] <= 0.0 || !(share.is_finite() && share > 0.0) {
                 return false;
             }
-            if nodes[..k].iter().any(|&(m, _)| m == n) || self.fuel.nodes.iter().any(|ns| ns.contains(&n)) {
+            if nodes[..k].iter().any(|&(m, _)| m == n) || self.node_in_tank(n) {
                 return false;
             }
             let base = 1.0 / self.inv_mass[n as usize] - share * fuel;
@@ -123,6 +123,14 @@ impl World {
             f.base[t].push(base);
         }
         true
+    }
+
+    /// Whether live node `n` is in a tank. A tank's lost node does not count, even when its slot is
+    /// `n`'s now.
+    fn node_in_tank(&self, n: u32) -> bool {
+        let gen = self.node_gen[n as usize];
+        let f = &self.fuel;
+        f.nodes.iter().zip(&f.node_gen).any(|(ns, gs)| ns.iter().zip(gs).any(|(&m, &g)| m == n && g == gen))
     }
 
     /// Adds a feed from `tanks` (in draw order) to thruster `thruster` at `flow` kg/s at full

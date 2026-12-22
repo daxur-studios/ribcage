@@ -124,6 +124,18 @@ impl Explosives {
         }
     }
 
+    /// Tank `t` left the world whole: it cannot rupture, and nothing waits on it.
+    pub(crate) fn forget(&mut self, t: u32) {
+        if let Some(g) = self.gone.get_mut(t as usize) {
+            *g = true;
+        }
+        if let Ok(k) = self.pending_tank.binary_search(&t) {
+            self.pending_tank.remove(k);
+            self.pending_speed.remove(k);
+            self.pending_mix.remove(k);
+        }
+    }
+
     fn grow(&mut self, n: usize) {
         if self.tagged.len() < n {
             self.tagged.resize(n, false);

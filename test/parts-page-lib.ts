@@ -47,7 +47,8 @@ export async function partsPageReport<T>(query: string, timeoutMs = 120_000): Pr
     return await Promise.race([
       result,
       new Promise<never>((_, fail) => (timer = setTimeout(() => fail(new Error(`the parts page (${query}) did not report in ${timeoutMs / 1000} s`)), timeoutMs))),
-      new Promise<never>((_, fail) => child.on('exit', (code) => fail(new Error(`the browser exited (${code}) before the page reported`)))),
+      // Edge's launcher hands off to a child and exits 0, so only another code is a failure.
+      new Promise<never>((_, fail) => child.on('exit', (code) => code !== 0 && fail(new Error(`the browser exited (${code}) before the page reported`)))),
     ]);
   } finally {
     clearTimeout(timer);

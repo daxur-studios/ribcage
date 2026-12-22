@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 64;
+export const ABI_VERSION = 65;
 
 /** Last step, in thruster order. Exhaust points opposite to the push on
  * the craft. Nozzle position is meaningful only for nonzero output. */
@@ -471,6 +471,8 @@ export const EVENT_TANK_LEAK = 32;
 export const EVENT_TANK_LIT = 33;
 /** A tank fire went out: `index` the tank, `value` the fuel left in kg, 0 if it burned dry. */
 export const EVENT_TANK_FIRE_OUT = 34;
+/** A command took a whole vessel out of the world (ABI 65, plan 038, phase 38.3): `index` its id, never used again, `value` how many nodes went. */
+export const EVENT_VESSEL_RETIRED = 35;
 /** Vertices along a side of the ground patch (the flat deform grid or the planet patch). */
 export const PATCH_SIDE = 128;
 /** Patch vertices along a side of an erosion tile (1 m on the flat grid). */

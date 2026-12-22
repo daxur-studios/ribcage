@@ -233,7 +233,11 @@ use crate::world::{BeamSpec, World};
 /// `CMD_SET_TANK_FLAME` (101), `CMD_LEAK_TANK` (102), events 32 to 34 and [`rc_tank_fire_ptr`].
 /// Saves carry it, and it is hashed once a tank is tagged; without one, old recordings keep their
 /// hashes.
-pub const ABI_VERSION: u32 = 64;
+///
+/// 65 lets one command take a whole vessel out of the world (plan 038, phase 38.3):
+/// `CMD_RETIRE_VESSEL` (103) and `EVENT_VESSEL_RETIRED` (35). The save's layout and the hash of a
+/// world that never retires are as before.
+pub const ABI_VERSION: u32 = 65;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

@@ -31,6 +31,7 @@ import {
   EVENT_TANK_LIT,
   EVENT_TANK_RUPTURED,
   EVENT_UNPARK,
+  EVENT_VESSEL_RETIRED,
   EVENT_VESSEL_SEGMENT,
   EVENT_WAKE,
   EVENT_YIELD,
@@ -38,8 +39,8 @@ import {
 } from './core.ts';
 import type { World } from './world.ts';
 
-/** The highest event kind this layer knows (ABI 64). Records of a later kind are kept with no extras. */
-export const EVENT_KIND_MAX = 34;
+/** The highest event kind this layer knows (ABI 65). Records of a later kind are kept with no extras. */
+export const EVENT_KIND_MAX = 35;
 
 /** No node on this event (`GameEvent.node`). */
 export const NO_NODE = 0xffff_ffff;
@@ -81,6 +82,7 @@ export const EVENT_NAMES: readonly string[] = [
   'tank-leak',
   'tank-lit',
   'tank-fire-out',
+  'vessel-retired',
 ];
 
 /**
@@ -392,6 +394,10 @@ export class EventStream {
         case EVENT_TANK_LIT:
         case EVENT_TANK_FIRE_OUT:
           // The hit's speed, the hottest wall in K, or the fuel left in kg.
+          size = value;
+          break;
+        case EVENT_VESSEL_RETIRED:
+          va = index;
           size = value;
           break;
         case EVENT_CONTACT_BEGAN:
