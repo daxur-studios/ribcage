@@ -6,7 +6,7 @@ import { giantWind, type Storm } from './giant-wind.ts';
 import { planetAir, RegionalAir } from './planet-air.ts';
 import { World } from './world.ts';
 
-const radiusM = 70_000_000;
+export const radiusM = 70_000_000;
 const gravityMS2 = 25;
 const read = planetAir({
   radiusM, gravityMS2, pressurePa: 100000, gasConstant: 3600, gamma: 1.4,
