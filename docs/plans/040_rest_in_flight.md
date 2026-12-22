@@ -3,7 +3,7 @@ type: Plan
 title: Rest in flight
 description: Let a craft that is coasting or flying steadily under little load go rigid until something loads it, starting with airless coasts around a planet, so long flights and physics warp cost less, with every old recording unchanged.
 timestamp: 2026-12-21T00:00:00.000Z
-status: proposed
+status: active
 record: /docs/engineering-records/040_rest_in_flight.md
 tags: [performance, sleep, flight, planet, warp]
 authored_by: claude-opus-5-6
