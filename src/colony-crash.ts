@@ -10,7 +10,7 @@
  * real but detail finer than a cell (about 0.84 by 1 km) is not. No air, and the ground does not dent.
  */
 
-import { CommandBatch } from './commands.ts';
+import { CommandBatch, SELF_FORCED } from './commands.ts';
 import { BEAM_BROKEN, EVENT_BREAK, type Core } from './core.ts';
 import { hypot3 } from './det-math.ts';
 import { World } from './world.ts';
@@ -42,6 +42,21 @@ export const DT = FASTER / 60;
 /** How high crushed hull holds a joint off the ground, m. Uneven, so wreckage lies in heaps. */
 export const depth = (n: number): number => { const s = scatter(n + 9000); return 25 + 600 * s * s * s; };
 
+/** The same where hull really lands on hull, so the heaps make themselves. */
+const thin = (n: number): number => { const s = scatter(n + 9000); return 25 + 400 * s * s * s; };
+
+/** Rubble ground: points along a side, their spacing (m), and the density of crushed hull with its voids, kg/m³ (assumed). */
+export const GROUND_N = 257;
+export const GROUND_CELL = 500;
+const GROUND_HALF = GROUND_CELL * (GROUND_N - 1) / 2;
+export const BULK = 300;
+/** Tallest mound one joint leaves, m. */
+const MOUND = 120;
+/** At rest: this close to the ground (m), this slow (m/s), for this many steps. */
+const NEAR = 15, SLOW = 12, CALM = 12;
+/** Fastest the ground comes up, m a step. */
+const RISE = 4;
+
 export interface CrashOptions {
   /** Height of the axis above the ground, m. */
   height?: number;
@@ -49,10 +64,14 @@ export interface CrashOptions {
   tilt?: number;
   /** Spin at the start, rad/s. */
   spin?: number;
+  /** Hull plating stops hull plating. */
+  collide?: boolean;
+  /** Wreckage that has come to rest leaves the simulation and raises the ground instead. */
+  rubble?: boolean;
 }
 
 /** As the engine takes it, at model size. */
-export interface Beam { a: number; b: number; rest: number; compliance: number; damping: number; yieldStrain: number; breakStrain: number }
+export interface Beam { a: number; b: number; rest: number; compliance: number; damping: number; yieldStrain: number; breakStrain: number; /** Runs along the hull, so other wreckage can land on it. */ skin: boolean }
 export interface Hull { nodes: Float64Array; mass: Float64Array; beams: Beam[] }
 
 export const joint = (ring: number, around: number): number => ring * AROUND + ((around % AROUND) + AROUND) % AROUND;
@@ -98,16 +117,16 @@ export function hull(height: number, tilt: number): Hull {
   put(HUBS[1], LENGTH / 2 + 900, 0, 0, cap * 0.4);
 
   const beams: Beam[] = [];
-  const beam = (a: number, b: number, width: number): void => {
+  const beam = (a: number, b: number, width: number, skin = false): void => {
     const rest = hypot3(nodes[a * 3]! - nodes[b * 3]!, nodes[a * 3 + 1]! - nodes[b * 3 + 1]!, nodes[a * 3 + 2]! - nodes[b * 3 + 2]!);
     const stiffness = YOUNG * SKIN * width / rest * MODEL;
     const weak = 0.8 + 0.4 * scatter(beams.length);
     beams.push({ a, b, rest: rest / MODEL, compliance: 1 / stiffness, damping: 0.04 * Math.sqrt(stiffness * Math.min(mass[a]!, mass[b]!)),
-      yieldStrain: YIELD * weak, breakStrain: BREAK * weak });
+      yieldStrain: YIELD * weak, breakStrain: BREAK * weak, skin });
   };
   for (let i = 0; i < RINGS; i++) for (let j = 0; j < AROUND; j++) {
     const end = i === 0 || i === RINGS - 1;
-    beam(joint(i, j), joint(i, j + 1), CELL * (end ? 0.5 : 0.8));
+    beam(joint(i, j), joint(i, j + 1), CELL * (end ? 0.5 : 0.8), true);
     // Chords across two and three cells: the deep frame that keeps a ring round.
     beam(joint(i, j), joint(i, j + 2), CELL * 0.4);
     beam(joint(i, j), joint(i, j + 3), CELL * 0.2);
@@ -115,7 +134,7 @@ export function hull(height: number, tilt: number): Hull {
     else if (i % 8 === 0) beam(joint(i, j), joint(i, j + AROUND / 3), CELL * 0.08); // bulkhead braces
     if (i === RINGS - 1) continue;
     const cross = isWindow(j) ? 0.2 : 0.4;
-    beam(joint(i, j), joint(i + 1, j), arc * 0.7);
+    beam(joint(i, j), joint(i + 1, j), arc * 0.7, true);
     beam(joint(i, j), joint(i + 1, j + 1), arc * cross);
     beam(joint(i, j + 1), joint(i + 1, j), arc * cross);
   }
@@ -139,19 +158,44 @@ export class ColonyCrash {
   falling = false;
   /** Step of the first ground touch, and the speed and energy (J) just before it. */
   impact: { tick: number; speed: number; energy: number } | null = null;
+  /** How high each joint rides above what it lies on, m. */
+  readonly rest: Float64Array;
+  /** Joints that have become ground. */
+  readonly settled: Uint8Array;
+  settledCount = 0;
+  /** Rubble ground heights, m, or null without rubble; `groundTick` is the last step they changed. */
+  readonly ground: Float64Array | null;
+  groundTick = 0;
+  readonly #collide: boolean;
+  readonly #due = new Map<number, number>();
+  readonly #calm: Uint8Array;
+  readonly #beamsOf: number[][];
   /** Beams that broke during the last step. */
   readonly fresh: number[] = [];
 
   constructor(core: Core, options: CrashOptions = {}) {
-    const { height = 9000, tilt = 0.14, spin = 0 } = options;
+    const { height = 9000, tilt = 0.14, spin = 0, collide = false, rubble = false } = options;
     this.hull = hull(height, tilt);
     this.world = new World(core);
     const b = new CommandBatch();
-    b.setTerrain(65, 65, -256_000 / MODEL, -256_000 / MODEL, 8000 / MODEL, 0.7);
+    if (rubble) b.setTerrain(GROUND_N, GROUND_N, -GROUND_HALF / MODEL, -GROUND_HALF / MODEL, GROUND_CELL / MODEL, 0.7);
+    else b.setTerrain(65, 65, -256_000 / MODEL, -256_000 / MODEL, 8000 / MODEL, 0.7);
+    this.ground = rubble ? new Float64Array(GROUND_N * GROUND_N) : null;
     b.setMaxSpeed(20_000 / FASTER);
     const { nodes, mass, beams } = this.hull;
-    for (let n = 0; n < mass.length; n++) b.addNode(nodes[n * 3]! / MODEL, nodes[n * 3 + 1]! / MODEL, nodes[n * 3 + 2]! / MODEL, 1 / mass[n]!, depth(n) / MODEL);
+    this.rest = Float64Array.from(mass, (_, n) => collide || rubble ? thin(n) : depth(n));
+    this.settled = new Uint8Array(mass.length);
+    this.#collide = collide;
+    this.#calm = new Uint8Array(mass.length);
+    this.#beamsOf = Array.from(mass, () => []);
+    beams.forEach((s, k) => { this.#beamsOf[s.a]!.push(k); this.#beamsOf[s.b]!.push(k); });
+    for (let n = 0; n < mass.length; n++) b.addNode(nodes[n * 3]! / MODEL, nodes[n * 3 + 1]! / MODEL, nodes[n * 3 + 2]! / MODEL, 1 / mass[n]!, this.rest[n]! / MODEL);
     for (const s of beams) b.addBeam(s.a, s.b, s);
+    if (collide) {
+      b.allCollide('beams', beams.map(s => s.skin));
+      for (let n = 0; n < mass.length; n++) b.setPartTags(n, 1, n);
+      b.setContact(0.6, 100 / FASTER);
+    }
     const { rejected } = this.world.apply(b);
     if (rejected) throw new Error(`the colony was refused: ${rejected} commands`);
     this.totalMass = mass.reduce((a, m) => a + m, 0);
@@ -232,7 +276,7 @@ export class ColonyCrash {
     this.tick++;
     this.was.set(this.pos);
     const p = this.world.positions();
-    for (let i = 0; i < p.length; i++) this.pos[i] = p[i]! * MODEL;
+    for (let i = 0; i < p.length; i++) if (!this.settled[(i / 3) | 0]) this.pos[i] = p[i]! * MODEL;
     this.fresh.length = 0;
     for (const e of this.world.events()) if (e.kind === EVENT_BREAK && !this.broken[e.index]) {
       this.broken[e.index] = 1;
@@ -241,9 +285,73 @@ export class ColonyCrash {
     }
     if (this.falling && !this.impact) {
       let low = Infinity;
-      for (let n = 0; n < this.hull.mass.length; n++) low = Math.min(low, this.pos[n * 3 + 1]! - depth(n));
-      if (low < 1) this.impact = { tick: this.tick, ...this.#motion() };
+      for (let n = 0; n < this.hull.mass.length; n++) low = Math.min(low, this.pos[n * 3 + 1]! - this.rest[n]!);
+      if (low < 1) {
+        this.impact = { tick: this.tick, ...this.#motion() };
+        // An unbroken hull cannot reach itself, so the search starts here.
+        if (this.#collide) { const b = new CommandBatch(); b.setSelfCollide(SELF_FORCED); this.world.apply(b); }
+      }
     }
+    if (this.ground && this.impact) this.#settle(this.ground);
+  }
+
+  /** Height of the rubble ground, m. */
+  groundAt(x: number, z: number): number {
+    const g = this.ground;
+    if (!g) return 0;
+    const u = Math.max(0, Math.min(GROUND_N - 1.001, (x + GROUND_HALF) / GROUND_CELL)), v = Math.max(0, Math.min(GROUND_N - 1.001, (z + GROUND_HALF) / GROUND_CELL));
+    const i = Math.floor(u), j = Math.floor(v), a = u - i, c = v - j, k = i + j * GROUND_N;
+    // The engine's own two triangles.
+    return a >= c ? g[k]! + a * (g[k + 1]! - g[k]!) + c * (g[k + GROUND_N + 1]! - g[k + 1]!)
+      : g[k]! + a * (g[k + GROUND_N + 1]! - g[k + GROUND_N]!) + c * (g[k + GROUND_N]! - g[k]!);
+  }
+
+  /** Joints lying still, with nothing live hanging on them, leave the simulation. Their hull becomes ground of the same mass. */
+  #settle(ground: Float64Array): void {
+    const { mass, beams } = this.hull, p = this.pos, q = this.was, slow = SLOW * DT, b = new CommandBatch();
+    for (let n = 0; n < mass.length; n++) {
+      if (this.settled[n]) continue;
+      const i = n * 3, moved = hypot3(p[i]! - q[i]!, p[i + 1]! - q[i + 1]!, p[i + 2]! - q[i + 2]!);
+      const still = moved < slow && p[i + 1]! - this.rest[n]! - this.groundAt(p[i]!, p[i + 2]!) < NEAR;
+      this.#calm[n] = still ? Math.min(CALM, this.#calm[n]! + 1) : 0;
+    }
+    let sent = 0;
+    for (let n = 0; n < mass.length; n++) {
+      if (this.settled[n] || this.#calm[n]! < CALM) continue;
+      if (this.#beamsOf[n]!.some(k => !this.broken[k] && this.#calm[beams[k]!.a === n ? beams[k]!.b : beams[k]!.a]! < CALM)) continue;
+      this.settled[n] = 1;
+      this.settledCount++;
+      this.#deposit(p[n * 3]!, p[n * 3 + 2]!, mass[n]! / BULK);
+      b.deleteNode(n);
+      sent++;
+    }
+    for (const [k, left] of this.#due) {
+      const up = Math.min(RISE, left);
+      ground[k]! += up;
+      if (left > up) this.#due.set(k, left - up); else this.#due.delete(k);
+      b.terrainHeights(k, [ground[k]! / MODEL]);
+      this.groundTick = this.tick;
+      sent++;
+    }
+    if (sent) this.world.apply(b);
+  }
+
+  /** Adds `volume` m³ to the ground as a low mound about (x, z), wide enough to stay under `MOUND` m high. */
+  #deposit(x: number, z: number, volume: number): void {
+    const u = (x + GROUND_HALF) / GROUND_CELL, v = (z + GROUND_HALF) / GROUND_CELL;
+    // A cone holds a third of its base times its height.
+    const reach = Math.max(1.5, Math.sqrt(3 * volume / (Math.PI * MOUND)) / GROUND_CELL);
+    const at: [number, number][] = [];
+    let total = 0;
+    for (let j = Math.max(0, Math.ceil(v - reach)); j <= Math.min(GROUND_N - 1, v + reach); j++) {
+      for (let i = Math.max(0, Math.ceil(u - reach)); i <= Math.min(GROUND_N - 1, u + reach); i++) {
+        const w = 1 - Math.sqrt((i - u) * (i - u) + (j - v) * (j - v)) / reach;
+        if (w <= 0) continue;
+        at.push([i + j * GROUND_N, w]);
+        total += w;
+      }
+    }
+    for (const [k, w] of at) this.#due.set(k, (this.#due.get(k) ?? 0) + volume / (GROUND_CELL * GROUND_CELL) * w / total);
   }
 
   #motion(): { speed: number; energy: number } {

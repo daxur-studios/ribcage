@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { ColonyCrash, DT, G, ONE_G_SPIN, RADIUS } from '../src/colony-crash.ts';
+import { BULK, ColonyCrash, DT, G, GROUND_CELL, ONE_G_SPIN, RADIUS } from '../src/colony-crash.ts';
 import { Core } from '../src/core.ts';
 import { heartbeat } from './progress.ts';
 
@@ -44,6 +44,40 @@ test('a falling colony breaks up on the ground, stays finite and repeats exactly
       assert.ok(c.brokenCount > 300, `${c.brokenCount} broken`);
       assert.ok(c.pos.every(v => Number.isFinite(v) && Math.abs(v) < 2e5), 'every joint is still near the site');
       return [c.world.stateHash, c.brokenCount];
+    } finally { c.dispose(); }
+  };
+  assert.deepEqual(crash(), crash());
+});
+
+test('wreckage lands on wreckage and settles into ground of the same mass, the same way twice', () => {
+  const crash = (): [bigint, number, number] => {
+    const c = new ColonyCrash(core, { spin: ONE_G_SPIN, collide: true, rubble: true });
+    const { mass } = c.hull;
+    const energy = (): number => {
+      let e = 0;
+      for (let n = 0; n < mass.length; n++) if (!c.settled[n]) {
+        const v = Math.hypot(...[0, 1, 2].map(k => (c.pos[n * 3 + k]! - c.was[n * 3 + k]!) / DT));
+        e += mass[n]! * (v * v / 2 + G * c.pos[n * 3 + 1]!);
+      }
+      return e;
+    };
+    try {
+      c.drop(400, 150);
+      let touches = 0, most = Infinity;
+      for (let i = 0; i < 40 / DT; i++) {
+        c.step();
+        heartbeat(c.tick * DT);
+        if (!c.impact) continue;
+        touches += c.world.craftPairs().kind.length;
+        if (i % 15 === 0) { const e = energy(); assert.ok(e < most * 1.01, `energy rose from ${most} to ${e} J at step ${i}`); most = Math.min(most, e); }
+      }
+      assert.ok(touches > 100, `${touches} touches`);
+      assert.ok(c.settledCount > 300, `${c.settledCount} settled`);
+      const buried = mass.reduce((a, m, n) => a + m * c.settled[n]!, 0);
+      const risen = c.ground!.reduce((a, h) => a + h, 0) * GROUND_CELL * GROUND_CELL * BULK;
+      assert.ok(risen <= buried * 1.0001 && risen > buried * 0.95, `${risen} kg of new ground from ${buried} kg of wreckage`);
+      assert.ok(c.pos.every(v => Number.isFinite(v) && Math.abs(v) < 2e5), 'every joint is still near the site');
+      return [c.world.stateHash, c.brokenCount, c.settledCount];
     } finally { c.dispose(); }
   };
   assert.deepEqual(crash(), crash());

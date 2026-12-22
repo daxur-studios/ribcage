@@ -35,6 +35,8 @@ async function start(): Promise<void> {
   sun.shadow.normalBias = 0.06;
   scene.add(sun, sun.target, new T.HemisphereLight(0xcfe3f5, 0x77705c, 1.5));
 
+  // `?wreck=plain`, `hit` or `rubble` shows one way of handling wreckage alone, to compare.
+  const wreck = new URLSearchParams(location.search).get('wreck') ?? 'both';
   let sim: ColonyCrash, view: ColonyView, name: ViewName = 'whole';
   let paused = false, rate = 1, carry = 0, previous = 0, cost = 0, seen = 0, shownAt = 0;
   const centre = new T.Vector3(), last = new T.Vector3();
@@ -63,7 +65,7 @@ async function start(): Promise<void> {
   function reset(): void {
     sim?.dispose();
     view?.dispose();
-    sim = new ColonyCrash(core, { spin: ONE_G_SPIN });
+    sim = new ColonyCrash(core, { spin: ONE_G_SPIN, collide: wreck === 'both' || wreck === 'hit', rubble: wreck === 'both' || wreck === 'rubble' });
     view = new ColonyView(sim);
     view.structure = button('structure').getAttribute('aria-pressed') === 'true';
     scene.add(view.group);
