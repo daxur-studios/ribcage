@@ -118,6 +118,7 @@ fn uniform(wind: Vec3) -> impl Fn(Vec3) -> Vec3 {
 }
 
 fn step_with_environment(world: &mut World, substeps: Substeps, frame: Option<&crate::frame::Frame>) -> StepStats {
+    world.cylinder_air = None;
     if world.weather.enabled() {
         let field = world.wind_field();
         return step_in_air(world, substeps, frame, &|p| field.velocity(p));
@@ -131,10 +132,11 @@ fn step_with_environment(world: &mut World, substeps: Substeps, frame: Option<&c
 /// Like frame motion this input belongs to the caller, outside saves and tapes.
 /// For active craft only. A field update does not wake parked groups.
 pub fn step_with_wind(world: &mut World, wind: impl Fn(Vec3) -> Vec3) -> u32 {
+    world.cylinder_air = None;
     step_in_air(world, Substeps::Rule(SubstepRule::DEFAULT), None, &wind).max_substeps
 }
 
-pub(crate) fn step_in_air(world: &mut World, substeps: Substeps, frame: Option<&crate::frame::Frame>, wind: &impl Fn(Vec3) -> Vec3) -> StepStats {
+pub(crate) fn step_in_air(world: &mut World, substeps: Substeps, frame: Option<&crate::frame::Frame>, wind: &impl crate::aero::AirField) -> StepStats {
     crate::clock::DAMP_NANOS.store(0, std::sync::atomic::Ordering::Relaxed);
     let mut begun = begin_in_air(world, substeps, frame, None, wind);
     let outs = {
@@ -179,6 +181,7 @@ pub(crate) fn begin_with_environment(
     world: &mut World, substeps: Substeps, frame: Option<&crate::frame::Frame>,
     scratch: Option<&mut Vec<crate::island::Island>>,
 ) -> Begun {
+    world.cylinder_air = None;
     if world.weather.enabled() {
         let field = world.wind_field();
         return begin_in_air(world, substeps, frame, scratch, &|p| field.velocity(p));
@@ -189,7 +192,7 @@ pub(crate) fn begin_with_environment(
 
 fn begin_in_air(
     world: &mut World, substeps: Substeps, frame: Option<&crate::frame::Frame>,
-    scratch: Option<&mut Vec<crate::island::Island>>, wind: &impl Fn(Vec3) -> Vec3,
+    scratch: Option<&mut Vec<crate::island::Island>>, wind: &impl crate::aero::AirField,
 ) -> Begun {
     let mut sw = crate::clock::Stopwatch::start();
     let mut profile = Profile::default();
@@ -277,6 +280,10 @@ fn begin_in_air(
     let workers = pool.ready(world.threads, usize::MAX);
     let loose = scratch.and_then(|s| crate::island::pack_loose_bodies(world, s));
     let loose_bodies = loose.is_some();
+    // Groups still parked whole are left out of the build (phase 38.2).
+    if loose.is_none() {
+        world.park_mark_groups();
+    }
     let mut islands = loose.unwrap_or_else(|| build_islands_on(world, &pool, workers));
     world.pool = pool;
     // An island holding a frozen node is not solved and reports nothing; its nodes keep their
@@ -291,6 +298,9 @@ fn begin_in_air(
     }
     // Parked islands are skipped too; islands at rest on the ground park (phase 20.3).
     world.park_islands(&mut islands, done);
+    world.park_remember(&islands);
+    // An island parked whole is packed as its node list alone (phase 38.2); it must be skipped.
+    debug_assert!(islands.iter().all(|isl| isl.skipped || isl.pos.len() == isl.node_world.len()));
     profile.build = sw.lap();
     Begun { islands, loose_bodies, substeps, done, craft_pairs, search_nanos, profile }
 }

@@ -27,12 +27,16 @@ execFileSync('rustc', ['--edition=2021', '--crate-type=cdylib', '-O', '-C', 'str
   '--extern', 'beam_core=' + join(dirname(wasm), 'libbeam_core.rlib'),
   join(root, 'core', 'experiments', 'wind.rs'), '-o', join(dist, 'web', 'wind.wasm')], { stdio: 'inherit' });
 copyFileSync(join(root, 'web', 'wind.html'), join(dist, 'web', 'wind.html'));
+copyFileSync(join(root, 'web', 'curved-air.html'), join(dist, 'web', 'curved-air.html'));
 copyFileSync(join(root, 'web', 'soar.html'), join(dist, 'web', 'soar.html'));
 copyFileSync(join(root, 'web', 'parafoil.html'), join(dist, 'web', 'parafoil.html'));
 copyFileSync(join(root, 'web', 'helicopters.html'), join(dist, 'web', 'helicopters.html'));
 copyFileSync(join(root, 'web', 'harbour.html'), join(dist, 'web', 'harbour.html'));
 copyFileSync(join(root, 'web', 'wash.html'), join(dist, 'web', 'wash.html'));
 copyFileSync(join(root, 'web', 'landing-wash.html'), join(dist, 'web', 'landing-wash.html'));
+copyFileSync(join(root, 'web', 'plume-deflector.html'), join(dist, 'web', 'plume-deflector.html'));
+copyFileSync(join(root, 'web', 'plume-duct.html'), join(dist, 'web', 'plume-duct.html'));
+copyFileSync(join(root, 'web', 'plume-crossing.html'), join(dist, 'web', 'plume-crossing.html'));
 copyFileSync(join(root, 'web', 'air-budget.html'), join(dist, 'web', 'air-budget.html'));
 // ER 033 runs independently of the shipped beam-core ABI.
 execFileSync('rustc', ['--edition=2021', '--crate-type=cdylib', '-O', '-C', 'strip=symbols', '--target', 'wasm32-unknown-unknown',

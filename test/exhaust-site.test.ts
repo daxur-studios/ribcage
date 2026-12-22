@@ -23,7 +23,10 @@ test('one burn divides force, heats only exposed faces and digs only loose groun
         if (step%60===0) heartbeat(step/60);
         assert.ok(s.press>=0 && s.radial>=0 && h.delivered<=s.radial+1e-6);
         assert.ok(1.004*s.press+s.radial<=h.jet.engine+1e-6);
-        assert.ok(s.absorbed>=0 && s.absorbed<=s.available && s.available<=(fuel-h.fuel)*1.5e6);
+        // Check the actual withdrawal before rounding the remaining tank balance.
+        assert.equal(fuel-h.burned,h.fuel);
+        assert.equal(s.available,enabled?h.burned*1.5e6:0);
+        assert.ok(s.absorbed>=0 && s.absorbed<=s.available);
         if (!enabled || !h.jet.engine) {
           assert.equal(s.available+s.press+h.delivered+s.rows.length,0);
         } else {

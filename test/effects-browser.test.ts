@@ -67,7 +67,8 @@ test("a stub effect's frame cost is measured headless and the hashes equal the r
     const report = await Promise.race([
       result,
       new Promise<never>((_, fail) => (timer = setTimeout(() => fail(new Error("the page did not report in 540 s")), 540_000))),
-      new Promise<never>((_, fail) => child.on("exit", (code) => fail(new Error(`the browser exited (${code}) before the page reported`)))),
+      // Edge's launcher hands off to a child and exits 0, so only another code is a failure.
+      new Promise<never>((_, fail) => child.on("exit", (code) => code !== 0 && fail(new Error(`the browser exited (${code}) before the page reported`)))),
     ]);
     assert.equal(report.error, undefined, report.error);
     const runs = report.runs!;

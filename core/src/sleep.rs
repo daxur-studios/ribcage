@@ -199,6 +199,109 @@ pub struct Sleep {
     pub afloat: Vec<u32>,
     /// The switch passes of the last step, in order. Not hashed.
     pub checks: Vec<SwitchCheck>,
+    /// The ground planes the contact range check last looked up. Derived, neither hashed nor saved.
+    pub planes: PlaneMemo,
+}
+
+/// Per node, the flat ground's plane the contact range check in [`World::sleep_before_solve`] last
+/// looked up, and the `x` and `z` it was looked up at (phase 38.2). A plane is a function of `x`,
+/// `z` and the terrain alone, so a node that has not moved since takes the same plane, the same
+/// bits. The terrain is copied bit for bit and compared every step: any change to it, through
+/// whatever path, drops every plane. Not used when the terrain has many more words than the world
+/// has nodes (the comparison would cost more than it saves). Derived, neither hashed nor saved.
+#[derive(Clone, Debug, Default)]
+pub struct PlaneMemo {
+    /// The terrain as words: its sizes, corner, cell and heights, then the deform grid's.
+    ground: Vec<u64>,
+    x: Vec<u64>,
+    z: Vec<u64>,
+    plane: Vec<crate::terrain::Plane>,
+    valid: Vec<bool>,
+    /// Per node: its last ground test had zero velocity (and flat gravity), at height `y` with
+    /// radius `r`, and found `near`. The same inputs give the same answer, so a node still there,
+    /// still at rest, whose `near` nobody changed, is not tested again (phase 38.2).
+    rest: Vec<bool>,
+    y: Vec<u64>,
+    r: Vec<u64>,
+    near: Vec<bool>,
+}
+
+/// The words of `t` that its planes read, in a fixed order.
+fn ground_words(t: &crate::terrain::Terrain) -> impl Iterator<Item = u64> + '_ {
+    let head = [t.nx as u64, t.nz as u64, t.x0.to_bits(), t.z0.to_bits(), t.cell.to_bits()];
+    let grid = t.grid.as_ref();
+    let grid_head = match grid {
+        Some(g) => [1, g.x0.to_bits(), g.z0.to_bits()],
+        None => [0, 0, 0],
+    };
+    head.into_iter()
+        .chain(t.heights.iter().map(|h| h.to_bits()))
+        .chain(grid_head)
+        .chain(grid.into_iter().flat_map(|g| g.heights.iter().map(|h| h.to_bits())))
+}
+
+impl PlaneMemo {
+    /// Readies the memo for `nodes` nodes on terrain `t`: false (and empty) when it is not worth
+    /// keeping, otherwise true, with every plane dropped if the terrain changed.
+    fn refresh(&mut self, t: &crate::terrain::Terrain, nodes: usize) -> bool {
+        let words = 8 + t.heights.len() + t.grid.as_ref().map_or(0, |g| g.heights.len());
+        if words > 8 * nodes + 64 {
+            *self = PlaneMemo::default();
+            return false;
+        }
+        if self.ground.len() != words || !self.ground.iter().copied().eq(ground_words(t)) {
+            self.ground.clear();
+            self.ground.extend(ground_words(t));
+            self.valid.clear();
+            self.rest.clear();
+        }
+        self.valid.resize(nodes, false);
+        self.rest.resize(nodes, false);
+        self.y.resize(nodes, 0);
+        self.r.resize(nodes, 0);
+        self.near.resize(nodes, false);
+        self.x.resize(nodes, 0);
+        self.z.resize(nodes, 0);
+        self.plane.resize(nodes, crate::terrain::Plane { normal: Vec3::ZERO, offset: 0.0 });
+        true
+    }
+
+    /// The plane under `p`: the remembered one if node `i` is where it was, else `look(p)`, kept.
+    #[inline]
+    fn plane(&mut self, i: usize, p: Vec3, look: impl FnOnce(Vec3) -> crate::terrain::Plane) -> crate::terrain::Plane {
+        let (x, z) = (p.x.to_bits(), p.z.to_bits());
+        if self.valid[i] && self.x[i] == x && self.z[i] == z {
+            return self.plane[i];
+        }
+        let plane = look(p);
+        self.valid[i] = true;
+        self.rest[i] = false;
+        self.x[i] = x;
+        self.z[i] = z;
+        self.plane[i] = plane;
+        plane
+    }
+
+    /// Node `i`'s last ground test was at rest with these inputs and found `near`.
+    #[inline]
+    fn still(&self, i: usize, p: Vec3, r: Real, near: bool) -> bool {
+        self.valid[i]
+            && self.rest[i]
+            && self.near[i] == near
+            && self.x[i] == p.x.to_bits()
+            && self.y[i] == p.y.to_bits()
+            && self.z[i] == p.z.to_bits()
+            && self.r[i] == r.to_bits()
+    }
+
+    /// Remembers node `i`'s ground test (after [`PlaneMemo::plane`] took its `x` and `z`).
+    #[inline]
+    fn keep(&mut self, i: usize, p: Vec3, r: Real, rest: bool, near: bool) {
+        self.rest[i] = rest;
+        self.y[i] = p.y.to_bits();
+        self.r[i] = r.to_bits();
+        self.near[i] = near;
+    }
 }
 
 impl Sleep {
@@ -609,7 +712,7 @@ impl World {
     /// wake on entry: nothing can fall asleep after it), and `sleep_after_step` puts none to sleep.
     /// Never-live segments are not asleep, so they stay rigid. An element belongs to the vessel of
     /// its first node. Integer work and `+ - * /` in ascending index order.
-    fn sleep_flight(&mut self, wake: &mut [u32], wind: &impl Fn(Vec3) -> Vec3) {
+    fn sleep_flight(&mut self, wake: &mut [u32], wind: &impl crate::aero::AirField) {
         if self.aero_el.kind.is_empty() && !self.sleep.flight_ever && !self.water.ever && self.planet.is_none() {
             return;
         }
@@ -712,7 +815,7 @@ impl World {
             .filter(|&i| {
                 let p = self.pos[i as usize];
                 hull[i as usize]
-                    && match crate::water::round_depth(&self.planet, p) {
+                    && match self.curved_depth(p) {
                         // Phase 20.5: on a planet, under the round sea.
                         Some(d) => d > 0.0,
                         None => crate::planet::altitude(&self.planet, p) < self.water.sample(p.x, p.z, 0.0, step).height,
@@ -723,7 +826,7 @@ impl World {
 
     /// Phase 5.8, at the start of a step: the before-the-solve wakes. No-op unless sleeping was
     /// ever switched on.
-    pub(crate) fn sleep_before_solve(&mut self, step: u64, wind: &impl Fn(Vec3) -> Vec3) {
+    pub(crate) fn sleep_before_solve(&mut self, step: u64, wind: &impl crate::aero::AirField) {
         // Segments a blast reached since the last step (plan 022, phase 22.1): taken every step.
         let blasted = core::mem::take(&mut self.blast.wake);
         // Segments heat left close to failing, or melted through (plan 035).
@@ -755,9 +858,16 @@ impl World {
         }
         self.est.on = true;
         // Contacts: the same range test as `contact::find_contacts`, from the step's start.
+        // Flat ground's planes come from the memo (phase 38.2).
+        let memo = match &self.terrain {
+            Some(t) => self.sleep.planes.refresh(t, self.pos.len()),
+            None => false,
+        };
         if let Some(ground) = crate::terrain::ground_of(&self.terrain, &self.planet, &self.planet_ground) {
             let dt = STEP_SECONDS;
             let mut trig: Vec<(usize, u32, bool)> = Vec::new();
+            // With no planet gravity is one constant: its length once, the same bits (phase 38.2).
+            let flat_g = if self.planet.is_none() { Some(gravity_at(&None, Vec3::ZERO).length()) } else { None };
             for i in 0..self.pos.len() {
                 let s = self.node_segment[i];
                 if s == NO_SEGMENT || self.node_flags[i] & NODE_ALIVE == 0 || self.inv_mass[i] == 0.0 {
@@ -765,9 +875,19 @@ impl World {
                 }
                 let p = self.pos[i];
                 let v = self.sleep_node_vel(i);
-                let plane = ground.plane_at(p);
+                // At rest where its last test was: the same answer, and no wake from it (`near`
+                // unchanged, closing speed zero). Flat gravity only, so `g` is the same too.
+                let rest = memo && flat_g.is_some() && v == Vec3::ZERO;
+                if rest && self.sleep.planes.still(i, p, self.radius[i], self.sleep.near[i]) {
+                    continue;
+                }
+                let plane = if memo { self.sleep.planes.plane(i, p, |p| ground.plane_at(p)) } else { ground.plane_at(p) };
                 let gap = plane.distance(p) - self.radius[i];
-                let margin = v.length() * dt + 0.5 * gravity_at(&self.planet, p).length() * dt * dt + crate::contact::CONTACT_SKIN;
+                let g = match flat_g {
+                    Some(g) => g,
+                    None => gravity_at(&self.planet, p).length(),
+                };
+                let margin = v.length() * dt + 0.5 * g * dt * dt + crate::contact::CONTACT_SKIN;
                 let near = gap < margin;
                 if self.sleep.primed && near {
                     let closing = -v.dot(plane.normal);
@@ -783,6 +903,9 @@ impl World {
                     }
                 }
                 self.sleep.near[i] = near;
+                if memo && flat_g.is_some() {
+                    self.sleep.planes.keep(i, p, self.radius[i], rest, near);
+                }
             }
             for (s, r, crash) in trig {
                 if crash {
@@ -820,6 +943,12 @@ impl World {
             let s = self.node_segment[i];
             if s != NO_SEGMENT && self.inv_mass[i] > 0.0 && self.node_flags[i] & NODE_ALIVE != 0 {
                 let d = now - self.sleep.pushed[i];
+                // No change never trips it (`0 > w²` is false for any weight), so the weight is
+                // only worked out for a node whose force changed: most nodes of a resting field.
+                if d == Vec3::ZERO {
+                    self.sleep.pushed[i] = now;
+                    continue;
+                }
                 let w = gravity_at(&self.planet, self.pos[i]).length() / self.inv_mass[i];
                 if d.dot(d) > w * w {
                     self.sleep_spread_body(s as usize, WAKE_FORCE, &mut wake);
@@ -945,17 +1074,20 @@ impl World {
         }
         self.sleep_wake_pass(&wake, step);
         // Sleeps.
+        let could = |s: usize| {
+            !parked[s]
+                && wake[s] == 0
+                && self.sleep.flying[s] == 0
+                && self.sleep.live_steps[s] >= MIN_LIVE_STEPS
+                && self.sleep.quiet_steps[s] >= QUIET_STEPS
+        };
+        // The eligibility pass reads every node; with no segment that could sleep it decides
+        // nothing, so it is skipped (phase 38.2: a resting field has none).
+        if !(0..segs).any(could) {
+            return;
+        }
         let ok = self.sleep_eligible();
-        let sleepers: Vec<bool> = (0..segs)
-            .map(|s| {
-                ok[s]
-                    && !parked[s]
-                    && wake[s] == 0
-                    && self.sleep.flying[s] == 0
-                    && self.sleep.live_steps[s] >= MIN_LIVE_STEPS
-                    && self.sleep.quiet_steps[s] >= QUIET_STEPS
-            })
-            .collect();
+        let sleepers: Vec<bool> = (0..segs).map(|s| ok[s] && could(s)).collect();
         if !sleepers.iter().any(|&x| x) {
             return;
         }

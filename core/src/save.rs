@@ -258,8 +258,8 @@ codec!(Estimate {
 codec!(Sleep {
     on, ever, primed, asleep, live_steps, quiet_steps, damp_left, ratio, ref_measured,
     ref_estimate, settle_left, throttle, near, pushed, flying, flight_ever, afloat, checks,
-});
-codec!(Park { on, ever, still, last, pending, wake_all } skip { rest = Vec::new(), crossings = None });
+} skip { planes = crate::sleep::PlaneMemo::default() });
+codec!(Park { on, ever, still, last, pending, wake_all } skip { rest = Vec::new(), crossings = None, groups = Vec::new(), active = Vec::new(), left_out = Vec::new() });
 codec!(Pack { ever, list });
 codec!(Vessel { ever, of, seg, torn, next, pending, checks });
 codec!(Air { ever, rho0, scale_height, wind, sound_speed });
@@ -370,12 +370,18 @@ codec!(World {
     hull, aero_el, collide, aero_force, aero_flow, water_wet, teleport, hooks, fuel, chutes, loads, blast, explode, fire,
     debug_keep_forces, debug_force, debug_env_force,
 } skip {
+    // Engine telemetry is a local subscription, empty after loading.
+    engine_burns = None,
     // A test's command tape: a loaded world starts with none, as a new one does.
     tape = None,
     // The order island tasks start in; changes no bit, so the loaded world takes the default.
     task_order = Default::default(),
     // Threads kept between steps: the loading process starts its own.
     pool = Default::default(),
+    // The host supplies the rotating water surface again each step.
+    cylinder_sea = None,
+    // Restored by the moving-frame host alongside the previous motion.
+    cylinder_air = None,
     // The debug energy monitor: not state; a loaded world starts its own.
     energy_monitor = Default::default(),
 });

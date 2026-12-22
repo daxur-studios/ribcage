@@ -207,16 +207,27 @@ impl Island {
     }
 }
 
+/// A node of a group parked whole that the step leaves out of the build (plan 038, phase 38.2):
+/// it, its beams and its pairs join no island. False outside the build.
+fn left_out(world: &World, i: usize) -> bool {
+    world.park.left_out.get(i).is_some_and(|&g| g != u32::MAX)
+}
+
 /// The union-find behind [`build_islands_on`]: one parent per node slot, joined by riders of one
 /// body, live beams, live joints and the last search's craft pairs, the smaller index always the
 /// root. Resolve a node's island root with [`find_root`]. Read-only; the debug view (plan 026)
 /// reads islands from it without building them.
 pub fn components(world: &World) -> Vec<u32> {
     let n = world.node_count() as usize;
-    let movable = |i: usize| {
-        world.node_flags[i] & NODE_ALIVE != 0
-            && (world.node_body[i] != NO_BODY || world.inv_mass[i] != 0.0)
-    };
+    // Worked out once per node: the beam, joint and pair passes read it many times (phase 38.2).
+    let mov: Vec<bool> = (0..n)
+        .map(|i| {
+            world.node_flags[i] & NODE_ALIVE != 0
+                && (world.node_body[i] != NO_BODY || world.inv_mass[i] != 0.0)
+                && !left_out(world, i)
+        })
+        .collect();
+    let movable = |i: usize| mov[i];
     let inside = |a: usize, c: usize| {
         world.node_body[a] != NO_BODY && world.node_body[a] == world.node_body[c]
     };
@@ -326,10 +337,15 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
     let n = world.node_count() as usize;
     // A node riding a rigid body joins as a movable node does; the solve moves it through its
     // body. Two ends on one body: a beam inside the body, never packed.
-    let movable = |i: usize| {
-        world.node_flags[i] & NODE_ALIVE != 0
-            && (world.node_body[i] != NO_BODY || world.inv_mass[i] != 0.0)
-    };
+    // Worked out once per node: the beam, joint and pair passes read it many times (phase 38.2).
+    let mov: Vec<bool> = (0..n)
+        .map(|i| {
+            world.node_flags[i] & NODE_ALIVE != 0
+                && (world.node_body[i] != NO_BODY || world.inv_mass[i] != 0.0)
+                && !left_out(world, i)
+        })
+        .collect();
+    let movable = |i: usize| mov[i];
     let inside = |a: usize, c: usize| {
         world.node_body[a] != NO_BODY && world.node_body[a] == world.node_body[c]
     };
@@ -366,11 +382,29 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
             nodes[island_of_root[r as usize] as usize].push(i as u32);
         }
     }
+    // Parked whole (plan 038, phase 38.2): every movable node parked. `park_islands` skips such an
+    // island before any task reads it, so it is packed as its node list alone, not copied into a
+    // solve buffer. Islands with a rigid body keep the full pack: the fracture scene's own rest
+    // check reads their body state before the skip.
+    let parked_whole: Vec<bool> = nodes
+        .iter()
+        .map(|ns| {
+            world.park.ever
+                && ns.iter().all(|&i| {
+                    let i = i as usize;
+                    world.node_flags[i] & crate::park::NODE_PARKED != 0 && world.node_body[i] == NO_BODY
+                })
+        })
+        .collect();
     for b in 0..world.beam_count() {
         if !world.beam_alive(b) {
             continue;
         }
         let (a, c) = (world.beam_a[b as usize], world.beam_b[b as usize]);
+        // A beam of a group left out (phase 38.2) belongs to no island, even to a pinned node.
+        if left_out(world, a as usize) || left_out(world, c as usize) {
+            continue;
+        }
         if inside(a as usize, c as usize) {
             // The body is rigid: a beam inside it carries nothing. Under a planet it still meets
             // the ground (phase 20.3); with none the island is the recorded one, bit for bit.
@@ -478,7 +512,17 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
     let total = count as usize + usize::from(!fixed_beams.is_empty());
     // Each island is packed from the world and its own lists alone.
     let pack_one = |id: usize| -> Island {
-        if id < count as usize {
+        if id < count as usize && parked_whole[id] {
+            Island {
+                root: roots[id],
+                spin_form: world.spin_form,
+                max_angular_speed: world.max_angular_speed,
+                planet: world.planet,
+                hold: world.park.on,
+                node_world: nodes[id].clone(),
+                ..Island::default()
+            }
+        } else if id < count as usize {
             let ns = &nodes[id];
             let mut isl = pack(world, ns, &beams[id], roots[id]);
             pack_joints(world, &mut isl, &joints[id], ns);

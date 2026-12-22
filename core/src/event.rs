@@ -157,6 +157,10 @@ pub const EVENT_TANK_LEAK: u32 = 32;
 pub const EVENT_TANK_LIT: u32 = 33;
 /// A tank's fire went out. `index` is the tank, `value` the fuel it still holds, kg.
 pub const EVENT_TANK_FIRE_OUT: u32 = 34;
+/// A command took a whole vessel out of the world (ABI 65, plan 038, phase 38.3; see
+/// [`crate::retire`]). `index` is the vessel's id, which is not used again, `value` how many nodes
+/// went.
+pub const EVENT_VESSEL_RETIRED: u32 = 35;
 
 /// One event. `index` is a world index (a beam for yield and break, a node for freeze), never a
 /// packed one.

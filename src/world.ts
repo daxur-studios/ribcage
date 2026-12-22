@@ -7,16 +7,21 @@
  */
 
 import type { AeroView, ApplyResult, BeamView, BodyView, CoreEvent, CraftPairView, ErosionRow, EstimateView, GroundPatch, SelfStats, HostPtr, JointView, PackedVessel, SegmentProps, SegmentView, SleepView, TankFireState, VesselProps, VesselView, WaterSample } from './core.ts';
-import { Core } from './core.ts';
+import { Core, type EngineBurn } from './core.ts';
 import { CommandBatch, DEPTHS_PER_RECORD, REJECTED } from './commands.ts';
 import type { Vec3 } from './render-origin.ts';
 
-/** A patch of the inner wall. Radius in metres, bearing in radians from
+/** A patch of the cylinder. Radius in metres, bearing in radians from
  * the wall origin to local down, right-handed about the positive axis. */
 export interface CylinderWind {
   axis: 'x' | 'z';
+  /** Defaults to inside. Outside reverses height and lift, not frame gravity. */
+  side?: 'inside' | 'outside';
   radius: number;
   bearing: number;
+  /** Wall-relative m/s. Centreline runs through bearing zero at axial zero.
+   * Omit halfWidth for a uniform current. */
+  current?: { east: number; axial: number; halfWidth?: number };
 }
 
 function wallField(wall: CylinderWind): number[] {
@@ -24,7 +29,10 @@ function wallField(wall: CylinderWind): number[] {
       !Number.isFinite(wall.radius) || !Number.isFinite(wall.bearing)) {
     throw new RangeError('Invalid wind cylinder');
   }
-  return [wall.radius, wall.bearing, Number(wall.axis === 'x')];
+  if (wall.side !== undefined && wall.side !== 'inside' && wall.side !== 'outside')
+    throw new RangeError('Invalid cylinder side');
+  if (wall.side === 'outside' && wall.current) throw new RangeError('Cylinder water requires the inside');
+  return [wall.radius, wall.bearing, Number(wall.axis === 'x') + (wall.side === 'outside' ? 2 : 0)];
 }
 
 /** All vectors in local axes. A co-orbiting frame has zero residual gravity. */
@@ -35,12 +43,25 @@ export interface FrameMotion {
   /** Angular velocity (rad/s) and angular acceleration (rad/s²). */
   omega: Vec3;
   alpha: Vec3;
-  /** Sample setWeather and setThermal in wall coordinates around pivot. */
+  /** Sample weather, thermals and vortices in wall coordinates around pivot. */
   cylinder?: CylinderWind;
 }
 
+function frameField(motion: FrameMotion) {
+  const field = [...motion.pivot, ...motion.residual, ...motion.omega, ...motion.alpha];
+  if (motion.cylinder) {
+    field.push(...wallField(motion.cylinder));
+    const c = motion.cylinder.current;
+    if (c) {
+      if (c.halfWidth !== undefined && !(c.halfWidth > 0)) throw new RangeError('Invalid channel width');
+      field.push(c.east, c.axial, c.halfWidth ?? 0);
+    }
+  }
+  return field;
+}
+
 /** Keep both parts together. The field is the previous tick's input, in
- * pivot, residual, omega, alpha order, optionally followed by radius, bearing and X-axis flag, or null outside a moving frame. */
+ * pivot, residual, omega, alpha order, optionally followed by radius, bearing and X-axis flag, then optional current and half width, or null outside a moving frame. */
 export interface FrameSave {
   readonly bytes: Uint8Array;
   readonly field: readonly number[] | null;
@@ -95,12 +116,19 @@ export class World {
    * owns the frame history. Use saveInFrame to preserve sleeping islands.
    */
   stepInFrame(motion: FrameMotion): number {
-    const field = [...motion.pivot, ...motion.residual, ...motion.omega, ...motion.alpha];
-    if (motion.cylinder) field.push(...wallField(motion.cylinder));
+    const field = frameField(motion);
     const changed = this.#field?.length !== field.length || field.some((v, i) => v !== this.#field![i]);
     const n = this.#core.frameStep(this.#h, changed, field);
     this.#field = field;
     return n;
+  }
+
+  /** Positive depth below the free surface in metres. Velocity and normal
+   * are expressed in the rotating frame, as used by the hull solve. */
+  cylinderWaterAt(x: number, y: number, z: number, motion: FrameMotion) {
+    const field = frameField(motion);
+    if (field.length === 15) field.push(0, 0, 0);
+    return this.#core.channelSample(this.#h, x, y, z, field);
   }
 
   /** Events of the last step. */
@@ -134,6 +162,17 @@ export class World {
   /** Joint angles and drive torques after the last step (plan 005, phase 5.5). */
   joints(): JointView {
     return this.#core.joints(this.#h);
+  }
+
+  /** Opt in before stepping. Disabled by default and after loading a save. */
+  trackEngines(enabled: boolean): void {
+    this.#core.trackEngines(this.#h, enabled);
+  }
+
+  /** A copy per thruster, or [] without a captured step. Start position (m),
+   * delivered exhaust (N) after fuel and gimbal, and fuel used this tick. */
+  engineBurns(): EngineBurn[] {
+    return this.#core.engineBurns(this.#h);
   }
 
   /** Each tank's fuel in kg after the last step (plan 021). */
@@ -183,6 +222,12 @@ export class World {
   windAt(x: number, y: number, z: number, motion?: Pick<FrameMotion, 'pivot' | 'cylinder'>): [number, number, number] {
     const wall = motion?.cylinder && [...motion.pivot, ...wallField(motion.cylinder)];
     return this.#core.windAt(this.#h, x, y, z, wall);
+  }
+
+  /** Density in kg/m³ at the same point and in the same frame as windAt. */
+  airDensityAt(x: number, y: number, z: number, motion?: Pick<FrameMotion, 'pivot' | 'cylinder'>): number {
+    const wall = motion?.cylinder && [...motion.pivot, ...wallField(motion.cylinder)];
+    return this.#core.airDensityAt(this.#h, x, y, z, wall);
   }
 
   /** The stress estimate after the last step (empty when off). */
@@ -258,11 +303,14 @@ export class World {
    * Validate and copy before replacing either part of the running world. */
   loadInFrame(saved: FrameSave): void {
     const field = saved.field === null ? undefined : Array.from(saved.field);
-    const cylinder = field?.length === 15 && field[12] > 0 && (field[14] === 0 || field[14] === 1);
+    const cylinder = field && field[12] > 0 && Number.isInteger(field[14]) && field[14] >= 0 &&
+      ((field.length === 15 && field[14] <= 3) || (field.length === 18 && field[17] >= 0 && field[14] <= 1));
     if (field && ((!cylinder && field.length !== 12) || !field.every(Number.isFinite))) {
       throw new RangeError('Invalid saved frame motion');
     }
+    if (cylinder) this.#core.requireWallAir();
     this.load(saved.bytes);
+    if (cylinder) this.#core.restoreWallAir(this.#h, [...field.slice(0, 3), ...field.slice(12, 15)]);
     this.#field = field;
   }
 

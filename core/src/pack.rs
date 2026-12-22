@@ -90,7 +90,7 @@ impl World {
     }
 
     /// The live nodes of the vessel holding `node`, after forcing the vessel check current.
-    fn pack_members(&mut self, node: u32) -> (u32, Vec<bool>) {
+    pub(crate) fn pack_members(&mut self, node: u32) -> (u32, Vec<bool>) {
         let step = self.step_count + 1;
         let before = self.events.len();
         self.vessel_check(step);
