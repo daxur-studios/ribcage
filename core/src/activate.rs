@@ -117,6 +117,9 @@ impl Collide {
         set_bit(&mut self.active, i, false);
         set_bit(&mut self.driven, i, false);
         self.act_pending.retain(|&n| n != i);
+        if self.fold_nodes.is_empty() {
+            return;
+        }
         let keep: Vec<bool> = self.fold_nodes.iter().map(|ns| !ns.contains(&i)).collect();
         self.fold_retain(&keep);
     }

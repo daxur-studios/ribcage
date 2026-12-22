@@ -249,10 +249,15 @@ impl World {
 
     /// The union-find and what follows it (module docs).
     pub(crate) fn vessel_check(&mut self, step: u64) {
+        let group = self.vessel_groups();
+        self.vessel_check_on(step, &group);
+    }
+
+    /// The check on the pieces [`World::vessel_groups`] just gave.
+    pub(crate) fn vessel_check_on(&mut self, step: u64, group: &[u32]) {
         let n = self.pos.len();
         let segs = self.seg_parent.len();
         let alive = |w: &World, i: u32| w.node_flags[i as usize] & NODE_ALIVE != 0;
-        let group = self.vessel_groups();
         // Each group's old vessel: the lowest id among its nodes.
         let old: Vec<u32> = (0..n as u32)
             .map(|i| if alive(self, i) { self.node_vessel(i) } else { NO_VESSEL })
@@ -322,8 +327,9 @@ impl World {
     /// Each segment's vessel and torn flag (module docs): the vessel with most of its node mass,
     /// summed in node order, ties to the lower id; a segment of massless nodes goes by its lowest.
     fn vessel_assign_segments(&mut self, segs: usize) {
-        let ids = self.vessel.next as usize;
-        let mut mass = vec![0.0 as Real; segs * ids];
+        // Per segment, the vessels its nodes lie in (nearly always one) and its mass in each. Not a
+        // table over every id: ids are never reused, so that would grow for as long as things break.
+        let mut mass: Vec<Vec<(u32, Real)>> = vec![Vec::new(); segs];
         let mut first = vec![NO_VESSEL; segs];
         let mut torn = vec![false; segs];
         for i in 0..self.pos.len() {
@@ -338,19 +344,22 @@ impl World {
                 torn[s] = true;
             }
             if self.inv_mass[i] != 0.0 {
-                mass[s * ids + v as usize] += 1.0 / self.inv_mass[i];
+                let m = 1.0 / self.inv_mass[i];
+                match mass[s].iter_mut().find(|e| e.0 == v) {
+                    Some(e) => e.1 += m,
+                    None => mass[s].push((v, m)),
+                }
             }
         }
         self.vessel.seg = (0..segs)
             .map(|s| {
-                let mut best = NO_VESSEL;
-                for v in 0..ids {
-                    let m = mass[s * ids + v];
-                    if m > 0.0 && (best == NO_VESSEL || m > mass[s * ids + best as usize]) {
-                        best = v as u32;
+                let mut best = (NO_VESSEL, 0.0 as Real);
+                for &(v, m) in &mass[s] {
+                    if m > best.1 || (m == best.1 && m > 0.0 && v < best.0) {
+                        best = (v, m);
                     }
                 }
-                if best == NO_VESSEL { first[s] } else { best }
+                if best.0 == NO_VESSEL { first[s] } else { best.0 }
             })
             .collect();
         self.vessel.torn = torn;
