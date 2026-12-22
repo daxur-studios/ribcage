@@ -208,7 +208,7 @@ Share the source position, tick, reach and wake checks where physical loads need
   - [x] Tie a stream to a thruster with one command. The core works out the wind each step from delivered thrust and adds it to uniform, spatial and regional air in one place. Forces, flight detection and the wind probe read it.
   - [x] Give people, boxes and debris a drag element with no frame, so weather and storms push them too. Remove the host's separate wash forces from the helicopters and the propeller plane.
   - [x] Wake parked craft a stream can push, and only those. Match one hash on 1, 2 and 8 threads and after a restore.
-  - [ ] Show a parachute caught in the wash on the Rotors page, with a narrated video for the owner.
+  - [x] Show a parachute caught in the wash on the Rotors page, with a narrated video for the owner.
   - [ ] Move rocket exhaust onto streams. Keep direct hits, shielding and heat, and count each push once.
   - *Observable:* a wing, a canopy and a loose object in the same column read the same wind; a craft does not feel its own; no stream in vacuum or with the engine off; recordings without one keep their hashes.
 
