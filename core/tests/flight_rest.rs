@@ -3,7 +3,7 @@
 //!
 //! - A tumbling 10 minute orbit falls asleep once and never wakes, and keeps its orbit and spin.
 //! - What ends a coast wakes it on the right step: landing, engine restart, another craft, a blast,
-//!   the air, and a switch back to mode 2. A save taken in mid-coast goes on to the same hash.
+//!   the air, water, a slow docking, and a switch back to mode 2. A save taken in mid-coast goes on to the same hash.
 //! - Modes 1 and 2 still never rest in flight around a planet.
 //! - One hash on 1, 2 and 8 threads.
 
@@ -15,7 +15,7 @@ use beam_core::command::*;
 use beam_core::event::{EVENT_SLEEP, EVENT_WAKE};
 use beam_core::real::{Real, Vec3};
 use beam_core::sim::{state_hash, step};
-use beam_core::sleep::{WAKE_CONTACT, WAKE_FLIGHT, WAKE_THRUST};
+use beam_core::sleep::{WAKE_CONTACT, WAKE_CRAFT, WAKE_FLIGHT, WAKE_THRUST, WAKE_WATER};
 use beam_core::world::World;
 use parts::{apply, cmd, collide_flags, com};
 
@@ -368,4 +368,117 @@ fn one_hash_on_every_thread_count() {
         })
         .collect();
     assert!(hashes.iter().all(|&h| h == hashes[0]), "{hashes:x?}");
+}
+
+/// Two cubes meet at `speed` after both could rest: (both asleep before, wake reasons on the step
+/// they first wake, final speeds, wakes in the 10 s after).
+fn dock(mode: u32, speed: Real, omega: Vec3) -> (bool, Vec<u32>, Real, Real, usize) {
+    let at = Vec3::new(0.0, 100_000.0, 0.0);
+    // Four seconds of closing before the 0.1 m skins meet.
+    let other = at + Vec3::new(1.2 + 4.0 * speed, 0.0, 0.0);
+    let mut cmds = vec![planet(600_000.0)];
+    cmds.extend(cube(0, at));
+    cmds.extend(cube(1, other));
+    cmds.extend(collide_flags(false, 0, 2 * NODES));
+    cmds.extend(collide_flags(true, 0, 2 * BEAMS));
+    cmds.push(sleeping(mode));
+    let mut w = parts::world_of(&cmds);
+    // About the pair's middle, so a spin turns them as one.
+    let mid = (at + other) * 0.5;
+    launch(&mut w, 0, mid, Vec3::new(speed / 2.0, 0.0, 0.0), omega);
+    launch(&mut w, 1, mid, Vec3::new(-speed / 2.0, 0.0, 0.0), omega);
+    let (mut both, mut why, mut later) = (false, Vec::new(), 0);
+    for _ in 0..900 {
+        let before = asleep(&w, 0) && asleep(&w, 1);
+        both |= before;
+        step(&mut w);
+        check_switches(&w);
+        let wakes = switches(&w).0;
+        if before && why.is_empty() {
+            why = wakes;
+        } else {
+            later += wakes.len();
+        }
+    }
+    let v = |k: u32| com(&w, &(k * NODES..(k + 1) * NODES).collect::<Vec<_>>()).1.x;
+    (both, why, v(0), v(1), later)
+}
+
+#[test]
+fn two_resting_craft_that_meet_slowly_wake_and_part_as_live_ones_do() {
+    for speed in [0.1, 0.25, 0.251] {
+        let live = dock(2, speed, Vec3::ZERO);
+        let rested = dock(3, speed, Vec3::ZERO);
+        println!("{speed} m/s: live {live:?}, rested {rested:?}");
+        assert!(rested.0, "both rest before they meet");
+        assert_eq!(rested.1, vec![WAKE_CRAFT, WAKE_CRAFT], "both wake on the touch");
+        assert!((rested.2 - live.2).abs() < 0.01 && (rested.3 - live.3).abs() < 0.01, "they part as live craft do");
+        assert!(rested.4 <= 4, "and do not keep waking: {}", rested.4);
+    }
+}
+
+/// Falls 30 m into the sea of a planet with no air: (asleep on the step before, wake reasons on the step the water
+/// first acts, velocity on it and the 40 steps after, yielded beams).
+fn splash(mode: u32) -> (bool, Vec<u32>, Vec<Vec3>, usize) {
+    let r = 600_000.0;
+    let at = Vec3::new(0.0, 30.6, 0.0);
+    let mut cmds = vec![cmd(CMD_SET_PLANET, 0, 0, &[0.0, -r - 500.0, 0.0, r, G0, r + 500.0]), cmd(CMD_SET_WATER, 0, 0, &[0.0, 1025.0, 0.0, 0.0, 0.0, 0.0]), cmd(CMD_SET_AIR, 0, 0, &[0.0, 8500.0, 0.0, 0.0, 0.0, 340.0])];
+    cmds.extend(cube(0, at));
+    cmds.push(cmd(CMD_ADD_AERO_ELEMENT, 1, 0, &[1.0, 1.0, 0.0, 1.0, 1.0]));
+    cmds.extend((0..4).map(|n| cmd(CMD_ADD_AERO_NODE, 0, n, &[1.0])));
+    cmds.push(cmd(CMD_SET_AERO_FRAME, 0, 0, &[2.0, 1.0, u32::MAX as Real]));
+    cmds.push(sleeping(mode));
+    let mut w = parts::world_of(&cmds);
+    let nodes: Vec<u32> = (0..NODES).collect();
+    for _ in 0..600 {
+        let before = asleep(&w, 0);
+        step(&mut w);
+        check_switches(&w);
+        if w.water_wet.iter().any(|&x| x > 0.0) {
+            let why = switches(&w).0;
+            let mut path = vec![com(&w, &nodes).1];
+            for _ in 0..40 {
+                step(&mut w);
+                path.push(com(&w, &nodes).1);
+            }
+            let yielded = w.beam_flags.iter().filter(|&&f| f & beam_core::world::BEAM_YIELDED != 0).count();
+            return (before, why, path, yielded);
+        }
+    }
+    panic!("never reached the sea");
+}
+
+#[test]
+fn a_splashdown_wakes_it_before_the_water_acts() {
+    let live = splash(2);
+    let rested = splash(3);
+    println!("live {:?} to {:?}, {} yielded; rested {:?} to {:?}, {} yielded", live.2[0], live.2[40], live.3, rested.2[0], rested.2[40], rested.3);
+    assert!(!live.0 && rested.0, "only mode 3 rests on the way down");
+    assert_eq!(rested.1, vec![WAKE_WATER]);
+    assert!(live.2[40].y - live.2[0].y > 5.0, "the water hits hard");
+    for (a, b) in live.2.iter().zip(&rested.2) {
+        assert!((*a - *b).length() < 0.05, "slows as the live craft does: {a:?}, {b:?}");
+    }
+    assert_eq!(rested.3, live.3);
+}
+
+#[test]
+fn thin_air_met_very_fast_wakes_it() {
+    // At 122 km the air is about 0.7e-6 kg/m³, under the density level: 12 km/s makes that 50 Pa.
+    let mut w = in_air(150_000.0, -12_000.0);
+    let (mut slept, mut woke) = (false, None);
+    for _ in 0..200 {
+        slept |= asleep(&w, 0);
+        step(&mut w);
+        let y = com(&w, &(0..NODES).collect::<Vec<_>>()).0.y;
+        if slept && !asleep(&w, 0) {
+            woke = Some((y, switches(&w).0));
+            break;
+        }
+    }
+    println!("{woke:?}");
+    let (y, why) = woke.expect("wakes on the way in");
+    assert_eq!(why, vec![WAKE_FLIGHT]);
+    let rho = 1.2 * beam_core::maths::exp(-(y + 200.0) / 8500.0);
+    assert!(rho < beam_core::sleep::AIR_DENSITY, "woken by the pressure, above the density level: {y} m, {rho:e}");
 }

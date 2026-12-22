@@ -1160,6 +1160,9 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             w.set_sleeping(c.a >= 1);
             w.set_parking(c.a >= 2);
             w.sleep.flight_rest = c.a == 3;
+            if c.a != 3 {
+                w.sleep.wet.clear();
+            }
             1
         }
         CMD_BREAK_BEAM => {

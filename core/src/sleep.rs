@@ -42,8 +42,9 @@
 //! airless coast cannot fall asleep in mid-air; with none the old rule stands, bit for bit.
 //!
 //! **Rest in flight (plan 040, phase 40.1).** In `CMD_SET_SLEEPING` mode 3 the flight rule holds only
-//! in air ([`AIR_DENSITY`]), so a coast in vacuum may sleep under the usual rule, around a planet
-//! too, and two sleeping craft that meet over [`CONTACT_WAKE_SPEED`] wake each other.
+//! in air ([`AIR_DENSITY`], or a dynamic pressure over [`FLIGHT_Q`]), so a coast in vacuum may sleep
+//! under the usual rule, around a planet too. Two sleeping craft that begin to touch wake each other
+//! at any speed, and a sleeping craft that enters water wakes before the water acts on it.
 //!
 //! **Afloat (plan 007, phase 7.7).** A vessel with a hull node under the local water surface at
 //! the step's start is *afloat*, and afloat counts as grounded: entering water clears the flight
@@ -141,6 +142,8 @@ pub const WAKE_FLIGHT: u32 = 9;
 /// A live craft began to touch it, or closes on it faster than [`CONTACT_WAKE_SPEED`] (plan 008,
 /// phase 8.6).
 pub const WAKE_CRAFT: u32 = 10;
+/// Its vessel entered water while at rest in flight ([`Sleep::flight_rest`], plan 040).
+pub const WAKE_WATER: u32 = 18;
 
 /// Air density, kg/m³, above which a vessel counts as in air under rest in flight (plan 040, phase
 /// 40.1). Thinner air cannot reach [`FLIGHT_Q`] below 10 km/s: `½ · 1e-6 · 10,000² = 50 Pa`. An
@@ -209,6 +212,10 @@ pub struct Sleep {
     /// Rest in flight (`CMD_SET_SLEEPING` mode 3, plan 040): the flight rule holds only in air
     /// ([`AIR_DENSITY`]), so a coast in vacuum may sleep. Hashed while on.
     pub flight_rest: bool,
+    /// Per segment, with [`Sleep::flight_rest`] only: 1 when water acted on its vessel at the start
+    /// of the last step. Going from 0 to 1 wakes the vessel. Empty until the mode's first step.
+    /// Hashed with the mode.
+    pub wet: Vec<u32>,
     /// Per segment: 1 when its vessel had a hull node under the local water surface at the start
     /// of the last step (phase 7.7). Derived each step from hashed state, so not hashed itself.
     pub afloat: Vec<u32>,
@@ -522,7 +529,9 @@ impl World {
     /// again (thrust and air set forces only, so no velocity moved since they were taken).
     ///
     /// Only an awake side wakes a sleeping one, except with [`Sleep::flight_rest`] (plan 040): two
-    /// craft can then meet while both rest, so over [`CONTACT_WAKE_SPEED`] they wake each other.
+    /// craft can then meet while both rest, so a new touch, or one over [`CONTACT_WAKE_SPEED`],
+    /// wakes both. Left asleep they would be joined into one body by the next switch pass. Two
+    /// sides already on one body, or in one vessel, do not move against each other and stay asleep.
     pub(crate) fn sleep_wake_crafts(&mut self, fresh: &[bool], step: u64) {
         if !self.sleep.on || !self.sleep.asleep.iter().any(|&a| a != 0) {
             return;
@@ -545,7 +554,9 @@ impl World {
                 continue;
             }
             let ns = pair_nodes(self, pair.kind, pair.a, pair.b);
-            let rest_hit = self.sleep.flight_rest && speed > CONTACT_WAKE_SPEED;
+            let rest_hit = self.sleep.flight_rest
+                && self.node_body[ns[0] as usize] != self.node_body[ns[2] as usize]
+                && self.node_vessel(ns[0]) != self.node_vessel(ns[2]);
             for (mine, other) in [(&ns[0..2], &ns[2..4]), (&ns[2..4], &ns[0..2])] {
                 if other.iter().any(|&i| i != NO_NODE && (live(self, i) || (rest_hit && asleep(self, i)))) {
                     for &i in mine {
@@ -733,9 +744,11 @@ impl World {
     /// its first node. Integer work and `+ - * /` in ascending index order.
     ///
     /// Plan 040, phase 40.1: with [`Sleep::flight_rest`] all of this holds only while the vessel is
-    /// in air, an element of it where the density is over [`AIR_DENSITY`]. Out of air it is not in
+    /// in air: an element of it where the density is over [`AIR_DENSITY`], or thinner air met so
+    /// fast that the dynamic pressure is over [`FLIGHT_Q`] all the same. Out of air it is not in
     /// flight, its latch clears, and the ordinary load rule decides. A vessel with no air elements
-    /// feels no air, so it is never in it.
+    /// feels no air, so it is never in it. A sleeping vessel that water begins to act on, through a
+    /// hull node or a wetted element, wakes whole here, before the water's first force.
     fn sleep_flight(&mut self, wake: &mut [u32], wind: &impl crate::aero::AirField) {
         if self.aero_el.kind.is_empty() && !self.sleep.flight_ever && !self.water.ever && self.planet.is_none() {
             return;
@@ -791,6 +804,9 @@ impl World {
                 self.sleep.afloat[s] = 1;
             }
         }
+        if self.sleep.flight_rest {
+            self.sleep_water_entry(&afloat, wake);
+        }
         for e in 0..self.aero_el.kind.len() {
             if let Some((n, qe, density)) = self.aero_dynamic_pressure(e, wind) {
                 let v = self.node_vessel(n) as usize;
@@ -815,7 +831,7 @@ impl World {
             let mut fly = v < nv && !grounded[v] && (self.planet.is_some() || latched[v] || q[v] > FLIGHT_Q);
             // Plan 040: with rest in flight, only in air.
             if fly && self.sleep.flight_rest {
-                fly = rho[v] > if latched[v] { AIR_DENSITY_LEAVE } else { AIR_DENSITY };
+                fly = q[v] > FLIGHT_Q || rho[v] > if latched[v] { AIR_DENSITY_LEAVE } else { AIR_DENSITY };
             }
             self.sleep.flying[s] = fly as u32;
             if fly {
@@ -824,6 +840,39 @@ impl World {
                     wake[s] = WAKE_FLIGHT;
                 }
             }
+        }
+    }
+
+    /// Plan 040: marks the sleeping segments of each vessel water acts on now and did not at the last
+    /// step, and keeps the new record in [`Sleep::wet`]. `afloat` is per vessel: a hull node is under.
+    fn sleep_water_entry(&mut self, afloat: &[bool], wake: &mut [u32]) {
+        let mut wet = afloat.to_vec();
+        if self.water_present() {
+            for e in 0..self.aero_el.kind.len() {
+                if self.aero_el.node_count[e] > 0 && self.wetted_fraction(e) > 0.0 {
+                    let v = self.node_vessel(self.aero_el.node[self.aero_el.node_start[e] as usize]) as usize;
+                    if v < wet.len() {
+                        wet[v] = true;
+                    }
+                }
+            }
+        }
+        let known = !self.sleep.wet.is_empty();
+        self.sleep.wet.resize(wake.len(), 0);
+        let mut was = vec![false; wet.len()];
+        for s in 0..wake.len() {
+            let v = self.segment_vessel(s as u32) as usize;
+            if v < was.len() && self.sleep.wet[s] != 0 {
+                was[v] = true;
+            }
+        }
+        for s in 0..wake.len() {
+            let v = self.segment_vessel(s as u32) as usize;
+            let now = v < wet.len() && wet[v];
+            if known && now && !was[v] && self.sleep.asleep[s] != 0 && wake[s] == 0 {
+                wake[s] = WAKE_WATER;
+            }
+            self.sleep.wet[s] = now as u32;
         }
     }
 

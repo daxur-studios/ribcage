@@ -589,6 +589,8 @@ export const WAKE_WIND = 15;
 export const WAKE_HEAT = 16;
 /** One of its tanks began to leak (plan 035, phase 35.2b). */
 export const WAKE_LEAK = 17;
+/** It entered water while resting in flight (`setSleeping('coast')`, ABI 67, plan 040). */
+export const WAKE_WATER = 18;
 
 /** A tank's fire (`World.tankFire`). */
 export interface TankFireState {
