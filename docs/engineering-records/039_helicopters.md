@@ -98,3 +98,4 @@ Append-only. Newest section last.
 - **[decision]** The owner approved the 39.10 video on 2026-12-22, and the work lands on local master. That video replaces 39.5's; the tandem's rear-rotor stop is on the page and tested but was not filmed.
 - **[finding]** Checked after combining with master: web build, `pnpm typecheck`, `test/helicopter.test.ts` (6 of 6), `test/prop-plane.test.ts` (5 of 5), `test/rotor-wash.test.ts` (3 of 3), `test/direct-plume.test.ts` (2 of 2). No full suite was run.
 - **[finding]** Still open: wash does not reach the shared air field, so wings and parachutes do not feel it, and a helicopter blade hitting a person has no test of its own.
+- **[decision]** 2026-12-22: the wash moved from the host into the core's shared air (ER 034, engine streams). The rotor's thruster blows it, and people, boxes and blade pieces feel it through drag elements. `washAt`, `streamOf`, `blow` and the host's blade-piece drag are gone. Wings and parachutes now feel it.

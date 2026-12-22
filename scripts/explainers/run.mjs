@@ -2,7 +2,7 @@
 // page is built into dist/, then record and render with stop-motion-ui.
 // Value: an explainer of headless work is re-runnable from the repo like any other scenario, while
 // the clip itself stays local in artifacts/.
-// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|heat|heat-craft|tank-fire|fire|blast|blastbare|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes|explosions|helicopters|planet-coast> [--no-voice] [--skip-build]
+// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|heat|heat-craft|tank-fire|fire|blast|blastbare|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes|explosions|helicopters|tower|air-streams|planet-coast> [--no-voice] [--skip-build]
 // Env: STOP_MOTION_CLI (the stop-motion-ui bin) and STOP_MOTION_LIB (its lib/index.mjs) when the
 // package is not installed in this repo; local paths stay in the environment, never in the repo.
 import { runExplainer } from './stages.mjs';
@@ -30,6 +30,16 @@ export const SHORTS = {
       ['burn','The landing burn wakes it. While the thrust holds steady it can rest again briefly. It touches down at two metres a second, with nothing broken.'],
       ['hit','Same climb, but no landing burn. It stays resting all the way down, and wakes the moment it touches.'],
       ['end','Then it breaks like any other crash. A touch, or a change of thrust, wakes it.'],
+    ],
+  },
+  tower: {
+    audio:'tower', page:'tower.html', out:['artifacts','videos','tower'],
+    segments:[
+      ['standing','This skyscraper is one point six kilometres tall. About two hundred and fifty real joints hold it up. It breaks and settles with the same code as the space colony.'],
+      ['side','I cut the columns on three sides of the bottom storey. Nothing else is scripted. It leans, buckles, and comes down.'],
+      ['settle','What falls and stops becomes rubble ground, as before. What is still standing stays live.'],
+      ['base','Start again, and cut the whole base instead. It drops into itself and falls a different way.'],
+      ['end','The glass, loose panes and dust are only drawn. The beams and the rubble heights are real.'],
     ],
   },
   colony: {
@@ -189,6 +199,14 @@ export const SHORTS = {
       ['blast', 'The same rotor part faces forward on this plane. The brakes are on and the engine is at full power. The person behind leans into the blast and is pushed back, and the box rolls away.'],
       ['lowpass', 'Blades hit people too. A low pass, one person in the way, and the propeller breaks.'],
       ['crash', 'And a dive into the ground. The propeller shatters, the airframe breaks up, and the wreck tumbles through the people in its path. Every beam here is simulated. Only the dust and sparks are drawn on top.'],
+    ],
+  },
+  'air-streams': {
+    audio: 'air-streams', page: 'helicopters.html', out: ['artifacts','videos','air-streams'],
+    segments: [
+      ['chutes', 'Two crates come down by parachute behind a plane at full power. The yellow one lands beside the blast. The red one drops into it, and gets swept away. The parachute has no special code. It just feels the wind.'],
+      ['pad', 'The helicopters use the same wind now. The core works out the wash from the thrust, and the boxes, people and cat feel it like any other weather.'],
+      ['tandem', 'Crashes still work as before. When a rotor breaks, its thrust stops, and its wind stops with it.'],
     ],
   },
   parafoil: {

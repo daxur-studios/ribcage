@@ -18,7 +18,7 @@ tags: [scale, fracture, performance]
 - [x] **41.2 Wreckage against wreckage.** Hull lands on hull while it moves. A joint at rest with nothing live hanging on it leaves the simulation, and its mass becomes rubble ground. Built and tested; look approved. Later, hand the deposit to the shared destructible ground, with its materials and overhangs, once that ground can be raised.
 - [ ] **41.3 Handoff.** The section around the player gets normal-size beams, driven by the coarse structure through the moving frame, with no visible jump.
 - [ ] **41.4 Effects on the world.** The impact sends a shock outwards and leaves a crater. Far city blocks take a damage level, near ones become physical. Asteroids use the same step.
-- [ ] **41.5 Towers.** Skyscrapers bend and collapse as coarse frames in place of stacked blocks.
+- [x] **41.5 Towers.** Skyscrapers bend and collapse as coarse frames in place of stacked blocks. First tower built on the shared crash module (page: Tower fall).
 
 ## Rules
 

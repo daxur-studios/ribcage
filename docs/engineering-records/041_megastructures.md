@@ -36,3 +36,17 @@ Plan: [041](/docs/plans/041_megastructures.md).
 - **Compare.** The page takes `?wreck=plain`, `hit` or `rubble`.
 
 **2026-12-22, landing.** Look approved. Merged current master and rechecked: build and types, colony 4/4, contact search, site pages (two hash-test guards fail, as on master).
+
+**2026-12-22, shared module and first tower (41.5).**
+
+- **Shared.** `src/mega-crash.ts` holds the small-model scaling, breaking, contact switch-on and rubble. A structure gives joints, beams, weights, crushed thickness and rubble settings. The colony's end state hash is unchanged by the move. `web/wreck-view.ts` holds the shared rubble and dust drawing.
+- **Tower.** `src/tower-crash.ts`: 1.6 km tall, 200 m square, 252 joints, 1,320 beams, model 1/4. It stands at 21% of yield. Cuts are the only trigger.
+- **Rule change.** Only what has dropped from where it was built may settle. Without it, a leaning tower's standing storeys turned into ground.
+- **Held back ground.** Rubble under something still live waits, so ground can weigh less than the settled joints until it clears.
+- **Observed.** Cutting halfway up leaves the top folded over and hanging on the stump, still swinging at 90 s: there is no air to damp it.
+- **Cost.** About 1 to 3 ms per step while falling (single runs, shared machine).
+
+
+## 2026-12-22, tower landed (41.5)
+
+The look was approved and the branch landed after merging master. Ran on the merged code: wasm build, typecheck, colony-crash 4/4, tower-crash 3/3, contact_search 11/11, site pages 140 of 142 (the effects-browser and separation-browser hash pages already failed on master). No full suites.

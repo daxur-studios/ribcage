@@ -295,6 +295,8 @@ pub struct World {
     pub air: crate::aero::Air,
     /// Optional wind sources in addition to the uniform air velocity.
     pub weather: crate::weather::Weather,
+    /// Winds blown by thrusters, in thruster order, at most one each (plan 034, phase 34.8).
+    pub streams: Vec<crate::stream::Stream>,
     /// Temperatures, heat materials and hot strengths (plan 035, [`crate::heat`]).
     pub heat: crate::heat::Heat,
     /// The planet (plan 020, phase 20.1): gravity toward its centre. `None` is the flat world.
@@ -497,6 +499,7 @@ impl Default for World {
             vessel: crate::vessel::Vessel::default(),
             air: crate::aero::Air::default(),
             weather: Default::default(),
+            streams: Vec::new(),
             heat: Default::default(),
             planet: None,
             planet_ever: false,

@@ -95,3 +95,11 @@ Append-only. Newest section last.
 | Tall rocket | 2.036 | 0.212 | 9.6 times | 5 / 56 |
 | Two-stage | 1.315 | 0.110 | 12.0 times | 9 / 108 |
 | Hopper | 2.604 | 0.143 | 18.2 times | 4 / 84 |
+
+## 2026-12-22: 40.4, the resting coast scenes
+
+- **[progress]** Two scenes on the Tiny planet page fly a hopper with rest in flight on: a coast ending in a landing burn, and the same flight without the burn. Beams are coloured by resting state. A narrated video (kept local) shows both at warp.
+- **[finding]** A craft also rests under thrust while its load holds steady, so it rests during the climb and at times during the landing burn. This is the existing sleep rule.
+- **[finding]** The landing burn touches down at 2.0 m/s with no beam broken, rested or not. Without the burn it breaks 272 of 612 beams after resting (52.4 m/s) and 260 always awake (51.7 m/s).
+- **[decision]** The owner saw the video and approved adding the scenes. Only these two scenes use the mode.
+- **[verification]** After merging master at ABI 68 (the two new recordings had their ABI header word patched): wasm and page build, typecheck, the planet page test (5 passed, 1 skipped for a tape not recorded here) and the explainer stage tests. Not a full-suite run.

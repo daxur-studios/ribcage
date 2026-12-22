@@ -53,7 +53,7 @@ Building fracture and ordinary beam failure have different costs. Games can omit
 - **Sleepers stay asleep.** For each weather shape the core can give the strongest wind it may bring to an area before a given time. Parked groups are checked against that, not one by one.
 - **Planets.** Store sources in planet-fixed coordinates. Use radial up and tangent directions, altitude for density and terrain clearance for ridge lift. Index only occupied areas and nearby sources. During time warp check the whole path of a gust through those areas. A drifting craft still needs its position advanced while its structure sleeps. ER 034 covers this separately.
 - **Climate and flight.** The game owns the date, gas inventory, regional temperatures and long-lived weather. [Sample a column](../../src/planet-air.ts) at that date. Use the same background for clouds and aerodynamic loads. Add local gusts, lift and wash once. The single-host experiment covers up to 32 occupied areas. See [ER 034](../engineering-records/034_shared_air.md#2026-12-21--regional-air-and-a-giant-planet).
-- **Local streams.** Reserve a way to register short-lived sources such as engine wash in the same coordinates and clock. Preserve the delivered thrust and account for direct plume hits once. Exhaust coupling is a follow-up.
+- **Local streams.** An engine blows wind into the same read (phase 34.8). The stream is tied to a thruster, so it follows the delivered thrust. Rocket exhaust still pushes from the host. Move it over without counting direct plume hits twice.
 
 ### Wind debug view
 
@@ -118,7 +118,7 @@ The aim is something fun to play in real time, in large open worlds. Where reali
 | **Next: medium** | Sail boat (34.4) | Medium | New parts and tuning, no new solver work expected |
 | **Later: hard** | Shelter behind hills and buildings (34.5) | Large | Needs to know what blocks the wind |
 | | Storms that break a town (34.6) | Large | Cost is in the breaking and colliding |
-| **Separate** | Pressure in cabins and tanks, floating bases on gas planets, pushing air from rotors and exhaust | Large each | Own plan when wanted. Pressure has working experiments in ER 034 |
+| **Separate** | Pressure in cabins and tanks, floating bases on gas planets, pushing air from exhaust | Large each | Own plan when wanted. Pressure has working experiments in ER 034 |
 | **Maybe never** | 3D air simulation, wind that makes waves | Very large | Only if a player would notice |
 
 ### Three possible next demos
@@ -204,6 +204,14 @@ Share the source position, tick, reach and wake checks where physical loads need
 - [ ] **34.7 Airships and floating bases**
   - [x] Compare free ascent and drift with and without wind in a local atmosphere.
   - [ ] Check neutral buoyancy, ballast, tether overload and gas loss. Compare distant drift on a round planet against continuous stepping through a gust, save and reload.
+
+- [ ] **34.8 Engine streams.** Rotors, propellers and fans blow wind that everything in the shared air feels. Asked for by the owner on 2026-12-22, so that wash needs no code per receiver.
+  - [x] Tie a stream to a thruster with one command. The core works out the wind each step from delivered thrust and adds it to uniform, spatial and regional air in one place. Forces, flight detection and the wind probe read it.
+  - [x] Give people, boxes and debris a drag element with no frame, so weather and storms push them too. Remove the host's separate wash forces from the helicopters and the propeller plane.
+  - [x] Wake parked craft a stream can push, and only those. Match one hash on 1, 2 and 8 threads and after a restore.
+  - [x] Show a parachute caught in the wash on the Rotors page, with a narrated video for the owner.
+  - [ ] Move rocket exhaust onto streams. Keep direct hits, shielding and heat, and count each push once.
+  - *Observable:* a wing, a canopy and a loose object in the same column read the same wind; a craft does not feel its own; no stream in vacuum or with the engine off; recordings without one keep their hashes.
 
 Each trial can be evaluated independently. The harbour comparison leaves 34.4, 34.6 and 34.7 open.
 

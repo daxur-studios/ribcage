@@ -1,6 +1,7 @@
 // Plan 039, phases 39.8 and 39.9: people and loose things round a helipad, behind a propeller and on
 // a crash site, for the rotor wash and blade strikes.
-import { type RotorSceneBuilder, type SceneBody } from './rotor-rig.ts';
+import { elementsIn, type RotorSceneBuilder, type SceneBody } from './rotor-rig.ts';
+import { AERO_PLATE } from './parts/aero.ts';
 import { addCat, type Cat } from './parts/cat.ts';
 import { addDamage, HUMAN_DAMAGE } from './parts/damage.ts';
 import { addHuman } from './parts/human.ts';
@@ -9,7 +10,7 @@ import type { Walker } from './parts/walker.ts';
 /** Where each stands from the pad's centre, metres: the human and the box to the side, the cat in front, a second human far off. */
 export const HELIPAD_SPOTS = { human: 7, cat: 5, crate: 4, far: 35 } as const;
 
-/** What the wash pushes on each, m² of frontal area, and each one's mass, kg. */
+/** Drag area of each, m², which any wind pushes, and each one's mass, kg. */
 const HUMAN = { mass: 70, area: 0.6 };
 const CAT = { mass: 4, area: 0.06 };
 export const CRATE = { mass: 2, size: 0.5 };
@@ -30,7 +31,7 @@ export interface CrowdMember extends CrowdSpot {
 }
 
 /**
- * Places people, cats and empty 2 kg boxes. The wash pushes each torso (and box) by its frontal area,
+ * Places people, cats and empty 2 kg boxes. Any wind pushes each torso (and box) by its drag area,
  * shared over its nodes, and blades can hit them. `collide` lets the craft and its wreckage hit them,
  * and hurts the humans. `into` receives the members in order.
  */
@@ -133,3 +134,54 @@ export const PROP_BLAST_SPOTS: readonly CrowdSpot[] = [
   { kind: 'crate', x: -9.5, z: 0.3 },
   { kind: 'human', x: 2, z: 7 },
 ];
+
+/** A parachute a scene placed: its canopy's corners in order, and the load under it. */
+export interface Chute {
+  canopy: number[];
+  load: number;
+}
+/**
+ * A canopy's side, its height over the load, the load's mass and drag area (a small supply crate), and the drag
+ * area of the canopy's depth: a flat plate alone lets a level wind slide past it, a dome does not.
+ */
+export const CHUTE = { side: 3, lines: 3, mass: 6, area: 0.25, depth: 2 };
+
+/**
+ * Open parachutes in the air, each with its load at a spot: a square plate canopy on four lines. They
+ * are ordinary aero elements, so weather, storms and any engine's stream push them.
+ */
+export function parachutes(spots: readonly { x: number; y: number; z: number }[], into: Chute[] = []): RotorSceneBuilder {
+  return (batch, first) => {
+    const bodies: SceneBody[] = [];
+    const h = CHUTE.side / 2;
+    const line = Math.sqrt(2 * h * h + CHUTE.lines * CHUTE.lines);
+    let node = first.node;
+    for (const at of spots) {
+      const canopy = ([[-h, -h], [h, -h], [h, h], [-h, h]] as const).map(([x, z]) => {
+        batch.addNode(at.x + x, at.y + CHUTE.lines, at.z + z, 1, 0.05);
+        bodies.push({ node, mass: 1, radius: 0.05, area: CHUTE.depth / 4 });
+        return node++;
+      });
+      const load = node++;
+      batch.addNode(at.x, at.y, at.z, 1 / CHUTE.mass, 0.2);
+      bodies.push({ node: load, mass: CHUTE.mass, radius: 0.2, area: CHUTE.area });
+      const beam = (a: number, b: number, rest: number): number => batch.addBeam(a, b, { rest, compliance: 1e-6, damping: 20, yieldStrain: 1, breakStrain: 2 });
+      for (let i = 0; i < 4; i++) {
+        beam(canopy[i]!, canopy[(i + 1) % 4]!, CHUTE.side);
+        beam(canopy[i]!, load, line);
+      }
+      beam(canopy[0]!, canopy[2]!, CHUTE.side * Math.sqrt(2));
+      beam(canopy[1]!, canopy[3]!, CHUTE.side * Math.sqrt(2));
+      const e = elementsIn(batch);
+      batch.addAeroElement(AERO_PLATE, [CHUTE.side * CHUTE.side, 0.02]);
+      for (const n of canopy) batch.addAeroNode(e, n, 1);
+      batch.setAeroFrame(e, [canopy[0]!, canopy[3]!, canopy[0]!, canopy[1]!]);
+      batch.setAeroDeflection(e, 1);
+      into.push({ canopy, load });
+    }
+    return { bodies, nodeEnd: node };
+  };
+}
+
+/** Behind a held plane at x = 0: one parachute comes down through the blast, one well to the side. */
+export const CHUTE_SPOTS = [{ x: -8, y: 12, z: 0 }, { x: -8, y: 12, z: 9 }] as const;
