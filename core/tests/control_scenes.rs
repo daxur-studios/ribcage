@@ -68,8 +68,7 @@ fn read_recording(bytes: &[u8]) -> Recording {
     Recording { lists, interval, checkpoints, hash: u64_at(bytes, 32) }
 }
 
-fn replay(name: &str, bytes: &[u8], threads: u32, order: TaskOrder) {
-    let rec = read_recording(bytes);
+fn replay(name: &str, rec: &Recording, threads: u32, order: TaskOrder) {
     let mut world = World::new();
     world.threads = threads;
     world.task_order = order;
@@ -100,9 +99,20 @@ const CONFIGS: [(u32, TaskOrder); 6] = [
 
 fn every_config(idx: usize) {
     let (name, bytes) = SCENES[idx];
-    for (threads, order) in CONFIGS {
-        replay(name, bytes, threads, order);
-    }
+    let rec = read_recording(bytes);
+    // Plan 027 phase 23.3: the configurations are independent worlds, so they run side by side.
+    std::thread::scope(|s| {
+        let handles: Vec<_> = CONFIGS
+            .iter()
+            .map(|&(threads, order)| {
+                let rec = &rec;
+                s.spawn(move || replay(name, rec, threads, order))
+            })
+            .collect();
+        for h in handles {
+            h.join().expect("a replay panicked");
+        }
+    });
 }
 
 macro_rules! scene_tests {
