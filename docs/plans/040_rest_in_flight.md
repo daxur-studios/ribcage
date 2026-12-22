@@ -11,7 +11,7 @@ authored_by: claude-opus-5-6
 
 # Plan 040: Rest in flight
 
-**Status: proposed 2026-12-21. 40.0 done 2026-12-22: go. A coast around a planet costs 16 to 29 times what the same coast costs when the craft may rest. 40.1 is built on its branch as an opt-in mode: coasts cost 10 to 16 times less. Two of its checks fall short (below), so it waits for the owner before it is ticked or lands.** Evidence in [ER 040](/docs/engineering-records/040_rest_in_flight.md). No milestone number or weight until the owner places it.
+**Status: proposed 2026-12-21. 40.0 done 2026-12-22: go. A coast around a planet costs 16 to 29 times what the same coast costs when the craft may rest. 40.1 done 2026-12-22 as an opt-in mode no scene uses yet: coasts cost 10 to 18 times less. The owner accepted the two checks that fall short (below).** Evidence in [ER 040](/docs/engineering-records/040_rest_in_flight.md). No milestone number or weight until the owner places it.
 
 **TL;DR.**
 - A craft around a planet stays fully flexible for its whole flight, even drifting in vacuum with no load on any beam. Resting it (making it rigid until something loads it) would cut the solver passes per step from between 11 and 19 down to 4.
@@ -55,14 +55,14 @@ In both vacuum columns every load reads 0.000 of yield.
 - [x] **40.0 Time a coast** (weight 1). Done 2026-12-22 (ER 040): go. `scripts/coast-cost.ts`. A repeatable script times the tall rocket, two-stage rocket and hopper coasting in vacuum, with and without a planet, natively and in WebAssembly, through the queue on an exclusive slot. The run without a planet stands in for the result of this plan. It also times one rocket climbing in air, and reads its highest load and its largest change per step under thrust.
   - *Check:* a table in ER 040 with ms per step, substeps and warp steps per 12 ms frame.
   - *Stop if* the rocket's planet coast costs less than twice its no-planet coast in WebAssembly. Much of the browser cost at 4 substeps looked fixed per call rather than physics (ER 029).
-- [ ] **40.1 Rest while coasting in vacuum** (weight 3). In the new mode, a vessel in flight may sleep when no air acts on it. Entering air wakes it and restores today's rule.
+- [x] **40.1 Rest while coasting in vacuum** (weight 3). In the new mode, a vessel in flight may sleep when no air acts on it. Entering air wakes it and restores today's rule.
   - *Check, saving:* the three craft coast at 4 substeps around a planet, and the timing improves by what 40.0 predicted, within noise.
   - *Check, chatter:* no wake in a 10 minute coast with no input, including a slow tumble.
   - *Check, conservation:* every switch keeps momentum and spin to 1e-12, and the orbit tests in `core/tests/planet.rs` hold to their present limits.
   - *Check, landing:* the hopper wakes before its solve on first contact and matches the live run on first yield step and break count. If it does not match, record the difference and bring it to the owner.
   - *Check, other endings:* engine restart, a hit from another craft, a blast, and a save and reload in mid-coast.
   - *Check, determinism:* the same hash on every thread count and in WebAssembly, and all existing recordings unchanged.
-  - *Result 2026-12-22 (ER 040):* every other check passes. Short: the hopper landing at 30 m/s breaks 152 beams after resting and 144 live, and the gain is about half of what 40.0 predicted.
+  - *Result 2026-12-22 (ER 040):* every other check passes. Short: the hopper landing at 30 m/s breaks 152 beams after resting and 144 live, and the gain is about half of what 40.0 predicted. The owner accepted both.
 - [ ] **40.2 Steady flight in air: go or stop** (weight 2). Replace the flight ban in the new mode with the ordinary load rule, and measure the rocket's climb, a gusty climb, a parachute descent and a re-entry.
   - *Go if* there is at most one wake and one sleep per segment per 10 s, and each run's end state and breakage match the live run within limits stated before the runs.
   - *Stop if* it chatters or changes breakage. Then air keeps today's rule and the finding is logged. A known risk: the substep count is per island, so each switch jolts the parts still live (ER 005).

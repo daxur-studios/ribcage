@@ -75,3 +75,23 @@ Append-only. Newest section last.
 | Hopper | 0.058 | 1.959 | 0.124 | 15.8 times | 6 / 96 |
 
 - **[finding]** The gain is about half of what the no-planet runs stood in for (18, 20 and 34 times in this run). The substeps are equal at 4, so a resting planet craft pays about 0.06 ms a step more outside the solve. Not profiled. The planet and parking's own passes are the candidates, since the no-planet run has neither.
+
+### Review, merge and landing (2026-12-22)
+
+- **[decision]** Now ABI 67 and package 0.32.0: Plan 038 landed first with 66 and 0.31.0. The figures above were measured before that merge.
+- **[finding]** An outside review found three wakes that mode 3 missed. All three were real and are fixed, each with a test in `core/tests/flight_rest.rs`:
+  - Two resting craft that met at 0.25 m/s or less did not wake, and the next switch pass could join them into one body. A new touch now wakes both at any speed. At 0.1, 0.25 and 0.251 m/s they part as live craft do.
+  - A resting craft entering water woke only through its load estimate, after the solve. It now wakes on the step water first acts on it (`WAKE_WATER`, 18), and slows as the live craft does. The record of which craft are wet is saved, and hashed with the mode.
+  - Air under 1e-6 kg/m³ met at over 10 km/s passes the 50 Pa flight level. The density test overrode it. Either level now counts as air.
+- **[finding]** Two craft resting as one body no longer wake each other when they spin.
+- **[finding]** The hopper's 152 against 144 beams is not a late wake: a contact over 1 m/s wakes the whole craft before the solve. Lost flex remains the likely cause, not shown.
+- **[finding]** Open: a gimbal turned under steady thrust wakes a resting craft only through its load estimate, as in modes 1 and 2. The review raised it; not tested.
+- **[decision]** The owner accepted the hopper difference and the smaller gain, and approved landing with the mode off everywhere.
+- **[verification]** On the merged code: typecheck, 401 Rust tests in 51 binaries, 212 TypeScript tests (206 passed, 6 skipped) with recording replays, and the package test. The five landings give the table above unchanged. Not a full-suite run.
+- **[verification]** Headless Edge, one thread, exclusive, median of 5, hashes equal to Node's. The landings at 12 and 30 m/s (hopper) and 20 m/s (two-stage) also end on Node's hashes.
+
+| Craft, planet coast, ms a step | Live | Rest in flight | Gain | Steps per 12 ms, live / rested |
+|---|--:|--:|--:|--:|
+| Tall rocket | 2.036 | 0.212 | 9.6 times | 5 / 56 |
+| Two-stage | 1.315 | 0.110 | 12.0 times | 9 / 108 |
+| Hopper | 2.604 | 0.143 | 18.2 times | 4 / 84 |
