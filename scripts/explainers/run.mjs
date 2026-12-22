@@ -2,7 +2,7 @@
 // page is built into dist/, then record and render with stop-motion-ui.
 // Value: an explainer of headless work is re-runnable from the repo like any other scenario, while
 // the clip itself stays local in artifacts/.
-// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|heat|heat-craft|tank-fire|fire|blast|blastbare|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes|explosions> [--no-voice] [--skip-build]
+// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|heat|heat-craft|tank-fire|fire|blast|blastbare|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes|explosions|helicopters> [--no-voice] [--skip-build]
 // Env: STOP_MOTION_CLI (the stop-motion-ui bin) and STOP_MOTION_LIB (its lib/index.mjs) when the
 // package is not installed in this repo; local paths stay in the environment, never in the repo.
 import { runExplainer } from './stages.mjs';
@@ -149,6 +149,17 @@ export const SHORTS = {
       ['glide', 'Now fly the same approach with no brakes. At the ground, the pilot is still dropping at five metres per second.'],
       ['pull', 'Try again. At about seven metres, hold the down arrow. Both sides pull together. Watch the wing level out and the descent slow.'],
       ['speed', 'There is still forward speed. This trial ends just as the feet reach the ground.'],
+    ],
+  },
+  helicopters: {
+    audio: 'helicopters', page: 'helicopters.html', out: ['artifacts','videos','helicopters'],
+    segments: [
+      ['wash', 'Rotors now blow air. As this helicopter lifts off, the wash runs out along the ground. The empty boxes tumble away, the people sway, and the cat holds on.'],
+      ['cut', 'Now cut the tail. It spins, falls and rolls onto its side. The moment the blades touch the ground, they shatter. All that spin goes into the crash, and the pieces fly.'],
+      ['tandem', 'The tandem, with its rear pylon cut. The loose rotor chops into the cabin, then the front one breaks as well. Nothing is left to drag the wreck along.'],
+      ['blast', 'The same rotor part faces forward on this plane. The brakes are on and the engine is at full power. The person behind leans into the blast and is pushed back, and the box rolls away.'],
+      ['lowpass', 'Blades hit people too. A low pass, one person in the way, and the propeller breaks.'],
+      ['crash', 'And a dive into the ground. The propeller shatters, the airframe breaks up, and the wreck tumbles through the people in its path. Every beam here is simulated. Only the dust and sparks are drawn on top.'],
     ],
   },
   parafoil: {
