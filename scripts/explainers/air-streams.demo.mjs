@@ -32,8 +32,9 @@ export default defineVideo({
     const until = (id, min) => video.advanceUntil(async () => await read(id) >= min, { maxFrames: 1800, timeoutMs: 180000 });
     await video.segment('chutes', async () => {
       await click('play');
-      await until('time', 3.4);
-      if (await read('wash') < 200) throw Error('The blast missed the parachute');
+      await until('time', 3.1);
+      // Falling in still air reads 34 N; in the blast, over 100 N.
+      if (await read('wash') < 80) throw Error('The blast missed the parachute');
       await until('time', 6.5);
     });
     await video.segment('pad', async () => {
