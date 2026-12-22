@@ -1,14 +1,23 @@
 // Plan 039, phase 39.10: the rotors page recorded. Each segment checks the page reached the state its
-// narration describes before it ends.
+// narration describes before it ends. The recorder runs the page's own frame loop once per captured frame, so the
+// scene moves only while frames are taken and a busy machine cannot drop any.
+import { once } from 'node:events';
+import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 const { defineVideo } = await import(process.env.STOP_MOTION_LIB ?? '@daxur-studios/stop-motion-ui');
 const route = '/web/helicopters.html';
-const baseURL = 'http://127.0.0.1:5197';
+// Recordings can share the machine, so take a free port instead of a fixed one.
+const probe = createServer().listen(0, '127.0.0.1');
+await once(probe, 'listening');
+const port = String(probe.address().port);
+probe.close();
+const baseURL = 'http://127.0.0.1:' + port;
 export default defineVideo({
-  baseURL, viewport: { width: 1280, height: 760 }, captureFps: 15,
+  baseURL, viewport: { width: 1280, height: 760 }, captureFps: 30,
+  captureMode: 'stepped', stepPageFrames: true,
   browser: process.env.BROWSER_PATH ? { executablePath: process.env.BROWSER_PATH } : { channel: 'chrome' },
   webServer: {
-    command: [process.execPath, fileURLToPath(new URL('../serve.mjs', import.meta.url)), '5197'],
+    command: [process.execPath, fileURLToPath(new URL('../serve.mjs', import.meta.url)), port],
     url: baseURL + route, reuseExistingServer: false,
   },
   segments: ['wash', 'cut', 'tandem', 'blast', 'lowpass', 'crash'].map((id) => ({
@@ -21,8 +30,9 @@ export default defineVideo({
   async run({ page, video }) {
     const click = (id) => video.click(page.locator('#' + id));
     const read = async (id) => parseFloat(await page.locator('#' + id).textContent());
-    const until = (id, min) => page.waitForFunction(([id, min]) => parseFloat(document.getElementById(id).textContent) >= min, [id, min], { timeout: 60000 });
-    const shattered = () => page.waitForFunction(() => document.getElementById('spin').textContent === 'Shattered', null, { timeout: 60000 });
+    const limits = { maxFrames: 1800, timeoutMs: 180000 };
+    const until = (id, min) => video.advanceUntil(async () => await read(id) >= min, limits);
+    const shattered = () => video.advanceUntil(async () => await page.locator('#spin').textContent() === 'Shattered', limits);
     /** Runs on for some seconds of the scene's own time. */
     const further = async (seconds) => until('time', await read('time') + seconds);
     await video.segment('wash', async () => {
