@@ -47,4 +47,5 @@ description: Append-only decisions, findings, and verification evidence.
 | [Flowing lava](/docs/engineering-records/036_flowing_lava.md) | [Plan 036](/docs/plans/036_flowing_lava.md) | Evidence and decisions for Plan 036 - lava as a second liquid on the flowing water solver, volcanoes, sleeping lava rivers, and how cooling and craft damage join Plan 035. |
 | [Busy world and wreckage](/docs/engineering-records/038_busy_world_and_wreckage.md) | [Plan 038](/docs/plans/038_busy_world_and_wreckage.md) | Measurements and decisions for the busy scene, parked pieces and wreckage policies. |
 | [Helicopters](/docs/engineering-records/039_helicopters.md) | [Plan 039](/docs/plans/039_helicopters.md) | Evidence and decisions for Plan 039 - rotors as actuator discs on core thrusters and gimbals, the drive torque as a host couple, the hover controller, and how losing the tail or a rotor takes control away. |
+| [Megastructures](/docs/engineering-records/041_megastructures.md) | [Plan 041](/docs/plans/041_megastructures.md) | Measurements and decisions for coarse structures kilometres long. |
 <!-- ae-managed:end -->
