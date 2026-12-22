@@ -11,6 +11,14 @@ const [name, ...flags] = process.argv.slice(2);
 
 /** The words spoken in each phase; the recipe holds the same beat order and the pages hold the art. */
 export const SHORTS = {
+  giant: {
+    audio:'giant', page:'giant.html', out:['artifacts','videos','giant'],
+    segments:[
+      ['orbit','A day in nine seconds. Watch the polar lights, and the red storm moving between opposing jets.'],
+      ['drop','Now we are riding with the probe. The upper clouds sweep north. Look for shafts of sunlight through gaps in the ice.'],
+      ['deep','Below one bar, the wind eases. The probe keeps moving sideways as it falls into the last bank of clouds. Watch the pressure climb.'],
+    ],
+  },
   liquids: {
     audio:'liquids', page:'valley.html', out:['artifacts','videos','liquids'],
     segments:[
