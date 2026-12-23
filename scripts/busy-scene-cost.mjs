@@ -4,8 +4,9 @@
 // `pnpm build:web`); with --pool it times the whole scene instead with the simulation in a worker and
 // 0, 1, 3 and 5 pool workers beside it (`SimClient`), message round trip included, and says how the run with 3 stands against the budget. --record writes the run to artifacts/busy-field/busy-scene.rcrd for the native
 // timing (core/examples/busy_scene_native.rs). --look prints what happened instead of leaving
-// features out.
-// Usage: ae queue run --exclusive --label "ribcage busy scene cost" -- node --experimental-strip-types scripts/busy-scene-cost.mjs [--browser [--pool]] [--look] [--record] [--blocks 900]
+// features out. With --pool, --compare times 3 pool workers only, twice
+// each in turn: loose pieces resting by the rules craft do (as before 38.6), then by the scene's own.
+// Usage: ae queue run --exclusive --label "ribcage busy scene cost" -- node --experimental-strip-types scripts/busy-scene-cost.mjs [--browser [--pool [--compare]]] [--look] [--record] [--blocks 900]
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -60,9 +61,9 @@ function summary({ BUSY_WINDOWS }, about, ms) {
 }
 
 /** The whole scene through `SimClient` with `pool` pool workers. Runs in the browser only. */
-async function timePooled(mods, SimClient, wasm, crafts, blocks, pool) {
+async function timePooled(mods, SimClient, wasm, crafts, blocks, pool, usual) {
   const { CommandBatch, busyScene, BUSY_STEPS } = mods;
-  const scene = busyScene(crafts, blocks);
+  const scene = usual ? busyScene(crafts, blocks, [], {}) : busyScene(crafts, blocks);
   const sim = await SimClient.start({ wasm, pool, simUrl: '/src/sim-worker.js', poolUrl: '/src/pool-worker.js' });
   const { running, note } = await sim.stats();
   if (sim.mode !== 'worker' || running !== pool) throw new Error(`asked for ${pool} pool workers, got ${running} (${sim.mode}: ${note || sim.note})`);
@@ -77,15 +78,15 @@ async function timePooled(mods, SimClient, wasm, crafts, blocks, pool) {
   }
   const hash = (await sim.stateHash()).toString(16).padStart(16, '0');
   sim.close();
-  return summary(mods, { without: [], pool, nodes: scene.nodes, beams: scene.beams, hash }, ms);
+  return summary(mods, { without: [], pool, usual, nodes: scene.nodes, beams: scene.beams, hash }, ms);
 }
 
 function print(rows) {
   for (const r of rows) {
     const w = Object.entries(r.windows).map(([k, t]) => `${k} ${t.mean.toFixed(2)}/${t.p95.toFixed(2)}/${t.worst.toFixed(2)}`).join('  ');
-    console.log(`${r.without.length ? `without ${r.without.join(',')}` : 'everything'}${r.pool === undefined ? '' : `, worker + ${r.pool} pool`} (${r.nodes} nodes, ${r.beams} beams, hash ${r.hash}, ${r.over} steps over 16.7 ms)\n  mean/p95/worst ms: ${w}`);
+    console.log(`${r.without.length ? `without ${r.without.join(',')}` : 'everything'}${r.pool === undefined ? '' : `, worker + ${r.pool} pool${r.usual ? ', usual rest' : ''}`} (${r.nodes} nodes, ${r.beams} beams, hash ${r.hash}, ${r.over} steps over 16.7 ms)\n  mean/p95/worst ms: ${w}`);
   }
-  for (const [name, t] of Object.entries(rows.find((r) => r.pool === 3)?.windows ?? {})) {
+  for (const [name, t] of Object.entries(rows.find((r) => r.pool === 3 && !r.usual)?.windows ?? {})) {
     const over = ['mean', 'worst'].filter((k) => t[k] > BUDGET[k]);
     console.log(`budget, ${name}: ${over.length ? `OVER in ${over.map((k) => `${k} (${t[k].toFixed(1)} of ${BUDGET[k].toFixed(1)} ms)`).join(' and ')}` : 'inside'}`);
   }
@@ -171,10 +172,10 @@ async function inBrowser() {
       if (${flag('pool')}) {
         const { SimClient } = await import('/src/sim-client.js');
         const rows = [];
-        const pools = [0, 1, 3, 5];
-        for (const [i, pool] of pools.entries()) {
+        const pools = ${JSON.stringify(flag('compare') ? [[3, true], [3, false], [3, true], [3, false]] : [[0], [1], [3], [5]])};
+        for (const [i, [pool, usual]] of pools.entries()) {
           await post('/progress', { done: i, total: pools.length, message: '' });
-          rows.push(await timePooled(mods, SimClient, wasm, crafts, ${blocks}, pool));
+          rows.push(await timePooled(mods, SimClient, wasm, crafts, ${blocks}, pool, usual));
         }
         await post('/result', { rows, isolated: crossOriginIsolated });
         throw null;

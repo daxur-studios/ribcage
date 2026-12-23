@@ -53,6 +53,7 @@ button[aria-pressed=true]{background:#dcefff;color:#0a1626}
     <div><span><i class="asleep"></i>Asleep</span><b id="asleep">–</b></div>
     <div><span>Wreckage</span><b id="wreck">–</b></div>
     <div><span>Cleared away</span><b id="gone">–</b></div>
+    <div><span>World speed</span><b id="speed">–</b></div>
     <div><span>Physics step</span><b id="cost">–</b></div>
     <canvas id="graph" aria-hidden="true"></canvas>
     <p id="key">Last 10 seconds. Line: one 60 Hz frame.</p>
@@ -73,6 +74,7 @@ button[aria-pressed=true]{background:#dcefff;color:#0a1626}
       <option value="cap">Keep the newest 5</option>
       <option value="busy">Clear when over 8 ms</option>
     </select></label>
+    <button id="slowmo" aria-pressed="true">Auto slow-mo</button>
     <button id="colours" aria-pressed="true">Sleep colours</button>
     <button id="follow" aria-pressed="true">Follow rover</button>
   </div>

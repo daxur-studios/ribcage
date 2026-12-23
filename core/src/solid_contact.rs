@@ -686,7 +686,7 @@ impl World {
             if s.parked || moved {
                 (s.anchor, s.anchor_rot) = (p, q);
             }
-            s.still = if s.parked { 0 } else { crate::park::next_still(s.still, moved) };
+            s.still = if s.parked { 0 } else { crate::park::next_still(s.still, moved, crate::park::PARK_STEPS) };
         }
     }
 }

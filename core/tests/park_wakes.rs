@@ -316,3 +316,84 @@ fn a_blast_wakes_only_the_pieces_it_would_shift() {
     }
     assert!(woke.iter().any(|&e| e == (cubes[20], beam_core::blast::WAKE_BLAST as Real)), "the mast took no push: {woke:?}");
 }
+
+/// The loose pieces' settings (plan 038, phase 38.6): still steps, and the slide a blast must beat.
+fn loose(settle: Real, nudge: Real) -> beam_core::command::Command {
+    cmd(CMD_SET_SLEEPING, 2, 0, &[settle, nudge])
+}
+
+/// A loose cube parks once it has lain still for the steps it was given; one with an engine is a
+/// craft and waits the usual second. Both land alike, so the difference is the wait alone.
+#[test]
+fn only_a_loose_piece_settles_sooner() {
+    let parks_at = |steps: Real, engine: bool| {
+        let mut w = ground(false);
+        apply(&mut w, &[loose(steps, 0.0)]);
+        let first = cube(&mut w, 0.0, 0.02).0;
+        if engine {
+            apply(&mut w, &[cmd(CMD_ADD_THRUSTER, first, first + 2, &[10.0])]);
+        }
+        settle(&mut w)
+    };
+    let usual = parks_at(0.0, false);
+    assert_eq!(parks_at(15.0, false) + 45, usual, "15 still steps, not 60");
+    assert_eq!(parks_at(15.0, true), parks_at(0.0, true), "a craft keeps the usual wait");
+}
+
+/// With a 5 mm nudge a blast leaves more cubes asleep, none of which it would have slid that far,
+/// and each cube takes all of its push or none: one that woke goes where it goes with no setting.
+#[test]
+fn a_blast_leaves_a_barely_nudged_piece_asleep() {
+    let run = |nudge: Real, awake: bool| {
+        let mut w = ground(false);
+        apply(&mut w, &[loose(0.0, nudge)]);
+        let cubes: Vec<u32> = (0..20).map(|k| cube(&mut w, 4.0 + 2.0 * k as Real, 0.0).0).collect();
+        settle(&mut w);
+        if awake {
+            apply(&mut w, &[cmd(CMD_SET_SLEEPING, 0, 0, &[])]);
+        }
+        let from = w.pos.clone();
+        w.blast(Vec3::new(0.0, 0.3, 0.0), 50.0, 60.0, u32::MAX).expect("the blast is taken");
+        let woke = woken(&mut w, 60);
+        cubes.iter().map(|&c| (woke.iter().any(|e| e.0 == c), w.pos[c as usize].x - from[c as usize].x)).collect::<Vec<_>>()
+    };
+    let (usual, set, live) = (run(0.0, false), run(0.005, false), run(0.0, true));
+    let asleep = |r: &[(bool, Real)]| r.iter().filter(|x| !x.0).count();
+    println!("asleep {} then {}; blown {:?} mm", asleep(&usual), asleep(&set), live.iter().map(|x| (x.1 * 1e4).round() / 10.0).collect::<Vec<_>>());
+    assert!(asleep(&set) > asleep(&usual) + 2 && set[0].0, "the setting left {} asleep, {} without it", asleep(&set), asleep(&usual));
+    for k in 0..20 {
+        if set[k].0 {
+            assert_eq!(set[k].1, usual[k].1, "cube {k} woke and took another push");
+        } else {
+            assert_eq!(set[k].1, 0.0, "a parked cube moved");
+            assert!(live[k].1.abs() < 0.005, "cube {k} slept through a slide of {} m", live[k].1);
+        }
+    }
+}
+
+/// The settings are state: a save taken as the blast passes carries them, and the loaded world goes
+/// on bit for bit. Out of range, or without parking, they are refused and change nothing.
+#[test]
+fn the_loose_settings_are_saved_and_checked() {
+    let mut w = ground(false);
+    apply(&mut w, &[loose(15.0, 0.02)]);
+    for k in 0..12 {
+        cube(&mut w, 4.0 + 3.0 * k as Real, 0.0);
+    }
+    settle(&mut w);
+    w.blast(Vec3::new(0.0, 0.3, 0.0), 50.0, 60.0, u32::MAX).expect("the blast is taken");
+    step(&mut w);
+    let mut back = World::load(&w.save()).expect("it loads");
+    assert_eq!(state_hash(&back), state_hash(&w));
+    for s in 0..200 {
+        step(&mut w);
+        step(&mut back);
+        assert_eq!(state_hash(&back), state_hash(&w), "{s} steps after the load");
+    }
+    let before = state_hash(&w);
+    let mut res = Vec::new();
+    let bad = [loose(5.0, 0.0), loose(61.0, 0.0), loose(15.5, 0.0), loose(Real::NAN, 0.0), loose(0.0, -0.01), loose(0.0, 0.2), loose(0.0, Real::NAN), cmd(CMD_SET_SLEEPING, 1, 0, &[15.0])];
+    beam_core::command::apply_commands(&mut w, &bad, &mut res);
+    assert!(res.iter().all(|&r| r == u32::MAX), "{res:?}");
+    assert_eq!(state_hash(&w), before);
+}
