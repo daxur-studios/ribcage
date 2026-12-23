@@ -17,7 +17,7 @@ test("the entry exports what a host needs", () => {
     "Core", "World", "CommandBatch", "Recorder", "Player", "decodeRecording", "replayRecording",
     "MATERIALS", "wing", "tank", "truss", "pod", "engine", "leg", "wheel", "rover", "assemble",
     "AssemblyError", "loadCraft", "compileCraft", "parseCraft", "saveCraft", "placeBeam", "newPlacement",
-    "lerpPositions", "terrainTriangles", "SimClient", "PoolFailure", "Wreckage", "fadeAfter", "capPieces", "trimWhenBusy", "STEP_SECONDS",
+    "lerpPositions", "terrainTriangles", "SimClient", "PoolFailure", "Wreckage", "WreckageFeed", "fadeAfter", "capPieces", "trimWhenBusy", "STEP_SECONDS",
     "sendAction", "lockJoint", "unitRoverCraftFile", "armCraftFile", "withCompactLegs", "withGear", "renderOriginFor", "RenderOrigin", "MOVE_ROTATE", "MOVE_ZERO", "MOVE_KEEP",
     "addCapsule", "addHuman", "addRobot", "addCat", "CAT_BLAST_AREA", "SEG_BLAST_OWN_RADIUS", "restArms", "addDamage", "HUMAN_DAMAGE", "ROBOT_DAMAGE", "GooglyEyes", "walkerEyes", "catEyes",
   ]) {

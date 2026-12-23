@@ -560,7 +560,7 @@ export class CommandBatch {
    * Packs the vessel holding `node` for rails (plan 025, phase 25.4): it leaves the solve and the
    * contact search, frozen as it is, and its rigid state is listed by `Core.packed`. The host moves
    * that state along its own path. Rejected for a dead or packed node, a vessel with a pinned node,
-   * a thruster on it with its throttle above zero, or a body shared with another vessel.
+   * a thruster on it with its throttle above zero, or a rigid segment lying partly in another vessel.
    */
   packVessel(node: number): number {
     return this.#push(CMD_PACK_VESSEL, node, 0, []);

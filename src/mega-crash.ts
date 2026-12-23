@@ -55,6 +55,8 @@ export interface MegaOptions {
   rubble: Rubble;
   /** Gravity is on from the start. */
   standing?: boolean;
+  /** How wide beam `k` is to a blast, m; without it only the joints' own small footprints catch one. */
+  width?: (beam: number) => number;
   /** Structure stops structure. */
   collide?: boolean;
   /** Wreckage that has come to rest leaves the simulation and raises the ground instead. */
@@ -145,6 +147,8 @@ export class MegaCrash {
     beams.forEach((s, k) => { this.#beamsOf[s.a]!.push(k); this.#beamsOf[s.b]!.push(k); });
     for (let n = 0; n < mass.length; n++) b.addNode(nodes[n * 3]! / model, nodes[n * 3 + 1]! / model, nodes[n * 3 + 2]! / model, this.#fixed.has(n) ? 0 : 1 / mass[n]!, this.rest[n]! / model);
     for (const s of beams) b.addBeam(s.a, s.b, s);
+    // The engine's blast is scaled down with the model (yield by model cubed), which leaves each impulse model^1.5 short.
+    if (options.width) for (let k = 0; k < beams.length; k++) b.setBeamBlastWidth(k, options.width(k) * model ** 1.5);
     if (collide) {
       b.allCollide('beams', beams.map(s => s.skin));
       for (let n = 0; n < mass.length; n++) b.setPartTags(n, 1, n);
@@ -183,11 +187,65 @@ export class MegaCrash {
     this.world.apply(b);
   }
 
+  /**
+   * An explosion of `kg` of TNT: the engine's own blast, felt out to `radius` m. Beams with a `width` catch it
+   * with the momentum they would at full size; the front arrives a little early.
+   */
+  blast(x: number, y: number, z: number, kg: number, radius: number): void {
+    const m = this.#model, b = new CommandBatch();
+    b.blast(x / m, y / m, z / m, kg / m ** 3, radius / m);
+    this.world.apply(b);
+  }
+
   /** Changes the speed of these joints (all of them by default) by this much, m/s. */
   push(x: number, y: number, z: number, joints?: readonly number[]): void {
     const b = new CommandBatch(), { mass } = this.hull;
     for (const n of joints ?? mass.keys()) if (!this.settled[n]) b.addForce(n, mass[n]! * x / this.dt, mass[n]! * y / this.dt, mass[n]! * z / this.dt);
     this.world.apply(b);
+  }
+
+  /** Weight piled on by `pile` so far, N. */
+  extra = 0;
+  #share = 0;
+
+  /**
+   * Weight piling on these joints: `ramp` of each one's own weight more every second until something breaks.
+   * What is there stays until its joint has dropped away. Call from `drive`.
+   */
+  protected pile(joints: readonly number[], ramp: number): void {
+    const b = new CommandBatch(), { mass } = this.hull;
+    const share = this.#share = this.#share + (this.brokenCount ? 0 : ramp * this.dt);
+    this.extra = 0;
+    for (const n of joints) {
+      if (!this.carries(n)) continue;
+      const force = share * mass[n]! * G;
+      this.extra += force;
+      b.addForce(n, 0, -force, 0);
+    }
+    this.world.apply(b);
+  }
+
+  /** Whether piled weight still rides joint `n`: it is let go once the joint has dropped away. */
+  carries(n: number): boolean { return !this.settled[n] && this.hull.nodes[n * 3 + 1]! - this.pos[n * 3 + 1]! <= 80; }
+
+  /**
+   * Lets a structure take up its own weight before the clock starts. Joints from `waiting` on (something that
+   * will be dropped on it) weigh nothing until it has, and are then another body from the start.
+   */
+  protected standUp(waiting: number): void {
+    const hold = (on: boolean): void => {
+      const b = new CommandBatch(), { mass } = this.hull;
+      for (let n = waiting; n < mass.length; n++) b.setInvMass(n, on ? 0 : 1 / mass[n]!);
+      this.world.apply(b);
+    };
+    hold(true);
+    this.damp(1);
+    for (let i = 0; i < 450; i++) this.step();
+    this.tick = 0;
+    this.damp(0.05);
+    hold(false);
+    // Another body from the start, not wreckage that appears at the first break.
+    if (waiting < this.hull.mass.length && this.#collide) { const b = new CommandBatch(); b.setSelfCollide(SELF_FORCED); this.world.apply(b); }
   }
 
   /** What a structure does to itself before each step (motors and the like). */

@@ -2,7 +2,7 @@
 // page is built into dist/, then record and render with stop-motion-ui.
 // Value: an explainer of headless work is re-runnable from the repo like any other scenario, while
 // the clip itself stays local in artifacts/.
-// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|heat|heat-craft|tank-fire|fire|blast|blastbare|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes|explosions|helicopters|tower|air-streams|planet-coast> [--no-voice] [--skip-build]
+// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|heat|heat-craft|tank-fire|fire|blast|blastbare|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes|explosions|helicopters|tower|megabridge|megadome|arcology|air-streams|planet-coast> [--no-voice] [--skip-build]
 // Env: STOP_MOTION_CLI (the stop-motion-ui bin) and STOP_MOTION_LIB (its lib/index.mjs) when the
 // package is not installed in this repo; local paths stay in the environment, never in the repo.
 import { runExplainer } from './stages.mjs';
@@ -11,6 +11,16 @@ const [name, ...flags] = process.argv.slice(2);
 
 /** The words spoken in each phase; the recipe holds the same beat order and the pages hold the art. */
 export const SHORTS = {
+  rubble: {
+    audio:'rubble', page:'rubble.html', out:['artifacts','videos','rubble'],
+    segments:[
+      ['field','Over nine hundred loose rocks and crates. Each one can move and break. Right now they are all asleep, so they cost very little.'],
+      ['drive','Drive in, and only what the rover touches wakes up. Orange means awake. Once a piece stops moving, it goes back to sleep.'],
+      ['crash','Now two rovers meet head on. The crates between them smash, and the broken pieces count as wreckage.'],
+      ['blast','A blast is the hard case. It wakes hundreds of pieces at once. This film plays at full speed, but the live page slows down here until they settle.'],
+      ['clear','What happens to wreckage is up to the game. Keep it forever, fade it out, clear it when things get busy, or, like this, keep only the newest few.'],
+    ],
+  },
   wreckage: {
     audio:'wreckage', page:'colony.html', out:['artifacts','videos','wreckage'],
     segments:[
@@ -40,6 +50,39 @@ export const SHORTS = {
       ['settle','What falls and stops becomes rubble ground, as before. What is still standing stays live.'],
       ['base','Start again, and cut the whole base instead. It drops into itself and falls a different way.'],
       ['end','The glass, loose panes and dust are only drawn. The beams and the rubble heights are real.'],
+    ],
+  },
+  arcology: {
+    audio:'arcology', page:'arcology.html', out:['artifacts','videos','arcology'],
+    segments:[
+      ['standing','This is an arcology, a city in one building, six hundred and forty metres high. It uses the same crash code as the tower, the bridge and the dome.'],
+      ['storey','First, demolition charges cut every column of one low storey. Everything above drops onto what is below, and it pancakes.'],
+      ['drop','Next, a hundred and fifty thousand tonne block lands on the top. It drives down through the upper storeys, but the base holds.'],
+      ['blast','Then a charge inside the lowest storey. It is enormous, fifteen thousand tonnes of T N T.'],
+      ['corner','Last, a smaller charge at one corner, ten thousand tonnes.'],
+      ['end','Only the storey cut is ordered. The walls, floor slabs, fire and dust are only drawn. The weights and steel strengths are my assumptions.'],
+    ],
+  },
+  megadome: {
+    audio:'megadome', page:'megadome.html', out:['artifacts','videos','megadome'],
+    segments:[
+      ['standing','This dome is one point two kilometres across, with a small city under it. It uses the same crash code as the tower and the bridge.'],
+      ['overload','First, ash piles up on the crown. The colours show how hard each beam is working. It carries over a hundred thousand tonnes, then the roof gives way.'],
+      ['drop','Next, a thirty thousand tonne block falls on it, seen from inside. It punches through the roof and comes down among the buildings.'],
+      ['blast','Then a charge in the city, using the same blast system as the explosions. It is enormous, twenty thousand tonnes of T N T. The buildings break and the crown falls in.'],
+      ['wall','Last, a charge at the foot on one side. The roof sags toward the damage.'],
+      ['end','No break is scripted. The glass, walls, ash, fire and dust are only drawn. The weights and steel strengths are my assumptions.'],
+    ],
+  },
+  megabridge: {
+    audio:'megabridge', page:'megabridge.html', out:['artifacts','videos','megabridge'],
+    segments:[
+      ['standing','This suspension bridge has a two kilometre main span, and uses the same crash code as the tower. Standing, its hardest working beam is at about a third of its yield strength.'],
+      ['overload','First, weight is piled on the middle. The colours show how hard each beam is working. It carries well over a hundred thousand tonnes before something gives way.'],
+      ['drop','Next, a forty thousand tonne block lands on the middle of the span. The deck under it comes down, and the cables hold.'],
+      ['blast','Then a charge on the deck, using the same blast system as the explosions. It is enormous, sixty thousand tonnes of T N T. The hangers snap and the road falls.'],
+      ['pier','Last, a charge at the foot of one tower. The tower survives, but the deck around it does not.'],
+      ['end','No break is scripted. The road slabs, containers, fire and dust are only drawn. The weights and steel strengths are my assumptions.'],
     ],
   },
   colony: {

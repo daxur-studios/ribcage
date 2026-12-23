@@ -146,3 +146,129 @@ export class Dust {
     (this.mesh.geometry.getAttribute('tint') as T.InstancedBufferAttribute).needsUpdate = true;
   }
 }
+
+/**
+ * Flat cladding stretched between four joints, `fine` pieces each way. A piece lets go beside a beam that broke,
+ * or when its cell is pulled out of shape, then falls and lies where it lands. Drawing only.
+ */
+export class Panels {
+  readonly mesh: T.Mesh;
+  readonly #cells: readonly (readonly [number, number, number, number])[];
+  readonly #fine: number;
+  readonly #scale: number;
+  readonly #chance: number;
+  readonly #at: Float32Array;
+  readonly #geometry = new T.BufferGeometry();
+  readonly #loose: Uint8Array;
+  readonly #speed: Float32Array;
+  readonly #spin: Float32Array;
+  readonly #gone: Uint8Array;
+  readonly #cellsOf: number[][];
+  #seed = 1;
+
+  /** `chance`: how likely each piece is to let go when a beam of its cell breaks. */
+  constructor(sim: MegaCrash, cells: readonly (readonly [number, number, number, number])[], fine: number, scale: number, material: T.Material, chance: number) {
+    this.#cells = cells;
+    this.#fine = fine;
+    this.#scale = scale;
+    this.#chance = chance;
+    const count = cells.length * fine * fine;
+    this.#at = new Float32Array(count * 12);
+    this.#loose = new Uint8Array(count);
+    this.#speed = new Float32Array(count * 3);
+    this.#spin = new Float32Array(count);
+    this.#gone = new Uint8Array(cells.length);
+    const uv = new Float32Array(count * 8), index = new Uint32Array(count * 6);
+    for (let p = 0; p < count; p++) {
+      uv.set([0, 0, 1, 0, 1, 1, 0, 1], p * 8);
+      index.set([p * 4, p * 4 + 1, p * 4 + 2, p * 4, p * 4 + 2, p * 4 + 3], p * 6);
+    }
+    this.#geometry.setAttribute('position', new T.BufferAttribute(this.#at, 3).setUsage(T.DynamicDrawUsage));
+    this.#geometry.setAttribute('uv', new T.BufferAttribute(uv, 2));
+    this.#geometry.setIndex(new T.BufferAttribute(index, 1));
+    this.mesh = new T.Mesh(this.#geometry, material);
+    this.mesh.frustumCulled = false;
+    this.mesh.castShadow = this.mesh.receiveShadow = true;
+    this.#cellsOf = sim.hull.beams.map(() => []);
+    const byPair = new Map<string, number>();
+    const key = (a: number, b: number): string => a < b ? `${a},${b}` : `${b},${a}`;
+    sim.hull.beams.forEach((b, n) => byPair.set(key(b.a, b.b), n));
+    cells.forEach(([a, b, d, e], c) => {
+      for (const [p, q] of [[a, b], [b, d], [d, e], [e, a], [a, d], [b, e]] as const) {
+        const n = byPair.get(key(p, q));
+        if (n !== undefined) this.#cellsOf[n]!.push(c);
+      }
+    });
+  }
+
+  #random(): number { return scatter(this.#seed++); }
+
+  /** Lets go of pieces. Call after every step. */
+  sample(sim: MegaCrash): void {
+    for (const n of sim.fresh) for (const c of this.#cellsOf[n]!) this.#release(sim, c, this.#chance);
+    const far = (at: Float64Array, a: number, b: number): number => Math.hypot(at[a * 3]! - at[b * 3]!, at[a * 3 + 1]! - at[b * 3 + 1]!, at[a * 3 + 2]! - at[b * 3 + 2]!);
+    this.#cells.forEach(([a, b, d, e], c) => {
+      // Glass and tarmac are not rubber.
+      if (!this.#gone[c] && [[a, b], [b, d], [d, e], [e, a], [a, d], [b, e]].some(([i, j]) => far(sim.pos, i!, j!) > 1.12 * far(sim.hull.nodes, i!, j!))) {
+        this.#gone[c] = 1;
+        this.#release(sim, c, 1);
+      }
+    });
+  }
+
+  /** Whether beam `n` has cladding beside it. */
+  beside(n: number): boolean { return this.#cellsOf[n]!.length > 0; }
+
+  #release(sim: MegaCrash, c: number, chance: number): void {
+    const joints = this.#cells[c]!, each = this.#fine * this.#fine;
+    for (let k = 0; k < each; k++) {
+      const pane = c * each + k;
+      if (this.#loose[pane] || this.#random() >= chance) continue;
+      this.#loose[pane] = 1;
+      for (let q = 0; q < 3; q++) {
+        let v = 0;
+        for (const n of joints) v += (sim.pos[n * 3 + q]! - sim.was[n * 3 + q]!) / sim.dt / 4;
+        this.#speed[pane * 3 + q] = v + (this.#random() - 0.5) * 14;
+      }
+      this.#spin[pane] = (this.#random() - 0.5) * 4;
+    }
+  }
+
+  /** A loose piece falls, turning about its upright middle line, and lies where it lands. */
+  #fall(sim: MegaCrash, pane: number, dt: number): void {
+    const s = this.#at, o = pane * 12, v = this.#speed, q = pane * 3, unit = this.#scale;
+    let x = 0, y = 0, z = 0;
+    for (let k = 0; k < 4; k++) { x += s[o + k * 3]! / 4; y += s[o + k * 3 + 1]! / 4; z += s[o + k * 3 + 2]! / 4; }
+    v[q + 1]! -= 9.81 * dt;
+    const floor = (sim.groundAt(x / unit, z / unit) + 1 + 6 * scatter(pane)) * unit, down = y + v[q + 1]! * dt * unit <= floor;
+    const dy = down ? floor - y : v[q + 1]! * dt * unit, turn = this.#spin[pane]! * dt, c = Math.cos(turn), n = Math.sin(turn);
+    for (let k = 0; k < 4; k++) {
+      const i = o + k * 3, rx = s[i]! - x, ry = s[i + 1]! - y, rz = s[i + 2]! - z;
+      s[i] = x + v[q]! * dt * unit + rx * c - rz * n;
+      s[i + 1] = y + dy + ry * (down ? 0.1 : 1);
+      s[i + 2] = z + v[q + 2]! * dt * unit + rx * n + rz * c;
+    }
+    if (down) this.#loose[pane] = 2;
+  }
+
+  /** Redraws from the joints. `dt` is the simulated time since the last call, s. */
+  update(sim: MegaCrash, dt: number): void {
+    const p = sim.shown, s = this.#at, fine = this.#fine;
+    const corner = (j: readonly number[], u: number, v: number, k: number): number => {
+      const low = p[j[0]! * 3 + k]! + (p[j[1]! * 3 + k]! - p[j[0]! * 3 + k]!) * u, high = p[j[3]! * 3 + k]! + (p[j[2]! * 3 + k]! - p[j[3]! * 3 + k]!) * u;
+      return (low + (high - low) * v) * this.#scale;
+    };
+    this.#cells.forEach((j, c) => {
+      for (let k = 0; k < fine * fine; k++) {
+        const pane = c * fine * fine + k;
+        if (this.#loose[pane]) { if (this.#loose[pane] === 1 && dt > 0) this.#fall(sim, pane, dt); continue; }
+        const u = Math.floor(k / fine), v = k % fine, o = pane * 12;
+        for (let q = 0; q < 4; q++) {
+          const a = (u + (q === 1 || q === 2 ? 1 : 0)) / fine, b = (v + (q > 1 ? 1 : 0)) / fine;
+          for (let n = 0; n < 3; n++) s[o + q * 3 + n] = corner(j, a, b, n);
+        }
+      }
+    });
+    (this.#geometry.getAttribute('position') as T.BufferAttribute).needsUpdate = true;
+  }
+}

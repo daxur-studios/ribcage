@@ -223,6 +223,8 @@ export interface FrameArgs {
   after?: ReadSpec[];
   /** Collect the events of every step. */
   events?: boolean;
+  /** `false` leaves out the hash after the last step (`hash` is then 0n), which reads the whole world. */
+  hash?: boolean;
 }
 
 export interface FrameResult {
@@ -233,6 +235,8 @@ export interface FrameResult {
   hashes: bigint[];
   hash: bigint;
   events: CoreEvent[];
+  /** What each list and its step took, milliseconds, without the reads and hashes around them. */
+  stepMs: number[];
   before: unknown[] | null;
   after: unknown[] | null;
 }
@@ -307,18 +311,20 @@ export class SimHost {
   /** The steps of one page frame with the reads it needs, in one call (see `FrameArgs`). */
   async #frame(f: FrameArgs): Promise<FrameResult> {
     const w = this.#world;
-    const out: FrameResult = { substeps: 0, rejected: 0, hashes: [], hash: 0n, events: [], before: null, after: null };
+    const out: FrameResult = { substeps: 0, rejected: 0, hashes: [], hash: 0n, events: [], stepMs: [], before: null, after: null };
     const start = f.start ?? 0;
     const n = f.lists.length;
     for (let i = 0; i < n; i++) {
       const bytes = f.lists[i]!;
       if (i === n - 1 && f.before) out.before = this.#reads(f.before);
+      const t = performance.now();
       if (bytes.byteLength > 0) out.rejected += w.apply(CommandBatch.fromBytes(bytes)).rejected;
       out.substeps = await stepWithLanes(w, this.#lanes, this.#stats);
+      out.stepMs.push(performance.now() - t);
       if (f.events) out.events.push(...w.events());
       if (f.every !== undefined && (start + i + 1) % f.every === 0) out.hashes.push(w.stateHash);
     }
-    out.hash = w.stateHash;
+    if (f.hash !== false) out.hash = w.stateHash;
     if (f.after) out.after = this.#reads(f.after);
     return out;
   }

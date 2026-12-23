@@ -50,3 +50,25 @@ Plan: [041](/docs/plans/041_megastructures.md).
 ## 2026-12-22, tower landed (41.5)
 
 The look was approved and the branch landed after merging master. Ran on the merged code: wasm build, typecheck, colony-crash 4/4, tower-crash 3/3, contact_search 11/11, site pages 140 of 142 (the effects-browser and separation-browser hash pages already failed on master). No full suites.
+
+## 2026-12-22, mega bridge (41.6)
+
+2 km main span, 450 m towers, cables and hangers cut short by their expected tension. Blast goes through the engine's beam blast with a set width per part, scaled by model size to the power 1.5. Standing: peak beam load 31%, no breaks over 64 s. Piled weight: first break near 160,000 t. A 40,000 t block brings the deck down and the cables hold. Charges are 60 kt on the deck and 30 kt at a pylon foot: the deck falls and the towers survive. Masses, steel strengths, charge sizes and blast widths are assumed; road slabs, containers, fire and dust are drawing only. Wind and water are not connected. The loose cladding panels moved into a class shared with the tower page. Ran: bridge-crash 5/5.
+
+## 2026-12-23, mega bridge landed (41.6)
+
+The look was approved and the branch landed after merging master. Ran on the merged code: wasm build, typecheck, colony-crash 4/4, tower-crash 3/3, bridge-crash 5/5, site pages 140 of 142 (the effects-browser and separation-browser hash pages already failed on master). No full suites.
+
+## 2026-12-23, mega dome (41.7)
+
+Single-layer lattice dome on rings of 24, 12 and 6 joints with a crown, over 29 plots' worth of braced buildings or fewer, about 590 joints and 1,700 beams. Standing: peak beam load 31%. Piled ash: first break a little past 130,000 t. The crown drops 200 to 330 m after a block or a charge and the foot ring stays up. Piling weight, standing up under its own weight and the parked falling block moved into the shared crash module; the bridge uses them too. The video's render stage now tolerates a frames folder that is already gone. Masses, steel strengths, charge sizes and blast widths are assumed; glass, walls, ash, fire and dust are drawing only. Ran: dome-crash and bridge-crash 10/10.
+
+## 2026-12-23, mega dome landed (41.7)
+
+The look was approved and the branch landed after merging master. Ran on the merged code: wasm build, typecheck, colony-crash 4/4, tower-crash, bridge-crash and dome-crash all passing, site pages 140 of 142 (the effects-browser and separation-browser hash pages already failed on master). No full suites.
+
+## 2026-12-23, arcology (41.8)
+
+Eight 80 m storeys in four tiers, 409 joints and about 1,600 beams. Standing: peak beam load 27%. Cutting the second storey pancakes the whole building in under 20 s; a 150,000 t block takes the upper storeys and the base holds. Charges are 15 kt inside and at a corner; either brings most of it down. Masses, steel strengths, charge sizes and blast widths are assumed; walls, slabs, fire and dust are drawing only. Ran: arcology-crash 5/5.
+
+The look was approved and the branch landed. Ran: wasm build, typecheck, colony, tower, bridge, dome and arcology crash tests all passing, site pages 140 of 142 (the effects-browser and separation-browser hash pages already failed on master). No full suites. Seen and not yet fixed: collapsed wreckage can raise the rubble ground into tall, near-vertical spikes.
