@@ -103,3 +103,19 @@ Append-only. Newest section last.
 - **[finding]** The landing burn touches down at 2.0 m/s with no beam broken, rested or not. Without the burn it breaks 272 of 612 beams after resting (52.4 m/s) and 260 always awake (51.7 m/s).
 - **[decision]** The owner saw the video and approved adding the scenes. Only these two scenes use the mode.
 - **[verification]** After merging master at ABI 68 (the two new recordings had their ABI header word patched): wasm and page build, typecheck, the planet page test (5 passed, 1 skipped for a tape not recorded here) and the explainer stage tests. Not a full-suite run.
+
+## 2026-12-23: 40.2, resting in air, measured
+
+- **[progress]** A trial dropped the flight ban in mode 3, so the ordinary load rule decided in air. No threshold changed. Four flights, each with and without it, on master at ABI 70. The trial and its script (`scripts/air-rest.ts`) stay on a branch.
+- **[decision]** Limits set before the first run: at most one wake and one sleep per segment per 10 s; no new breakage (else within 2 beams or 5%); the centre of the craft ends within 1 m or 1% of the distance travelled, and its speed within 0.5 m/s or 2%.
+
+| Flight | ms a step, awake / resting | Broken beams | Ends apart | Result |
+|---|--:|--:|--:|---|
+| Rocket climb | 3.873 / 0.767 | 0 / 0 | 0.8 m of 830 m | passes |
+| Gusty climb | 2.931 / 0.445 | 0 / 0 | 4.4 m of 799 m | passes |
+| Parachute descent | 3.475 / 0.383 | 8 / 8 | 0.4 m of 799 m | fails: final speed 5.8 against 6.8 m/s |
+| Re-entry fall | 2.808 / 1.458 | 0 / 0 | 132 m of 55 km | fails: 3 wakes on one segment in 10 s |
+
+- **[finding]** WebAssembly in Node, one thread, exclusive slot, median of 5, repeat hashes equal.
+- **[finding]** Why the two miss is not shown. The parachute difference may be lost flex in the lines or canopy.
+- **[verification]** Typecheck and the script itself. No test suites: nothing here is for master.
