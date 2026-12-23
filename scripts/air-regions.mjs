@@ -30,19 +30,32 @@ for (let i = 0; i < 1000; i++) {
   b.setAeroFrame(i, [i * 2 + 1, i * 2]);
 }
 
-const cases = [0, 1, 8, 32].map(n => ({ n, times: [], forces: null }));
+// Offset the final two sets so all stations sit halfway into the transition.
+// Hold local weather steady to compare the probes with the just-finished step.
+const cases = [
+  ...[0, 1, 8, 32].map(n => ({ n, blend: false, local: false })),
+  { n: 32, blend: true, local: false }, { n: 32, blend: true, local: true },
+].map(row => ({ ...row, name: row.n + ' regions' + (row.blend ? ' blended' : '') +
+  (row.local ? ' + local weather' : ''), times: [], forces: null }));
 let done = 0;
 for (let pass = 0; pass < 4; pass++) for (const row of pass % 2 ? [...cases].reverse() : cases) {
-  console.log(JSON.stringify({ type: 'progress', done: done++, total: 16, unit: 'runs',
-    message: row.n + ' regions, pass ' + pass }));
+  console.log(JSON.stringify({ type: 'progress', done: done++, total: cases.length * 4, unit: 'runs',
+    message: row.name + ', pass ' + pass }));
   const w = new World(core);
   try {
     assert.equal(w.apply(b).rejected, 0);
+    if (row.local) {
+      const local = new CommandBatch();
+      local.setWeather({ east: 8, north: 3, shear: .5 });
+      local.setThermal({ base: [0, r - 50, 0], radius: 60, rise: 7 });
+      local.setVortex({ base: [-8, r, 0], radius: 28, speed: 30 });
+      assert.equal(w.apply(local).rejected, 0);
+    }
     const driver = new RegionalAir(w);
-    const centres = points.slice(0, row.n);
+    const centres = points.slice(0, row.n).map(([x, y, z]) => [x, y, row.blend ? z + 750 : z]);
     const at = seconds => {
       const wind = giantWind(seconds, storms);
-      return centres.map(centre => ({ centre, radiusM: 1000, sample: sample(centre, wind) }));
+      return centres.map(centre => ({ centre, radiusM: 1000, blendM: row.blend ? 500 : 0, sample: sample(centre, wind) }));
     };
     for (let i = 0; i < 240; i++) {
       const start = performance.now();
@@ -54,15 +67,15 @@ for (let pass = 0; pass < 4; pass++) for (const row of pass % 2 ? [...cases].rev
     const { force, flow } = w.aero();
     const regions = at(239 / 60);
     for (let i = 0; i < 1000; i++) {
-      const expected = regions[i % 32]?.sample.wind ?? [100, 0, 0];
+      const expected = row.blend ? w.windAt(...points[i % 32]) : regions[i % 32]?.sample.wind ?? [100, 0, 0];
       for (let k = 0; k < 3; k++) assert.ok(flow[3*i+k] === expected[k]);
     }
     row.forces ??= force.slice();
     assert.deepEqual(force, row.forces);
   } finally { w.free(); }
 }
-for (const { n, times } of cases) {
+for (const { name, times } of cases) {
   times.sort((a,b) => a-b);
   const ms = q => times[Math.floor(times.length*q)].toFixed(3);
-  console.log(n, 'regions, median / p95 ms', ms(.5), ms(.95));
+  console.log(name, 'median / p95 ms', ms(.5), ms(.95));
 }

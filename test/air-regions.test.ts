@@ -60,8 +60,114 @@ test('two simultaneous jet bands, a storm, vacuum and fallback in one giant worl
   } finally { w.free(); }
 });
 
-test('a free probe crosses the reference pressure and drifts with the jet in 20 seconds', () => {
-  function drop(jetMS: number) {
+test('moving overlap blends wind and density before adding local weather, including after restore', () => {
+  const w = new World(core);
+  try {
+    const b = new CommandBatch();
+    const r = giant.radiusM;
+    const p = [0, 50, 0] as const;
+    b.setPlanet({ centre: [0, -r, 0], radius: r, g0: 25 });
+    b.setAir(2, 100, [3, 0, 0], 340);
+    b.setWeather({ east: 4, north: 0, shear: .5 });
+    b.setThermal({ base: [0, 0, 0], radius: 20, rise: 7 });
+    b.addNode(...p, 0, 0);
+    b.addNode(-1, 50, 0, 0, 0);
+    b.addAeroElement(1, [1, 1, 0, 0, 0]);
+    b.addAeroNode(0, 0, 1);
+    b.setAeroFrame(0, [1, 0]);
+    assert.equal(w.apply(b).rejected, 0);
+    const fallback = w.airDensityAt(...p);
+    const driver = new RegionalAir(w);
+    const sample = (east: number, densityKgM3: number) => ({
+      ...planetAir(giant)([0, r + 50, 0], giantWind(0, [], east)), densityKgM3, wind: [east, 0, 0] as const,
+    });
+    const outer = { centre: p, radiusM: 500, sample: sample(10, 1) };
+    const inner = { radiusM: 200, blendM: 100, sample: sample(30, 2) };
+    const at = (x: number) => ({ ...inner, centre: [x, 50, 0] as const });
+    const cross = (x: number) => {
+      driver.step(() => [at(x), outer]);
+      const t = Math.min(1, Math.max(0, (200 - x) / 100));
+      const weight = t * t * (3 - 2 * t);
+      const u = 15 + 20 * weight;
+      const { flow, force } = w.aero();
+      assert.ok(Math.abs(flow[0]! - u) < 1e-10);
+      assert.equal(flow[1], 7);
+      assert.deepEqual([...flow], w.windAt(...p));
+      assert.ok(Math.abs(w.airDensityAt(...p) - (1 + weight)) < 1e-10);
+      assert.ok(Math.abs(force[0]! - .5 * (1 + weight) * u * u) < 1e-8);
+      return force[0]!;
+    };
+    let last = cross(99);
+    for (let x = 100; x <= 150; x++) {
+      const next = cross(x);
+      assert.ok(last >= next && last - next < 24);
+      last = next;
+    }
+    const saved = driver.save();
+    const finish = () => Array.from({ length: 51 }, (_, i) => cross(151 + i));
+    const forces = finish();
+    driver.load(saved);
+    assert.deepEqual(w.windAt(...p), [25, 7, 0]);
+    assert.equal(w.airDensityAt(...p), 1.5);
+    for (const blendM of [-1, 201, NaN]) {
+      assert.throws(() => driver.step(() => [{ ...at(150), blendM }]), RangeError);
+    }
+    assert.throws(() => driver.step(() => [], driver.tick + 10), RangeError);
+    assert.equal(driver.tick, saved.tick);
+    assert.deepEqual(w.windAt(...p), [25, 7, 0]);
+    assert.deepEqual(finish(), forces);
+    driver.step(() => [at(150)]);
+    assert.equal(w.airDensityAt(...p), (2 + fallback) / 2);
+    assert.deepEqual(w.windAt(...p), [21.5, 7, 0]);
+    driver.step(() => []);
+    assert.deepEqual(w.windAt(...p), [8, 7, 0]);
+    assert.equal(w.airDensityAt(...p), fallback);
+    driver.load({ world: saved.world, tick: saved.tick, previous: saved.previous.slice(0, 9) });
+    assert.deepEqual(w.windAt(...p), [35, 7, 0], 'old saves retain a hard edge');
+    w.step();
+    assert.deepEqual(w.windAt(...p), [8, 7, 0], 'ordinary steps leave regional air');
+    assert.deepEqual([...w.aero().flow], w.windAt(...p));
+  } finally { w.free(); }
+});
+
+test('a regional jet, gust, thermal, vortex and rotor all reach the same station in a vacuum world', () => {
+  const w = new World(core);
+  try {
+    const b = new CommandBatch();
+    b.setAir(0, 0, [50, 0, 0], 340);
+    b.setWeather({ east: 4, north: 0, gust: .5, seed: 91 });
+    b.setThermal({ base: [0, 0, 0], radius: 20, rise: 7 });
+    b.setVortex({ base: [-8, 0, 0], radius: 28, speed: 30, east: 10 });
+    for (const y of [11, 12, 10, 9]) b.addNode(0, y, 0, 0, 0);
+    b.addThruster(0, 1, 2000);
+    b.setThrottle(0, 1);
+    b.setStream(0, { radius: 1, reach: 10, craft: { first: 0, count: 2 } });
+    b.addAeroElement(1, [1, 1, 0, 1, 0]);
+    b.addAeroNode(0, 2, 1);
+    b.setAeroFrame(0, [3, 2]);
+    assert.equal(w.apply(b).rejected, 0);
+    const driver = new RegionalAir(w);
+    const centre = [0, 10, 0] as const;
+    const sample = planetAir(giant)([0, giant.radiusM, 0], giantWind(0, [], 100));
+    const at = () => [{ centre, radiusM: 20, sample }];
+    driver.step(at);
+    const saved = driver.save();
+    const run = () => Array.from({ length: 20 }, () => {
+      const wind = w.windAt(...centre);
+      driver.step(at);
+      assert.deepEqual([...w.aero().flow], wind);
+      assert.ok(wind[0] > 90 && wind[1] < -20 && wind[2] > 0);
+      return wind;
+    });
+    const track = run();
+    assert.notDeepEqual(track[0], track.at(-1));
+    driver.load(saved);
+    assert.deepEqual(run(), track);
+  } finally { w.free(); }
+});
+
+test('a free probe crosses the reference pressure and drifts with the jet in 20 seconds', t => {
+  function drop(jetMS: number, blendM?: number) {
     const w = new World(core);
     try {
       const b = new CommandBatch();
@@ -76,6 +182,8 @@ test('a free probe crosses the reference pressure and drifts with the jet in 20 
       assert.equal(w.apply(b).rejected, 0);
       const driver = new RegionalAir(w);
       const read = planetAir(giant);
+      const pocket = { centre: [0, 0, 0] as const, radiusM: 350, blendM: blendM ?? 0,
+        sample: read([0, r, 0], giantWind(0, [], 60)) };
       let pressure = 0;
       const at = (seconds: number) => {
         const p = w.positions();
@@ -83,16 +191,31 @@ test('a free probe crosses the reference pressure and drifts with the jet in 20 
         const sample = read([centre[0], centre[1] + r, centre[2]], giantWind(seconds, [], jetMS));
         assert.ok(sample.pressurePa >= pressure);
         pressure = sample.pressurePa;
-        return [{ centre, radiusM: 5, sample }];
+        const nearby = { centre, radiusM: 5, sample };
+        return blendM !== undefined ? [pocket, nearby] : [nearby];
       };
-      for (let i = 0; i < 1200; i++) driver.step(at);
+      let previous = 0, maxChange = 0, peak = 0;
+      for (let i = 0; i < 1200; i++) {
+        driver.step(at);
+        if (blendM === undefined) continue;
+        const force = w.aero().force[0]!;
+        maxChange = Math.max(maxChange, Math.abs(force - previous));
+        peak = Math.max(peak, force);
+        previous = force;
+      }
+      if (blendM !== undefined) {
+        t.diagnostic(`${blendM} m edge, peak ${peak.toFixed(1)} N, largest step ${maxChange.toFixed(1)} N`);
+        assert.ok(peak > 100);
+      }
       assert.ok(pressure > giant.pressurePa);
       const p = w.positions();
-      return (p[0] + p[3]) / 2;
+      return { drift: (p[0] + p[3]) / 2, maxChange };
     } finally { w.free(); }
   }
-  assert.ok(Math.abs(drop(0)) < .01);
-  assert.ok(drop(100) > 300);
+  assert.ok(Math.abs(drop(0).drift) < .01);
+  assert.ok(drop(100).drift > 300);
+  const abrupt = drop(0, 0), blended = drop(0, 150);
+  assert.ok(blended.drift > 10 && blended.maxChange < abrupt.maxChange / 10);
 });
 
 test('constant-latitude warp bounds include wrapped, reverse and repeated tracks', () => {
@@ -128,6 +251,7 @@ test('storm missed by both endpoints wakes only the exposed hopper, including af
     const setup = new CommandBatch();
     setup.setPlanet({ centre: [0, 0, 0], radius: r, g0: 9.81 });
     setup.setPlanetGround(.8);
+    setup.setAir(0, 0, [0, 0, 0], 340);
     setup.setSleeping('park');
     assert.equal(w.apply(CommandBatch.fromBytes(fleet.bytes())).rejected, 0);
     assert.equal(w.apply(setup).rejected, 0);
@@ -162,5 +286,21 @@ test('storm missed by both endpoints wakes only the exposed hopper, including af
     driver.load(saved);
     assert.equal(driver.tick, saved.tick);
     assert.deepEqual(run(), first);
+    // Restore the regional gas before editing local weather. Neither an
+    // immediate edit nor a later crossing can rely on the vacuum fallback.
+    for (const moving of [false, true]) {
+      driver.load(saved);
+      const b = new CommandBatch();
+      b.setVortex({ base: [moving ? -100 : 0, r, 0], radius: 30, speed: 30, east: moving ? 60 : 0 });
+      assert.equal(w.apply(b).rejected, 0);
+      let steps = 0;
+      while (flags().every(parked) && steps < 100) {
+        driver.step(at);
+        steps++;
+      }
+      assert.ok(moving ? steps > 60 && steps < 90 : steps === 1);
+      assert.deepEqual(w.events().filter(e => e.kind === EVENT_UNPARK).map(e => e.value), [WAKE_WIND]);
+      assert.ok(flags().every((f, i) => parked(f) === (i >= w.nodeCount / 2)));
+    }
   } finally { w.free(); }
 });

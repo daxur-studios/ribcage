@@ -385,6 +385,8 @@ codec!(World {
     cylinder_sea = None,
     // Restored by the moving-frame host alongside the previous motion.
     cylinder_air = None,
+    // Restored by the regional driver before probing or editing weather.
+    regions = Vec::new(),
     // The debug energy monitor: not state; a loaded world starts its own.
     energy_monitor = Default::default(),
 });

@@ -434,7 +434,21 @@ pub unsafe extern "C" fn rc_step(h: *mut Host) -> u32 {
 pub unsafe extern "C" fn rc_air_regions_step(h: *mut Host, previous: u32) -> u32 {
     let host = &mut *h;
     assert!(host.begun.is_none());
-    crate::regions::step(&mut host.world, &host.inbox, previous as usize).unwrap_or(u32::MAX)
+    crate::regions::update(&mut host.world, &host.inbox, Some(previous as usize), false).unwrap_or(u32::MAX)
+}
+
+/// Current regions only, same units as rc_air_regions_step plus edge width
+/// in metres per row. Mode 1 restores the last input without stepping.
+/// Mode 2 advances the external clock across parked time. Native weather
+/// follows the world clock, so a jump with it enabled is unsafe.
+/// # Safety
+/// A live host between steps.
+#[no_mangle]
+pub unsafe extern "C" fn rc_air_regions_update(h: *mut Host, mode: u32) -> u32 {
+    let host = &mut *h;
+    assert!(host.begun.is_none());
+    if mode > 2 || (mode == 2 && host.world.weather.enabled()) { return u32::MAX; }
+    crate::regions::update(&mut host.world, &host.inbox, None, mode == 1).unwrap_or(u32::MAX)
 }
 
 /// Ambient velocity xyz in m/s at the start of the next step.
@@ -444,7 +458,9 @@ pub unsafe extern "C" fn rc_air_regions_step(h: *mut Host, previous: u32) -> u32
 pub unsafe extern "C" fn rc_wind_at(h: *mut Host, x: Real, y: Real, z: Real) -> *const Real {
     let host = &mut *h;
     let p = Vec3::new(x, y, z);
-    let v = host.world.field_on(None).velocity(p) + host.world.stream_at(p);
+    let v = if host.world.regions.is_empty() {
+        host.world.field_on(None).velocity(p) + host.world.stream_at(p)
+    } else { host.world.regional_wind(p) };
     host.wind_out = [v.x, v.y, v.z];
     host.wind_out.as_ptr()
 }
@@ -616,7 +632,7 @@ pub unsafe extern "C" fn rc_air_density_at(
     let height = if radius == 0. { crate::planet::altitude(&w.planet, p) }
         else if w.planet.is_some() { return Real::NAN; }
         else { air_wall(px, py, pz, radius, bearing, flags).height(p) };
-    w.air.density(height)
+    if radius == 0. { w.background_at(p) } else { w.air }.density(height)
 }
 
 /// # Safety

@@ -117,6 +117,9 @@ export function setPatchAir(batch: CommandBatch, sample: PlanetAir): void {
 export interface AirRegion {
   centre: XYZ;
   radiusM: number;
+  /** Fade into the next containing region or the altitude-dependent
+   * world atmosphere over the outermost metres. Zero keeps a hard edge. */
+  blendM?: number;
   sample: PlanetAir;
 }
 
@@ -124,15 +127,18 @@ interface RegionSave {
   world: Uint8Array;
   tick: number;
   previous: Float64Array;
+  columns?: 10; // Earlier snapshots had nine columns and no blend width.
 }
 
 /** Experimental single-host driver. Keep the planet centre fixed between
  * steps. Use this for every step, including one empty step to leave it.
- * Save the game's climate inventory separately at the same date. */
+ * Save the game's climate inventory separately at the same date.
+ * Local weather adds to this background on the world clock. windAt and
+ * airDensityAt use the last supplied regions until the next step. */
 export class RegionalAir {
   readonly #world: World;
-  // Two frames of at most 32 balls. Copy down only after a successful step.
-  readonly #rows = new Float64Array(2 * 32 * 9);
+  #rows = new Float64Array(32 * 10);
+  #last = new Float64Array(32 * 10);
   #used = 0;
   #tick = 0;
 
@@ -142,43 +148,55 @@ export class RegionalAir {
   get tick() { return this.#tick; }
 
   /** A later date is for an already cleared interval of parked time only.
-   * The caller checks storm tracks and any other wake sources before jumping. */
+   * Check storm tracks and other wake sources first. Disable local weather
+   * before jumping because its clock advances only on simulated steps. */
   step(at: (seconds: number) => readonly AirRegion[], tick = this.#tick) {
     if (!Number.isSafeInteger(tick + 1) || !Number.isSafeInteger(tick) || tick < this.#tick) {
       throw new RangeError('Invalid climate date');
     }
     const regions = at(tick / 60);
     if (regions.length > 32) throw new RangeError('Too many air regions');
-    const start = this.#used;
-    const rows = this.#rows.subarray(0, start + regions.length * 9);
-    let i = start;
-    for (const { centre, radiusM, sample } of regions) {
+    const rows = this.#rows.subarray(0, regions.length * 10);
+    let i = 0;
+    for (const { centre, radiusM, sample, blendM = 0 } of regions) {
       rows.set(centre, i);
       rows[i + 3] = radiusM;
       rows.set(sample.wind, i + 4);
       rows[i + 7] = sample.densityKgM3;
       rows[i + 8] = sample.densityKgM3 === 0 ? 1 : sample.soundMS;
-      i += 9;
+      rows[i + 9] = blendM;
+      i += 10;
     }
-    const n = this.#world.core.airRegionsStep(this.#world.host, rows, start / 9);
-    rows.copyWithin(0, start);
-    this.#used = i - start;
+    const n = this.#world.core.updateAirRegions(this.#world.host, rows, tick === this.#tick ? 'step' : 'jump');
+    [this.#last, this.#rows] = [this.#rows, this.#last];
+    this.#used = i;
     this.#tick = tick + 1;
     return n;
   }
 
   save(): RegionSave {
-    return { world: this.#world.save(), tick: this.#tick, previous: this.#rows.slice(0, this.#used) };
+    return { world: this.#world.save(), tick: this.#tick, previous: this.#last.slice(0, this.#used), columns: 10 };
   }
 
   load(saved: RegionSave) {
-    if (!Number.isSafeInteger(saved.tick) || saved.tick < 0 || saved.previous.length > 32 * 9 ||
-        saved.previous.length % 9 !== 0 || !saved.previous.every(Number.isFinite)) {
+    const width = saved.columns ?? 9;
+    if (!Number.isSafeInteger(saved.tick) || saved.tick < 0 || (width !== 9 && width !== 10) ||
+        saved.previous.length > 32 * width || saved.previous.length % width || !saved.previous.every(Number.isFinite)) {
       throw new RangeError('Invalid regional save');
     }
+    const rows = this.#rows.subarray(0, saved.previous.length / width * 10);
+    for (let i = 0, j = 0; i < rows.length; i += 10, j += width) {
+      rows[i + 9] = 0;
+      rows.set(saved.previous.subarray(j, j + width), i);
+      const radius = rows[i + 3], blend = rows[i + 9];
+      if (!(radius > 0 && radius * radius > 0 && Number.isFinite(radius * radius)) ||
+          rows[i + 7] < 0 || rows[i + 8] <= 0 || blend < 0 || blend > radius) throw new RangeError('Invalid regional save');
+    }
+    this.#world.core.requireRegionalAir();
     this.#world.load(saved.world);
-    this.#rows.set(saved.previous);
-    this.#used = saved.previous.length;
+    this.#world.core.updateAirRegions(this.#world.host, rows, 'restore');
+    [this.#last, this.#rows] = [this.#rows, this.#last];
+    this.#used = rows.length;
     this.#tick = saved.tick;
   }
 }
