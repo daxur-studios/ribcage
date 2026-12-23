@@ -94,7 +94,7 @@ vec3 planet(vec3 p){
   return mix(gas*(.68+.55*lace),storm.rgb,storm.a);
 }
 // A wind-carried clearing on the northern flank. The same edge controls
-// the distant ice cover, nearby density and shadows. Coordinates in km,
+// nearby density and shadows. Coordinates in km,
 // east and south, relative to the advected entry column.
 float ice(vec2 q){
   // A broken arc of warmer air erodes the deck. Taper both ends so
@@ -240,6 +240,7 @@ vec3 sky(vec3 eyeKm,vec3 rd,float nearDeck){
   float above=smoothstep(30.,39.,camera.y);
   float rate=mix(4.54,3.1,above);
   float scale=mix(1.7,3.6/max(.22,down),above);
+  float sunlight=1.;
   for(int i=0;i<72;i++){
     if(i>=steps || through<.018)break;
     float t=(float(i)+jitter)/float(steps);
@@ -250,11 +251,17 @@ vec3 sky(vec3 eyeKm,vec3 rd,float nearDeck){
     if(p.y>39. && rd.y>0.)break;
     if(p.y< -50. && rd.y<0.)break;
     float rho=density(p,1.-smoothstep(40.,360.,start+d));
-    float shade=1.;
-    if(rho>.001 || rays){
-      float block=density(p+sun*.46,0.)+density(p+sun*1.7,0.)+density(p+sun*4.3,0.)+density(p+sun*9.2,0.);
-      shade=exp(-2.15*block);
+    // Near the eye, two close samples can share a soft shadow at their
+    // midpoint. Keep density and the sharper projected shafts per sample.
+    // Only pair when every step needs lighting. Spacing grows along a ray.
+    bool pair=rays && ds<.48;
+    if(!rays && rho<=.001) sunlight=1.;
+    else if(!pair || i%2==0){
+      vec3 q=pair?p+rd*(.5*ds):p;
+      float block=density(q+sun*.46,0.)+density(q+sun*1.7,0.)+density(q+sun*4.3,0.)+density(q+sun*9.2,0.);
+      sunlight=exp(-2.15*block);
     }
+    float shade=sunlight;
     float haze=(.012+.008*(1.-day))*(1.-smoothstep(29.,39.,p.y));
     float alpha=1.-exp(-ds*(rho*.6+haze));
     float glow=pow(g,9.);
