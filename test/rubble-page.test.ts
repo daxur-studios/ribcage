@@ -142,7 +142,7 @@ test('picking solid rocks lays the same field out again, and the blast throws th
     const scene = rubbleScene(PIECES, RUBBLE_LOOSE, 'solid');
     const rocks = scene.pieces.filter((p) => p.solid !== undefined).map((p) => p.solid!.body);
     assert.equal(rocks.length, rubbleScene(PIECES).pieces.filter((p) => p.rock).length);
-    let before = new Float64Array(0);
+    let before: Float64Array = new Float64Array(0);
     for (let k = 0; k < steps; k++) {
       const b = k === 0 ? scene.setup : new CommandBatch();
       if (k === from) { b.blast(0, 0.3, 0, RUBBLE_BLAST_KG, RUBBLE_BLAST_REACH); before = w.bodies().centre; }

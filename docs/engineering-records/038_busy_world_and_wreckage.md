@@ -138,3 +138,18 @@ tags: [performance, sleep, parking, wreckage, debris, budget]
 - **[finding]** Hulls end where today's pieces do: 90th percentile and furthest 0.06 and 1.40 m against 0.07 and 1.41. Four-node ones do not (0.01 and 0.34).
 - **[finding]** The rover, 8 s through the field: 46.5 m through today's pieces, 40.2 through hulls; mean step 9.4 and 2.6 ms (shared machine).
 - **[limit]** Missing before a game can use them as rubble: blasts do not push solids; the loose pieces' rest rules do not reach them, so the blast's hulls take 182 steps to rest against 55; they never break.
+
+## 2026-12-23: blasts push solids (38.8)
+
+- **[decision]** Each face of a box or hull that looks at the blast takes it as a one-sided wall does, at its own middle, so an uneven rock turns as it is thrown. Balls and capsules have the same pressure summed exactly. Saves carry what a live front has given each solid, so ABI 71 and package 0.36.0; hashes without solids hold.
+- **[decision]** A solid of shapes alone is always a loose piece: `settleSteps` and `nudge` apply to it.
+- **[finding]** Solid rocks do not make the Rubble page's blast cheaper. Exclusive, Node, one thread, 900 pieces of which 611 are rocks, each kind twice:
+
+  | Rocks | First 30 steps, mean ms | Worst ms | Rocks woken | Furthest thrown |
+  |---|---|---|---|---|
+  | breakable | 21.9, 23.4 | 31.3, 34.0 | 65 | 0.32 m |
+  | solid | 27.9, 25.2 | 38.3, 32.8 | 234 | 1.16 m |
+
+  A breakable rock catches a blast only at eight 5 cm nodes, a solid one on its real faces, so more fly and farther. The 166 breakable crates it wakes are about half of either bill (13 of 26 ms on a shared machine), and a moving solid rock costs about a third of a breakable one (0.05 against 0.17 ms, rough).
+- **[correction]** The comparison above threw both kinds at the same speeds and had no crates in it. Its savings hold for tumbling and driving, not for this blast.
+- **[limit]** On sand, some solid rocks rock by a millimetre or two for seconds before they rest: the field settles in 231 steps against 57, and 50 of 234 are still awake a second after the blast. The soil's damping is set for a node's load. Not changed here: it is every solid's ground contact.
