@@ -70,3 +70,5 @@ The look was approved and the branch landed after merging master. Ran on the mer
 ## 2026-12-23, arcology (41.8)
 
 Eight 80 m storeys in four tiers, 409 joints and about 1,600 beams. Standing: peak beam load 27%. Cutting the second storey pancakes the whole building in under 20 s; a 150,000 t block takes the upper storeys and the base holds. Charges are 15 kt inside and at a corner; either brings most of it down. Masses, steel strengths, charge sizes and blast widths are assumed; walls, slabs, fire and dust are drawing only. Ran: arcology-crash 5/5.
+
+The look was approved and the branch landed. Ran: wasm build, typecheck, colony, tower, bridge, dome and arcology crash tests all passing, site pages 140 of 142 (the effects-browser and separation-browser hash pages already failed on master). No full suites. Seen and not yet fixed: collapsed wreckage can raise the rubble ground into tall, near-vertical spikes.

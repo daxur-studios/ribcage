@@ -24,7 +24,7 @@ tags: [scale, fracture, performance]
 
 - [x] **41.7 Dome.** A lattice dome 1.2 km across and 400 m high over a small city, on the shared crash module: it stands, and piled ash, a falling block and charges inside or at its foot cave it in onto the buildings. Page: Mega dome. Look accepted 2026-12-23.
 
-- [ ] **41.8 Arcology.** A stepped city in one building, 960 m wide and 640 m high, on the shared crash module: it stands, and a cut storey, a falling block and charges bring storeys down onto each other. Page: Arcology. Built and tested; waiting for the look to be accepted.
+- [x] **41.8 Arcology.** A stepped city in one building, 960 m wide and 640 m high, on the shared crash module: it stands, and a cut storey, a falling block and charges bring storeys down onto each other. Page: Arcology. Accepted 2026-12-23.
 
 ## Rules
 
