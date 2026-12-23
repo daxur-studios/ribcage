@@ -63,45 +63,102 @@ function entry(storm: Storm, longitude: number, half: number, from: number, unti
   return ticks > until - from ? null : from + Math.floor(ticks);
 }
 
-/** Fixed occupied regions on a sphere. Each ball receives its centre's
- * sample, so forecast those exact directions. Rebuild on site, track,
- * column or origin edits. The date is always supplied by RegionalAir. */
+export interface StormSite extends Omit<AirRegion, 'sample'> {
+  /** Move the sampling window along a parallel in radians/s, east positive.
+   * This moves only the climate window. Vehicles still follow physics. */
+  drift?: number;
+}
+
+/** Each ball receives its centre's sample. For drifting sites, predict
+ * weather relative to the centre and check the whole window's path against
+ * parked loads. Without a spatial query use ordinary climate steps. */
 export function stormRegions(column: AirColumn, planetCentre: AirRegion['centre'],
-    sites: readonly Omit<AirRegion, 'sample'>[], storms: readonly Storm[], jetMS = 100): AirForecast {
+    sites: readonly StormSite[], storms: readonly Storm[], jetMS = 100): AirForecast {
   if (sites.length > 32) throw new RangeError('Too many air regions');
   const read = planetAir(column);
   const tracks = storms.map(s => ({ ...s }));
   const initial = giantWind(0, tracks, jetMS);
-  const paths: { storm: Storm; longitude: number; half: number; bit: number }[] = [];
-  const windows = sites.map(({ centre: [x, y, z], radiusM, blendM }, i) => {
-    const offset = [x - planetCentre[0], y - planetCentre[1], z - planetCentre[2]] as const;
+  const paths: { storm: Storm; longitude: number; half: number; bit: number; moving: boolean }[] = [];
+  const [cx, cy, cz] = planetCentre;
+  const windows = sites.map(({ centre: [x, y, z], radiusM, blendM, drift = 0 }, i) => {
+    const edge = blendM ?? 0;
+    if (!Number.isFinite(drift) || !(radiusM > 0 && radiusM ** 2 > 0 && Number.isFinite(radiusM ** 2)) ||
+        !Number.isFinite(edge) || edge < 0 || edge > radiusM) {
+      throw new RangeError('Invalid storm site');
+    }
+    const offset = [x - cx, y - cy, z - cz] as const;
     const sample = read(offset, initial);
     const longitude = Math.atan2(offset[0], offset[1]);
-    const latitude = Math.atan2(-offset[2], Math.hypot(offset[0], offset[1]));
+    const parallel = Math.hypot(offset[0], offset[1]);
+    const latitude = Math.atan2(-offset[2], parallel);
+    const speed = parallel * Math.abs(drift);
     if (sample.densityKgM3 > 0) {
       for (const storm of tracks) {
-        if (!storm.drift || (!storm.swirlMS && !storm.riseMS)) continue;
+        if (!storm.swirlMS && !storm.riseMS) continue;
+        const relative = speed ? { ...storm, drift: storm.drift - drift } : storm;
+        if (!relative.drift) continue;
         const half = longitudeSpan(storm, { latitude, longitude });
-        if (half !== null) paths.push({ storm, longitude, half, bit: 1 << i });
+        if (half !== null) paths.push({ storm: relative, longitude, half, bit: 1 << i, moving: speed > 0 });
       }
     }
-    return { centre: [x, y, z] as const, radiusM, blendM, offset };
+    const start = { centre: [x, y, z] as const, offset };
+    const position = (seconds: number) => {
+      if (!speed || !seconds) return start;
+      const a = (drift * seconds) % turn;
+      const c = Math.cos(a), s = Math.sin(a);
+      const dx = offset[0] * c + offset[1] * s, dy = offset[1] * c - offset[0] * s;
+      return { centre: [cx + dx, cy + dy, z] as const, offset: [dx, dy, offset[2]] as const };
+    };
+    return { radiusM, blendM, position, speed, scale: Math.abs(x) + Math.abs(y) + parallel };
   });
+  const moving = windows.filter(w => w.speed > 0);
+  // A moving window can jump only through empty space, even in a storm.
+  // If occupied it must already step, regardless of the entry prediction.
+  const fixed = paths.filter(p => !p.moving);
   // During live motion only sub-tick crossings need a separate check.
   const fast = paths.filter(({ storm, half }) => half > 0 && Math.abs(storm.drift) / 60 >= 2 * half);
   return {
     at(seconds) {
       const wind = giantWind(seconds, tracks, jetMS);
-      return windows.map(({ offset, centre, radiusM, blendM }) =>
-        ({ centre, radiusM, blendM, sample: read(offset, wind) }));
+      return windows.map(({ position, radiusM, blendM }) => {
+        const { centre, offset } = position(seconds);
+        return { centre, radiusM, blendM, sample: read(offset, wind) };
+      });
     },
-    stop(from, through) {
+    stop(from, through, clear) {
       let tick = through, swept = 0;
       if (through > from) {
-        for (const { storm, longitude, half } of paths) {
+        for (const { storm, longitude, half } of fixed) {
           const hit = entry(storm, longitude, half, from, through);
           if (hit !== null && hit < tick) tick = hit;
           if (tick === from) break;
+        }
+        for (const w of moving) {
+          if (tick === from || !clear) { tick = from; break; }
+          // Arc length bounds displacement even across the seam or many
+          // revolutions. Grow a local query before bisecting the first
+          // possible contact, so a long deadline needn't scan the planet.
+          const pad = 32 * Number.EPSILON * (w.scale + w.speed * (through / 60));
+          const limit = tick - from;
+          let lo = 0, hi = 1;
+          // Centring on the middle of the arc excludes stations behind
+          // us. Every sample is at most half the arc length from here.
+          const free = (n: number) => {
+            const halfSeconds = n / 120;
+            const centre = w.position(from / 60 + halfSeconds).centre;
+            return clear(...centre, w.radiusM + pad + w.speed * halfSeconds);
+          };
+          while (free(hi)) {
+            lo = hi;
+            if (hi === limit) break;
+            hi = Math.min(limit, hi * 4);
+          }
+          while (hi - lo > 1) {
+            const mid = lo + Math.floor((hi - lo) / 2);
+            if (free(mid)) lo = mid;
+            else hi = mid;
+          }
+          tick = from + lo;
         }
       }
       // An entire passage between samples gives no endpoint force.
@@ -111,6 +168,57 @@ export function stormRegions(column: AirColumn, planetCentre: AirRegion['centre'
         if (ahead >= half && ahead + half <= Math.abs(storm.drift) / 60) swept |= bit;
       }
       return { tick, swept: swept >>> 0 };
+    },
+  };
+}
+
+export interface StormRevision {
+  /** Inclusive 60 Hz date. Centres and longitudes are poses at this date. */
+  tick: number;
+  column: AirColumn;
+  sites: readonly StormSite[];
+  storms: readonly Storm[];
+  jetMS?: number;
+}
+
+/** Complete, piecewise climate snapshots, saved by the host. A new
+ * revision replaces the previous one exactly at its first tick. Never
+ * project a cancelled storm or interpolate a site edit across the cut. */
+export function stormTimeline(centre: AirRegion['centre'], revisions: readonly StormRevision[]): Required<AirForecast> {
+  if (revisions[0]?.tick !== 0) throw new RangeError('Missing initial climate');
+  const spans = revisions.map(({ tick, column, sites, storms, jetMS }, i) => {
+    if (!Number.isSafeInteger(tick) || (i && tick <= revisions[i - 1].tick)) {
+      throw new RangeError('Invalid climate revision date');
+    }
+    return { tick, field: stormRegions(column, centre, sites, storms, jetMS) };
+  });
+  const index = (tick: number) => {
+    let lo = 0, hi = spans.length;
+    while (lo + 1 < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (spans[mid].tick <= tick) lo = mid;
+      else hi = mid;
+    }
+    return lo;
+  };
+  const atTick = (tick: number) => {
+    const span = spans[index(tick)];
+    return span.field.at((tick - span.tick) / 60);
+  };
+  return {
+    atTick,
+    at(seconds) {
+      const nearest = Math.round(seconds * 60);
+      if (seconds === nearest / 60) return atTick(nearest);
+      const span = spans[index(seconds * 60)];
+      return span.field.at(seconds - span.tick / 60);
+    },
+    stop(from, through, clear) {
+      const i = index(from);
+      const { tick: start, field } = spans[i];
+      const last = i + 1 < spans.length ? Math.min(through, spans[i + 1].tick - 1) : through;
+      const { tick, swept } = field.stop(from - start, last - start, clear);
+      return { tick: start + tick, swept };
     },
   };
 }

@@ -128,8 +128,13 @@ export interface AirRegion {
  * during the returned tick. Pure functions of an external climate snapshot. */
 export interface AirForecast {
   at(seconds: number): readonly AirRegion[];
-  stop(from: number, through: number): { tick: number; swept: number };
+  /** Keep exact revision boundaries even at dates where seconds lose precision. */
+  atTick?(tick: number): readonly AirRegion[];
+  stop(from: number, through: number, clear?: AirClear): { tick: number; swept: number };
 }
+
+/** Proof that no parked load samples this ball. Absent during live steps. */
+export type AirClear = (x: number, y: number, z: number, radiusM: number) => boolean;
 
 interface RegionSave {
   world: Uint8Array;
@@ -173,17 +178,36 @@ export class RegionalAir {
   warp(field: AirForecast, until: number) {
     const from = this.#tick;
     if (!Number.isSafeInteger(until) || until <= from) throw new RangeError('Invalid warp deadline');
-    const now = this.#encode(field.at(from / 60));
-    // A new climate, rearranged windows or a storm leaving the site must
-    // reach the parked wake pass before we consider skipping anything.
+    const sample = (tick: number) => this.#encode(field.atTick?.(tick) ?? field.at(tick / 60));
+    const now = sample(from);
     const quiet = until > from + 1 && this.#world.core.airCanJump(this.#world.host)
-      && this.#used === now.length && now.every((v, i) => v === this.#last[i]);
+      && this.#quiet(now);
     const through = quiet ? until - 1 : from;
-    const { tick, swept } = field.stop(from, through);
+    const { tick, swept } = field.stop(from, through, quiet ? this.#clear : undefined);
     if (!Number.isSafeInteger(tick) || tick < from || tick > through || swept !== (swept >>> 0)) {
       throw new RangeError('Invalid air forecast');
     }
-    return this.#advance(tick === from ? now : this.#encode(field.at(tick / 60)), tick, swept);
+    return this.#advance(tick === from ? now : sample(tick), tick, swept);
+  }
+
+  #clear: AirClear = (x, y, z, radius) =>
+    this.#world.core.parkedAirClear(this.#world.host, x, y, z, radius);
+
+  #quiet(now: Float64Array) {
+    if (this.#used !== now.length) return false;
+    const old = this.#last;
+    for (let i = 0; i < now.length; i += 10) {
+      for (let j = i; j < i + 10; j++) {
+        if (now[j] === old[j]) continue;
+        // Always apply edits to stationary samples. A moving window can
+        // still jump if neither departure nor arrival affects a load.
+        if (j >= i + 3) return false;
+        if (!this.#clear(old[i], old[i+1], old[i+2], old[i+3]) ||
+            !this.#clear(now[i], now[i+1], now[i+2], now[i+3])) return false;
+        break;
+      }
+    }
+    return true;
   }
 
   #encode(regions: readonly AirRegion[]) {
