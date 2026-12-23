@@ -459,6 +459,16 @@ pub unsafe extern "C" fn rc_air_can_jump(h: *const Host) -> u32 {
     (*h).world.air_can_jump() as u32
 }
 
+/// Is a ball in world metres free of parked aerodynamic loads?
+/// # Safety
+/// A live host between steps. Only use for prediction after rc_air_can_jump.
+#[no_mangle]
+pub unsafe extern "C" fn rc_parked_air_clear(h: *mut Host, x: Real, y: Real, z: Real, radius: Real) -> u32 {
+    let host = &mut *h;
+    assert!(host.begun.is_none());
+    host.world.parked_air_clear(Vec3::new(x, y, z), radius) as u32
+}
+
 /// One ordinary regional step. Bit i marks a storm that crossed sample i
 /// entirely between ticks. Wake exposed loads without adding a fake impulse.
 /// # Safety

@@ -4,7 +4,7 @@ import test from 'node:test';
 import { CommandBatch } from '../src/commands.ts';
 import { Core, EVENT_UNPARK, NODE_PARKED, WAKE_WIND } from '../src/core.ts';
 import { prepareFlight } from '../src/flight.ts';
-import { giantWind, type Storm, stormRegions, stormStop } from '../src/giant-wind.ts';
+import { giantWind, type Storm, stormRegions, stormStop, stormTimeline } from '../src/giant-wind.ts';
 import { compileCraft } from '../src/parts/assemble.ts';
 import { type AirColumn, planetAir, RegionalAir } from '../src/planet-air.ts';
 import { Merger } from '../src/scale-merge.ts';
@@ -235,26 +235,31 @@ test('constant-latitude warp bounds include wrapped, reverse and repeated tracks
   assert.equal(stormStop({ ...storm, ...pole }, pole, 50, 500), 50);
 });
 
+function stations(w: World) {
+  const r = giant.radiusM;
+  const b = new CommandBatch();
+  b.setPlanet({ centre: [0, 0, 0], radius: r, g0: 9.81 });
+  b.setPlanetGround(.8);
+  b.setAir(1, 0, [0, 0, 0], 340);
+  b.setSleeping('park');
+  const sites = Array.from({ length: 128 }, (_, i) => {
+    const angle = i * Math.PI / 64;
+    const x = (r + 1) * Math.sin(angle), y = (r + 1) * Math.cos(angle);
+    b.addNode(x, y, 0, 1, 1);
+    b.addNode(x, y, -1, 0, 0);
+    b.addAeroElement(1, [1, 1, 0, 1, 0]);
+    b.addAeroNode(i, 2*i, 1);
+    b.setAeroFrame(i, [2*i + 1, 2*i]);
+    return [x, y, 0] as const;
+  });
+  assert.equal(w.apply(b).rejected, 0);
+  return sites;
+}
+
 test('moving one density region checks both ends among parked sites after reload', () => {
   const w = new World(core);
   try {
-    const r = giant.radiusM;
-    const b = new CommandBatch();
-    b.setPlanet({ centre: [0, 0, 0], radius: r, g0: 9.81 });
-    b.setPlanetGround(.8);
-    b.setAir(1, 0, [0, 0, 0], 340);
-    b.setSleeping('park');
-    const sites = Array.from({ length: 128 }, (_, i) => {
-      const angle = i * Math.PI / 64;
-      const x = (r + 1) * Math.sin(angle), y = (r + 1) * Math.cos(angle);
-      b.addNode(x, y, 0, 1, 1);
-      b.addNode(x, y, -1, 0, 0);
-      b.addAeroElement(1, [1, 1, 0, 1, 0]);
-      b.addAeroNode(i, 2*i, 1);
-      b.setAeroFrame(i, [2*i + 1, 2*i]);
-      return [x, y, 0] as const;
-    });
-    assert.equal(w.apply(b).rejected, 0);
+    const sites = stations(w);
     const driver = new RegionalAir(w);
     const sample = { ...planetAir(giant)(sites[0]!, giantWind(0, [], 0)), densityKgM3: 2 };
     const at = (i: number) => ({ centre: sites[i]!, radiusM: 50, sample });
@@ -279,6 +284,95 @@ test('moving one density region checks both ends among parked sites after reload
     driver.step(() => rows(65));
     assert.deepEqual(w.events().filter(e => e.kind === EVENT_UNPARK).map(e => e.index), [192]);
   } finally { w.free(); }
+});
+
+test('a drifting climate window crosses a parked station between calm endpoints', t => {
+  const w = new World(core);
+  try {
+    stations(w);
+    const air = new RegionalAir(w);
+    const r = giant.radiusM + 1;
+    const site = (a: number, drift: number) => ({
+      centre: [r * Math.sin(a), r * Math.cos(a), 0] as const, drift, radiusM: 1050, blendM: 500,
+    });
+    const base = { column: giant, storms: [], jetMS: 0 };
+    const timeline = () => stormTimeline([0, 0, 0], [
+      { ...base, tick: 0, sites: [site(-.0005, .00001)] },
+      // Cancel the approach to station 0. Cross station 64 going west.
+      { ...base, tick: 1800, sites: [site(-Math.PI + .0005, -.00001)], jetMS: 12 },
+    ]);
+    const field = timeline();
+    for (let i = 0; i < 110; i++) air.step(field.at);
+    assert.ok(w.snapshot().nodeFlags.every((f, i) => i % 2 || (f & NODE_PARKED)));
+    const saved = air.save();
+    const until = 6500;
+    const run = (warp: boolean) => {
+      const start = w.stepCount;
+      const forecast = timeline();
+      while (air.tick < until) {
+        air.warp(forecast, warp ? until : air.tick + 1);
+        const wakes = w.events().filter(e => e.kind === EVENT_UNPARK);
+        if (!wakes.length) continue;
+        assert.deepEqual(wakes.map(e => [e.index, e.value]), [[128, WAKE_WIND]]);
+        const wake = air.tick - 1;
+        const steps = Number(w.stepCount - start);
+        assert.equal(wake, 4711);
+        for (let i = 0; i < 12; i++) air.warp(forecast, warp ? until : air.tick + 1);
+        assert.equal(air.tick, wake + 13);
+        return { steps, wake, pose: w.positions().slice(), hash: w.stateHash };
+      }
+      assert.fail('skipped a moving site');
+    };
+    const normal = run(false);
+    air.load(saved);
+    const jumped = run(true);
+    t.diagnostic(`Moving site wake ${jumped.wake}, normal ${normal.steps} steps, warp ${jumped.steps}`);
+    assert.ok(jumped.steps <= 4);
+    assert.deepEqual(jumped.pose, normal.pose);
+    air.load(saved);
+    assert.deepEqual(run(true), jumped);
+    air.load(saved);
+    air.warp(field, until);
+    assert.equal(air.tick, 1800);
+    const cut = air.save();
+    const after = run(true);
+    air.load(cut);
+    assert.deepEqual(run(true), after);
+    assert.deepEqual(after.pose, jumped.pose);
+  } finally { w.free(); }
+});
+
+test('revisions replace a track, resolve relative sweeps and keep exact late dates', () => {
+  const origin = [3, -giant.radiusM, 8] as const;
+  const site = { centre: [3, 0, 8] as const, radiusM: 300, drift: .01 };
+  const fast = { ...storm, radius: .00001, drift: 0, longitude: .01 * (100.5 / 60) };
+  const base = { column: giant, sites: [site], storms: [fast], jetMS: 0 };
+  const moving = stormRegions(giant, origin, [site], [fast], 0);
+  assert.deepEqual(moving.stop(100, 100), { tick: 100, swept: 1 });
+  assert.deepEqual(moving.stop(0, 250, () => true), { tick: 250, swept: 0 });
+  assert.deepEqual(moving.stop(0, 250, () => false), { tick: 0, swept: 0 });
+  // A load just behind the starting point shouldn't limit forward travel.
+  const behind = (x: number, y: number, z: number, radius: number) =>
+    Math.hypot(x + 497, y, z - 8) > radius;
+  assert.equal(moving.stop(0, 60, behind).tick, 60);
+  const edit = stormTimeline(origin, [{ ...base, tick: 0 }, { ...base, tick: 60, sites: [] }]);
+  assert.equal(edit.at(.999)[0].radiusM, 300);
+  assert.equal(edit.at(1).length, 0);
+  const tick = 2 ** 52 + 11;
+  const field = stormTimeline(origin, [
+    { ...base, tick: 0, storms: [] }, { ...base, tick }, { ...base, tick: tick + 101, sites: [] },
+  ]);
+  assert.equal(field.stop(0, 400).tick, 0, 'no clearance proof');
+  assert.equal(field.stop(tick - 3, tick + 200, () => true).tick, tick - 1);
+  assert.deepEqual(field.stop(tick, tick + 200, () => true), { tick: tick + 100, swept: 1 });
+  assert.deepEqual(field.stop(tick + 101, tick + 200), { tick: tick + 200, swept: 0 });
+  assert.deepEqual(field.atTick(tick)[0].centre, site.centre);
+  const centre = field.atTick(tick + 60)[0].centre;
+  assert.ok(Math.abs(centre[0] - 3 - giant.radiusM * Math.sin(.01)) < 1e-7);
+  assert.equal(field.atTick(tick + 101).length, 0);
+  assert.throws(() => stormTimeline(origin, []), RangeError);
+  assert.throws(() => stormTimeline(origin, [0, 5, 5].map(tick => ({ ...base, tick }))), RangeError);
+  assert.throws(() => stormRegions(giant, origin, [{ ...site, drift: NaN }], []), RangeError);
 });
 
 test('forecasts use shifted sample directions, ignore vacuum and cover simultaneous fast crossings', () => {
@@ -361,6 +455,38 @@ test('storm missed by both endpoints wakes only the exposed hopper, including af
     assert.equal(driver.tick, saved.tick);
     assert.deepEqual(run(true), first);
 
+    // A forecast can change while every station is still calm. Replace
+    // the approaching storm with a reverse track at the far hopper.
+    const base = { column, sites, jetMS: 0, storms: [storm], tick: 0 };
+    const change = 1901;
+    const reverse = { ...later, longitude: Math.PI + .2 };
+    const revised = stormTimeline([0, 0, 0], [base, { ...base, tick: change, storms: [reverse] }]);
+    const revisedRun = (warp: boolean) => {
+      driver.load(saved);
+      while (driver.tick < end) {
+        driver.warp(revised, warp ? end : driver.tick + 1);
+        if (!w.events().some(e => e.kind === EVENT_UNPARK)) continue;
+        assert.ok(flags().every((f, i) => parked(f) === (i < w.nodeCount / 2)));
+        return driver.tick - 1;
+      }
+      assert.fail('missed revised track');
+    };
+    const revisedWake = revisedRun(false);
+    assert.ok(revisedWake === change + 600 || revisedWake === change + 601);
+    assert.equal(revisedRun(true), revisedWake);
+
+    // A pressure change lasting just one tick must reach both vehicles.
+    const pulse = stormTimeline([0, 0, 0], [base,
+      { ...base, tick: change, column: { ...column, pressurePa: 80000 } },
+      { ...base, tick: change + 1 },
+    ]);
+    driver.load(saved);
+    driver.warp(pulse, end);
+    assert.equal(driver.tick, change);
+    driver.warp(pulse, end);
+    assert.equal(driver.tick, change + 1);
+    assert.deepEqual(w.events().filter(e => e.kind === EVENT_UNPARK).map(e => e.value), [WAKE_WIND, WAKE_WIND]);
+
     // No moving storm can reach either site during this whole interval.
     driver.load(saved);
     driver.warp(field([{ ...storm, latitude: 1 }, { ...storm, drift: 0 }]), 60 * 86400);
@@ -401,7 +527,7 @@ test('storm missed by both endpoints wakes only the exposed hopper, including af
       assert.equal(w.apply(b).rejected, 0);
       let steps = 0;
       while (flags().every(parked) && steps < 100) {
-        const before = driver.tick;
+        const before: number = driver.tick;
         driver.warp(forecast, end);
         assert.equal(driver.tick, before + 1);
         steps++;
