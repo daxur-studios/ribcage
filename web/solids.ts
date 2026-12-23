@@ -121,18 +121,19 @@ function rock(solid: boolean): Run {
   stone.userData['at'] = at;
   stage.scene.add(stone);
   const whole = broken(world);
-  const end = drift(world, marks.nose, marks.tail);
+  const length = (): number => v(world.positions(), marks.nose).distanceTo(v(world.positions(), marks.tail));
+  const long = length();
   const wing = (id: string): number[] => craft.tree.find((t) => t.id === id)!.nodeOf.filter((i) => !(craft.segments[craft.nodes[i]!.segment]!.neverLive ?? false));
   return {
-    world, craft, seconds: 1, speed: 0.1, eye: [-13, 9, 15], hulls: hullsOf(world, craft), props: [stone],
+    world, craft, seconds: 1, speed: 0.1, eye: [-15, 9, 17], hulls: hullsOf(world, craft), props: [stone],
     look: () => {
       const c = planeState(world, flight).centre;
-      return [at[0] - 1 + (c[0]! - at[0]) * 0.3, at[1] + (c[1]! - at[1]) * 0.5, Math.max(at[2] - 6, at[2] + (c[2]! - at[2]) * 0.6)];
+      return [at[0] + (c[0]! - at[0]) * 0.75, at[1] + (c[1]! - at[1]) * 0.75, at[2] + (c[2]! - at[2]) * 0.75];
     },
     readouts: () => {
       const { nodeVessel } = world.vessels();
       const off = [['right', 'wingR'], ['left', 'wingL']].filter(([, id]) => wing(id!).some((i) => nodeVessel[i] !== nodeVessel[marks.nose])).map(([side]) => side);
-      return [['Time', `${(Number(world.stepCount) * DT).toFixed(2)} s`], ['Wings torn', off.length ? off.join(', ') : 'none'], ['Beams broken', `${broken(world) - whole}`], ['Fuselage bends', solid ? `${(1000 * end()).toFixed(3)} mm` : `${(1000 * end()).toFixed(0)} mm`]];
+      return [['Time', `${(Number(world.stepCount) * DT).toFixed(2)} s`], ['Wings torn', off.length ? off.join(', ') : 'none'], ['Beams broken', `${broken(world) - whole}`], ['Fuselage bends', nodeVessel[marks.nose] !== nodeVessel[marks.tail] ? 'torn apart' : `${(1000 * Math.abs(length() - long)).toFixed(solid ? 3 : 0)} mm`]];
     },
   };
 }
@@ -184,7 +185,15 @@ function draw(): void {
   const p = run.world.positions();
   const near = new Float32Array(p.length);
   for (let i = 0; i < p.length; i++) near[i] = p[i]! - look[i % 3]!;
-  stage.drawSnapshot(run.world.snapshot(), near);
+  // A solid part is drawn as its hull only; every live beam is amber, violet once it has yielded.
+  const s = run.world.snapshot();
+  const { flags, ends } = s.beams;
+  // By the skin's own segment: a hull's corners may be shared with the live part it is welded to.
+  const skinned = new Set((run.craft.skins ?? []).map(({ segment }) => segment));
+  const solid = (n: number): boolean => skinned.has(run.craft.nodes[n]?.segment ?? -1);
+  const shown = flags.map((f, i) => (solid(ends[2 * i]!) && solid(ends[2 * i + 1]!) ? 0 : f));
+  const amber = new Uint8Array(3 * flags.length).map((_, i) => [255, 176, 66][i % 3]!);
+  stage.drawSnapshot({ ...s, beams: { ...s.beams, flags: shown } }, near, amber);
   for (const h of run.hulls) {
     const { at, turn } = frameOf(run.world, h.node);
     h.mesh.position.set(at.x - look[0], at.y - look[1], at.z - look[2]);
@@ -209,9 +218,9 @@ function draw(): void {
 }
 
 const TEXT: Record<SceneName, [string, string]> = {
-  fly: ['Solid body, live wings', 'White parts are one rigid piece. The wings are still beams, and still bend.'],
-  rock: ['Into a rock at 70 m/s', 'Shown ten times slower. The rock never moves.'],
-  chain: ['Rigid, soft, rigid', 'The middle link bends. The two white links cannot.'],
+  fly: ['Solid body, live wings', 'White: one rigid piece. Amber: live beams, which still bend.'],
+  rock: ['Into a rock at 70 m/s', 'Shown ten times slower. White is solid, amber is live.'],
+  chain: ['Rigid, soft, rigid', 'The amber link is soft. The white links cannot bend.'],
 };
 
 function open(next: SceneName): void {
