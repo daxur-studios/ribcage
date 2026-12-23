@@ -1169,11 +1169,13 @@ impl World {
         self.sleep_wake_pass(&wake, step);
         // Sleeps.
         let could = |s: usize| {
+            // A loose piece may have been given a shorter wait (phase 38.6, `crate::park`).
+            let steps = self.settle_steps(self.segment_vessel(s as u32));
             !parked[s]
                 && wake[s] == 0
                 && self.sleep.flying[s] == 0
-                && self.sleep.live_steps[s] >= MIN_LIVE_STEPS
-                && self.sleep.quiet_steps[s] >= QUIET_STEPS
+                && self.sleep.live_steps[s] >= MIN_LIVE_STEPS.min(steps)
+                && self.sleep.quiet_steps[s] >= steps
         };
         // The eligibility pass reads every node; with no segment that could sleep it decides
         // nothing, so it is skipped (phase 38.2: a resting field has none).

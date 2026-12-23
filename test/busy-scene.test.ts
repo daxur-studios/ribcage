@@ -54,6 +54,7 @@ test('the busy scene rests, breaks, wakes and rests again', () => {
   assert.equal(a.woke.slice(300, BUSY_CRASH_STEP).reduce((x, y) => x + y, 0), 0, 'steering woke something');
   assert.ok(a.broken > 20, `only ${a.broken} beams broke`);
   assert.ok(Math.min(...a.parked.slice(BUSY_BLAST_STEP, BUSY_BLAST_STEP + 60)) < all / 2, 'the blast left most of the field asleep');
+  assert.ok(a.parked[BUSY_BLAST_STEP + 60]! > all / 2, `${a.parked[BUSY_BLAST_STEP + 60]} of ${all} rest a second after the blast`);
   assert.ok(a.parked[BUSY_BLAST_STEP + 300]! > 0.7 * all, `${a.parked[BUSY_BLAST_STEP + 300]} of ${all} rest five seconds after the blast`);
   assert.equal(a.woke[BUSY_SPAWN_STEP], 0, 'building a block woke something');
 });

@@ -74,7 +74,9 @@
 //! to shift takes nothing and stays parked (plan 038, phase 38.1): the ground's grip would stop it
 //! within [`PARK_DRIFT`], the distance that already counts as lying still, so the push goes into the
 //! ground as a pinned node's does (`World::front_wakes`). Without this a blast woke every resting
-//! piece within its reach, and a covered field was solved whole for a second. A front's first step is the
+//! piece within its reach, and a covered field was solved whole for a second. A world may set a longer
+//! distance for its loose pieces (phase 38.6, `crate::park`); such a piece is judged whole, by its
+//! hardest pushed node, so it takes all of its push or none. A front's first step is the
 //! one after its command; at its start the core sends one [`EVENT_EXPLOSION`] per new front, before
 //! that step's other events: `index` is the front's row in that step's blast list (`rc_blast_ptr`),
 //! `value` its yield. The list has a row for every front live in the step, [`BLAST_ROW`] numbers,
@@ -510,14 +512,28 @@ impl World {
         wet.sort_unstable();
         wet.dedup();
         held.sort_by_key(|h| h.0);
-        for one in held.chunk_by(|a, b| a.0 == b.0) {
+        let nudge = self.park.loose_nudge;
+        let stays = |w: &World, one: &[(u32, Vec3, Real)]| {
             let i = one[0].0;
-            let v = one.iter().map(|h| h.2).sum::<Real>() * self.inv_mass[i as usize];
-            let g = crate::planet::gravity_at(&self.planet, self.pos[i as usize]).length();
-            if v * v < 2.0 * HOLD * g * PARK_DRIFT && wet.binary_search(&self.node_vessel(i)).is_err() {
+            let vessel = w.node_vessel(i);
+            let v = one.iter().map(|h| h.2).sum::<Real>() * w.inv_mass[i as usize];
+            let g = crate::planet::gravity_at(&w.planet, w.pos[i as usize]).length();
+            let slide = if nudge > PARK_DRIFT && w.is_loose(vessel) { nudge } else { PARK_DRIFT };
+            v * v < 2.0 * HOLD * g * slide && wet.binary_search(&vessel).is_err()
+        };
+        // Loose pieces with a node pushed past their nudge: every node of theirs takes its push.
+        let mut shoved: Vec<u32> = Vec::new();
+        if nudge > PARK_DRIFT {
+            shoved.extend(held.chunk_by(|a, b| a.0 == b.0).filter(|one| !stays(self, one)).map(|one| self.node_vessel(one[0].0)));
+            shoved.retain(|&v| self.is_loose(v));
+            shoved.sort_unstable();
+            shoved.dedup();
+        }
+        for one in held.chunk_by(|a, b| a.0 == b.0) {
+            if stays(self, one) && shoved.binary_search(&self.node_vessel(one[0].0)).is_err() {
                 continue;
             }
-            for &(_, part, _) in one {
+            for &(i, part, _) in one {
                 self.front_push(f, i, part, took);
             }
         }

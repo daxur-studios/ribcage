@@ -251,7 +251,12 @@ use crate::world::{BeamSpec, World};
 ///
 /// 69 adds rigid solids (plan 031, phase 31.1): `CMD_ADD_SOLID` to `CMD_REMOVE_SHAPES` (105 to 110).
 /// Saves carry the shapes. A world with none steps and hashes as before.
-pub const ABI_VERSION: u32 = 69;
+///
+/// 70 gives loose pieces their own rest rules (plan 038, phase 38.6; [`crate::park`]):
+/// `CMD_SET_SLEEPING` in modes 2 and 3 takes the still steps they need and the slide a blast must beat
+/// to wake one. Saves carry both, and they are hashed only while set, so a world that leaves them at
+/// zero steps and hashes as before.
+pub const ABI_VERSION: u32 = 70;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
@@ -459,12 +464,45 @@ pub unsafe extern "C" fn rc_air_regions_update(h: *mut Host, mode: u32) -> u32 {
 /// A live host between steps.
 #[no_mangle]
 pub unsafe extern "C" fn rc_air_can_jump(h: *const Host) -> u32 {
-    (*h).world.air_can_jump() as u32
+    let world = &(*h).world;
+    (!world.weather.enabled() && world.air_can_jump()) as u32
+}
+
+/// Maximum safe skipped weather ticks before the next physics step.
+/// # Safety
+/// A live host between steps.
+#[no_mangle]
+pub unsafe extern "C" fn rc_air_weather_limit(h: *mut Host) -> u64 {
+    let host = &mut *h;
+    assert!(host.begun.is_none());
+    host.world.weather_limit()
+}
+
+/// Advance local weather by skipped ticks then step with the regional
+/// sample. On restore, ticks is the total offset since driver creation.
+/// # Safety
+/// A live host between steps. Restore only alongside a loaded world.
+#[no_mangle]
+pub unsafe extern "C" fn rc_air_weather_update(h: *mut Host, ticks: u64, swept: u32, restore: u32) -> u32 {
+    let host = &mut *h;
+    assert!(host.begun.is_none());
+    let world = &mut host.world;
+    if ticks > (1_u64 << 53) - 1 { return u32::MAX; }
+    let previous = world.weather_skip;
+    world.weather_skip = match restore {
+        0 if ticks <= world.weather_limit() => previous + ticks,
+        1 if swept == 0 => ticks,
+        _ => return u32::MAX,
+    };
+    crate::regions::update(world, &host.inbox, None, restore == 1, swept).unwrap_or_else(|| {
+        world.weather_skip = previous;
+        u32::MAX
+    })
 }
 
 /// Is a ball in world metres free of parked aerodynamic loads?
 /// # Safety
-/// A live host between steps. Only use for prediction after rc_air_can_jump.
+/// A live host between steps. Only use after a parked jump or weather limit check.
 #[no_mangle]
 pub unsafe extern "C" fn rc_parked_air_clear(h: *mut Host, x: Real, y: Real, z: Real, radius: Real) -> u32 {
     let host = &mut *h;

@@ -235,6 +235,134 @@ test('constant-latitude warp bounds include wrapped, reverse and repeated tracks
   assert.equal(stormStop({ ...storm, ...pole }, pole, 50, 500), 50);
 });
 
+test('local warp keeps gust phase, vortex arrival, edits and reload on the same tick as normal steps', t => {
+  const w = new World(core);
+  try {
+    const b = new CommandBatch();
+    b.setTerrain(2, 2, -20, -20, 150, .8);
+    b.setAir(1, 0, [0, 0, 0], 340);
+    b.setSleeping('park');
+    for (const i of [0, 1]) {
+      b.addNode(0, 1, i * 100, 1, 1);
+      b.addNode(0, 1, i * 100 - 1, 0, 0);
+      b.addAeroElement(1, [1, 1, 0, 1, 0]);
+      b.addAeroNode(i, 2 * i, 1);
+      b.setAeroFrame(i, [2 * i + 1, 2 * i]);
+    }
+    assert.equal(w.apply(b).rejected, 0);
+    const air = new RegionalAir(w);
+    for (let i = 0; i < 110; i++) air.step(() => []);
+    const parked = () => w.snapshot().nodeFlags.every((f, i) => i % 2 || (f & NODE_PARKED));
+    assert.ok(parked());
+    b.clear();
+    b.setWeather({ east: .1, north: 0, gust: .5, seed: 77 });
+    b.setThermal({ base: [80, 0, 0], radius: 20, rise: 10 });
+    b.setVortex({ base: [-1213, 0, 0], radius: 30, speed: 25, east: 60 });
+    assert.equal(w.apply(b).rejected, 0);
+    const start = air.save();
+    const wind = () => [w.windAt(0, 1, 0), w.windAt(80, 40, 0)];
+    const run = (warp: boolean) => {
+      const before = w.stepCount;
+      while (parked() && air.tick < 2000) {
+        if (warp) air.warpLocal(2000);
+        else air.step(() => []);
+      }
+      const tick = air.tick - 1;
+      assert.equal(tick, start.tick + 1183);
+      assert.deepEqual(w.events().filter(e => e.kind === EVENT_UNPARK).map(e => [e.index, e.value]), [[0, WAKE_WIND]]);
+      const steps = Number(w.stepCount - before);
+      for (let i = 0; i < 20; i++) warp ? air.warpLocal(2000) : air.step(() => []);
+      assert.equal(air.tick, tick + 21);
+      assert.ok(w.snapshot().nodeFlags[2]! & NODE_PARKED);
+      return { steps, hash: w.stateHash, state: { tick, wind: wind(), pose: w.positions().slice() } };
+    };
+    const normal = run(false);
+    air.load(start);
+    const warped = run(true);
+    assert.deepEqual(warped.state, normal.state);
+    assert.equal(warped.steps, 1);
+    t.diagnostic(`Native vortex tick ${warped.state.tick}, ${normal.steps} steps normally, ${warped.steps} with warp`);
+    air.load(start);
+    air.warpLocal(713);
+    assert.equal(air.tick, 713);
+    const cut = air.save();
+    const gust = wind();
+    assert.equal(gust[1]![1], 10);
+    const resumed = run(true);
+    assert.deepEqual(resumed.state, normal.state);
+    air.load(cut);
+    assert.deepEqual(wind(), gust);
+    assert.deepEqual(run(true), resumed);
+
+    air.load(cut);
+    assert.throws(() => air.load({ ...cut, weatherSkip: 714 }), RangeError);
+    assert.throws(() => air.step(() => [], 900), RangeError);
+    assert.throws(() => air.warpLocal(900, {
+      at: s => s === 713 / 60 ? [] : [{ centre: [0, 0, 0], radiusM: -1, sample: planetAir(giant)([0, giant.radiusM, 0], giantWind(0, [])) }],
+      stop: (_, through) => ({ tick: through, swept: 0 }),
+    }), RangeError);
+    assert.equal(air.tick, 713);
+    assert.deepEqual(wind(), gust);
+    // A replacement starts now, even after a jump. The whole footprint
+    // passes station 1 between adjacent samples with no impulse.
+    b.clear();
+    b.setWeather(null);
+    b.setVortex({ base: [-802, 0, 100], radius: .2, speed: 20, east: 240 });
+    assert.equal(w.apply(b).rejected, 0);
+    air.warpLocal(2000);
+    assert.equal(air.tick, 914);
+    assert.deepEqual(w.events().filter(e => e.kind === EVENT_UNPARK).map(e => e.index), [2]);
+    assert.ok(w.aero().force.every(f => f === 0));
+    air.load(cut);
+    b.clear();
+    b.setWeather({ east: 20, north: 0, gust: 1 });
+    assert.equal(w.apply(b).rejected, 0);
+    air.warpLocal(2000);
+    assert.equal(air.tick, 714);
+    assert.ok(!parked());
+  } finally { w.free(); }
+});
+
+test('a solid without nodes blocks both air clocks until it rests', () => {
+  const w = new World(core);
+  try {
+    const b = new CommandBatch();
+    b.setSleeping('park');
+    b.addSolid([{ kind: 'box', half: [10, .5, 10], at: [0, -.5, 0] }], { fixed: true });
+    const sphere = b.addSolid([{ kind: 'sphere', radius: 1, at: [0, 4, 0], mass: 10 }]);
+    const made = w.apply(b);
+    assert.equal(made.rejected, 0);
+    const y = () => w.bodies().centre[3 * made.results[sphere]! + 1]!;
+    assert.equal(w.nodeCount, 0);
+    const air = new RegionalAir(w);
+    air.step(() => []);
+    const field = stormRegions(giant, [0, 0, 0], [], [], 0);
+    air.warp(field, 1000);
+    air.warpLocal(1000);
+    assert.equal(air.tick, 3);
+    assert.ok(y() < 4 && y() > 3);
+    for (let i = 0; i < 300 && air.tick < 1000; i++) air.warpLocal(1000);
+    assert.equal(air.tick, 1000);
+    assert.ok(Math.abs(y() - 1) < .01);
+
+    // No approaching storm. A quiet horizon can exceed the 32-bit tick
+    // range and must still preserve the eight-second gust cycle.
+    b.clear();
+    b.setWeather({ east: .1, north: 0, gust: .5 });
+    assert.equal(w.apply(b).rejected, 0);
+    const wind = w.windAt(0, 1, 0);
+    const end = 1000 + 480 * 10_000_000;
+    air.warpLocal(end);
+    assert.equal(air.tick, end);
+    assert.deepEqual(w.windAt(0, 1, 0), wind);
+    const saved = air.save();
+    air.warpLocal(end + 120);
+    assert.notDeepEqual(w.windAt(0, 1, 0), wind);
+    air.load(saved);
+    assert.deepEqual(w.windAt(0, 1, 0), wind);
+  } finally { w.free(); }
+});
+
 function stations(w: World) {
   const r = giant.radiusM;
   const b = new CommandBatch();
@@ -535,6 +663,21 @@ test('storm missed by both endpoints wakes only the exposed hopper, including af
       assert.ok(moving ? steps > 60 && steps < 90 : steps === 1);
       assert.deepEqual(w.events().filter(e => e.kind === EVENT_UNPARK).map(e => e.value), [WAKE_WIND]);
       assert.ok(flags().every((f, i) => parked(f) === (i >= w.nodeCount / 2)));
+      const pose = w.positions().slice();
+      driver.load(saved);
+      assert.equal(w.apply(b).rejected, 0);
+      driver.warpLocal(end, forecast);
+      assert.equal(driver.tick, saved.tick + steps);
+      assert.deepEqual(w.positions(), pose);
+      assert.deepEqual(w.events().filter(e => e.kind === EVENT_UNPARK).map(e => e.value), [WAKE_WIND]);
     }
+    // The regional seam sweep wins over a later local arrival.
+    driver.load(saved);
+    const local = new CommandBatch();
+    local.setVortex({ base: [-2000, r, 0], radius: 30, speed: 30, east: 60 });
+    assert.equal(w.apply(local).rejected, 0);
+    while (driver.tick <= 900) driver.warpLocal(end, fast);
+    assert.equal(driver.tick, 901);
+    assert.ok(flags().every((f, i) => parked(f) === (i < w.nodeCount / 2)));
   } finally { w.free(); }
 });

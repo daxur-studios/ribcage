@@ -1240,11 +1240,19 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             }
         }
         CMD_SET_SLEEPING => {
-            if c.a > 3 {
+            // The loose pieces' settings (phase 38.6): still steps, and the nudge a blast must beat.
+            use crate::park::{LOOSE_NUDGE_MAX, LOOSE_SETTLE_MIN, PARK_STEPS};
+            let (settle, nudge) = (c.f[0], c.f[1]);
+            let settle_ok = settle == 0.0
+                || settle >= LOOSE_SETTLE_MIN as Real && settle <= PARK_STEPS as Real && settle == settle as u32 as Real;
+            let nudge_ok = nudge >= 0.0 && nudge <= LOOSE_NUDGE_MAX;
+            if c.a > 3 || !settle_ok || !nudge_ok || c.a < 2 && (settle != 0.0 || nudge != 0.0) {
                 return REJECTED;
             }
             w.set_sleeping(c.a >= 1);
             w.set_parking(c.a >= 2);
+            w.park.loose_settle = settle as u32;
+            w.park.loose_nudge = nudge;
             w.sleep.flight_rest = c.a == 3;
             if c.a != 3 {
                 w.sleep.wet.clear();
@@ -1295,7 +1303,7 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 } else if (100..=100_000_000).contains(&c.b)
                     && (0.0..=500.).contains(&speed) && east.abs() <= 500. && north.abs() <= 500. {
                     Some(Vortex { base: Vec3::new(x, y, z), radius: c.b as Real / 1000.,
-                        speed, east, north, start: w.step_count })
+                        speed, east, north, start: w.weather_tick() })
                 } else {
                     return REJECTED;
                 };

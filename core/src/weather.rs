@@ -1,4 +1,4 @@
-//! Optional spatial wind. The clock is the number of completed world steps.
+//! Optional spatial wind. The clock counts world steps plus parked weather ticks.
 //! No weather grid, per-tick commands or random generator state.
 use crate::{
     maths::{atan2, sin, sin_cos, PI, TAU},
@@ -390,9 +390,13 @@ impl World {
         self.cylinder_air.map_or_else(|| altitude(&self.planet, p), |wall| wall.height(p))
     }
 
+    pub(crate) fn weather_tick(&self) -> u64 {
+        self.step_count.saturating_add(self.weather_skip)
+    }
+
     /// Probe a given frame without changing the field used for edits.
     pub fn field_on(&self, wall: Option<Wall>) -> Field {
-        let mut field = self.weather.field(self.planet, self.air.wind, self.step_count);
+        let mut field = self.weather.field(self.planet, self.air.wind, self.weather_tick());
         field.wall = wall;
         field
     }
@@ -424,23 +428,23 @@ impl World {
 
     // Forecast once per track or new rest. Pop due nodes in a stable order
     // before parking propagates wakes. No wind probes on the intervening ticks.
-    pub(crate) fn vortex_wakes(&mut self) {
-        let Some(v) = self.weather.vortex else { return };
-        if self.planet.is_some_and(|body| v.base == body.centre) { return; }
+    pub(crate) fn next_vortex_wake(&mut self) -> Option<u64> {
+        let v = self.weather.vortex?;
+        if self.planet.is_some_and(|body| v.base == body.centre) { return None; }
         if !self.park.on || (self.air.rho0 == 0. && self.regions.is_empty())
             || v.speed == 0. || (v.east == 0. && v.north == 0.)
         {
-            return;
+            return None;
         }
         if self.park.wake_all != 0 {
             self.park.crossings = None;
-            return;
+            return None;
         }
-        let now = self.step_count;
+        let now = self.weather_tick();
         if self.park.crossings.is_none() {
             let track = v.track(&self.planet, now);
             if track.travel.length_squared() == 0. {
-                return;
+                return None;
             }
             // Bound the change even if a background gust peaks just as the
             // vortex arrives. Swirl, inflow and lift together are below 1.3 V.
@@ -484,6 +488,12 @@ impl World {
             due.dedup();
             self.park.crossings = Some(due);
         }
+        self.park.crossings.as_ref()?.last().map(|&(tick, _)| tick)
+    }
+
+    pub(crate) fn vortex_wakes(&mut self) {
+        if self.next_vortex_wake().is_none() { return; }
+        let now = self.weather_tick();
         let due = self.park.crossings.as_mut().unwrap();
         while due.last().is_some_and(|&(t, _)| t <= now) {
             self.park.pending.push((due.pop().unwrap().1, WAKE_WIND));
