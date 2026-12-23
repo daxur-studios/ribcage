@@ -842,9 +842,10 @@ impl World {
             // Phase 20.2 (D4): with a planet, a vessel not grounded is in flight whatever the
             // dynamic pressure, so an airless coast cannot fall asleep in mid-air.
             let mut fly = v < nv && !grounded[v] && (self.planet.is_some() || latched[v] || q[v] > FLIGHT_Q);
-            // Plan 040: with rest in flight, only in air.
-            if fly && self.sleep.flight_rest {
-                fly = q[v] > FLIGHT_Q || rho[v] > if latched[v] { AIR_DENSITY_LEAVE } else { AIR_DENSITY };
+            // TRIAL, plan 040 phase 40.2: rest in flight drops the ban in air too, so the
+            // ordinary load rule decides.
+            if self.sleep.flight_rest {
+                fly = false;
             }
             self.sleep.flying[s] = fly as u32;
             if fly {
