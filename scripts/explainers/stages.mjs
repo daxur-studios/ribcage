@@ -171,7 +171,7 @@ export async function runExplainer(name, short, args) {
     progress(1, 2, 'Verify audio and frames');
     verify(result, ids, name, short);
     // Match the one-shot recorder's retention policy only after both checks pass.
-    rmSync(join(scenario, 'frames'), { recursive: true });
+    rmSync(join(scenario, 'frames'), { recursive: true, force: true });
     for (const run of [capture, result]) {
       writeFileSync(join(run.runDir, 'result.json'), JSON.stringify({ ...run, sourceRetained: false }, null, 2));
     }

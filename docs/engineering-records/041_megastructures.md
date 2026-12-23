@@ -58,3 +58,7 @@ The look was approved and the branch landed after merging master. Ran on the mer
 ## 2026-12-23, mega bridge landed (41.6)
 
 The look was approved and the branch landed after merging master. Ran on the merged code: wasm build, typecheck, colony-crash 4/4, tower-crash 3/3, bridge-crash 5/5, site pages 140 of 142 (the effects-browser and separation-browser hash pages already failed on master). No full suites.
+
+## 2026-12-23, mega dome (41.7)
+
+Single-layer lattice dome on rings of 24, 12 and 6 joints with a crown, over 29 plots' worth of braced buildings or fewer, about 590 joints and 1,700 beams. Standing: peak beam load 31%. Piled ash: first break a little past 130,000 t. The crown drops 200 to 330 m after a block or a charge and the foot ring stays up. Piling weight, standing up under its own weight and the parked falling block moved into the shared crash module; the bridge uses them too. The video's render stage now tolerates a frames folder that is already gone. Masses, steel strengths, charge sizes and blast widths are assumed; glass, walls, ash, fire and dust are drawing only. Ran: dome-crash and bridge-crash 10/10.
