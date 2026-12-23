@@ -48,7 +48,15 @@ fn lists(b: &[u8]) -> Vec<Vec<Command>> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let lists = lists(&std::fs::read(args.first().expect("usage: busy_scene_native <busy-scene.rcrd> [awake]")).unwrap());
+    let mut lists = lists(&std::fs::read(args.first().expect("usage: busy_scene_native <busy-scene.rcrd> [awake]")).unwrap());
+    // `SETTLE` and `NUDGE` (steps, m) set the loose pieces' settings the recording did not have.
+    let env = |n: &str| std::env::var(n).ok().map(|v| v.parse::<Real>().expect("a number"));
+    if let (Some(settle), Some(nudge)) = (env("SETTLE"), env("NUDGE")) {
+        for c in lists.iter_mut().flatten().filter(|c| c.kind == beam_core::command::CMD_SET_SLEEPING && c.a >= 2) {
+            c.f[0] = settle;
+            c.f[1] = nudge;
+        }
+    }
     let full = args.get(1).is_some_and(|a| a == "full");
     let mut world = World::new();
     world.threads = args.get(2).map_or(1, |t| t.parse().expect("threads"));

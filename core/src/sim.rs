@@ -216,6 +216,8 @@ fn begin_in_air(
     world.events.clear();
     // Events a teleport's forced vessel check raised at command time (phase 15.7).
     world.events.append(&mut world.teleport.events);
+    // The loose pieces, before a blast or a rest asks (phase 38.6). No-op without their settings.
+    world.park_find_loose();
     // Tanks that ruptured last step burst or blast (plan 022, phase 22.3), before the step's blasts
     // move so a new front starts now. No-op with no explosive tank.
     world.explode_begin_step();
@@ -1136,6 +1138,10 @@ fn physics_hash_state(world: &World) -> u64 {
         }
         for &p in &world.park.last {
             mix_vec(&mut h, p);
+        }
+        if world.park.loose_settle != 0 || world.park.loose_nudge != 0.0 {
+            mix(&mut h, world.park.loose_settle as u64);
+            mix_real(&mut h, world.park.loose_nudge);
         }
     }
     // Water (plan 007, phase 7.4), only once `CMD_SET_WATER` has run: level, density and waves.
