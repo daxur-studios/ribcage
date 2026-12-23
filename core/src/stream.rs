@@ -234,8 +234,11 @@ impl World {
         if !self.park.on || self.park.wake_all != 0 {
             return;
         }
+        let candidates = self.air_candidates(true, |bounds| {
+            jets.0.iter().any(|j| bounds.touches(j.hub, j.limit2))
+        });
         let el = &self.aero_el;
-        for e in 0..el.kind.len() {
+        for e in candidates {
             let start = el.node_start[e] as usize;
             let nodes = &el.node[start..start + el.node_count[e] as usize];
             let Some(&first) = nodes.first() else { continue };

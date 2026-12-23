@@ -40,6 +40,29 @@ fn fleet(count: u32, height: Real) -> World {
 }
 
 #[test]
+fn local_edits_find_the_same_loads_after_rebase_and_reload() {
+    let mut w = fleet(256, 1.);
+    w.terrain = Some(Terrain::flat(2, 2, -10., -10., 2100., 0.8));
+    send(&mut w, CMD_SET_SLEEPING, 2, 0, [0.; 6]);
+    for _ in 0..100 { step(&mut w); }
+    assert!((0..256).all(|i| w.node_parked(2 * i)));
+    send(&mut w, CMD_SET_THERMAL, 1, 0, [40., 0., 0., 4., 0.1, 0.]);
+    assert!(w.park.pending.is_empty());
+    send(&mut w, beam_core::command::CMD_REBASE, 0, 0, [8192., 0., 0., 0., 0., 0.]);
+    let mut cold = World::load(&w.save()).unwrap();
+    for world in [&mut w, &mut cold] {
+        send(world, CMD_SET_THERMAL, 1, 0, [8232., 0., 0., 4., 100., 0.]);
+        assert_eq!(world.park.pending, [(10, WAKE_WIND)]);
+        // Replacing the column must check the old and new footprint in id order.
+        send(world, CMD_SET_THERMAL, 1, 0, [9792., 0., 0., 4., 100., 0.]);
+        assert_eq!(world.park.pending, [(10, WAKE_WIND), (10, WAKE_WIND), (400, WAKE_WIND)]);
+        step(world);
+        assert!((0..256).all(|i| world.node_parked(2 * i) == (i != 5 && i != 200)));
+    }
+    assert_eq!(state_hash(&w), state_hash(&cold));
+}
+
+#[test]
 fn weather_hash_across_threads_and_restore() {
     let mut hashes = Vec::new();
     for threads in [1, 2, 8] {

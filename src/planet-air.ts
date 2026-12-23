@@ -117,22 +117,41 @@ export function setPatchAir(batch: CommandBatch, sample: PlanetAir): void {
 export interface AirRegion {
   centre: XYZ;
   radiusM: number;
+  /** Fade into the next containing region or the altitude-dependent
+   * world atmosphere over the outermost metres. Zero keeps a hard edge. */
+  blendM?: number;
   sample: PlanetAir;
 }
+
+/** A forecast and the exact samples it covers. The first possible change
+ * bounds a jump. Bit i flags a complete between-samples crossing in row i
+ * during the returned tick. Pure functions of an external climate snapshot. */
+export interface AirForecast {
+  at(seconds: number): readonly AirRegion[];
+  /** Keep exact revision boundaries even at dates where seconds lose precision. */
+  atTick?(tick: number): readonly AirRegion[];
+  stop(from: number, through: number, clear?: AirClear): { tick: number; swept: number };
+}
+
+/** Proof that no parked load samples this ball. Absent during live steps. */
+export type AirClear = (x: number, y: number, z: number, radiusM: number) => boolean;
 
 interface RegionSave {
   world: Uint8Array;
   tick: number;
   previous: Float64Array;
+  columns?: 10; // Earlier snapshots had nine columns and no blend width.
 }
 
 /** Experimental single-host driver. Keep the planet centre fixed between
  * steps. Use this for every step, including one empty step to leave it.
- * Save the game's climate inventory separately at the same date. */
+ * Save the game's climate inventory separately at the same date.
+ * Local weather adds to this background on the world clock. windAt and
+ * airDensityAt use the last supplied regions until the next step. */
 export class RegionalAir {
   readonly #world: World;
-  // Two frames of at most 32 balls. Copy down only after a successful step.
-  readonly #rows = new Float64Array(2 * 32 * 9);
+  #rows = new Float64Array(32 * 10);
+  #last = new Float64Array(32 * 10);
   #used = 0;
   #tick = 0;
 
@@ -142,43 +161,102 @@ export class RegionalAir {
   get tick() { return this.#tick; }
 
   /** A later date is for an already cleared interval of parked time only.
-   * The caller checks storm tracks and any other wake sources before jumping. */
+   * Check storm tracks and other wake sources first. Disable local weather
+   * before jumping because its clock advances only on simulated steps. */
   step(at: (seconds: number) => readonly AirRegion[], tick = this.#tick) {
     if (!Number.isSafeInteger(tick + 1) || !Number.isSafeInteger(tick) || tick < this.#tick) {
       throw new RangeError('Invalid climate date');
     }
-    const regions = at(tick / 60);
+    return this.#advance(this.#encode(at(tick / 60)), tick, 0);
+  }
+
+  /** Run one physics step towards an exclusive climate deadline. Inspect
+   * events after each call. The host must bound until by its next external
+   * event. Live or busy worlds advance just one tick. A parked jump skips
+   * climate dates only, never increments the world's physics step counter
+   * by more than one. Use until = tick + 1 for ordinary swept playback. */
+  warp(field: AirForecast, until: number) {
+    const from = this.#tick;
+    if (!Number.isSafeInteger(until) || until <= from) throw new RangeError('Invalid warp deadline');
+    const sample = (tick: number) => this.#encode(field.atTick?.(tick) ?? field.at(tick / 60));
+    const now = sample(from);
+    const quiet = until > from + 1 && this.#world.core.airCanJump(this.#world.host)
+      && this.#quiet(now);
+    const through = quiet ? until - 1 : from;
+    const { tick, swept } = field.stop(from, through, quiet ? this.#clear : undefined);
+    if (!Number.isSafeInteger(tick) || tick < from || tick > through || swept !== (swept >>> 0)) {
+      throw new RangeError('Invalid air forecast');
+    }
+    return this.#advance(tick === from ? now : sample(tick), tick, swept);
+  }
+
+  #clear: AirClear = (x, y, z, radius) =>
+    this.#world.core.parkedAirClear(this.#world.host, x, y, z, radius);
+
+  #quiet(now: Float64Array) {
+    if (this.#used !== now.length) return false;
+    const old = this.#last;
+    for (let i = 0; i < now.length; i += 10) {
+      for (let j = i; j < i + 10; j++) {
+        if (now[j] === old[j]) continue;
+        // Always apply edits to stationary samples. A moving window can
+        // still jump if neither departure nor arrival affects a load.
+        if (j >= i + 3) return false;
+        if (!this.#clear(old[i], old[i+1], old[i+2], old[i+3]) ||
+            !this.#clear(now[i], now[i+1], now[i+2], now[i+3])) return false;
+        break;
+      }
+    }
+    return true;
+  }
+
+  #encode(regions: readonly AirRegion[]) {
     if (regions.length > 32) throw new RangeError('Too many air regions');
-    const start = this.#used;
-    const rows = this.#rows.subarray(0, start + regions.length * 9);
-    let i = start;
-    for (const { centre, radiusM, sample } of regions) {
+    const rows = this.#rows.subarray(0, regions.length * 10);
+    let i = 0;
+    for (const { centre, radiusM, sample, blendM = 0 } of regions) {
       rows.set(centre, i);
       rows[i + 3] = radiusM;
       rows.set(sample.wind, i + 4);
       rows[i + 7] = sample.densityKgM3;
       rows[i + 8] = sample.densityKgM3 === 0 ? 1 : sample.soundMS;
-      i += 9;
+      rows[i + 9] = blendM;
+      i += 10;
     }
-    const n = this.#world.core.airRegionsStep(this.#world.host, rows, start / 9);
-    rows.copyWithin(0, start);
-    this.#used = i - start;
+    return rows;
+  }
+
+  #advance(rows: Float64Array, tick: number, swept: number) {
+    const n = this.#world.core.updateAirRegions(this.#world.host, rows, tick === this.#tick ? 'step' : 'jump', swept);
+    [this.#last, this.#rows] = [this.#rows, this.#last];
+    this.#used = rows.length;
     this.#tick = tick + 1;
     return n;
   }
 
   save(): RegionSave {
-    return { world: this.#world.save(), tick: this.#tick, previous: this.#rows.slice(0, this.#used) };
+    return { world: this.#world.save(), tick: this.#tick, previous: this.#last.slice(0, this.#used), columns: 10 };
   }
 
   load(saved: RegionSave) {
-    if (!Number.isSafeInteger(saved.tick) || saved.tick < 0 || saved.previous.length > 32 * 9 ||
-        saved.previous.length % 9 !== 0 || !saved.previous.every(Number.isFinite)) {
+    const width = saved.columns ?? 9;
+    if (!Number.isSafeInteger(saved.tick) || saved.tick < 0 || (width !== 9 && width !== 10) ||
+        saved.previous.length > 32 * width || saved.previous.length % width || !saved.previous.every(Number.isFinite)) {
       throw new RangeError('Invalid regional save');
     }
+    const rows = this.#rows.subarray(0, saved.previous.length / width * 10);
+    for (let i = 0, j = 0; i < rows.length; i += 10, j += width) {
+      rows[i + 9] = 0;
+      rows.set(saved.previous.subarray(j, j + width), i);
+      const radius = rows[i + 3], blend = rows[i + 9];
+      if (!(radius > 0 && radius * radius > 0 && Number.isFinite(radius * radius)) ||
+          rows[i + 7] < 0 || rows[i + 8] <= 0 || blend < 0 || blend > radius) throw new RangeError('Invalid regional save');
+    }
+    this.#world.core.requireRegionalAir();
     this.#world.load(saved.world);
-    this.#rows.set(saved.previous);
-    this.#used = saved.previous.length;
+    this.#world.core.updateAirRegions(this.#world.host, rows, 'restore');
+    [this.#last, this.#rows] = [this.#rows, this.#last];
+    this.#used = rows.length;
     this.#tick = saved.tick;
   }
 }

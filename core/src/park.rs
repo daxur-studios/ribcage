@@ -125,6 +125,8 @@ pub struct Park {
     pub wake_all: u32,
     /// Derived from parked element positions and the moving storm. Latest tick first.
     pub(crate) crossings: Option<Vec<(u64, u32)>>,
+    /// Derived only on demand, in world coordinates.
+    pub(crate) air_index: Option<crate::park_air::Index>,
     /// Groups parked whole (plan 038, phase 38.2): the movable nodes of each island that was
     /// skipped parked, every one parked, ascending. Remembered between steps
     /// so a group still parked whole is left out of the island build instead of being found
@@ -310,9 +312,30 @@ impl World {
         self.node_flags[i] & NODE_ALIVE != 0 && (self.node_body[i] != NO_BODY || self.inv_mass[i] != 0.0)
     }
 
+    // Only the external climate clock can skip. Keep other ticking sources
+    // and outstanding work on the normal step path. The host still supplies
+    // the deadline for its own events and any changes to the atmosphere.
+    pub(crate) fn air_can_jump(&self) -> bool {
+        self.park.on && self.sleep.on && self.park.wake_all == 0 && self.park.pending.is_empty()
+            && !self.weather.enabled() && self.water.count == 0
+            && self.blast.fronts.is_empty() && self.explode.pending_tank.is_empty()
+            && self.teleport.staged.is_none() && self.loads.list.is_empty()
+            && self.chutes.pending.is_empty()
+            && self.chutes.plate.iter().zip(&self.chutes.target)
+                .all(|(&e, &target)| self.aero_el.deflection[e as usize] >= target)
+            && self.thr_throttle.iter().all(|&v| v == 0.)
+            && (0..self.pos.len()).all(|i| !self.park_movable(i)
+                || (self.node_parked(i as u32) && self.force[i] == Vec3::ZERO))
+    }
+
     /// Clears one movable node's park, with what a wake resets: its still count, and its
     /// segment's estimate settling if the segment sleeps rigid (the estimate skipped it).
     pub(crate) fn unpark_node(&mut self, i: usize) {
+        // A partly awake load can move its weighted point. Single-node
+        // entries can stay until the next rest: queries recheck the flag.
+        if self.park.air_index.as_ref().is_some_and(|index| index.multi) {
+            self.park.air_index = None;
+        }
         self.node_flags[i] &= !NODE_PARKED;
         self.park.still[i] = 0;
         let s = self.node_segment[i];
@@ -557,6 +580,7 @@ impl World {
                 count += 1;
             }
             self.park.crossings = None;
+            self.park.air_index = None;
             self.events.push(Event { kind: EVENT_PARK, index: first, step, value: count as Real });
             isl.skipped = true;
         }

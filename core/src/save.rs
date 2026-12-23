@@ -260,7 +260,7 @@ codec!(Sleep {
     on, ever, primed, asleep, live_steps, quiet_steps, damp_left, ratio, ref_measured,
     ref_estimate, settle_left, throttle, near, pushed, flying, flight_ever, flight_rest, wet, afloat, checks,
 } skip { planes = crate::sleep::PlaneMemo::default() });
-codec!(Park { on, ever, still, last, pending, wake_all } skip { rest = Vec::new(), crossings = None, groups = Vec::new(), active = Vec::new(), left_out = Vec::new() });
+codec!(Park { on, ever, still, last, pending, wake_all } skip { rest = Vec::new(), crossings = None, air_index = None, groups = Vec::new(), active = Vec::new(), left_out = Vec::new() });
 codec!(Pack { ever, list });
 codec!(Vessel { ever, of, seg, torn, next, pending, checks });
 codec!(Air { ever, rho0, scale_height, wind, sound_speed });
@@ -385,6 +385,8 @@ codec!(World {
     cylinder_sea = None,
     // Restored by the moving-frame host alongside the previous motion.
     cylinder_air = None,
+    // Restored by the regional driver before probing or editing weather.
+    regions = Vec::new(),
     // The debug energy monitor: not state; a loaded world starts its own.
     energy_monitor = Default::default(),
 });

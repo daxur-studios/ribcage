@@ -94,6 +94,10 @@ interface Exports {
   rc_add_force(h: number, node: number, fx: number, fy: number, fz: number): void;
   rc_step(h: number): number;
   rc_air_regions_step?(h: number, previous: number): number;
+  rc_air_regions_update?(h: number, mode: number): number;
+  rc_air_can_jump?(h: number): number;
+  rc_parked_air_clear?(h: number, x: number, y: number, z: number, radius: number): number;
+  rc_air_regions_swept?(h: number, swept: number): number;
   rc_wind_at(h: number, x: number, y: number, z: number): number;
   rc_temperature_ptr(h: number): number;
   rc_beam_strength_ptr(h: number): number;
@@ -867,7 +871,34 @@ export class Core {
     }
     this.#inbox(h, new Uint8Array(rows.buffer, rows.byteOffset, rows.byteLength));
     const n = this.#x.rc_air_regions_step(h, previous);
-    if (n === -1) throw new RangeError('Invalid air regions or incompatible weather, frame, heat or fire');
+    if (n === -1) throw new RangeError('Invalid air regions or incompatible frame, heat or fire');
+    return n;
+  }
+
+  requireRegionalAir(): void {
+    if (!this.#x.rc_air_regions_update) throw new Error('Rebuild the core for blended air regions');
+  }
+
+  /** The host still sets the deadline for non-physics events. */
+  airCanJump(h: HostPtr): boolean {
+    if (!this.#x.rc_air_can_jump) throw new Error('Rebuild the core for storm forecasts');
+    return this.#x.rc_air_can_jump(h) === 1;
+  }
+
+  /** Older builds conservatively step through moving regional air. */
+  parkedAirClear(h: HostPtr, x: number, y: number, z: number, radius: number): boolean {
+    return this.#x.rc_parked_air_clear?.(h, x, y, z, radius) === 1;
+  }
+
+  /** The regional driver restores its last input alongside the world. */
+  updateAirRegions(h: HostPtr, rows: Float64Array, mode: 'step' | 'restore' | 'jump', swept = 0): number {
+    this.requireRegionalAir();
+    if (rows.length % 10 || rows.length > 320) throw new RangeError('Invalid air region count');
+    if (swept && (!this.#x.rc_air_regions_swept || mode === 'restore')) throw new Error('Unsupported storm sweep');
+    this.#inbox(h, new Uint8Array(rows.buffer, rows.byteOffset, rows.byteLength));
+    const n = swept ? this.#x.rc_air_regions_swept!(h, swept)
+      : this.#x.rc_air_regions_update!(h, mode === 'restore' ? 1 : mode === 'jump' ? 2 : 0);
+    if (n === -1) throw new RangeError('Invalid regions, local weather during a jump, or incompatible frame, heat or fire');
     return n;
   }
 
