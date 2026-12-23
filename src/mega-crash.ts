@@ -55,6 +55,8 @@ export interface MegaOptions {
   rubble: Rubble;
   /** Gravity is on from the start. */
   standing?: boolean;
+  /** How wide beam `k` is to a blast, m; without it only the joints' own small footprints catch one. */
+  width?: (beam: number) => number;
   /** Structure stops structure. */
   collide?: boolean;
   /** Wreckage that has come to rest leaves the simulation and raises the ground instead. */
@@ -145,6 +147,8 @@ export class MegaCrash {
     beams.forEach((s, k) => { this.#beamsOf[s.a]!.push(k); this.#beamsOf[s.b]!.push(k); });
     for (let n = 0; n < mass.length; n++) b.addNode(nodes[n * 3]! / model, nodes[n * 3 + 1]! / model, nodes[n * 3 + 2]! / model, this.#fixed.has(n) ? 0 : 1 / mass[n]!, this.rest[n]! / model);
     for (const s of beams) b.addBeam(s.a, s.b, s);
+    // The engine's blast is scaled down with the model (yield by model cubed), which leaves each impulse model^1.5 short.
+    if (options.width) for (let k = 0; k < beams.length; k++) b.setBeamBlastWidth(k, options.width(k) * model ** 1.5);
     if (collide) {
       b.allCollide('beams', beams.map(s => s.skin));
       for (let n = 0; n < mass.length; n++) b.setPartTags(n, 1, n);
@@ -180,6 +184,16 @@ export class MegaCrash {
       this.brokenCount++;
       this.#cut.push(k);
     }
+    this.world.apply(b);
+  }
+
+  /**
+   * An explosion of `kg` of TNT: the engine's own blast, felt out to `radius` m. Beams with a `width` catch it
+   * with the momentum they would at full size; the front arrives a little early.
+   */
+  blast(x: number, y: number, z: number, kg: number, radius: number): void {
+    const m = this.#model, b = new CommandBatch();
+    b.blast(x / m, y / m, z / m, kg / m ** 3, radius / m);
     this.world.apply(b);
   }
 

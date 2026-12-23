@@ -50,3 +50,11 @@ Plan: [041](/docs/plans/041_megastructures.md).
 ## 2026-12-22, tower landed (41.5)
 
 The look was approved and the branch landed after merging master. Ran on the merged code: wasm build, typecheck, colony-crash 4/4, tower-crash 3/3, contact_search 11/11, site pages 140 of 142 (the effects-browser and separation-browser hash pages already failed on master). No full suites.
+
+## 2026-12-22, mega bridge (41.6)
+
+2 km main span, 450 m towers, cables and hangers cut short by their expected tension. Blast goes through the engine's beam blast with a set width per part, scaled by model size to the power 1.5. Standing: peak beam load 31%, no breaks over 64 s. Piled weight: first break near 160,000 t. A 40,000 t block brings the deck down and the cables hold. Charges are 60 kt on the deck and 30 kt at a pylon foot: the deck falls and the towers survive. Masses, steel strengths, charge sizes and blast widths are assumed; road slabs, containers, fire and dust are drawing only. Wind and water are not connected. The loose cladding panels moved into a class shared with the tower page. Ran: bridge-crash 5/5.
+
+## 2026-12-23, mega bridge landed (41.6)
+
+The look was approved and the branch landed after merging master. Ran on the merged code: wasm build, typecheck, colony-crash 4/4, tower-crash 3/3, bridge-crash 5/5, site pages 140 of 142 (the effects-browser and separation-browser hash pages already failed on master). No full suites.

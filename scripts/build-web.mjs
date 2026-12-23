@@ -51,6 +51,7 @@ copyFileSync(join(root, 'web', 'impacts.html'), join(dist, 'web', 'impacts.html'
 copyFileSync(join(root, 'web', 'station.html'), join(dist, 'web', 'station.html'));
 copyFileSync(join(root, 'web', 'colony.html'), join(dist, 'web', 'colony.html'));
 copyFileSync(join(root, 'web', 'tower.html'), join(dist, 'web', 'tower.html'));
+copyFileSync(join(root, 'web', 'megabridge.html'), join(dist, 'web', 'megabridge.html'));
 copyFileSync(join(root, 'web', 'decompression.html'), join(dist, 'web', 'decompression.html'));
 // The Rubble field page (plan 038, phase 38.5).
 copyFileSync(join(root, 'web', 'rubble.html'), join(dist, 'web', 'rubble.html'));
