@@ -90,3 +90,5 @@ A 150 m beam arm on a rotor hinge, on two A-frames, inside a double-walled casin
 What had to be got right, each found by a probe: the two halves of the arm must be joined past the axle, or the hinge drives only one; the bearing frames must be very stiff, or a vibration grows at full speed; beams built crossing or nested at the axle are left out of collision, or wreckage collision shoves them apart; the release is timed to the step the cut takes effect. An early release only punches a small hole in the casing.
 
 Ran: typecheck, page build and the spin tests (6 passing). Not landed.
+
+Landing (41.10): clip accepted; merged local main; wasm and page build, typecheck and the spin, walker, colony, tower, bridge, dome and arcology crash tests pass; site page check 140/142, the two hash-page failures already on main (effects-browser, separation-browser edited since its baseline).
