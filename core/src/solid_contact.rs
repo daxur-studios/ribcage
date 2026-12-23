@@ -309,6 +309,8 @@ impl World {
                     grow(l, h, hi);
                 }
             }
+            let skinned = self.skinned_nodes();
+            let bare = |i: u32| skinned.get(i as usize) != Some(&true);
             let mut found = Vec::new();
             let close: Vec<bool> = boxes
                 .iter()
@@ -328,14 +330,14 @@ impl World {
                 }
             };
             for i in 0..self.node_count() {
-                if self.collide.node_flag(i) && may(i) {
+                if self.collide.node_flag(i) && may(i) && bare(i) {
                     let (lo, hi) = node_box(i as usize);
                     add(lo, hi, i, Other::Node(i), self.node_pinned(i));
                 }
             }
             for k in 0..self.beam_count() {
                 let (a, b) = (self.beam_a[k as usize], self.beam_b[k as usize]);
-                if self.collide.beam_flag(k) && self.beam_alive(k) && may(a) && self.node_alive(b) {
+                if self.collide.beam_flag(k) && self.beam_alive(k) && may(a) && self.node_alive(b) && (bare(a) || bare(b)) {
                     let ((mut lo, mut hi), (l, h)) = (node_box(a as usize), node_box(b as usize));
                     grow(&mut lo, &mut hi, l);
                     grow(&mut lo, &mut hi, h);
@@ -602,7 +604,8 @@ impl World {
         let (c, q) = self.shape_pose(k);
         let none = (Vec3::ZERO, c);
         let rho = self.water.density;
-        if !self.water.ever || !(rho > 0.0) {
+        // A skin's craft floats by its own hull triangles.
+        if self.shapes[k].mass == 0.0 || !self.water.ever || !(rho > 0.0) {
             return none;
         }
         let (up, level, g) = if let Some(sea) = self.cylinder_sea {

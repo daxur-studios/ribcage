@@ -3,7 +3,7 @@
 // wings level and heading at cruise, and print them for `LIVE_TRIM_DEGREES` in src/plane-flight.ts.
 // Value: the reference model's trim holds the rigid plane, not the live one (ER 006, phase 6.10);
 // this is how the stored constants were made, and how to make them again if the plane changes.
-// Usage: node scripts/plane-trim.mjs   (about three minutes; needs the release WebAssembly build)
+// Usage: node scripts/plane-trim.mjs [craft file]   (up to three minutes; needs the release WebAssembly build)
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -16,7 +16,7 @@ const { preparePlaneFlight, planeTrim, planeState } = await src('plane-flight.ts
 const { loadCraft } = await src('parts/craft-file.ts');
 
 const core = await Core.load(new Uint8Array(readFileSync(join(root, 'target', 'wasm32-unknown-unknown', 'release', 'beam_core.wasm'))));
-const text = readFileSync(join(root, 'test', 'fixtures', 'plane.craft.json'), 'utf8');
+const text = readFileSync(process.argv[2] ?? join(root, 'test', 'fixtures', 'plane.craft.json'), 'utf8');
 const D = Math.PI / 180;
 const SETTLE = 120;
 

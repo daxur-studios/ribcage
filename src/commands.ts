@@ -1089,7 +1089,9 @@ export class CommandBatch {
 
   /**
    * Adds shapes to a segment made with `SEG_NEVER_LIVE`, which goes rigid with them and moves with its
-   * nodes, or to a static solid. Their mass adds to the nodes'.
+   * nodes, or to a static solid. Their mass adds to the nodes'. One with no density and no mass is a
+   * skin: the nodes keep the weight and the buoyancy, and it stands for them and the beams between
+   * them against everything outside their own craft.
    */
   addShapes(segment: number, shapes: readonly SolidShape[]): number {
     return this.#shapes(CMD_ADD_SHAPES, segment, [], shapes, false);

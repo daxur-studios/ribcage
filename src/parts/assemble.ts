@@ -42,6 +42,7 @@ import {
   type PartBeam,
   type PartBudget,
   type PartNode,
+  type PartSkin,
   type PartThruster,
   type Seam,
   type Segment,
@@ -451,6 +452,7 @@ export function assemble(assembly: Assembly): Craft {
   const breakGroups: BreakGroup[] = [];
   const decouplers: CraftDecoupler[] = [];
   const joints: CraftJoint[] = [];
+  const skins: PartSkin[] = [];
   const placedBy = new Map<string, Placed>();
   const used = new Map<string, Set<string>>();
   for (const id of byId.keys()) used.set(id, new Set<string>());
@@ -526,6 +528,7 @@ export function assemble(assembly: Assembly): Craft {
     for (const e of part.aero) {
       aero.push({ segment: segmentBase + e.segment, coef: [...e.coef], nodes: e.nodes.map((w) => ({ node: nodeOf[w.node]!, weight: w.weight })), frame: e.frame.map((f) => nodeOf[f]!), ...(e.kind === undefined ? {} : { kind: e.kind }), ...(e.control === undefined ? {} : { control: e.control }) });
     }
+    for (const k of part.skins ?? []) skins.push({ segment: segmentBase + k.segment, nodes: k.nodes.map((i) => nodeOf[i]!) });
     // The hull: compartments keep their order, numbered after the ones already in the craft.
     const compartmentBase = compartments.length;
     for (const c of part.compartments) compartments.push({ volume: c.volume });
@@ -869,12 +872,13 @@ export function assemble(assembly: Assembly): Craft {
   const craft = { type: 'craft', nodes, beams, panels, rings, patches, seams, segments, capsule: null, thrusters, aero, hull, compartments, quads, tree, breakGroups, decouplers, joints, actions } as Craft;
   if (axles.length > 0) craft.axles = axles;
   if (wheels.length > 0) craft.wheels = wheels;
+  if (skins.length > 0) craft.skins = skins;
   // A beam along a face of another part (a cap fan edge on a truss rib) is skin once the parts are welded.
   markSurface(craft, true);
   const hullProblemList = hullProblems(craft);
   if (hullProblemList.length > 0) throw new AssemblyError('hull-open', `the welded hull is not sound: ${hullProblemList[0]}`);
   const budget = partBudget(craft);
-  if (joints.length > 0) {
+  if (joints.length > 0 || skins.length > 0) {
     // Parts on either side of a hinge are separate bodies: no beam runs between them, so the
     // node-mass ratio is a rule for each welded group, not for the craft (14.0). With no hinge the
     // craft is one group and the number is the craft's, as before.
@@ -894,6 +898,7 @@ export function assemble(assembly: Assembly): Craft {
       if (hi / lo > worst) worst = hi / lo;
     }
     budget.massRatio = worst;
+    // A craft with a solid part is too, and neighbouring never-live parts are one body (31.7).
     // A craft with a hinge is sent with its never-live segments rigid (the hinge needs bodies), and
     // the core counts no beam inside a rigid body, so neither does its substep budget (14.0): a
     // wheel's rim spokes would ask for 32 substeps as a lattice and ask for none as a body.
@@ -902,7 +907,7 @@ export function assemble(assembly: Assembly): Craft {
     for (const b of beams) {
       const p = nodes[b.a]!;
       const q = nodes[b.b]!;
-      if (p.segment === q.segment && segments[p.segment]!.neverLive) continue;
+      if ((p.segment === q.segment || skins.length > 0) && segments[p.segment]!.neverLive && segments[q.segment]!.neverLive) continue;
       const w = 1 / p.mass + 1 / q.mass;
       if (w === 0) continue;
       const c = resolveBeam(craft, b).compliance;
@@ -960,7 +965,8 @@ export interface CompileCraftOptions {
   /**
    * Make every never-live segment rigid at spawn with `CMD_MAKE_RIGID`, after the segment records
    * (default false; plan 005, phase 5.4). A never-live segment whose parent is also never-live is
-   * made rigid with it, so a chain of never-live segments is one body. Needs the segments.
+   * made rigid with it, so a chain of never-live segments is one body. Needs the segments. Always
+   * on for a craft with a solid part (plan 031, phase 31.7), whose skins ride those bodies.
    */
   rigid?: boolean;
   /**
@@ -1139,7 +1145,9 @@ export function compileCraft(batch: CommandBatch, craft: Craft, options: Compile
   const rate = options.structDamp ?? STRUCT_DAMP_DEFAULT;
   if (rate !== 0 && craft.nodes.length > 0) batch.setStructDamp(0, craft.nodes.length, rate);
   if (options.breakGroups !== false) compileBreakGroups(batch, craft);
+  const skins = craft.skins ?? [];
   if (options.segments === false) {
+    if (skins.length > 0) throw new Error('compileCraft: solid parts need the segment commands');
     if (options.rigid) throw new Error('compileCraft: rigid needs the segment commands');
     if (options.joints !== false && (craft.joints ?? []).length > 0) throw new Error('compileCraft: hinges need the segment commands');
     if (options.aero) compileAero(batch, craft, options.requireConnectedAero, options.aero);
@@ -1203,7 +1211,7 @@ export function compileCraft(batch: CommandBatch, craft: Craft, options: Compile
     coreOf[pick] = next++;
   }
   for (const [i, n] of craft.nodes.entries()) batch.setNodeSegment(i, coreOf[n.segment]!);
-  if (options.rigid) {
+  if (options.rigid || skins.length > 0) {
     // In core order, so a parent's body exists before its child joins it.
     const craftOf: number[] = new Array(count);
     for (let s = 0; s < count; s++) craftOf[coreOf[s]!] = s;
@@ -1214,6 +1222,10 @@ export function compileCraft(batch: CommandBatch, craft: Craft, options: Compile
       if (p !== null && !hinged[s] && craft.segments[p]!.neverLive) batch.makeRigid(c, coreOf[p]!);
       else batch.makeRigid(c);
     }
+  }
+  for (const k of skins) {
+    const at = pos(craft.nodes[k.nodes[0]!]!);
+    batch.addShapes(coreOf[k.segment]!, [{ kind: 'hull', at, points: k.nodes.map((i) => sub(pos(craft.nodes[i]!), at)) }]);
   }
   if (options.joints !== false) {
     // In join order, so the core numbers hinges and sliders as `Craft.joints` does. The craft's

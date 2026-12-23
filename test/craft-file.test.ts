@@ -161,7 +161,7 @@ test("every part type and every optional field survives save and load", () => {
   assert.ok(loaded.craft.nodes.length > 0);
   assert.deepEqual(commandBytes(loaded.craft), commandBytes(loadCraft(out).craft));
   assert.equal(CRAFT_FORMAT, "ribcage-craft");
-  assert.equal(CRAFT_VERSION, 5);
+  assert.equal(CRAFT_VERSION, 6);
   // A craft with no moving part is still written as version 1 (plan 014, phase 14.0).
   assert.match(out, /"version": 1,/);
 });
