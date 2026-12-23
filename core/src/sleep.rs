@@ -216,6 +216,10 @@ pub struct Sleep {
     /// of the last step. Going from 0 to 1 wakes the vessel. Empty until the mode's first step.
     /// Hashed with the mode.
     pub wet: Vec<u32>,
+    /// TRIAL, plan 040 phase 40.2. Per segment, with [`Sleep::flight_rest`] only: 1 while its vessel
+    /// is in flight in air, where it rests whole or not at all. Worked out before every solve from
+    /// hashed state, so neither hashed nor saved.
+    pub air: Vec<u32>,
     /// Per segment: 1 when its vessel had a hull node under the local water surface at the start
     /// of the last step (phase 7.7). Derived each step from hashed state, so not hashed itself.
     pub afloat: Vec<u32>,
@@ -367,6 +371,7 @@ impl World {
         sl.settle_left.resize(segs, 0);
         sl.flying.resize(segs, 0);
         sl.afloat.resize(segs, 0);
+        sl.air.resize(segs, 0);
         sl.throttle.resize(self.thr_throttle.len(), 0.0);
         sl.near.resize(self.pos.len(), false);
         sl.pushed.resize(self.pos.len(), Vec3::ZERO);
@@ -842,9 +847,11 @@ impl World {
             // Phase 20.2 (D4): with a planet, a vessel not grounded is in flight whatever the
             // dynamic pressure, so an airless coast cannot fall asleep in mid-air.
             let mut fly = v < nv && !grounded[v] && (self.planet.is_some() || latched[v] || q[v] > FLIGHT_Q);
-            // TRIAL, plan 040 phase 40.2: rest in flight drops the ban in air too, so the
-            // ordinary load rule decides.
+            // Plan 040: with rest in flight, only in air. TRIAL, phase 40.2: and there the vessel may
+            // rest too, whole or not at all (below).
             if self.sleep.flight_rest {
+                let in_air = fly && (q[v] > FLIGHT_Q || rho[v] > AIR_DENSITY);
+                self.sleep.air[s] = in_air as u32;
                 fly = false;
             }
             self.sleep.flying[s] = fly as u32;
@@ -853,6 +860,30 @@ impl World {
                 if self.sleep.asleep[s] != 0 && wake[s] == 0 {
                     wake[s] = WAKE_FLIGHT;
                 }
+            }
+        }
+    }
+
+    /// TRIAL, plan 040 phase 40.2: in air a vessel rests whole or not at all. One that is only partly
+    /// asleep, or has a segment waking now, wakes whole here, before the solve. Resting some parts of
+    /// it saves next to nothing (the substep count is the stiffest live part's), and the resting ones
+    /// were woken over and over by a loaded neighbour.
+    fn sleep_air_whole(&mut self, wake: &mut [u32]) {
+        if !self.sleep.flight_rest || !self.sleep.air.iter().any(|&a| a != 0) {
+            return;
+        }
+        let nv = self.vessel_ids() as usize;
+        let mut stir = vec![false; nv];
+        for s in 0..wake.len() {
+            let v = self.segment_vessel(s as u32) as usize;
+            if v < nv && self.seg_flags[s] & SEG_NEVER_LIVE == 0 && (self.sleep.asleep[s] == 0 || wake[s] != 0) {
+                stir[v] = true;
+            }
+        }
+        for s in 0..wake.len() {
+            let v = self.segment_vessel(s as u32) as usize;
+            if v < nv && stir[v] && self.sleep.air[s] != 0 && self.sleep.asleep[s] != 0 && wake[s] == 0 {
+                wake[s] = WAKE_FLIGHT;
             }
         }
     }
@@ -1070,6 +1101,7 @@ impl World {
                 self.sleep_spread(s as usize, crate::heat::WAKE_HEAT, &mut wake);
             }
         }
+        self.sleep_air_whole(&mut wake);
         self.sleep_wake_pass(&wake, step);
     }
 
@@ -1184,7 +1216,24 @@ impl World {
             return;
         }
         let ok = self.sleep_eligible();
-        let sleepers: Vec<bool> = (0..segs).map(|s| ok[s] && could(s)).collect();
+        let mut sleepers: Vec<bool> = (0..segs).map(|s| ok[s] && could(s)).collect();
+        // TRIAL, plan 040 phase 40.2: in air, all of the vessel at once or none of it.
+        if self.sleep.flight_rest && self.sleep.air.iter().any(|&a| a != 0) {
+            let nv = self.vessel_ids() as usize;
+            let mut held = vec![false; nv];
+            for s in 0..segs {
+                let v = self.segment_vessel(s as u32) as usize;
+                if v < nv && self.seg_flags[s] & SEG_NEVER_LIVE == 0 && self.sleep.asleep[s] == 0 && !sleepers[s] {
+                    held[v] = true;
+                }
+            }
+            for s in 0..segs {
+                let v = self.segment_vessel(s as u32) as usize;
+                if self.sleep.air[s] != 0 && v < nv && held[v] {
+                    sleepers[s] = false;
+                }
+            }
+        }
         if !sleepers.iter().any(|&x| x) {
             return;
         }
