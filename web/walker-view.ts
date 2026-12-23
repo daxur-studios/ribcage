@@ -10,7 +10,7 @@ import { Panels, groundMap } from './wreck-view.ts';
 
 export const UNIT = 0.01;
 /** How thick each part is drawn, scene units, and its colour. */
-const LOOK: Record<Part, [number, number]> = { deck: [0.035, 0x6d727a], thigh: [0.055, 0xc8942f], shin: [0.055, 0x8b9096] };
+const LOOK: Record<Part, [number, number]> = { deck: [0.035, 0x6d727a], thigh: [0.055, 0xc8942f], shin: [0.055, 0x8b9096], jib: [0.028, 0xb5532f], cable: [0.012, 0x22242a], house: [0.012, 0x6b5c50] };
 
 export class WalkerView {
   readonly group = new T.Group();
@@ -19,6 +19,9 @@ export class WalkerView {
   readonly #girders: T.InstancedMesh;
   readonly #plates: Panels;
   readonly #feet: T.InstancedMesh;
+  readonly #homes: Panels;
+  /** The load and the counterweight. */
+  readonly #blocks: T.Mesh[];
 
   constructor(sim: WalkerCrash) {
     // The deck's joints run two layers of three rows of four.
@@ -28,6 +31,14 @@ export class WalkerView {
     for (let x = 0; x < 2; x++) for (const z of [0, 3]) cells.push([at(0, x, z), at(0, x + 1, z), at(1, x + 1, z), at(1, x, z)]);
     for (const x of [0, 2]) for (let z = 0; z < 3; z++) cells.push([at(0, x, z), at(0, x, z + 1), at(1, x, z + 1), at(1, x, z)]);
     this.#plates = new Panels(sim, cells, 2, UNIT, new T.MeshStandardMaterial({ color: 0xc8942f, side: T.DoubleSide, flatShading: true, roughness: 0.6, metalness: 0.2 }), 0.3);
+    // Four walls and a roof to each house.
+    const walls = sim.hull.houses.flatMap(h => [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 6, 7]].map(f => f.map(i => h[i]!) as [number, number, number, number]));
+    this.#homes = new Panels(sim, walls, 1, UNIT, new T.MeshStandardMaterial({ color: 0xc9b39b, side: T.DoubleSide, flatShading: true, roughness: 0.9 }), 0.3);
+    this.#blocks = ([[0.24, 0x2f6f8f], [0.3, 0x44474e]] as const).map(([size, color]) => {
+      const block = new T.Mesh(new T.BoxGeometry(size, size, size), new T.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.2 }));
+      block.castShadow = true;
+      return block;
+    });
     this.#girders = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1).translate(0, 0, 0.5), new T.MeshStandardMaterial({ roughness: 0.55, metalness: 0.3 }), sim.hull.beams.length);
     this.#girders.frustumCulled = false;
     this.#girders.castShadow = true;
@@ -45,20 +56,22 @@ export class WalkerView {
     for (let i = 0; i < houses.count; i++) {
       const side = i % 2 ? 1 : -1, high = 0.08 + 0.3 * scatter(i * 3 + 2) ** 2;
       m.makeScale(0.12 + 0.16 * scatter(i * 3), high, 0.12 + 0.16 * scatter(i * 3 + 1))
-        .setPosition(-6 + 0.11 * i + 0.3 * scatter(i + 900), 0, side * (1.5 + 2.5 * scatter(i + 500)));
+        .setPosition(-6 + 0.11 * i + 0.3 * scatter(i + 900), 0, side * (3.6 + 2.5 * scatter(i + 500)));
       houses.setMatrixAt(i, m);
       houses.setColorAt(i, colour.setHSL(0.07 + 0.08 * scatter(i + 77), 0.2, 0.45 + 0.2 * scatter(i + 33)));
     }
     houses.castShadow = houses.receiveShadow = true;
-    this.group.add(plain, houses, this.#plates.mesh, this.#girders, this.#feet);
+    this.group.add(plain, houses, this.#plates.mesh, this.#homes.mesh, ...this.#blocks, this.#girders, this.#feet);
   }
 
   /** Lets go of plates beside broken beams. Call after every step. */
-  sample(sim: WalkerCrash): void { this.#plates.sample(sim); }
+  sample(sim: WalkerCrash): void { this.#plates.sample(sim); this.#homes.sample(sim); }
 
   /** Redraws from the joints. `dt` is the simulated time since the last call, s. */
   update(sim: WalkerCrash, dt: number): void {
     this.#plates.update(sim, dt);
+    this.#homes.update(sim, dt);
+    [sim.hull.hook, sim.hull.counter].forEach((n, i) => this.#blocks[i]!.position.fromArray(sim.shown, n * 3).multiplyScalar(UNIT));
     const p = sim.shown, m = new T.Matrix4(), colour = new T.Color(), { ratio } = sim.world.snapshot().beams;
     const a = new T.Vector3(), b = new T.Vector3(), z = new T.Vector3(), x = new T.Vector3(), y = new T.Vector3();
     let n = 0;

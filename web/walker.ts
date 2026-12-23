@@ -80,6 +80,10 @@ async function start(): Promise<void> {
     button('walk').textContent = sim.walking ? 'Stop' : 'Walk';
     pause(false);
   };
+  // The front leg on the near side.
+  button('cut').onclick = () => { sim.cutLeg(1); pause(false); };
+  button('blast').onclick = () => { sim.blastKnee(1); pause(false); };
+  button('overload').onclick = () => { sim.overloading = true; pause(false); };
   button('pause').onclick = () => pause(!paused);
   button('reset').onclick = () => reset();
   button('structure').onclick = () => { view.structure = !view.structure; button('structure').setAttribute('aria-pressed', String(view.structure)); };
@@ -122,6 +126,8 @@ async function start(): Promise<void> {
       el('walked').textContent = sim.walked.toFixed(0) + ' m';
       el('cost').textContent = (cost / (60 * WALKER_DT)).toFixed(1) + ' ms per frame';
       el('hint').textContent = paused ? 'Paused. Drag to look around.' :
+        sim.brokenCount ? `Coming down: ${sim.brokenCount} beams broken. Start again to rebuild.` :
+        sim.overloading ? `Loading the hook: ${(sim.extra / 9.81 / 1e6).toFixed(0)} thousand tonnes extra.` :
         sim.walking ? `Walking, ${sim.clock.toFixed(0)} s so far. One foot at a time.` : 'Standing. Press Walk.';
     }
     if (!stepped) requestAnimationFrame(draw);

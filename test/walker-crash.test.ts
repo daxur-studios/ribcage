@@ -1,4 +1,4 @@
-/** Purpose: the sky crane walker stands, and walks forward on its own hinges. Value: it moves by the physics, not by animation. */
+/** Purpose: the sky crane walker stands, walks on its own hinges, and comes down when hurt or overloaded. Value: it moves and falls by the physics, not by animation. */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -39,3 +39,23 @@ test('walks two cycles straight, lifting one foot at a time, the same way twice'
   assert.ok(twist(one.c) < 4, `feet twisted ${twist(one.c)} m`);
   one.c.dispose(); two.c.dispose();
 });
+
+const height = (c: WalkerCrash): number => c.hull.deck.reduce((a, n) => a + c.pos[n * 3 + 1]!, 0) / c.hull.deck.length;
+
+for (const [what, hurt, walking] of [
+  ['a leg is cut mid-step', (c: WalkerCrash) => c.cutLeg(1), true],
+  ['a charge goes off at a knee', (c: WalkerCrash) => c.blastKnee(1), true],
+  ['the crane is overloaded', (c: WalkerCrash) => { c.overloading = true; }, false],
+] as const) {
+  test(`comes down when ${what}`, () => {
+    const c = new WalkerCrash(core);
+    c.walking = walking;
+    run(c, 20);
+    assert.equal(c.brokenCount, 0);
+    hurt(c);
+    run(c, 90);
+    assert.ok(height(c) < 150, `deck at ${height(c)} m`);
+    assert.ok(c.brokenCount > 0);
+    c.dispose();
+  });
+}

@@ -66,9 +66,10 @@ export const SHORTS = {
   walker: {
     audio:'walker', page:'walker.html', out:['artifacts','videos','walker'],
     segments:[
-      ['standing','This is a first look at the sky crane walker. It is two hundred and ten metres high, on four legs, made of the same beams as the other megastructures.'],
-      ['walking','Now it walks. Only the hinges are driven. It leans its weight clear, lifts one foot, sets it down ahead, and goes on to the next. This is eight times real speed.'],
-      ['low','It is slow on purpose. When I rushed it, the feet skidded and it twisted round. Destruction and the crane load come next.'],
+      ['walking','The sky crane walker now carries a load, with a counterweight behind. Only its hinges are driven as it walks over the street, shown here at eight times speed.'],
+      ['cut','First, cut one leg below the knee. It comes down on the houses, which are built of beams too.'],
+      ['blast','Next, a very large charge at the same knee, about three hundred kilotons. The legs are heavy steel, so nothing small breaks them.'],
+      ['overload','Last, standing still, we keep adding weight to the hook until the whole walker tips forward.'],
     ],
   },
   megadome: {
