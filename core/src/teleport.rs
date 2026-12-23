@@ -100,6 +100,7 @@ impl World {
     /// A frame translation preserves contacts, shared bodies and velocities. No vessel search,
     /// so even fragments created earlier in this batch move exactly once.
     pub(crate) fn rebase_positions(&mut self, shift: Vec3) {
+        self.park.air_index = None;
         for i in 0..self.node_count() {
             if self.node_alive(i) {
                 self.pos[i as usize] = self.pos[i as usize] + shift;
@@ -244,6 +245,7 @@ impl World {
                 self.vel[i] = direction(self.vel[i]);
             }
         }
+        self.park.air_index = None;
         self.teleport_caches(&moved, &st, &point);
         true
     }

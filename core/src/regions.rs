@@ -97,8 +97,17 @@ impl<'a> Regions<'a> {
     // weather has its own edit, gust and crossing checks.
     fn wake_changes(&self, world: &mut World, previous: &[Region]) {
         if !world.park.on || world.park.wake_all != 0 || self.rows == previous { return; }
+        // The unchanged prefix and suffix cannot change the answer
+        // outside the union of the edited windows, even with blending.
+        let prefix = self.rows.iter().zip(previous).take_while(|(a, b)| a == b).count();
+        let (old, new) = (&previous[prefix..], &self.rows[prefix..]);
+        let suffix = old.iter().rev().zip(new.iter().rev()).take_while(|(a, b)| a == b).count();
+        let changed = old[..old.len()-suffix].iter().chain(&new[..new.len()-suffix]);
+        let candidates = world.air_candidates(true, |bounds| {
+            changed.clone().any(|r| bounds.touches(r.centre, r.radius2))
+        });
         let el = &world.aero_el;
-        for e in 0..el.kind.len() {
+        for e in candidates {
             let s = el.node_start[e] as usize;
             let nodes = &el.node[s..s + el.node_count[e] as usize];
             if !nodes.iter().any(|&n| world.node_parked(n)) { continue; }

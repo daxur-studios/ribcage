@@ -125,6 +125,8 @@ pub struct Park {
     pub wake_all: u32,
     /// Derived from parked element positions and the moving storm. Latest tick first.
     pub(crate) crossings: Option<Vec<(u64, u32)>>,
+    /// Derived only on demand, in world coordinates.
+    pub(crate) air_index: Option<crate::park_air::Index>,
     /// Groups parked whole (plan 038, phase 38.2): the movable nodes of each island that was
     /// skipped parked, every one parked, ascending. Remembered between steps
     /// so a group still parked whole is left out of the island build instead of being found
@@ -313,6 +315,11 @@ impl World {
     /// Clears one movable node's park, with what a wake resets: its still count, and its
     /// segment's estimate settling if the segment sleeps rigid (the estimate skipped it).
     pub(crate) fn unpark_node(&mut self, i: usize) {
+        // A partly awake load can move its weighted point. Single-node
+        // entries can stay until the next rest: queries recheck the flag.
+        if self.park.air_index.as_ref().is_some_and(|index| index.multi) {
+            self.park.air_index = None;
+        }
         self.node_flags[i] &= !NODE_PARKED;
         self.park.still[i] = 0;
         let s = self.node_segment[i];
@@ -557,6 +564,7 @@ impl World {
                 count += 1;
             }
             self.park.crossings = None;
+            self.park.air_index = None;
             self.events.push(Event { kind: EVENT_PARK, index: first, step, value: count as Real });
             isl.skipped = true;
         }

@@ -235,6 +235,52 @@ test('constant-latitude warp bounds include wrapped, reverse and repeated tracks
   assert.equal(stormStop({ ...storm, ...pole }, pole, 50, 500), 50);
 });
 
+test('moving one density region checks both ends among parked sites after reload', () => {
+  const w = new World(core);
+  try {
+    const r = giant.radiusM;
+    const b = new CommandBatch();
+    b.setPlanet({ centre: [0, 0, 0], radius: r, g0: 9.81 });
+    b.setPlanetGround(.8);
+    b.setAir(1, 0, [0, 0, 0], 340);
+    b.setSleeping('park');
+    const sites = Array.from({ length: 128 }, (_, i) => {
+      const angle = i * Math.PI / 64;
+      const x = (r + 1) * Math.sin(angle), y = (r + 1) * Math.cos(angle);
+      b.addNode(x, y, 0, 1, 1);
+      b.addNode(x, y, -1, 0, 0);
+      b.addAeroElement(1, [1, 1, 0, 1, 0]);
+      b.addAeroNode(i, 2*i, 1);
+      b.setAeroFrame(i, [2*i + 1, 2*i]);
+      return [x, y, 0] as const;
+    });
+    assert.equal(w.apply(b).rejected, 0);
+    const driver = new RegionalAir(w);
+    const sample = { ...planetAir(giant)(sites[0]!, giantWind(0, [], 0)), densityKgM3: 2 };
+    const at = (i: number) => ({ centre: sites[i]!, radiusM: 50, sample });
+    const rows = (i: number) => [at(3), at(i), at(77)];
+    for (let i = 0; i < 110; i++) driver.step(() => rows(65).map(row => ({ ...row, radiusM: 40 })));
+    driver.step(() => rows(65)); // Build the index without changing any local gas.
+    assert.ok(w.snapshot().nodeFlags.every((f, i) => i % 2 || (f & NODE_PARKED)));
+    const saved = driver.save();
+    const run = () => {
+      driver.step(() => rows(1));
+      const wakes = w.events().filter(e => e.kind === EVENT_UNPARK);
+      assert.deepEqual(wakes.map(e => [e.index, e.value]), [[2, WAKE_WIND], [130, WAKE_WIND]]);
+      return w.stateHash;
+    };
+    const first = run();
+    driver.load(saved);
+    assert.equal(run(), first);
+    driver.load(saved);
+    const edit = new CommandBatch();
+    edit.setVortex({ base: sites[96]!, radius: 8, speed: 60 });
+    assert.equal(w.apply(edit).rejected, 0);
+    driver.step(() => rows(65));
+    assert.deepEqual(w.events().filter(e => e.kind === EVENT_UNPARK).map(e => e.index), [192]);
+  } finally { w.free(); }
+});
+
 test('storm missed by both endpoints wakes only the exposed hopper, including after restore', () => {
   const w = new World(core);
   try {

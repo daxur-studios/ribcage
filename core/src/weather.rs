@@ -240,6 +240,26 @@ pub struct Field {
 }
 
 impl Field {
+    // Conservative support of a local edit in world coordinates. Use
+    // the current eye, not the storm's starting point. On a sphere the
+    // chord test bounds the lateral distance by one radius at eye height.
+    // Add the vertical cutoff (12 radii) and round out for large origins.
+    fn touches(&self, bounds: crate::park_air::Bounds) -> bool {
+        if let Some(t) = self.thermal {
+            let reach = t.extent + 180.;
+            if bounds.touches(t.base, reach * reach) { return true; }
+        }
+        if let Some(track) = &self.track {
+            let mut reach = 14. * track.storm.radius;
+            let eye = if let Some(o) = &track.orbit {
+                reach += 32. * Real::EPSILON * (o.origin.length() + o.radius);
+                o.origin + o.eye * o.radius
+            } else { track.centre };
+            return bounds.touches(eye, reach * reach);
+        }
+        false
+    }
+
     // A signed column with zero integrated vertical flux on a flat slice.
     // The far hemisphere must not get a second column through the planet.
     fn column(&self, p: Vec3, up: Vec3, t: Thermal) -> Real {
@@ -484,7 +504,10 @@ impl World {
             return;
         }
         let after = self.wind_field();
-        for e in 0..self.aero_el.kind.len() {
+        // A breeze is global. Cylinders use periodic wall coordinates
+        // rather than these world-space bounds. Keep their exact scan.
+        let local = !changed_breeze && self.cylinder_air.is_none();
+        for e in self.air_candidates(local, |b| before.touches(b) || after.touches(b)) {
             let el = &self.aero_el;
             let start = el.node_start[e] as usize;
             let nodes = &el.node[start..start + el.node_count[e] as usize];
