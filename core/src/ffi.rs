@@ -464,12 +464,45 @@ pub unsafe extern "C" fn rc_air_regions_update(h: *mut Host, mode: u32) -> u32 {
 /// A live host between steps.
 #[no_mangle]
 pub unsafe extern "C" fn rc_air_can_jump(h: *const Host) -> u32 {
-    (*h).world.air_can_jump() as u32
+    let world = &(*h).world;
+    (!world.weather.enabled() && world.air_can_jump()) as u32
+}
+
+/// Maximum safe skipped weather ticks before the next physics step.
+/// # Safety
+/// A live host between steps.
+#[no_mangle]
+pub unsafe extern "C" fn rc_air_weather_limit(h: *mut Host) -> u64 {
+    let host = &mut *h;
+    assert!(host.begun.is_none());
+    host.world.weather_limit()
+}
+
+/// Advance local weather by skipped ticks then step with the regional
+/// sample. On restore, ticks is the total offset since driver creation.
+/// # Safety
+/// A live host between steps. Restore only alongside a loaded world.
+#[no_mangle]
+pub unsafe extern "C" fn rc_air_weather_update(h: *mut Host, ticks: u64, swept: u32, restore: u32) -> u32 {
+    let host = &mut *h;
+    assert!(host.begun.is_none());
+    let world = &mut host.world;
+    if ticks > (1_u64 << 53) - 1 { return u32::MAX; }
+    let previous = world.weather_skip;
+    world.weather_skip = match restore {
+        0 if ticks <= world.weather_limit() => previous + ticks,
+        1 if swept == 0 => ticks,
+        _ => return u32::MAX,
+    };
+    crate::regions::update(world, &host.inbox, None, restore == 1, swept).unwrap_or_else(|| {
+        world.weather_skip = previous;
+        u32::MAX
+    })
 }
 
 /// Is a ball in world metres free of parked aerodynamic loads?
 /// # Safety
-/// A live host between steps. Only use for prediction after rc_air_can_jump.
+/// A live host between steps. Only use after a parked jump or weather limit check.
 #[no_mangle]
 pub unsafe extern "C" fn rc_parked_air_clear(h: *mut Host, x: Real, y: Real, z: Real, radius: Real) -> u32 {
     let host = &mut *h;

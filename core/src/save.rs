@@ -394,6 +394,7 @@ codec!(World {
     cylinder_air = None,
     // Restored by the regional driver before probing or editing weather.
     regions = Vec::new(),
+    weather_skip = 0,
     // The debug energy monitor: not state; a loaded world starts its own.
     energy_monitor = Default::default(),
 });
