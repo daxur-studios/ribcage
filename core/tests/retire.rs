@@ -17,6 +17,7 @@ use beam_core::body::NO_BODY;
 use beam_core::command::*;
 use beam_core::event::{EVENT_PARK, EVENT_UNPARK, EVENT_VESSEL_RETIRED};
 use beam_core::real::{Real, Vec3};
+use beam_core::segment::NO_SEGMENT;
 use beam_core::sim::{state_hash, step};
 use beam_core::vessel::NO_VESSEL;
 use beam_core::world::{World, BEAM_ALIVE};
@@ -128,6 +129,54 @@ fn a_piece_goes_whole_and_only_what_leaned_on_it_wakes() {
         }
         assert_eq!(w.node_vessel(row[k]), others[n], "a neighbour changed its id");
     }
+}
+
+/// The cube as one segment, so it may sleep rigid.
+fn solid(w: &mut World, x: Real, y: Real) -> u32 {
+    let n = cube(w, x, y);
+    let s = apply(w, &[cmd(CMD_ADD_SEGMENT, NO_SEGMENT, 0, &[])])[0];
+    let nodes: Vec<Command> = (n..n + 8).map(|i| cmd(CMD_SET_NODE_SEGMENT, i, s, &[])).collect();
+    apply(w, &nodes);
+    n
+}
+
+/// Sleeping pieces that touch are one rigid body (`sleep.rs`). Any of them can go; the rest are left
+/// as pieces of their own, so what stood on it falls and what it stood on stays.
+#[test]
+fn a_piece_leaves_a_sleeping_pile() {
+    let mut w = field();
+    let pile: Vec<u32> = (0..3).map(|k| solid(&mut w, 0.0, k as Real * 0.9)).collect();
+    settle(&mut w);
+    let body = |w: &World, k: usize| w.node_body[pile[k] as usize];
+    assert!(body(&w, 0) != NO_BODY && (1..3).all(|k| body(&w, k) == body(&w, 0)), "the pile sleeps as one body");
+    let up = height(&w, pile[2]);
+    let foot = of(&w, pile[0]);
+    // One by one or in a run, the answers and the world are the same.
+    let mut two = World::load(&w.save()).expect("the save loads");
+    let mut run = World::load(&w.save()).expect("the save loads");
+    apply(&mut w, &[retire(pile[1])]);
+    assert!(body(&w, 0) != body(&w, 2), "nothing holds the top to the foot");
+    // A tenth of a second on, the top is falling freely (g t²/2 is 5 cm) and has not hit the foot yet.
+    for _ in 0..6 {
+        step(&mut w);
+    }
+    let fell = up - height(&w, pile[2]);
+    assert!(fell > 0.03 && fell < 0.07, "the top fell {fell} m");
+    for (a, b) in of(&w, pile[0]).iter().zip(&foot) {
+        assert!((*a - *b).length() < 0.01, "the foot moved {}", (*a - *b).length());
+    }
+    settle(&mut w);
+    let fell = up - height(&w, pile[2]);
+    assert!((fell - 0.9).abs() < 0.05, "the top fell {fell} m");
+    apply(&mut two, &[retire(pile[1])]);
+    apply(&mut two, &[retire(pile[0])]);
+    apply(&mut run, &[retire(pile[1]), retire(pile[0])]);
+    for s in 0..300 {
+        step(&mut two);
+        step(&mut run);
+        assert_eq!(state_hash(&two), state_hash(&run), "step {s}");
+    }
+    assert!(height(&run, pile[2]) < 0.5, "the last one lies on the ground");
 }
 
 #[test]

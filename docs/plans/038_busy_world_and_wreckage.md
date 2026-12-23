@@ -49,8 +49,8 @@ Standing rules: honest numbers through the queue, misses written as misses; live
 - [x] **38.3 Retire a piece** (**Opus**). `CMD_RETIRE_VESSEL` (103, `batch.retireVessel(node)`) removes a whole vessel when the command is applied: its nodes, beams, bodies, joints and contacts go, and the coming step sends `EVENT_VESSEL_RETIRED` (35). Recorded, saved and hashed. Refused for a vessel holding a character or a seat one is taking, and for a packed one. Craft held by a live joint are one vessel, so they go together instead of being refused. Only parked pieces close to it wake. ABI 65, package 0.30.0.
 - [x] **38.4 Wreckage policies** (**Sonnet**). `Wreckage` in `src/wreckage.ts` lists what broke off and asks the game's policies, all going through 38.3's command so replays match: none (keep, the default), `fadeAfter(seconds, { outOfSight })`, `capPieces(n, 'oldest' | 'farthest')` and `trimWhenBusy(ms)`, driven by the measured step cost. What each takes and in what order is in the [wreckage guide](/docs/guides/wreckage.md). Package 0.30.1.
   - [x] The cost of a removal: records next to each other share one pass over the world. Ten in one batch take 1.78 ms instead of 19.44 at 900 pieces in WebAssembly; one takes 2.22 (ER 038).
-  - [ ] `Wreckage` reads a `World`, so it does not work through `SimClient` (physics in a worker) yet.
-- [ ] **38.5 Rubble page and video** (**Sonnet**; ticks **Haiku**). A Rubble page: a field covered in blocks and rocks, a rover to drive through it, a crash and a blast, the debug view's sleep colours (awake, rigid, parked), a step-time readout, and a policy picker. A narrated video (local Kokoro, one clip per segment), kept local.
+  - [x] It works through `SimClient` (physics in a worker) with `WreckageFeed`, and takes single pieces out of a sleeping pile (38.5, package 0.33.1).
+- [x] **38.5 Rubble page and video** (**Sonnet**; ticks **Haiku**). A Rubble page: a field covered in blocks and rocks, a rover to drive through it, a crash and a blast, the debug view's sleep colours (awake, rigid, parked), a step-time readout, and a policy picker. A narrated video (local Kokoro, one clip per segment), kept local.
 
 ### Checks (become the milestone's checks once placed)
 
@@ -58,7 +58,7 @@ Standing rules: honest numbers through the queue, misses written as misses; live
 - [ ] Pieces a craft disturbs wake, move and park again within a stated time after they stop, with no piece left awake creeping.
 - [ ] The busy scene stays inside its budget, average and worst, in the browser.
 - [x] Each wreckage policy retires what it says, replays to one hash, and `keep` survives save and load with every piece.
-- [ ] Seen on the Rubble page, with a narrated video kept local.
+- [x] Seen on the Rubble page, with a narrated video kept local.
 
 ## Open questions
 

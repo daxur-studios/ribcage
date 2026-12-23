@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rubble field · Ribcage</title>
+<link rel="icon" href="./logo.png">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#b9c4c8;color:#f5f8ff;font:15px/1.35 system-ui,sans-serif;overflow:hidden}
+#view{display:block;width:100%;height:100dvh;touch-action:none;cursor:grab}
+#view:active{cursor:grabbing}
+header,footer{position:absolute;left:0;right:0;display:flex;gap:14px;pointer-events:none}
+header{top:0;justify-content:space-between;align-items:flex-start;padding:22px 28px}
+footer{bottom:0;flex-direction:column;align-items:center;padding:0 12px 20px;gap:10px}
+a,button,label,select{color:inherit;pointer-events:auto;text-decoration:none}
+a{font-weight:600;font-size:14px}
+h1{font-size:34px;letter-spacing:-.03em;line-height:1.05;margin:6px 0 4px}
+header p{margin:0;font-size:14px}
+.title,.stats,.panel,#hint{background:#0a1626d9;border-radius:12px}
+.title{padding:14px 18px;pointer-events:auto;max-width:340px}
+.stats{padding:14px 18px;font-variant-numeric:tabular-nums;width:270px}
+.stats div{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:2px 0}
+.stats span{color:#b7c9da;display:flex;align-items:center;gap:8px}
+.stats i{width:10px;height:10px;border-radius:3px}
+.awake{background:#ff9d2e}.rigid{background:#4fa3ff}.asleep{background:#8d8f8c}
+#graph{display:block;width:100%;height:48px;margin-top:8px}
+#key{font-size:12px;color:#b7c9da;margin:4px 0 0}
+.panel{display:flex;gap:8px;padding:9px;flex-wrap:wrap;justify-content:center;align-items:center;max-width:100%;pointer-events:auto}
+.panel label{display:flex;align-items:center;gap:9px;padding:0 8px}
+button,select{cursor:pointer;background:#22384f;border:1px solid transparent;border-radius:8px;font:600 14px system-ui,sans-serif;height:40px;padding:0 14px;white-space:nowrap}
+button:hover:enabled,select:hover:enabled{border-color:#cfe6f7}
+button:focus-visible,select:focus-visible{outline:2px solid #ffbc69;outline-offset:2px}
+button:disabled,select:disabled{opacity:.5;cursor:default}
+button[aria-pressed=true]{background:#dcefff;color:#0a1626}
+.go{background:#ffbc69;color:#23180f}
+#pad{display:flex;gap:3px}
+#pad button{width:44px;padding:0;touch-action:none;user-select:none}
+#hint{padding:8px 15px;font-size:14px;text-align:center}
+@media(max-width:760px){header{padding:10px;gap:8px}h1{font-size:21px}header p,#key{display:none}.title,.stats{padding:9px 11px}.stats{width:185px;font-size:13px}#graph{height:30px}button,select{height:36px;padding:0 9px;font-size:13px}#pad button{width:38px}.panel{gap:5px;padding:6px}footer{padding-bottom:8px;gap:6px}}
+</style>
+<script type="importmap">
+{"imports":{"three":"./vendor/three.webgpu.js","three/webgpu":"./vendor/three.webgpu.js","three/tsl":"./vendor/three.tsl.js","three/addons/":"./vendor/addons/"}}
+</script>
+</head>
+<body>
+<canvas id="view" aria-label="A field covered in rocks and crates, with a rover at its edge"></canvas>
+<header>
+  <div class="title"><a href="./home.html">← Ribcage</a><h1>Rubble field</h1><p><span id="count">900</span> loose rocks and crates. They wake when touched and sleep when still.</p></div>
+  <div class="stats">
+    <div><span><i class="awake"></i>Awake</span><b id="awake">–</b></div>
+    <div><span><i class="rigid"></i>Held rigid</span><b id="rigid">–</b></div>
+    <div><span><i class="asleep"></i>Asleep</span><b id="asleep">–</b></div>
+    <div><span>Wreckage</span><b id="wreck">–</b></div>
+    <div><span>Cleared away</span><b id="gone">–</b></div>
+    <div><span>Physics step</span><b id="cost">–</b></div>
+    <canvas id="graph" aria-hidden="true"></canvas>
+    <p id="key">Last 10 seconds. Line: one 60 Hz frame.</p>
+  </div>
+</header>
+<footer>
+  <div id="hint" role="status">Laying out the field…</div>
+  <div class="panel">
+    <div id="pad" role="group" aria-label="Drive"><button data-key="left" aria-label="Turn left">←</button><button data-key="forward" aria-label="Forward">↑</button><button data-key="back" aria-label="Back">↓</button><button data-key="right" aria-label="Turn right">→</button></div>
+    <button id="crash" class="go" disabled>Crash two rovers</button>
+    <button id="blast" class="go" disabled>Blast</button>
+    <button id="reset" disabled>Start again</button>
+  </div>
+  <div class="panel">
+    <label>Wreckage <select id="policy">
+      <option value="keep">Keep forever</option>
+      <option value="fade">Fade after 5 seconds at rest</option>
+      <option value="cap">Keep the newest 5</option>
+      <option value="busy">Clear when over 8 ms</option>
+    </select></label>
+    <button id="colours" aria-pressed="true">Sleep colours</button>
+    <button id="follow" aria-pressed="true">Follow rover</button>
+  </div>
+</footer>
+<script type="module" src="./rubble.js"></script>
+</body>
+</html>
