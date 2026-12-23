@@ -182,7 +182,7 @@ pub fn island_weight(isl: &Island) -> usize {
     if isl.skipped {
         return 0;
     }
-    isl.beam_a.len() + isl.node_world.len() + 4 * isl.joint_world.len() + 2 * isl.wheel_world.len() + 2 * isl.craft_radius.len()
+    isl.beam_a.len() + isl.node_world.len() + 4 * isl.joint_world.len() + 2 * isl.wheel_world.len() + 2 * isl.craft_radius.len() + 6 * isl.solid.len() + isl.body_world.len()
 }
 
 /// The order of the `n` island indices tasks are started in. `weight` is read only for

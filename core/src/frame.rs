@@ -100,5 +100,11 @@ impl Frame {
             let a = self.acceleration(world.pos[i], world.vel[i]);
             world.add_env_force(node, (a - FLAT_GRAVITY) / world.inv_mass[i]);
         }
+        world.solids.force = (0..world.shapes.len())
+            .map(|k| {
+                let a = self.acceleration(world.shape_pose(k).0, world.shape_motion(k).0);
+                (a - FLAT_GRAVITY) * world.shapes[k].mass
+            })
+            .collect();
     }
 }

@@ -570,6 +570,27 @@ pub const CMD_RETIRE_VESSEL: u32 = 103;
 /// nothing (0 nodes: everything feels it). Rejected for an unknown thruster or a number out of
 /// range. Result: 1.
 pub const CMD_SET_STREAM: u32 = 104;
+/// Makes a rigid solid of shapes (ABI 69, plan 031, phase 31.1; see [`crate::solid`]): `a` = 0
+/// dynamic, 1 static, `b` = how many records follow for its shapes; `f[0..3]` = velocity, `f[3..6]` =
+/// spin of a dynamic one. Each shape is a `CMD_SHAPE`, a `CMD_SHAPE_TURN` and, for a hull, its
+/// `CMD_HULL_POINTS`. The whole group is taken or rejected together. Result, on every record of the
+/// group: the solid's segment, which is also its body's slot.
+pub const CMD_ADD_SOLID: u32 = 105;
+/// Adds shapes to never-live segment `a`, which goes rigid with them, or to a static solid; `b` and
+/// the records as [`CMD_ADD_SOLID`]. Result: 1.
+pub const CMD_ADD_SHAPES: u32 = 106;
+/// One shape: `a` = kind (0 sphere, 1 box, 2 capsule along its y, 3 convex hull), `b` = a hull's
+/// point count (4 to 64), else 0; `f[0..3]` = its origin in the world, `f[3..6]` = its size (sphere:
+/// radius; box: half sizes; capsule: radius, half the length between its ends' centres).
+pub const CMD_SHAPE: u32 = 107;
+/// The rest of the shape before it: `f[0..4]` = rotation quaternion (w first; normalised here),
+/// `f[4]` = density in kg/m³ (`a` = 0) or mass in kg (`a` = 1).
+pub const CMD_SHAPE_TURN: u32 = 108;
+/// A hull's next two points from its origin, before rotation; the last record of an odd count holds one.
+pub const CMD_HULL_POINTS: u32 = 109;
+/// Takes every shape off segment `a`; a solid of shapes alone is gone. Rejected when it has none.
+/// Result: 1.
+pub const CMD_REMOVE_SHAPES: u32 = 110;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -618,6 +639,10 @@ pub fn apply_commands(world: &mut World, cmds: &[Command], results: &mut Vec<u32
                 Some(n) => (n, 1),
                 None => (1, REJECTED),
             },
+            CMD_ADD_SOLID | CMD_ADD_SHAPES => match solid_group(world, rest) {
+                Some(done) => done,
+                None => (1, REJECTED),
+            },
             // A run of them shares one pass over the world, each with its own answer.
             CMD_RETIRE_VESSEL => {
                 let n = rest.iter().take_while(|c| c.kind == CMD_RETIRE_VESSEL).count();
@@ -650,6 +675,53 @@ pub fn apply_commands(world: &mut World, cmds: &[Command], results: &mut Vec<u32
     rejected
 }
 
+/// [`CMD_ADD_SOLID`] or [`CMD_ADD_SHAPES`] at the front of `rest`: its record count and result.
+fn solid_group(w: &mut World, rest: &[Command]) -> Option<(usize, u32)> {
+    let head = &rest[0];
+    let n = head.b as usize;
+    let mut records = rest[1..].get(..n)?.iter();
+    let vec = |f: &[Real]| Vec3::new(f[0], f[1], f[2]);
+    let mut specs = Vec::new();
+    while let Some(s) = records.next() {
+        let t = records.next()?;
+        if s.kind != CMD_SHAPE || t.kind != CMD_SHAPE_TURN || t.a > 1 || !finite(&s.f) || !finite(&t.f) {
+            return None;
+        }
+        let count = s.b as usize;
+        if (s.a == crate::solid::SHAPE_HULL) != (count > 0) || count > crate::solid::MAX_HULL_POINTS {
+            return None;
+        }
+        let mut points = Vec::with_capacity(count);
+        while points.len() < count {
+            let p = records.next()?;
+            if p.kind != CMD_HULL_POINTS || !finite(&p.f) {
+                return None;
+            }
+            points.push(vec(&p.f[..3]));
+            if points.len() < count {
+                points.push(vec(&p.f[3..]));
+            }
+        }
+        specs.push(crate::solid::ShapeSpec {
+            kind: s.a,
+            at: vec(&s.f[..3]),
+            size: vec(&s.f[3..]),
+            rot: crate::maths::Quat::new(t.f[0], t.f[1], t.f[2], t.f[3]),
+            amount: t.f[4],
+            by_mass: t.a == 1,
+            points,
+        });
+    }
+    let result = if head.kind == CMD_ADD_SHAPES {
+        w.add_shapes(head.a, &specs).then_some(1)?
+    } else if head.a <= 1 {
+        w.add_solid(head.a == 1, vec(&head.f[..3]), vec(&head.f[3..]), &specs)?
+    } else {
+        return None;
+    };
+    Some((1 + n, result))
+}
+
 fn node_ok(w: &World, i: u32) -> bool {
     i < w.node_count() && w.node_alive(i)
 }
@@ -669,6 +741,7 @@ fn shift_ground(w: &mut World, c: &Command) -> u32 {
         }
     }
     w.shift_planet(dx, dy, dz);
+    w.shift_solids(Vec3::new(dx, dy, dz));
     w.weather.shift(Vec3::new(dx, dy, dz));
     w.park.crossings = None;
     1
@@ -1046,6 +1119,13 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 _ => return REJECTED,
             }
             1
+        }
+        CMD_REMOVE_SHAPES => {
+            if w.remove_shapes(c.a) {
+                1
+            } else {
+                REJECTED
+            }
         }
         CMD_ADD_SEGMENT => match w.add_segment(c.a, c.b, c.f[0], c.f[1]) {
             Some(index) => index,

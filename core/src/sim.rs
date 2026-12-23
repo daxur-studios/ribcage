@@ -292,6 +292,8 @@ fn begin_in_air(
     if world.collide.ever {
         world.craft_touch_pass(done);
     }
+    // What the solids touch (plan 031), waking what they reach. No-op without one.
+    world.solid_pass(done);
     profile.touch = sw.lap();
     // Packing is shared over the step's pool (B3 follow-up); taken out so the world stays readable.
     let mut pool = std::mem::take(&mut world.pool);
@@ -415,6 +417,7 @@ pub(crate) fn finish_with_buffers(
     crate::estimate::finish_step(world);
     world.sleep_after_step(done);
     world.park_after_step();
+    world.solids.force.clear();
     // The debug view's force arrows (plan 026): a copy before the clear, only when asked. In no
     // hash and read by nothing in the step.
     // The debug energy monitor reads the step's end (not state; off in release by default).
@@ -478,7 +481,7 @@ fn check_stamps_match_world(world: &World, islands: &[crate::island::Island], st
 /// movable node `0.5 m v^2 + m g y` (zero of potential at `y = 0`), or on a planet
 /// `0.5 m v^2 + m U(p)` with the planet's potential `U` (`−μ / r` outside `R_min`, brief D8);
 /// for each live beam with nonzero compliance `0.5 (length - rest)^2 / compliance`. Pinned nodes
-/// carry none. Read-only (debug traces and the stability tests); not part of the solve.
+/// carry none; a solid's shapes carry theirs, with their spin. Read-only (debug traces and the stability tests); not part of the solve.
 pub fn total_energy(w: &World) -> Real {
     let mut e = 0.0;
     for i in 0..w.node_count() {
@@ -500,6 +503,14 @@ pub fn total_energy(w: &World) -> Real {
         }
         let c = (w.pos[w.beam_b[u] as usize] - w.pos[w.beam_a[u] as usize]).length() - w.rest[u];
         e += 0.5 * c * c / w.compliance[u];
+    }
+    for (k, s) in w.shapes.iter().enumerate() {
+        let ((p, q), (v, spin)) = (w.shape_pose(k), w.shape_motion(k));
+        let pot = match &w.planet {
+            None => -s.mass * gravity_at(p).y * p.y,
+            Some(planet) => s.mass * planet.potential(p),
+        };
+        e += 0.5 * s.mass * v.length_squared() + 0.5 * spin.dot(s.inertia_in(q).mul_vec(spin)) + pot;
     }
     e
 }
@@ -1037,6 +1048,11 @@ fn physics_hash_state(world: &World) -> u64 {
         }
         mix_real(&mut h, s.radius);
         mix_real(&mut h, s.reach);
+    }
+    // Solids' shapes (plan 031, phase 31.1), only while there is one.
+    if !world.shapes.is_empty() {
+        crate::solid::hash(world, &mut h);
+        crate::solid_contact::hash(world, &mut h);
     }
     // Heat (plan 035, phase 35.1), only once a heat command has run.
     if world.heat.ever {
