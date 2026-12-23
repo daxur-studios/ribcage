@@ -10,6 +10,7 @@ What a game (or any host) may import from the package entry, `src/index.ts`. Thi
 | Commands | `CommandBatch` and the `CMD_*` constants | The only way to change the world: add nodes and beams, terrain, forces, thrusters, segments, joints |
 | Game events | `EventStream` (`EventStream.of(world)`, `on`, `pull`, `read`), `GameEvent`, `EventFilter`, `EventListener`, `ANY_EVENT`, `EVENT_NAMES`, `EVENT_KIND_MAX`, `NO_NODE`, with the `EVENT_*`, `IMPACT_GROUND` and `NO_VESSEL` constants from `core.ts` | Sound, effects, damage and logs from what each step did; see the [events guide](/docs/guides/events.md) |
 | Time and gravity | `STEP_SECONDS` (1/60), `GRAVITY` | The fixed step; never use frame time |
+| Planetary air | `planetAir`, `giantWind`, `stormEyes`, `stormTimeline`, `RegionalAir` | [Share a storm](#planetary-storms) between physics and a renderer |
 | Moving frames | `World.stepInFrame(motion)`, `FrameMotion`, `World.saveInFrame()`, `World.loadInFrame(saved)`, `FrameSave` | Step and resume a [local world](#moving-frames) on a moving deck |
 | Record and replay | `Recorder`, `Player`, `ListRecorder`, `ListPlayer`, `encodeRecording`, `decodeRecording`, `replayRecording` | Same bytes replay to the same hash |
 | World save | `World.save()`, `World.load(bytes)`; `SimClient.saveWorld()`, `SimClient.loadWorld(bytes)` | Save a game mid-flight, wrecks and all, and load it back; see [World save](#world-save) |
@@ -313,6 +314,64 @@ Limits per world are 32 windows, each with 3–8,192 vertices and 1–16,384 tri
 32-bit ids and revisions and one surface row (0–7) per window. The spatial index rejects oversized
 windows or excessive bin overlap. A 25 × 25 vertex window takes 890 command records (56,960 bytes).
 Upload only when the window changes. The mesh and its lookup are reused on every step.
+
+## Planetary storms
+
+The game supplies a planet, dated climate snapshots and a clock. Ribcage computes
+the moving eyes, wind, density, pressure and aerodynamic loads. The game draws
+the clouds and owns their appearance. No renderer is needed to query a forecast.
+
+```ts
+import { RegionalAir, stormTimeline, type World } from '@daxur-studios/ribcage';
+
+// A world with its planet centred on the origin. One active patch on
+// the equator, 100 m above the reference radius.
+export function weather(world: World) {
+  const radiusM = 70_000_000;
+  const centre = [0, radiusM + 100, 0] as const;
+  const field = stormTimeline([0, 0, 0], [{
+    tick: 0,
+    column: { radiusM, gravityMS2: 25, pressurePa: 100000, gasConstant: 3600,
+      gamma: 1.4, layers: [[-60000, 345], [0, 160], [50000, 120], [300000, 130]] },
+    sites: [{ centre, radiusM: 500 }],
+    storms: [{ latitude: 0, longitude: 0, drift: 0.0000013, radius: 0.24,
+      swirlMS: 150, riseMS: 42 }],
+  }]);
+  const air = new RegionalAir(world);
+  return {
+    air, field,
+    advance(until = air.tick + 1) {
+      air.warpLocal(until, field); // one physics step, possibly after a quiet interval
+      return field.frameAtTick(air.tick - 1); // last applied date
+    },
+  };
+}
+```
+
+- Use `advance()` in place of `world.step()`. Read events after each call.
+  For parked time warp, pass the next external event's exclusive 60 Hz tick.
+  Keep calling until that date or an event needs attention. Save `air.save()`
+  with the game's climate history and restore with `air.load()` on the same build.
+- Each revision replaces all tracks, sites and column data. Start at tick
+  zero, then use increasing integer ticks. Longitudes and site centres are
+  poses at the start of each revision. Angles are radians, drift is eastward
+  radians/s. `field.frameAtTick(tick)` can seek without advancing physics.
+- Upload each eye's `[x, y, z, chord]` from `frame.eyes`. The first three
+  values are a unit direction. The last is the straight-line distance to the
+  edge on the unit sphere. `frame.wind(direction, clearanceM, altitudeM)`
+  returns background m/s in the same planet-fixed axes, +Y north, +Z at zero
+  longitude and +X east there. Sample each cloud layer at its own height.
+- `frame.sample([x, y, z])` takes an offset from the planet centre in Ribcage
+  metres (+X east, +Y at zero longitude, -Z north) and returns air in those
+  axes. The last layer starts vacuum. Supply a deeper column before crossing
+  below the first layer. For other climates use `planetAir(column)` with a
+  game-supplied wind function.
+- The background covers the planet. Physics samples up to 32 world-space
+  balls per step, each at its centre, in priority order with optional edge
+  blending. Keep sites around live craft. Outside those balls the world's
+  air applies. Use `world.windAt` for the resolved local wind including
+  native gusts. Avoid applying the jet twice. This driver is single-host
+  and excludes moving frames, heat and fire.
 
 ## Spatial wind
 

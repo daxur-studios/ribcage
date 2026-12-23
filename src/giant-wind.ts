@@ -1,6 +1,6 @@
-// Synthetic giant for Plan 034. All angles are radians in the climate
-// frame. A storm follows a parallel at a signed angular speed.
-import { type AirColumn, type AirForecast, type AirRegion, type ClimateWind, planetAir } from './planet-air.ts';
+// All angles are radians in the climate frame. A storm follows a
+// parallel at a signed angular speed.
+import { type AirColumn, type AirForecast, type AirRegion, type ClimateWind, type PlanetAir, planetAir } from './planet-air.ts';
 
 export interface Site {
   latitude: number;
@@ -12,6 +12,30 @@ export interface Storm extends Site {
   radius: number; // angular footprint
   swirlMS: number;
   riseMS: number;
+}
+
+/** Unit direction in climate axes. Compare chord to straight-line distance
+ * on the unit sphere. The source track starts at the revision's first tick. */
+export interface StormEye {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly chord: number;
+  readonly storm: Readonly<Storm>;
+}
+
+/** Global background at one date, independent of the active physics sites.
+ * Local receivers still see regional averaging, blends and native weather. */
+export interface StormFrame {
+  readonly eyes: readonly StormEye[];
+  readonly wind: ClimateWind;
+  /** Planet-relative metres in Ribcage axes, including below the reference level. */
+  sample(offsetM: AirRegion['centre']): PlanetAir;
+}
+
+export interface StormTimeline extends Required<AirForecast> {
+  /** Seek without stepping the world. After a step, display driver.tick - 1. */
+  frameAtTick(tick: number): StormFrame;
 }
 
 const turn = 2 * Math.PI;
@@ -73,10 +97,10 @@ export interface StormSite extends Omit<AirRegion, 'sample'> {
  * weather relative to the centre and check the whole window's path against
  * parked loads. Without a spatial query use ordinary climate steps. */
 export function stormRegions(column: AirColumn, planetCentre: AirRegion['centre'],
-    sites: readonly StormSite[], storms: readonly Storm[], jetMS = 100): AirForecast {
+    sites: readonly StormSite[], storms: readonly Storm[], jetMS = 100): AirForecast & { frameAt(seconds: number): StormFrame } {
   if (sites.length > 32) throw new RangeError('Too many air regions');
   const read = planetAir(column);
-  const tracks = storms.map(s => ({ ...s }));
+  const tracks = storms.map(s => Object.freeze({ ...s }));
   const initial = giantWind(0, tracks, jetMS);
   const paths: { storm: Storm; longitude: number; half: number; bit: number; moving: boolean }[] = [];
   const [cx, cy, cz] = planetCentre;
@@ -118,6 +142,11 @@ export function stormRegions(column: AirColumn, planetCentre: AirRegion['centre'
   // During live motion only sub-tick crossings need a separate check.
   const fast = paths.filter(({ storm, half }) => half > 0 && Math.abs(storm.drift) / 60 >= 2 * half);
   return {
+    frameAt(seconds) {
+      const eyes = stormEyes(seconds, tracks);
+      const wind = windFromEyes(eyes, jetMS);
+      return { eyes, wind, sample: offset => read(offset, wind) };
+    },
     at(seconds) {
       const wind = giantWind(seconds, tracks, jetMS);
       return windows.map(({ position, radiusM, blendM }) => {
@@ -184,7 +213,7 @@ export interface StormRevision {
 /** Complete, piecewise climate snapshots, saved by the host. A new
  * revision replaces the previous one exactly at its first tick. Never
  * project a cancelled storm or interpolate a site edit across the cut. */
-export function stormTimeline(centre: AirRegion['centre'], revisions: readonly StormRevision[]): Required<AirForecast> {
+export function stormTimeline(centre: AirRegion['centre'], revisions: readonly StormRevision[]): StormTimeline {
   if (revisions[0]?.tick !== 0) throw new RangeError('Missing initial climate');
   const spans = revisions.map(({ tick, column, sites, storms, jetMS }, i) => {
     if (!Number.isSafeInteger(tick) || (i && tick <= revisions[i - 1].tick)) {
@@ -207,6 +236,11 @@ export function stormTimeline(centre: AirRegion['centre'], revisions: readonly S
   };
   return {
     atTick,
+    frameAtTick(tick) {
+      if (!Number.isSafeInteger(tick) || tick < 0) throw new RangeError('Invalid climate date');
+      const span = spans[index(tick)];
+      return span.field.frameAt((tick - span.tick) / 60);
+    },
     at(seconds) {
       const nearest = Math.round(seconds * 60);
       if (seconds === nearest / 60) return atTick(nearest);
@@ -227,14 +261,23 @@ export function stormTimeline(centre: AirRegion['centre'], revisions: readonly S
  * rising cores and sinking rims. Prepare once per date for all sites.
  * Each storm vanishes smoothly at its edge. No longitude seam. */
 export function giantWind(seconds: number, storms: readonly Storm[], jetMS = 100): ClimateWind {
-  if (!Number.isFinite(seconds) || !Number.isFinite(jetMS)) throw new RangeError('Invalid date or jet');
-  const eyes = storms.map(s => {
+  if (!Number.isFinite(jetMS)) throw new RangeError('Invalid jet');
+  return windFromEyes(stormEyes(seconds, storms), jetMS);
+}
+
+/** Positions for the wind solver and any host's cloud renderer. */
+export function stormEyes(seconds: number, storms: readonly Storm[]): StormEye[] {
+  if (!Number.isFinite(seconds)) throw new RangeError('Invalid date');
+  return storms.map(s => {
     checkStorm(s);
     const lon = longitudeAt(s, seconds);
     const c = Math.cos(s.latitude);
     return { x: c * Math.sin(lon), y: Math.sin(s.latitude), z: c * Math.cos(lon),
-      chord: 2 * Math.sin(s.radius / 2), s };
+      chord: 2 * Math.sin(s.radius / 2), storm: s };
   });
+}
+
+function windFromEyes(eyes: readonly StormEye[], jetMS: number): ClimateWind {
   return (p, _clearance, altitudeM) => {
     const shear = 1 + .45 * Math.tanh(altitudeM / 15000);
     const jet = jetMS * Math.cos(6 * Math.PI * p.y) * shear;
@@ -246,8 +289,8 @@ export function giantWind(seconds: number, storms: readonly Storm[], jetMS = 100
       const edge = (1 - t) ** 2;
       // r (1-r²)² peaks at 1/sqrt(5). Vertical flux integrates to zero
       // across the cap since the area element is proportional to dt.
-      const spin = eye.s.swirlMS * shear * (25 * Math.sqrt(5) / 16) * edge / eye.chord;
-      const lift = eye.s.riseMS * (1 - 4 * t) * edge;
+      const spin = eye.storm.swirlMS * shear * (25 * Math.sqrt(5) / 16) * edge / eye.chord;
+      const lift = eye.storm.riseMS * (1 - 4 * t) * edge;
       x += spin * (eye.y * p.z - eye.z * p.y) + lift * p.x;
       y += spin * (eye.z * p.x - eye.x * p.z) + lift * p.y;
       z += spin * (eye.x * p.y - eye.y * p.x) + lift * p.z;
