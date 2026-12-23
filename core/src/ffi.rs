@@ -251,7 +251,12 @@ use crate::world::{BeamSpec, World};
 ///
 /// 69 adds rigid solids (plan 031, phase 31.1): `CMD_ADD_SOLID` to `CMD_REMOVE_SHAPES` (105 to 110).
 /// Saves carry the shapes. A world with none steps and hashes as before.
-pub const ABI_VERSION: u32 = 69;
+///
+/// 70 gives loose pieces their own rest rules (plan 038, phase 38.6; [`crate::park`]):
+/// `CMD_SET_SLEEPING` in modes 2 and 3 takes the still steps they need and the slide a blast must beat
+/// to wake one. Saves carry both, and they are hashed only while set, so a world that leaves them at
+/// zero steps and hashes as before.
+pub const ABI_VERSION: u32 = 70;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

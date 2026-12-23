@@ -6,7 +6,7 @@
  * the same world from here; the same drive replays to one hash.
  */
 import { append, at, compiled, contactBytes, counts, flagsAll, joinBytes, type Counts, type Span } from './collision-scenes.ts';
-import { CommandBatch, COMMAND_BYTES, JOINT_ROTOR } from './commands.ts';
+import { CommandBatch, COMMAND_BYTES, JOINT_ROTOR, type LooseRest } from './commands.ts';
 import { onePartCraft } from './dock-scenes.ts';
 import { ROVER_PARAMS } from './ground-scenes.ts';
 import { compileRover, rover, type RoverParams } from './parts/rover.ts';
@@ -154,7 +154,10 @@ function crate(size: number): string {
   return onePartCraft('truss', { section: 'square', length: size, width: size, bays: 1, material: 'aluminium', memberArea: 0.000025 * size, mass: Math.max(8, 200 * size * size * size) });
 }
 
-export function rubbleScene(count = RUBBLE_PIECES): RubbleScene {
+/** How the field's loose pieces rest (38.6), as in the busy scene. */
+export const RUBBLE_LOOSE: LooseRest = { settleSteps: 15, nudge: 0.04 };
+
+export function rubbleScene(count = RUBBLE_PIECES, loose: LooseRest = RUBBLE_LOOSE): RubbleScene {
   const side = Math.ceil(Math.sqrt(count));
   const half = Math.max(RUBBLE_SAND, (side * RUBBLE_SPACING) / 2);
   const terrain = groundOf(half);
@@ -172,7 +175,7 @@ export function rubbleScene(count = RUBBLE_PIECES): RubbleScene {
   ground.allSurfaceCells(cells);
   ground.setDeformGrid(-RUBBLE_SAND, -RUBBLE_SAND);
   setCraterRow(ground, 1, CRATER_PRESETS.sand);
-  ground.setSleeping('park');
+  ground.setSleeping('park', loose);
 
   const n = counts();
   const records: Uint8Array[] = [];

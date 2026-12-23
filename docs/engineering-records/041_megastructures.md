@@ -75,4 +75,10 @@ The look was approved and the branch landed. Ran: wasm build, typecheck, colony,
 
 ## 2026-12-23, rubble spikes (41.8)
 
-Settled wreckage could stack rubble ground about 200 m high and near vertical. Rubble still to come up now slides to the lowest neighbour, and ground rises no steeper than 35 degrees; arcology heaps are now 55 to 70 m. Mass is still conserved, but more of it waits, held back beside wreckage that stays live, so heaps show less volume than before. Shared by every structure. Ran: typecheck, colony, tower, bridge, dome and arcology crash tests (22 passing). Waiting for the look to be accepted before landing.
+Settled wreckage could stack rubble ground about 200 m high and near vertical. Rubble still to come up now slides to the lowest neighbour, and ground rises no steeper than 35 degrees; arcology heaps are now 55 to 70 m. Mass is still conserved, but more of it waits, held back beside wreckage that stays live, so heaps show less volume than before. Shared by every structure. Ran: typecheck, colony, tower, bridge, dome and arcology crash tests (22 passing). Landed on the local main branch on 2026-12-23.
+
+## 2026-12-23, sky crane walker (41.9)
+
+A four-legged walker on the shared crash module: legs are beam trusses with powered hinges, and it walks by setting their angles. A crane jib carries 8,000 t at the front against a 17,000 t counterweight, over a street of houses built of beams. Faster gaits skidded and twisted it, so one cycle of four steps takes 160 s and it goes 36 m. It walks straight only. It comes down when a leg is cut, when about 300 kt goes off at a knee (smaller charges only wreck the houses), or when weight is added to the hook until it tips forward. Sizes, masses and strengths are assumed. Ran: typecheck and the walker tests (5 passing). The look was approved.
+
+Landing check after merging the latest local main: wasm and page build, typecheck, walker and the other crash tests passing, site pages 140 of 142 (the same two browser hash pages that already fail on the main branch). No full suites. Landed on the local main branch on 2026-12-23.

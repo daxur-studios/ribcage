@@ -24,6 +24,13 @@
 //! with a character, a hull node under water (a ship going down slowly) or a joint being driven
 //! somewhere. Something falling over speeds up well past it before the time is up.
 //!
+//! **Loose pieces** (plan 038, phase 38.6). `CMD_SET_SLEEPING` may carry two settings for loose
+//! pieces only: rocks, crates and wreckage, not craft. A loose piece is a vessel of at most
+//! [`LOOSE_NODES`] nodes with no thruster, wheel, character, hull or working joint. The first setting
+//! is how many still steps it needs instead of [`PARK_STEPS`], to go rigid (`crate::sleep`) and to
+//! park. The second is how far a blast must be able to slide it, m, before it wakes a parked one,
+//! instead of [`PARK_DRIFT`] (`crate::blast`). Both zero, the default, leave the rules as they were.
+//!
 //! **Solids** (plan 031). A solid of shapes alone has no node, so its shapes carry the flag and the
 //! still count, and it is grounded by a contact with the ground or a static solid, or afloat. A
 //! parked one is in no island; [`crate::solid_contact`] wakes what something awake reaches.
@@ -51,7 +58,8 @@
 //! reason (a `sleep::WAKE_*`). Each park is one [`EVENT_PARK`], `value` its movable node count.
 //!
 //! **Hash.** Once mode 2 has been sent: the switch and each node's still count; the parked flag is
-//! a node flag, hashed with them. Each node's anchor is hashed too.
+//! a node flag, hashed with them. Each node's anchor is hashed too, and the loose pieces' settings
+//! while either is set.
 
 use crate::body::NO_BODY;
 use crate::event::{Event, EVENT_PARK, EVENT_UNPARK};
@@ -83,6 +91,13 @@ pub const PARK_DRIFT: Real = 0.001;
 pub const CHARACTER_PARK_DRIFT: Real = 0.004;
 /// Still steps in a row before an island may park: one second, the sleep pass's quiet run.
 pub const PARK_STEPS: u32 = crate::sleep::QUIET_STEPS;
+/// Most live nodes a loose piece has: a crate, a rock or a broken-off part, not a building.
+pub const LOOSE_NODES: u32 = 64;
+/// Fewest still steps the loose pieces' setting may ask for. Something thrown up hangs within
+/// [`PARK_DRIFT`] of its top for a step or two, and a rocking stone turns back as briefly.
+pub const LOOSE_SETTLE_MIN: u32 = 10;
+/// Farthest nudge the loose pieces' setting may ignore, m.
+pub const LOOSE_NUDGE_MAX: Real = 0.1;
 /// In [`Park::still`]: the node took at least [`PARK_STEPS`] over its last [`PARK_DRIFT`]. The
 /// count beside it runs from the new anchor, so a node that then speeds up loses both.
 pub const STILL_SLOW: u32 = 1 << 31;
@@ -123,6 +138,13 @@ pub struct Park {
     /// Per node: [`CHARACTER_PARK_DRIFT`] is its bound. Set from the islands and the characters
     /// before each solve, so it is neither hashed nor saved.
     pub rest: Vec<bool>,
+    /// Still steps a loose piece needs, or 0 for the usual [`PARK_STEPS`].
+    pub loose_settle: u32,
+    /// How far a blast must be able to slide a parked loose piece to wake it, m, or 0 for the usual.
+    pub loose_nudge: Real,
+    /// Per vessel id at the step's start: it is a loose piece. Empty unless a setting above is on.
+    /// Derived at the start of every step, so neither hashed nor saved.
+    pub loose: Vec<bool>,
     /// Wakes asked for since the last step: (node, reason). Not hashed: emptied by the next step.
     pub pending: Vec<(u32, u32)>,
     /// A wake of every parked island asked for since the last step (its reason), or 0.
@@ -143,17 +165,18 @@ pub struct Park {
     pub(crate) left_out: Vec<u32>,
 }
 
-/// A node's still count lets its island park.
-fn still_enough(still: u32) -> bool {
-    still & STILL_SLOW != 0 || still & STILL_COUNT >= PARK_STEPS
+/// A node's still count lets its island park, when it needs `steps` still ones.
+fn still_enough(still: u32, steps: u32) -> bool {
+    still & STILL_SLOW != 0 || still & STILL_COUNT >= steps
 }
 
-/// A still count ([`Park::still`]) after one more step, in which its anchor `moved` or did not.
-pub(crate) fn next_still(still: u32, moved: bool) -> u32 {
+/// A still count ([`Park::still`]) after one more step, in which its anchor `moved` or did not, for
+/// something that needs `steps` still ones to park.
+pub(crate) fn next_still(still: u32, moved: bool, steps: u32) -> u32 {
     let count = still & STILL_COUNT;
     if moved {
         let crept = (still >> CREEP_SHIFT & CREEP_MAX) + count + 1;
-        return if count >= PARK_STEPS { STILL_SLOW } else { 0 }
+        return if count >= steps { STILL_SLOW } else { 0 }
             | if count + 1 >= SLOW_LEAVE { crept.min(CREEP_MAX) << CREEP_SHIFT } else { 0 };
     }
     if count < STILL_COUNT { still + 1 } else { still }
@@ -173,6 +196,46 @@ impl World {
             self.park.wake_all = WAKE_OFF;
         }
         self.park.on = park;
+    }
+
+    /// Finds the loose pieces of this step. No-op unless one of their settings is on.
+    pub(crate) fn park_find_loose(&mut self) {
+        self.park.loose.clear();
+        if !self.park.on || self.park.loose_settle == 0 && self.park.loose_nudge == 0.0 {
+            return;
+        }
+        let mut nodes = vec![0u32; self.vessel_ids() as usize];
+        for i in 0..self.pos.len() as u32 {
+            if let Some(n) = nodes.get_mut(self.node_vessel(i) as usize) {
+                *n += self.node_alive(i) as u32;
+            }
+        }
+        let mut loose: Vec<bool> = nodes.iter().map(|&n| n > 0 && n <= LOOSE_NODES).collect();
+        let mut craft = |i: u32| {
+            if let Some(l) = loose.get_mut(self.node_vessel(i) as usize) {
+                *l = false;
+            }
+        };
+        self.thr_tail.iter().for_each(|&i| craft(i));
+        self.wheel_nodes.iter().flatten().for_each(|&i| craft(i));
+        self.chars.iter().for_each(|c| craft(c.node));
+        self.hull.a.iter().for_each(|&i| craft(i));
+        for j in 0..self.joint_nodes.len() {
+            if !self.joint_dead[j] {
+                self.joint_nodes[j].iter().for_each(|&i| craft(i));
+            }
+        }
+        self.park.loose = loose;
+    }
+
+    /// Vessel `v` was a loose piece at the step's start.
+    pub(crate) fn is_loose(&self, v: u32) -> bool {
+        self.park.loose.get(v as usize).copied().unwrap_or(false)
+    }
+
+    /// Still steps vessel `v` needs before it rests.
+    pub(crate) fn settle_steps(&self, v: u32) -> u32 {
+        if self.park.loose_settle > 0 && self.is_loose(v) { self.park.loose_settle } else { PARK_STEPS }
     }
 
     pub fn node_parked(&self, i: u32) -> bool {
@@ -610,7 +673,7 @@ impl World {
                     grounded = true;
                     continue;
                 }
-                if !still_enough(self.park.still[u]) {
+                if !still_enough(self.park.still[u], self.settle_steps(self.node_vessel(i))) {
                     creeps = true;
                     ok = slow_enough(self.park.still[u]);
                 }
@@ -628,7 +691,7 @@ impl World {
             }
             for &k in &shapes {
                 let still = self.shapes[k].still;
-                if !still_enough(still) {
+                if !still_enough(still, PARK_STEPS) {
                     creeps = true;
                     ok &= slow_enough(still);
                 }
@@ -870,9 +933,10 @@ impl World {
                 self.park.still[i] = 0;
             } else if d.dot(d) >= limit {
                 self.park.last[i] = self.pos[i];
-                self.park.still[i] = next_still(self.park.still[i], true);
+                let steps = self.settle_steps(self.node_vessel(i as u32));
+                self.park.still[i] = next_still(self.park.still[i], true, steps);
             } else {
-                self.park.still[i] = next_still(self.park.still[i], false);
+                self.park.still[i] = next_still(self.park.still[i], false, PARK_STEPS);
             }
         }
         self.park_after_shapes();
