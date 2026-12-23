@@ -26,7 +26,8 @@
 //!
 //! **Loose pieces** (plan 038, phase 38.6). `CMD_SET_SLEEPING` may carry two settings for loose
 //! pieces only: rocks, crates and wreckage, not craft. A loose piece is a vessel of at most
-//! [`LOOSE_NODES`] nodes with no thruster, wheel, character, hull or working joint. The first setting
+//! [`LOOSE_NODES`] nodes with no thruster, wheel, character, hull or working joint, or a rigid
+//! solid of shapes alone. The first setting
 //! is how many still steps it needs instead of [`PARK_STEPS`], to go rigid (`crate::sleep`) and to
 //! park. The second is how far a blast must be able to slide it, m, before it wakes a parked one,
 //! instead of [`PARK_DRIFT`] (`crate::blast`). Both zero, the default, leave the rules as they were.
@@ -236,6 +237,12 @@ impl World {
     /// Still steps vessel `v` needs before it rests.
     pub(crate) fn settle_steps(&self, v: u32) -> u32 {
         if self.park.loose_settle > 0 && self.is_loose(v) { self.park.loose_settle } else { PARK_STEPS }
+    }
+
+    /// Still steps a solid of shapes alone needs before it rests: it has nothing a craft has, so it
+    /// is always a loose piece.
+    pub(crate) fn solid_settle(&self) -> u32 {
+        if self.park.loose_settle > 0 { self.park.loose_settle } else { PARK_STEPS }
     }
 
     pub fn node_parked(&self, i: u32) -> bool {
@@ -691,7 +698,7 @@ impl World {
             }
             for &k in &shapes {
                 let still = self.shapes[k].still;
-                if !still_enough(still, PARK_STEPS) {
+                if !still_enough(still, self.solid_settle()) {
                     creeps = true;
                     ok &= slow_enough(still);
                 }
