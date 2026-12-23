@@ -349,6 +349,17 @@ export function planetPhysicsOrigin(point: readonly [number, number, number]): [
   return [snap(point[0]), snap(point[1]), snap(point[2])];
 }
 
+/** How loose pieces rest: see {@link CommandBatch.setSleeping}. */
+export interface LooseRest {
+  /** Still steps before one rests: 10 to 60. Default 60, one second. */
+  settleSteps?: number;
+  /**
+   * A blast that would slide a resting one less than this leaves it asleep, unmoved, m: 0 to 0.1.
+   * Default 1 mm. Something the blast does move still wakes whatever it touches.
+   */
+  nudge?: number;
+}
+
 export class CommandBatch {
   #buf = new ArrayBuffer(COMMAND_BYTES * 64);
   #view = new DataView(this.#buf);
@@ -918,9 +929,14 @@ export class CommandBatch {
    * `'coast'` is `'park'` plus rest in flight (ABI 67, plan 040): a craft coasting in vacuum,
    * around a planet too, may go rigid until something loads it. In air the flight rule of the
    * other modes holds.
+   *
+   * `loose` (ABI 69, plan 038) is for a world covered in loose things, with `'park'` or `'coast'`
+   * only. It applies to rocks, crates and wreckage: pieces of at most 64 nodes with no engine,
+   * wheel, character, hull or working joint. Craft keep the usual rules, and so does everything
+   * when it is left out. Each call sets it anew.
    */
-  setSleeping(on: boolean | 'park' | 'coast'): number {
-    return this.#push(CMD_SET_SLEEPING, on === 'coast' ? 3 : on === 'park' ? 2 : on ? 1 : 0, 0, []);
+  setSleeping(on: boolean | 'park' | 'coast', loose: LooseRest = {}): number {
+    return this.#push(CMD_SET_SLEEPING, on === 'coast' ? 3 : on === 'park' ? 2 : on ? 1 : 0, 0, [loose.settleSteps ?? 0, loose.nudge ?? 0]);
   }
 
   /**

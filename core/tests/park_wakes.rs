@@ -326,9 +326,9 @@ fn loose(settle: Real, nudge: Real) -> beam_core::command::Command {
 /// craft and waits the usual second. Both land alike, so the difference is the wait alone.
 #[test]
 fn only_a_loose_piece_settles_sooner() {
-    let parks_at = |settle: Real, engine: bool| {
+    let parks_at = |steps: Real, engine: bool| {
         let mut w = ground(false);
-        apply(&mut w, &[loose(settle, 0.0)]);
+        apply(&mut w, &[loose(steps, 0.0)]);
         let first = cube(&mut w, 0.0, 0.02).0;
         if engine {
             apply(&mut w, &[cmd(CMD_ADD_THRUSTER, first, first + 2, &[10.0])]);
@@ -340,7 +340,7 @@ fn only_a_loose_piece_settles_sooner() {
     assert_eq!(parks_at(15.0, true), parks_at(0.0, true), "a craft keeps the usual wait");
 }
 
-/// With a 20 mm nudge a blast leaves more cubes asleep, none of which it would have slid that far,
+/// With a 5 mm nudge a blast leaves more cubes asleep, none of which it would have slid that far,
 /// and each cube takes all of its push or none: one that woke goes where it goes with no setting.
 #[test]
 fn a_blast_leaves_a_barely_nudged_piece_asleep() {
@@ -357,16 +357,16 @@ fn a_blast_leaves_a_barely_nudged_piece_asleep() {
         let woke = woken(&mut w, 60);
         cubes.iter().map(|&c| (woke.iter().any(|e| e.0 == c), w.pos[c as usize].x - from[c as usize].x)).collect::<Vec<_>>()
     };
-    let (usual, set, live) = (run(0.0, false), run(0.02, false), run(0.0, true));
+    let (usual, set, live) = (run(0.0, false), run(0.005, false), run(0.0, true));
     let asleep = |r: &[(bool, Real)]| r.iter().filter(|x| !x.0).count();
-    println!("asleep {} then {}; blown {:?} mm", asleep(&usual), asleep(&set), live.iter().map(|x| (x.1 * 1e3).round()).collect::<Vec<_>>());
+    println!("asleep {} then {}; blown {:?} mm", asleep(&usual), asleep(&set), live.iter().map(|x| (x.1 * 1e4).round() / 10.0).collect::<Vec<_>>());
     assert!(asleep(&set) > asleep(&usual) + 2 && set[0].0, "the setting left {} asleep, {} without it", asleep(&set), asleep(&usual));
     for k in 0..20 {
         if set[k].0 {
             assert_eq!(set[k].1, usual[k].1, "cube {k} woke and took another push");
         } else {
             assert_eq!(set[k].1, 0.0, "a parked cube moved");
-            assert!(live[k].1.abs() < 0.02, "cube {k} slept through a slide of {} m", live[k].1);
+            assert!(live[k].1.abs() < 0.005, "cube {k} slept through a slide of {} m", live[k].1);
         }
     }
 }
@@ -383,7 +383,7 @@ fn the_loose_settings_are_saved_and_checked() {
     settle(&mut w);
     w.blast(Vec3::new(0.0, 0.3, 0.0), 50.0, 60.0, u32::MAX).expect("the blast is taken");
     step(&mut w);
-    let mut back = beam_core::save::load(&beam_core::save::save(&w)).expect("it loads");
+    let mut back = World::load(&w.save()).expect("it loads");
     assert_eq!(state_hash(&back), state_hash(&w));
     for s in 0..200 {
         step(&mut w);

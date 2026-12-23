@@ -10,7 +10,7 @@
  * difference is what that feature costs.
  */
 import { append, at, compiled, contactBytes, counts, flagsAll, joinBytes, type Span } from './collision-scenes.ts';
-import { CommandBatch, COMMAND_BYTES, JOINT_ROTOR } from './commands.ts';
+import { CommandBatch, COMMAND_BYTES, JOINT_ROTOR, type LooseRest } from './commands.ts';
 import { onePartCraft } from './dock-scenes.ts';
 import { ROVER_CAP, ROVER_PARAMS } from './ground-scenes.ts';
 import { compileRover, rover } from './parts/rover.ts';
@@ -96,8 +96,12 @@ function massesOf(records: Uint8Array): number[] {
   return m;
 }
 
-/** The scene with `count` blocks, without the features in `without`. */
-export function busyScene(crafts: BusyCrafts, count = 900, without: readonly BusyFeature[] = []): BusyScene {
+/** How the scene's loose pieces rest (38.6): a quarter of a second of stillness, and a 40 mm nudge.
+ * The rule guesses long: what it leaves asleep here would have slid 5 mm in the middle case, 12 at most. */
+export const BUSY_LOOSE: LooseRest = { settleSteps: 15, nudge: 0.04 };
+
+/** The scene with `count` blocks, without the features in `without`; `loose` is how pieces rest. */
+export function busyScene(crafts: BusyCrafts, count = 900, without: readonly BusyFeature[] = [], loose: LooseRest = BUSY_LOOSE): BusyScene {
   const has = (f: BusyFeature): boolean => !without.includes(f);
   const side = Math.ceil(Math.sqrt(count));
   const half = Math.max(16, (side * BUSY_SPACING) / 2);
@@ -122,7 +126,7 @@ export function busyScene(crafts: BusyCrafts, count = 900, without: readonly Bus
     ground.addWave(1, 0, 20, 0.12, 1);
     ground.addWave(0.6, 0.8, 9, 0.05, 1);
   }
-  ground.setSleeping('park');
+  ground.setSleeping('park', loose);
 
   const records: Uint8Array[] = [];
   const n = counts();

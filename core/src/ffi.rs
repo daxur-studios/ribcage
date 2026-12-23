@@ -248,7 +248,12 @@ use crate::world::{BeamSpec, World};
 ///
 /// 68 lets engines blow wind (plan 034, phase 34.8): `CMD_SET_STREAM` (104) and the loose drag
 /// element (kind 4). Saves carry the streams. A world with neither steps and hashes as before.
-pub const ABI_VERSION: u32 = 68;
+///
+/// 69 gives loose pieces their own rest rules (plan 038, phase 38.6; [`crate::park`]):
+/// `CMD_SET_SLEEPING` in modes 2 and 3 takes the still steps they need and the slide a blast must beat
+/// to wake one. Saves carry both, and they are hashed only while set, so a world that leaves them at
+/// zero steps and hashes as before.
+pub const ABI_VERSION: u32 = 69;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
