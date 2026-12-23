@@ -51,6 +51,11 @@ Standing rules: honest numbers through the queue, misses written as misses; live
   - [x] The cost of a removal: records next to each other share one pass over the world. Ten in one batch take 1.78 ms instead of 19.44 at 900 pieces in WebAssembly; one takes 2.22 (ER 038).
   - [x] It works through `SimClient` (physics in a worker) with `WreckageFeed`, and takes single pieces out of a sleeping pile (38.5, package 0.33.1).
 - [x] **38.5 Rubble page and video** (**Sonnet**; ticks **Haiku**). A Rubble page: a field covered in blocks and rocks, a rover to drive through it, a crash and a blast, the debug view's sleep colours (awake, rigid, parked), a step-time readout, and a policy picker. A narrated video (local Kokoro, one clip per segment), kept local.
+- [x] **38.6 A cheaper blast.** Loose pieces rest by their own rules when a game asks: `setSleeping('park', { settleSteps, nudge })`. ABI 69, package 0.34.0.
+  - [x] Settle sooner: rocks, crates and wreckage rest after 15 still steps instead of 60 in the busy scene and on the Rubble page.
+  - [x] Sleep through a nudge: a blast that would barely slide a resting piece leaves it alone. On the busy scene's field the pieces it leaves asleep would have slid 5 mm in the middle case and 12 at most.
+  - [x] Browser, 3 pool workers: the blast window 20.4 → 11.8 ms mean, 130 → 42 steps over a frame in the whole scene. The budget is still missed: 10 ms mean, 16.7 worst; the worst step is 35 to 40 ms.
+  - [x] Narrated side-by-side video, kept local (`node scripts/explainers/run.mjs rubble-blast`).
 
 ### Checks (become the milestone's checks once placed)
 
