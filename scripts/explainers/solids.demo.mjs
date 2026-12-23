@@ -1,8 +1,15 @@
 import { fileURLToPath } from 'node:url';
-import short from './shorts/solids.mjs';
 const { defineVideo } = await import(process.env.STOP_MOTION_LIB ?? '@daxur-studios/stop-motion-ui');
 const base = 'http://127.0.0.1:5203', route = '/web/solids.html?stepped=1';
 const DONE = () => document.getElementById('play').textContent === 'Replay';
+// The words of shorts/solids.mjs: a take copies this file alone, so it cannot import them.
+const lines = {
+  fly: 'The white parts of this plane are now one solid piece. They never bend. The amber wings are still live beams, and the tips move by more than ten centimetres as it turns.',
+  rock: 'Here it clips a rock at seventy metres a second, shown ten times slower. The right wing tears off. The solid fuselage glances away without a dent.',
+  lattice: 'This is the same crash with the old plane, made only of beams. Here the body breaks up too, and both wings come off.',
+  chain: 'And here a soft link hangs between two solid ones. The swing passes through all three, and nothing breaks.',
+  end: 'Solid parts never crumple or snap. So use them for the parts that should stay whole, and keep beams for the parts that should bend and break.',
+};
 export default defineVideo({
   baseURL: base,
   viewport: { width: 1280, height: 760 },
@@ -15,7 +22,7 @@ export default defineVideo({
     url: base + '/web/solids.html',
     reuseExistingServer: false,
   },
-  segments: short.segments.map(([id, text]) => ({ id, audio: `../../artifacts/videos/solids/audio/${id}.wav`, narration: text, caption: text })),
+  segments: Object.entries(lines).map(([id, text]) => ({ id, audio: `../../artifacts/videos/solids/audio/${id}.wav`, narration: text, caption: text })),
   async ready(page) {
     await page.goto(base + route);
     await page.waitForFunction(() => document.documentElement.dataset.ready === '1');
