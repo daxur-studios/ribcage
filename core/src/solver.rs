@@ -266,7 +266,7 @@ impl Endpoint {
     /// `dir · (b_i · w_i · dl)`, a body as [`Endpoint::Riding`] says. With `nodes` clear only
     /// bodies move (a contact's recovery shared into the bodies' predicted pose).
     #[inline(always)]
-    pub(crate) fn shift(self, s: &mut Pose, m: &Mass, dir: Vec3, dl: Real, plus: bool, nodes: bool) {
+    fn shift(self, s: &mut Pose, m: &Mass, dir: Vec3, dl: Real, plus: bool, nodes: bool) {
         match self {
             Endpoint::Fixed => {}
             Endpoint::Node(i) => {

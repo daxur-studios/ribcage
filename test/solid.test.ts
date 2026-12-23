@@ -48,3 +48,25 @@ test('31.1: a shape with no weight, two weights or too few points is refused by 
   assert.throws(() => b.addSolid([{ kind: 'hull', points: [[0, 0, 0]], at: [0, 0, 0], mass: 1 }]), /4 to 64/);
   assert.equal(b.count, 0);
 });
+
+test('31.3: a falling heap of every shape ends on the native build\'s hash', async () => {
+  const w = new World(await Core.load(new Uint8Array(readFileSync(WASM_PATH))));
+  const b = new CommandBatch();
+  b.addSolid([{ kind: 'box', half: [20, 0.5, 20], at: [0, -0.5, 0] }], { fixed: true });
+  b.setSleeping('park');
+  for (let k = 0; k < 24; k++) {
+    const at = [(k % 3) * 0.75 - 0.75, 1 + Math.floor(k / 3) * 0.75, (k % 2) * 0.5] as const;
+    const shapes: SolidShape[] = [
+      { kind: 'box', half: [0.25, 0.25, 0.5], at, mass: 25 },
+      { kind: 'sphere', radius: 0.25, at, mass: 25 },
+      { kind: 'capsule', radius: 0.125, halfLength: 0.25, at, mass: 25 },
+      { kind: 'hull', points: [[-0.25, -0.25, -0.25], [0.25, -0.25, -0.25], [0, -0.25, 0.25], [0, 0.25, 0]], at, mass: 25 },
+    ];
+    b.addSolid([shapes[k % 4]!], { spin: [k % 5, 1, -(k % 7)] });
+  }
+  assert.equal(w.apply(b).rejected, 0);
+  for (let i = 0; i < 240; i++) w.step();
+  // As `a_falling_heap_ends_on_the_web_builds_hash` in core/tests/solid_contact.rs.
+  assert.equal(w.stateHash.toString(16).padStart(16, '0'), 'ee073a2da5ce8937');
+  w.free();
+});

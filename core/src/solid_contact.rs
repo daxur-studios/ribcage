@@ -19,11 +19,11 @@
 use crate::body::NO_BODY;
 use crate::contact::CONTACT_SKIN;
 use crate::island::{Island, NO_NODE};
-use crate::maths::PI;
+use crate::maths::{Quat, Sym3, PI};
 use crate::real::{Real, Vec3};
 use crate::segment::NO_SEGMENT;
 use crate::solid::{Hull, SHAPE_CAPSULE, SHAPE_SPHERE};
-use crate::solver::{apply_correction, Endpoint, Mass, Pose, Soil, RECOVERY_SPEED};
+use crate::solver::{Endpoint, Mass, Pose, Soil, RECOVERY_SPEED};
 use crate::terrain::MIN_FOOTPRINT_RADIUS;
 use crate::touch::{touch, volume_under, Faces, Geo, Touch};
 use crate::world::{World, NODE_ALIVE};
@@ -698,15 +698,88 @@ pub fn grounds(isl: &Island, c: &SolidContact) -> bool {
     c.normal.dot(at(&c.high) - at(&c.low)) - c.off < crate::park::PARK_GAP
 }
 
-/// One contact's running sums in a substep.
+/// What a push can move in one substep, a packed body or a loose node, and how far it has.
 #[derive(Clone, Copy)]
-struct Held {
-    high: Endpoint,
-    low: Endpoint,
-    /// The overlap at the substep's start.
+struct Mover {
+    /// Inverse mass, and world inverse inertia (none for a node).
+    inv: Real,
+    turns: Sym3,
+    moved: Vec3,
+    turned: Vec3,
+    used: bool,
+}
+
+/// A contact's hold on one mover: at `arm` from its middle, with `share` of the push (less than
+/// zero on the low side).
+#[derive(Clone, Copy)]
+struct Hold {
+    mover: u32,
+    share: Real,
+    arm: Vec3,
+}
+
+/// One contact in a substep, worked out once: over so short a time its arms stay as they are, so a
+/// pass only adds up.
+struct Row {
+    /// Its holds, in the list of them all.
+    from: u32,
+    to: u32,
+    /// The overlap at the substep's start, and before any push.
     base: Real,
+    over: Real,
+    /// The slide before any push, along each of `along`.
+    slid: [Real; 2],
+    normal: Vec3,
+    along: [Vec3; 2],
+    /// How far the ends part per unit of push along each.
+    weight: Real,
+    gives: [Real; 2],
+    soil: Soil,
+    mu: Real,
     push: Real,
-    rub: Vec3,
+    rub: [Real; 2],
+}
+
+/// How far the high end has moved from the low one.
+#[inline(always)]
+fn parted(movers: &[Mover], holds: &[Hold]) -> Vec3 {
+    holds.iter().fold(Vec3::ZERO, |sum, h| {
+        let m = &movers[h.mover as usize];
+        sum + (m.moved + m.turned.cross(h.arm)) * h.share
+    })
+}
+
+#[inline(always)]
+fn give(movers: &mut [Mover], holds: &[Hold], push: Vec3) {
+    for h in holds {
+        let m = &mut movers[h.mover as usize];
+        let p = push * h.share;
+        m.moved = m.moved + p * m.inv;
+        m.turned = m.turned + m.turns.mul_vec(h.arm.cross(p));
+    }
+}
+
+fn resists(movers: &[Mover], holds: &[Hold], dir: Vec3) -> Real {
+    holds.iter().fold(0.0, |sum, h| {
+        let m = &movers[h.mover as usize];
+        let u = h.arm.cross(dir);
+        sum + h.share * h.share * (m.inv + u.dot(m.turns.mul_vec(u)))
+    })
+}
+
+/// Moves a pose by what the movers have; with `nodes` clear, its bodies only.
+fn carry(pose: &mut Pose, movers: &[Mover], bodies: usize, nodes: bool) {
+    let many = if nodes { movers.len() } else { bodies };
+    for (k, m) in movers[..many].iter().enumerate().filter(|m| m.1.used) {
+        if k >= bodies {
+            pose.pos[k - bodies] = pose.pos[k - bodies] + m.moved;
+            continue;
+        }
+        pose.centre[k] = pose.centre[k] + m.moved;
+        let (q, t) = (pose.rot[k], m.turned);
+        let d = Quat::new(0.0, t.x, t.y, t.z).mul(q);
+        pose.rot[k] = Quat::new(q.w + 0.5 * d.w, q.x + 0.5 * d.x, q.y + 0.5 * d.y, q.z + 0.5 * d.z).normalize();
+    }
 }
 
 /// The ground's stiffness and damping per material, as the island carries them.
@@ -728,96 +801,157 @@ pub fn solve(
     h: Real,
     impulse: &mut [Vec3],
 ) {
-    let gap_now = |s: &Pose, c: &SolidContact, e: &Held| {
-        c.off - c.normal.dot(e.high.place(m, s.pos, s.centre, s.rot) - e.low.place(m, s.pos, s.centre, s.rot))
-    };
-    let mut held: Vec<Held> = contacts
-        .iter()
-        .map(|c| {
-            let mut e = Held { high: c.high.end(m), low: c.low.end(m), base: 0.0, push: 0.0, rub: Vec3::ZERO };
-            e.base = gap_now(start, c, &e);
-            // Forces to this substep's units: a push of `F h²` moves an end by `w F h²`.
-            e.push = c.push * h * h;
-            let rub = c.rub - c.normal * c.normal.dot(c.rub);
-            e.rub = rub * (h * h);
-            e
-        })
-        .collect();
-    for (c, e) in contacts.iter().zip(&held) {
-        if e.push != 0.0 {
-            apply_correction(s, m, e.low, e.high, c.normal, e.push);
-        }
-        let size = e.rub.length();
-        if size > 0.0 {
-            apply_correction(s, m, e.low, e.high, e.rub / size, size);
-        }
-    }
-    let n = contacts.len();
-    for pass in 0..PASSES {
-        let mut moved_most: Real = 0.0;
-        for k in 0..n {
-            let k = if pass % 2 == 0 { k } else { n - 1 - k };
-            let (c, e) = (&contacts[k], &mut held[k]);
-            let w = e.high.weight(m, s.rot, c.normal) + e.low.weight(m, s.rot, c.normal);
-            if w == 0.0 {
-                continue;
+    let bodies = m.body.len();
+    let still = Mover { inv: 0.0, turns: Sym3::ZERO, moved: Vec3::ZERO, turned: Vec3::ZERO, used: false };
+    let mut movers = vec![still; bodies + m.node.len()];
+    let mut holds: Vec<Hold> = Vec::with_capacity(2 * contacts.len());
+    let mut rows: Vec<Row> = Vec::with_capacity(contacts.len());
+    for c in contacts.iter() {
+        let (high, low) = (c.high.end(m), c.low.end(m));
+        let from = holds.len();
+        for (end, sign) in [(high, 1.0), (low, -1.0)] {
+            let parts = match end {
+                Endpoint::Point(a, b, t) => [(m.end(a), 1.0 - t), (m.end(b), t)],
+                one => [(one, 1.0), (Endpoint::Fixed, 0.0)],
+            };
+            for (part, share) in parts {
+                let (k, arm) = match part {
+                    Endpoint::Riding(b, local) => (b as usize, s.rot[b as usize].rotate(local)),
+                    Endpoint::Node(i) => (bodies + i as usize, Vec3::ZERO),
+                    _ => continue,
+                };
+                if !movers[k].used {
+                    movers[k].used = true;
+                    if k < bodies {
+                        movers[k].inv = m.body[k];
+                        movers[k].turns = m.inertia[k].rotated(&s.rot[k].to_mat3());
+                    } else {
+                        movers[k].inv = m.node[k - bodies];
+                    }
+                }
+                holds.push(Hold { mover: k as u32, share: sign * share, arm });
             }
-            let d = gap_now(s, c, e);
-            let soil = if c.soil == NO_SOIL {
+        }
+        let apart = |p: &Pose| high.place(m, p.pos, p.centre, p.rot) - low.place(m, p.pos, p.centre, p.rot);
+        let (now, then) = (apart(s), apart(start));
+        let n = c.normal;
+        // Any two directions across the normal: the axis it leans on least gives the first.
+        let (x, y, z) = (n.x.abs(), n.y.abs(), n.z.abs());
+        let axis = if x <= y && x <= z {
+            Vec3::new(1.0, 0.0, 0.0)
+        } else if y <= z {
+            Vec3::new(0.0, 1.0, 0.0)
+        } else {
+            Vec3::new(0.0, 0.0, 1.0)
+        };
+        let first = n.cross(axis);
+        let first = first / first.length();
+        let along = [first, n.cross(first)];
+        let mine = &holds[from..];
+        rows.push(Row {
+            from: from as u32,
+            to: holds.len() as u32,
+            base: c.off - n.dot(then),
+            over: c.off - n.dot(now),
+            slid: along.map(|d| d.dot(now - then)),
+            normal: n,
+            along,
+            weight: resists(&movers, mine, n),
+            gives: along.map(|d| resists(&movers, mine, d)),
+            soil: if c.soil == NO_SOIL {
                 Soil::HARD
             } else {
                 Soil { stiffness: soils.stiffness[c.soil as usize], damping: soils.damping[c.soil as usize] }
-            };
-            let more = if soil.stiffness == 0.0 {
-                (d - e.base.max(0.0)) / w
+            },
+            mu: c.mu,
+            // Forces to this substep's units: a push of `F h²` moves an end by `w F h²`.
+            push: c.push * h * h,
+            rub: along.map(|d| d.dot(c.rub) * h * h),
+        });
+    }
+    for r in &rows {
+        if r.push != 0.0 {
+            give(&mut movers, &holds[r.from as usize..r.to as usize], r.normal * r.push + r.along[0] * r.rub[0] + r.along[1] * r.rub[1]);
+        }
+    }
+    let n = rows.len();
+    for pass in 0..PASSES {
+        let mut most: Real = 0.0;
+        for k in 0..n {
+            let r = &mut rows[if pass % 2 == 0 { k } else { n - 1 - k }];
+            let mine = &holds[r.from as usize..r.to as usize];
+            let w = r.weight;
+            if w == 0.0 {
+                continue;
+            }
+            let d = r.over - r.normal.dot(parted(&movers, mine));
+            let more = if r.soil.stiffness == 0.0 {
+                (d - r.base.max(0.0)) / w
             } else {
                 // Soft ground, as `push_ground_contact_from`: a spring and a damper.
                 let area = PI * MIN_FOOTPRINT_RADIUS * MIN_FOOTPRINT_RADIUS;
-                let alpha = 1.0 / (soil.stiffness * area * h * h);
-                let gamma = soil.damping / (soil.stiffness * h);
-                let x = (d + gamma * (d - e.base) - alpha * e.push) / ((1.0 + gamma) * w + alpha);
-                x.min((RECOVERY_SPEED * h - (e.base - d)) / w)
+                let alpha = 1.0 / (r.soil.stiffness * area * h * h);
+                let gamma = r.soil.damping / (r.soil.stiffness * h);
+                let x = (d + gamma * (d - r.base) - alpha * r.push) / ((1.0 + gamma) * w + alpha);
+                x.min((RECOVERY_SPEED * h - (r.base - d)) / w)
             };
-            let push = (e.push + more).max(0.0);
-            moved_most = moved_most.max((push - e.push).abs() * w);
-            if push != e.push {
-                apply_correction(s, m, e.low, e.high, c.normal, push - e.push);
-                e.push = push;
+            let push = (r.push + more).max(0.0);
+            if push != r.push {
+                most = most.max((push - r.push).abs() * w);
+                give(&mut movers, mine, r.normal * (push - r.push));
+                r.push = push;
             }
-            if e.push == 0.0 && e.rub == Vec3::ZERO {
+            if r.push == 0.0 && r.rub == [0.0; 2] {
                 continue;
             }
-            let moved = |x: Endpoint, s: &Pose, start: &Pose| {
-                x.place(m, s.pos, s.centre, s.rot) - x.place(m, start.pos, start.centre, start.rot)
-            };
-            let slip = moved(e.high, s, start) - moved(e.low, s, start);
-            let slip = slip - c.normal * c.normal.dot(slip);
-            let len = slip.length();
-            let mut rub = e.rub;
-            if len > 0.0 {
-                let along = slip / len;
-                rub = rub - along * (len / (e.high.weight(m, s.rot, along) + e.low.weight(m, s.rot, along)));
+            let slip = parted(&movers, mine);
+            let mut rub = [0, 1].map(|i| r.rub[i] - (r.slid[i] + r.along[i].dot(slip)) / r.gives[i]);
+            let (limit, size) = (r.mu * r.push, (rub[0] * rub[0] + rub[1] * rub[1]).sqrt());
+            if size > limit {
+                rub = rub.map(|x| x * (limit / size));
             }
-            let (most, size) = (c.mu * e.push, rub.length());
-            if size > most {
-                rub = rub * (most / size);
-            }
-            let change = rub - e.rub;
-            let size = change.length();
-            moved_most = moved_most.max(size * w);
-            if size > 0.0 {
-                apply_correction(s, m, e.low, e.high, change / size, size);
-                e.rub = rub;
+            let change = [rub[0] - r.rub[0], rub[1] - r.rub[1]];
+            if change != [0.0; 2] {
+                most = most.max(change[0].abs().max(change[1].abs()) * w);
+                give(&mut movers, mine, r.along[0] * change[0] + r.along[1] * change[1]);
+                r.rub = rub;
             }
         }
-        if moved_most < SETTLED {
+        if most < SETTLED {
             break;
         }
     }
-    for (c, e) in contacts.iter_mut().zip(&held) {
-        (c.push, c.rub) = (e.push / (h * h), e.rub / (h * h));
-        if !impulse.is_empty() && e.push != 0.0 {
-            let j = (c.normal * e.push + e.rub) / h;
+    carry(s, &movers, bodies, true);
+    // Old overlap drains by moving all three poses, which is no speed.
+    let mut over: Vec<Real> = rows
+        .iter()
+        .map(|r| r.over - r.normal.dot(parted(&movers, &holds[r.from as usize..r.to as usize])) - REST_OVERLAP)
+        .collect();
+    for (r, d) in rows.iter().zip(&mut over) {
+        if r.soil.stiffness != 0.0 || r.weight == 0.0 {
+            *d = 0.0;
+        }
+    }
+    if over.iter().any(|&d| d > 0.0) {
+        for m in &mut movers {
+            (m.moved, m.turned) = (Vec3::ZERO, Vec3::ZERO);
+        }
+        for (r, &d) in rows.iter().zip(&over).filter(|x| *x.1 > 0.0) {
+            let mine = &holds[r.from as usize..r.to as usize];
+            let d = d - r.normal.dot(parted(&movers, mine));
+            if d > 0.0 {
+                give(&mut movers, mine, r.normal * ((d * DRAIN).min(RECOVERY_SPEED * h) / r.weight));
+            }
+        }
+        carry(s, &movers, bodies, true);
+        carry(start, &movers, bodies, true);
+        carry(pred, &movers, bodies, false);
+    }
+    for (c, r) in contacts.iter_mut().zip(&rows) {
+        let rub = r.along[0] * r.rub[0] + r.along[1] * r.rub[1];
+        (c.push, c.rub) = (r.push / (h * h), rub / (h * h));
+        if !impulse.is_empty() && r.push != 0.0 {
+            let j = (r.normal * r.push + rub) / h;
             for (side, j) in [(&c.high, j), (&c.low, -j)] {
                 let [a, b] = side.nodes();
                 if a != NO_NODE {
@@ -828,20 +962,6 @@ pub fn solve(
                     }
                 }
             }
-        }
-        // Old overlap drains by moving all three poses, which is no speed.
-        let hard = c.soil == NO_SOIL || soils.stiffness[c.soil as usize] == 0.0;
-        let d = gap_now(s, c, e) - REST_OVERLAP;
-        let w = e.high.weight(m, s.rot, c.normal) + e.low.weight(m, s.rot, c.normal);
-        if hard && d > 0.0 && w > 0.0 {
-            let dl = (d * DRAIN).min(RECOVERY_SPEED * h) / w;
-            let drain = |pose: &mut Pose, nodes: bool| {
-                e.low.shift(pose, m, c.normal, dl, false, nodes);
-                e.high.shift(pose, m, c.normal, dl, true, nodes);
-            };
-            drain(s, true);
-            drain(start, true);
-            drain(pred, false);
         }
     }
 }

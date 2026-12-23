@@ -385,3 +385,38 @@ fn a_parked_stack_wakes_when_hit_and_not_before() {
     run(&mut w, 60);
     assert!(w.body_centre[b[2]].x > 0.3, "knocked off: {:?}", w.body_centre[b[2]]);
 }
+
+#[test]
+fn a_crate_rests_on_a_planet_where_down_is_sideways() {
+    let mut w = World::new();
+    let r = 100.0;
+    apply(&mut w, &[cmd(CMD_SET_PLANET, 0, 0, &[0.0, 0.0, 0.0, r, 9.81, 0.0]), cmd(CMD_SET_PLANET_GROUND, 0, 0, &[0.8])]);
+    parking(&mut w);
+    let b = loose(&mut w, boxed(v(r + 1.0, 0., 0.), v(0.3, 0.5, 0.5)));
+    run(&mut w, 400);
+    println!("crate at {:?}", w.body_centre[b]);
+    // Its corners touch the round ground first, 2.5 mm below the top of the sphere.
+    assert!((w.body_centre[b].length() - (r + 0.3)).abs() < 5e-3);
+    assert!(w.shapes[0].parked);
+}
+
+/// The scene of `test/solid.test.ts`, which must end on this hash in WebAssembly too.
+#[test]
+fn a_falling_heap_ends_on_the_web_builds_hash() {
+    let mut w = World::new();
+    fixed(&mut w, ShapeSpec { amount: 0.0, ..boxed(v(0., -0.5, 0.), v(20., 0.5, 20.)) });
+    parking(&mut w);
+    for k in 0..24u32 {
+        let f = |x: u32| x as Real;
+        let at = v(f(k % 3) * 0.75 - 0.75, 1.0 + f(k / 3) * 0.75, f(k % 2) * 0.5);
+        let s = match k % 4 {
+            0 => boxed(at, v(0.25, 0.25, 0.5)),
+            1 => spec(SHAPE_SPHERE, at, v(0.25, 0., 0.)),
+            2 => spec(SHAPE_CAPSULE, at, v(0.125, 0.25, 0.)),
+            _ => hull(at, vec![v(-0.25, -0.25, -0.25), v(0.25, -0.25, -0.25), v(0., -0.25, 0.25), v(0., 0.25, 0.)]),
+        };
+        w.add_solid(false, Vec3::ZERO, v(f(k % 5), 1.0, -f(k % 7)), &[ShapeSpec { amount: 25.0, by_mass: true, ..s }]).unwrap();
+    }
+    run(&mut w, 240);
+    assert_eq!(format!("{:016x}", state_hash(&w)), "ee073a2da5ce8937");
+}
