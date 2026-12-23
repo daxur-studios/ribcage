@@ -248,7 +248,10 @@ use crate::world::{BeamSpec, World};
 ///
 /// 68 lets engines blow wind (plan 034, phase 34.8): `CMD_SET_STREAM` (104) and the loose drag
 /// element (kind 4). Saves carry the streams. A world with neither steps and hashes as before.
-pub const ABI_VERSION: u32 = 68;
+///
+/// 69 adds rigid solids (plan 031, phase 31.1): `CMD_ADD_SOLID` to `CMD_REMOVE_SHAPES` (105 to 110).
+/// Saves carry the shapes. A world with none steps and hashes as before.
+pub const ABI_VERSION: u32 = 69;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

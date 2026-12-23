@@ -39,6 +39,9 @@ pub const SEG_NEVER_SLEEP: u32 = 2;
 /// of many small nodes, such as the cat, whose floored footprints would add up to many times its
 /// real size. Changes nothing but the blast.
 pub const SEG_BLAST_OWN_RADIUS: u32 = 4;
+/// Segment flag: a static solid ([`crate::solid`]): it has shapes, never a body or a node. Set by the
+/// core, never by a record.
+pub const SEG_STATIC: u32 = 8;
 /// Every flag bit a record may set. A record with any other bit is rejected.
 pub const SEG_FLAGS_KNOWN: u32 = SEG_NEVER_LIVE | SEG_NEVER_SLEEP | SEG_BLAST_OWN_RADIUS;
 
@@ -103,7 +106,7 @@ impl World {
         if node >= self.node_count() || !self.node_alive(node) || segment >= self.segment_count() {
             return false;
         }
-        if self.node_segment[n] != NO_SEGMENT || self.inv_mass[n] == 0.0 {
+        if self.node_segment[n] != NO_SEGMENT || self.inv_mass[n] == 0.0 || self.solid_static(segment) {
             return false;
         }
         self.node_segment[n] = segment;
@@ -124,6 +127,9 @@ impl World {
                 total += 1.0 / self.inv_mass[i];
             }
         }
+        for s in self.shapes.iter().filter(|s| s.segment == segment) {
+            total += s.mass;
+        }
         self.seg_mass[segment as usize] = total;
     }
 
@@ -141,6 +147,11 @@ impl World {
             let s = self.node_segment[i];
             if s != NO_SEGMENT && on[s as usize] && self.node_flags[i] & crate::world::NODE_ALIVE != 0 && self.inv_mass[i] != 0.0 {
                 self.seg_mass[s as usize] += 1.0 / self.inv_mass[i];
+            }
+        }
+        for s in &self.shapes {
+            if on[s.segment as usize] {
+                self.seg_mass[s.segment as usize] += s.mass;
             }
         }
     }
@@ -205,6 +216,11 @@ impl World {
                 moment = moment + self.pos[i] * m;
             }
         }
+        let shapes: Vec<usize> = (0..self.shapes.len()).filter(|&k| self.shapes[k].segment == segment).collect();
+        for &k in &shapes {
+            mass += self.shapes[k].mass;
+            moment = moment + self.shape_pose(k).0 * self.shapes[k].mass;
+        }
         if !(mass > 0.0) {
             return None;
         }
@@ -220,6 +236,13 @@ impl World {
                 inertia[3] -= m * (r.x * r.y);
                 inertia[4] -= m * (r.x * r.z);
                 inertia[5] -= m * (r.y * r.z);
+            }
+        }
+        for &k in &shapes {
+            let (p, q) = self.shape_pose(k);
+            let i = self.shapes[k].inertia_in(q).add(crate::maths::Sym3::point(self.shapes[k].mass, p - centre));
+            for (t, x) in inertia.iter_mut().zip([i.xx, i.yy, i.zz, i.xy, i.xz, i.yz]) {
+                *t += x;
             }
         }
         Some(SegmentProps { mass: self.seg_mass[segment as usize], centre, inertia })

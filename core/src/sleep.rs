@@ -459,6 +459,13 @@ impl World {
             l = l + self.pos[i].cross(v * m);
             e += 0.5 * m * v.length_squared();
         }
+        for (k, s) in self.shapes.iter().enumerate() {
+            let ((c, q), (v, w)) = (self.shape_pose(k), self.shape_motion(k));
+            let spin = s.inertia_in(q).mul_vec(w);
+            p = p + v * s.mass;
+            l = l + c.cross(v * s.mass) + spin;
+            e += 0.5 * s.mass * v.length_squared() + 0.5 * w.dot(spin);
+        }
         (p, l, e)
     }
 

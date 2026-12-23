@@ -215,14 +215,14 @@ impl World {
             CMD_MOVE_DEFORM_GRID => {}
             // New slots, and settings that move nothing at rest. A new piece that touches a parked
             // one wakes it by the touch rule.
-            CMD_ADD_NODE | CMD_ADD_SEGMENT | CMD_ADD_BREAK_GROUP | CMD_ADD_GROUP_BEAMS | CMD_ADD_COMPARTMENT | CMD_ADD_AERO_ELEMENT
+            CMD_ADD_SOLID | CMD_ADD_NODE | CMD_ADD_SEGMENT | CMD_ADD_BREAK_GROUP | CMD_ADD_GROUP_BEAMS | CMD_ADD_COMPARTMENT | CMD_ADD_AERO_ELEMENT
             | CMD_ADD_FEED | CMD_SET_PART | CMD_SET_SELF_COLLIDE | CMD_SET_COLLIDE | CMD_SET_STRUCT_DAMP => {}
             // The craft at both ends.
             CMD_ADD_BEAM | CMD_ADD_THRUSTER | CMD_ADD_JOINT | CMD_ADD_SLIDER | CMD_ADD_WHEEL | CMD_ADD_WHEEL_UNIT | CMD_ADD_HULL_TRI
             | CMD_ADD_COARSE_SHAPE | CMD_DOCK => self.park.pending.extend([(c.a, WAKE_COMMAND), (c.b, WAKE_COMMAND)]),
             CMD_SET_NODE_SEGMENT => self.park.pending.push((c.a, WAKE_COMMAND)),
             // A new craft's segment is the newest, so it is looked for from the end.
-            CMD_MAKE_RIGID | CMD_RELEASE_RIGID => {
+            CMD_MAKE_RIGID | CMD_RELEASE_RIGID | CMD_ADD_SHAPES | CMD_REMOVE_SHAPES => {
                 for s in [c.a, if c.kind == CMD_MAKE_RIGID { c.b } else { NO_SEGMENT }] {
                     if s != NO_SEGMENT {
                         if let Some(i) = self.node_segment.iter().rposition(|&x| x == s) {
