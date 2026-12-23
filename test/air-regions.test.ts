@@ -17,6 +17,36 @@ const giant: AirColumn = {
 };
 const storm: Storm = { latitude: 0, longitude: -1, drift: .01, radius: .1, swirlMS: 80, riseMS: 20 };
 
+test('the cloud frame follows the same revision and seam as the active site', () => {
+  const tick = 2 ** 52 + 11;
+  const origin = [13, -8, 4] as const;
+  const centre = [13, -8 - giant.radiusM, 4] as const;
+  const track = { ...storm, longitude: Math.PI - .01 };
+  const base = { column: giant, sites: [{ centre, radiusM: 100 }], jetMS: 0 };
+  const field = stormTimeline(origin, [
+    { ...base, tick: 0, storms: [] },
+    { ...base, tick, storms: [track] },
+    { ...base, tick: tick + 120, sites: [], storms: [], jetMS: 10 },
+  ]);
+  track.longitude = 0; // the caller can reuse its input
+  assert.deepEqual(field.frameAtTick(tick - 1).eyes, []);
+  assert.ok(field.frameAtTick(tick).eyes[0].x > 0);
+  const frame = field.frameAtTick(tick + 60);
+  const [eye] = frame.eyes;
+  assert.ok(Math.abs(eye.x) < 1e-12 && eye.z === -1);
+  assert.equal(eye.chord, 2 * Math.sin(storm.radius / 2));
+  assert.equal(frame.wind(eye, 0, 0).z, -storm.riseMS);
+  const sample = frame.sample([0, -giant.radiusM, 0]);
+  assert.deepEqual(sample, field.atTick(tick + 60)[0].sample);
+  assert.equal(sample.wind[1], -storm.riseMS);
+  assert.ok(field.frameAtTick(tick + 61).eyes[0].x < 0);
+  const clear = field.frameAtTick(tick + 120);
+  assert.deepEqual(clear.eyes, []);
+  assert.equal(clear.sample([0, giant.radiusM, 0]).wind[0], 10);
+  assert.throws(() => field.frameAtTick(-1), RangeError);
+  assert.throws(() => field.frameAtTick(.5), RangeError);
+});
+
 test('two simultaneous jet bands, a storm, vacuum and fallback in one giant world', () => {
   const w = new World(core);
   try {
