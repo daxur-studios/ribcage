@@ -58,7 +58,8 @@ Standing rules: honest numbers through the queue, misses written as misses; live
   - [x] Narrated side-by-side video, kept local (`node scripts/explainers/run.mjs rubble-blast`).
 - [ ] **38.7 Automatic slow motion, a prototype.** `src/pace.ts` on the Rubble page: while steps cost more than the machine can keep up with, the picture eases into smooth slow motion and comes back. A switch turns it off. Host only: the core, the step length and every hash stay as they are.
   - [x] Pace module with its tests, the page's switch and speed readout, and a page test that ends on Node's hash.
-  - [ ] Narrated side-by-side video, kept local (`node scripts/explainers/run.mjs rubble-slowmo`), and Bruno's word on how it feels.
+  - [x] Narrated side-by-side video, kept local (`node scripts/explainers/run.mjs rubble-slowmo`).
+  - [ ] Bruno's word on how it feels to play.
   - [ ] Export it from the package once the feel is settled.
 
 ### Checks (become the milestone's checks once placed)
