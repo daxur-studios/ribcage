@@ -345,6 +345,8 @@ impl World {
             && self.chutes.plate.iter().zip(&self.chutes.target)
                 .all(|(&e, &target)| self.aero_el.deflection[e as usize] >= target)
             && self.thr_throttle.iter().all(|&v| v == 0.)
+            // A moving solid can have no nodes. Its shapes park with the body.
+            && self.shapes.iter().all(|s| s.parked || self.solid_static(s.segment))
             && (0..self.pos.len()).all(|i| !self.park_movable(i)
                 || (self.node_parked(i as u32) && self.force[i] == Vec3::ZERO))
     }

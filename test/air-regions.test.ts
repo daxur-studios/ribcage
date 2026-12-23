@@ -323,6 +323,46 @@ test('local warp keeps gust phase, vortex arrival, edits and reload on the same 
   } finally { w.free(); }
 });
 
+test('a solid without nodes blocks both air clocks until it rests', () => {
+  const w = new World(core);
+  try {
+    const b = new CommandBatch();
+    b.setSleeping('park');
+    b.addSolid([{ kind: 'box', half: [10, .5, 10], at: [0, -.5, 0] }], { fixed: true });
+    const sphere = b.addSolid([{ kind: 'sphere', radius: 1, at: [0, 4, 0], mass: 10 }]);
+    const made = w.apply(b);
+    assert.equal(made.rejected, 0);
+    const y = () => w.bodies().centre[3 * made.results[sphere]! + 1]!;
+    assert.equal(w.nodeCount, 0);
+    const air = new RegionalAir(w);
+    air.step(() => []);
+    const field = stormRegions(giant, [0, 0, 0], [], [], 0);
+    air.warp(field, 1000);
+    air.warpLocal(1000);
+    assert.equal(air.tick, 3);
+    assert.ok(y() < 4 && y() > 3);
+    for (let i = 0; i < 300 && air.tick < 1000; i++) air.warpLocal(1000);
+    assert.equal(air.tick, 1000);
+    assert.ok(Math.abs(y() - 1) < .01);
+
+    // No approaching storm. A quiet horizon can exceed the 32-bit tick
+    // range and must still preserve the eight-second gust cycle.
+    b.clear();
+    b.setWeather({ east: .1, north: 0, gust: .5 });
+    assert.equal(w.apply(b).rejected, 0);
+    const wind = w.windAt(0, 1, 0);
+    const end = 1000 + 480 * 10_000_000;
+    air.warpLocal(end);
+    assert.equal(air.tick, end);
+    assert.deepEqual(w.windAt(0, 1, 0), wind);
+    const saved = air.save();
+    air.warpLocal(end + 120);
+    assert.notDeepEqual(w.windAt(0, 1, 0), wind);
+    air.load(saved);
+    assert.deepEqual(w.windAt(0, 1, 0), wind);
+  } finally { w.free(); }
+});
+
 function stations(w: World) {
   const r = giant.radiusM;
   const b = new CommandBatch();

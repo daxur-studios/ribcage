@@ -896,7 +896,9 @@ export class Core {
   /** Upper bound on skipped ticks, capped at the host's exact date range. */
   weatherLimit(h: HostPtr): number {
     this.requireWeatherWarp();
-    return Math.min(Number.MAX_SAFE_INTEGER, Number(this.#x.rc_air_weather_limit!(h)));
+    // Wasm exposes i64 results as signed, including the open-ended u64 horizon.
+    const limit = BigInt.asUintN(64, this.#x.rc_air_weather_limit!(h));
+    return Math.min(Number.MAX_SAFE_INTEGER, Number(limit));
   }
 
   /** Older builds conservatively step through moving regional air. */
