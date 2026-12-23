@@ -21,7 +21,7 @@ test('the Rubble page drives, crashes and clears its wreckage', { skip, timeout:
   const cp = new Checkpoints(4, 'rubble page');
   const page = await openPage(`rubble.html?stepped=1&pieces=${PIECES}`, { width: 800, height: 600 });
   try {
-    const hint = (): Promise<string> => page.run(`document.getElementById('hint').textContent`);
+    const hint = (): Promise<string> => page.run(`document.getElementById('hint')?.textContent ?? ''`);
     for (const end = Date.now() + 90_000; (await page.run(`document.documentElement.dataset.ready`)) !== '1'; ) {
       const says = await hint();
       assert.ok(!/could not|stopped/i.test(says) && Date.now() < end, `the page did not start: ${says}`);
