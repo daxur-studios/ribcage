@@ -204,6 +204,50 @@ export class MegaCrash {
     this.world.apply(b);
   }
 
+  /** Weight piled on by `pile` so far, N. */
+  extra = 0;
+  #share = 0;
+
+  /**
+   * Weight piling on these joints: `ramp` of each one's own weight more every second until something breaks.
+   * What is there stays until its joint has dropped away. Call from `drive`.
+   */
+  protected pile(joints: readonly number[], ramp: number): void {
+    const b = new CommandBatch(), { mass } = this.hull;
+    const share = this.#share = this.#share + (this.brokenCount ? 0 : ramp * this.dt);
+    this.extra = 0;
+    for (const n of joints) {
+      if (!this.carries(n)) continue;
+      const force = share * mass[n]! * G;
+      this.extra += force;
+      b.addForce(n, 0, -force, 0);
+    }
+    this.world.apply(b);
+  }
+
+  /** Whether piled weight still rides joint `n`: it is let go once the joint has dropped away. */
+  carries(n: number): boolean { return !this.settled[n] && this.hull.nodes[n * 3 + 1]! - this.pos[n * 3 + 1]! <= 80; }
+
+  /**
+   * Lets a structure take up its own weight before the clock starts. Joints from `waiting` on (something that
+   * will be dropped on it) weigh nothing until it has, and are then another body from the start.
+   */
+  protected standUp(waiting: number): void {
+    const hold = (on: boolean): void => {
+      const b = new CommandBatch(), { mass } = this.hull;
+      for (let n = waiting; n < mass.length; n++) b.setInvMass(n, on ? 0 : 1 / mass[n]!);
+      this.world.apply(b);
+    };
+    hold(true);
+    this.damp(1);
+    for (let i = 0; i < 450; i++) this.step();
+    this.tick = 0;
+    this.damp(0.05);
+    hold(false);
+    // Another body from the start, not wreckage that appears at the first break.
+    if (waiting < this.hull.mass.length && this.#collide) { const b = new CommandBatch(); b.setSelfCollide(SELF_FORCED); this.world.apply(b); }
+  }
+
   /** What a structure does to itself before each step (motors and the like). */
   protected drive(): void {}
 

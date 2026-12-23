@@ -7,7 +7,6 @@
  * load, the falling block and the blast only push. Figures for mass, steel and charge are assumed.
  */
 
-import { CommandBatch, SELF_FORCED } from './commands.ts';
 import type { Core } from './core.ts';
 import { G, MegaCrash, scatter, strut, type Beam, type Rubble, type Structure } from './mega-crash.ts';
 
@@ -165,8 +164,6 @@ export class BridgeCrash extends MegaCrash {
   /** May be changed while it stands, except to 'drop': the block is built with the bridge. */
   trial: Trial;
   declare readonly hull: Bridge;
-  /** Weight piled on the middle of the deck so far, N. */
-  extra = 0;
   /** The charge has gone off, at this step, here (m). */
   fired = 0;
   readonly charge = [0, 0, 0];
@@ -183,21 +180,8 @@ export class BridgeCrash extends MegaCrash {
     this.trial = 'stand';
     for (let i = 11; i <= 19; i++) for (let side = 0; side < 2; side++) this.loaded.push(shape.deck(i, side, 0));
     // The block waits, weightless to the bridge, while the bridge takes up its own weight.
-    this.#hold(true);
-    this.damp(1);
-    for (let i = 0; i < 450; i++) this.step();
-    this.tick = 0;
-    this.damp(0.05);
-    this.#hold(false);
+    this.standUp(shape.block);
     this.trial = trial;
-    // A block is another body from the start, not wreckage that appears at the first break.
-    if (trial === 'drop' && collide) { const b = new CommandBatch(); b.setSelfCollide(SELF_FORCED); this.world.apply(b); }
-  }
-
-  #hold(on: boolean): void {
-    const b = new CommandBatch(), { mass, block } = this.hull;
-    for (let n = block; n < mass.length; n++) b.setInvMass(n, on ? 0 : 1 / mass[n]!);
-    this.world.apply(b);
   }
 
   /** Sets off a charge: just over the middle of the deck, or against the foot of one tower. */
@@ -210,24 +194,9 @@ export class BridgeCrash extends MegaCrash {
 
   protected override drive(): void {
     if (this.trial === 'overload') {
-      const b = new CommandBatch(), { mass } = this.hull;
-      // More is piled on until something gives; what is there stays until its joint has dropped away.
-      const share = this.#share = this.#share + (this.brokenCount ? 0 : RAMP * this.dt);
-      this.extra = 0;
-      for (const n of this.loaded) {
-        if (!this.carries(n)) continue;
-        const force = share * mass[n]! * G;
-        this.extra += force;
-        b.addForce(n, 0, -force, 0);
-      }
-      this.world.apply(b);
+      this.pile(this.loaded, RAMP);
     } else if ((this.trial === 'blast' || this.trial === 'pier') && !this.fired && this.tick * this.dt >= 3) this.fire(this.trial === 'pier');
   }
-
-  #share = 0;
-
-  /** Whether the overload still rides joint `n`: it is let go once the joint has dropped away. */
-  carries(n: number): boolean { return !this.settled[n] && this.hull.nodes[n * 3 + 1]! - this.pos[n * 3 + 1]! <= 80; }
 
   /** How far the middle of the deck has come down, m. */
   get sag(): number {
