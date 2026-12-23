@@ -491,7 +491,7 @@ export function assemble(assembly: Assembly): Craft {
     for (const [i, n] of part.nodes.entries()) {
       const into = merge.get(i);
       if (into !== undefined) {
-        // The merged node stays where the parent has it, keeps the parent's segment, and the masses add.
+        // The merged node stays where the parent has it, keeps the parent's segment (but see below for a solid part), and the masses add.
         const target = nodes[into]!;
         target.mass += n.mass;
         if (n.surface) target.surface = true;
@@ -504,7 +504,7 @@ export function assemble(assembly: Assembly): Craft {
     }
     const mergedNodes = new Set<number>(merge.values());
     let dropped = 0;
-    const seamBeams: number[] = [];
+    let seamBeams: number[] = [];
     // Part beam -> craft beam (-1 for a dropped ring beam), for the part's break groups.
     const beamOf: number[] = [];
     for (const b of part.beams) {
@@ -521,6 +521,21 @@ export function assemble(assembly: Assembly): Craft {
       const copy: CraftBeam = { a: nodeOf[b.a]!, b: nodeOf[b.b]!, material: b.material, area: b.area, zeta: b.zeta, ring: b.ring, surface: b.surface, seam: touches, part: entry };
       if (b.override !== undefined) copy.override = { ...b.override };
       beams.push(copy);
+    }
+    // A solid part welded to a live one takes the shared nodes along, or its own end would go on
+    // bending with the parent (plan 031, 31.7). The join is then the parent's beams into those nodes.
+    let parentSegment: number | null = null;
+    if ((part.skins ?? []).length > 0 && merge.size > 0 && [...mergedNodes].every((i) => !segments[nodes[i]!.segment]!.neverLive)) {
+      parentSegment = nodes[merge.values().next().value as number]!.segment;
+      for (const [i, into] of merge) nodes[into]!.segment = segmentBase + part.nodes[i]!.segment;
+      for (const k of seamBeams) beams[k]!.seam = false;
+      const grouped = new Set(breakGroups.flatMap((g) => g.beams));
+      seamBeams = [];
+      for (const [k, b] of beams.entries()) {
+        if (b.part === entry || grouped.has(k) || mergedNodes.has(b.a) === mergedNodes.has(b.b)) continue;
+        b.seam = true;
+        seamBeams.push(k);
+      }
     }
     for (const cell of part.panels) panels.push({ tets: cell.tets.map((t): Tet => [nodeOf[t[0]]!, nodeOf[t[1]]!, nodeOf[t[2]]!, nodeOf[t[3]]!]) });
     for (const q of part.quads) quads.push([nodeOf[q[0]]!, nodeOf[q[1]]!, nodeOf[q[2]]!, nodeOf[q[3]]!]);
@@ -560,7 +575,7 @@ export function assemble(assembly: Assembly): Craft {
     let seam: number | null = null;
     if (parent !== null && joinAxis !== null && merge.size > 0) {
       const first = merge.keys().next().value as number;
-      const segmentA = nodes[merge.get(first)!]!.segment;
+      const segmentA = parentSegment ?? nodes[merge.get(first)!]!.segment;
       const segmentB = segmentBase + part.nodes[first]!.segment;
       let centroid: V3 = [0, 0, 0];
       for (const into of mergedNodes) centroid = add(centroid, pos(nodes[into]!));

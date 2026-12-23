@@ -151,9 +151,19 @@ test('31.7: a rigid, soft, rigid chain hangs and swings', async () => {
   console.log(`  chain: swings ${widest.toFixed(2)} m each way with a period of ${measured.toFixed(3)} s; as one rigid piece ${period.toFixed(3)} s; ${live} live nodes`);
   assert.ok(Math.abs(measured / period - 1) < 0.03, `period ${measured} s, not ${period} s`);
   assert.ok(widest > 0.3, 'it hardly swung');
-  assert.ok(live > 0 && live < craft.nodes.length);
+  assert.equal(live, 4, 'only the middle ring of the soft link is live: the solid links are rigid from end to end');
   assert.equal(world.snapshot().beams.flags.filter((f) => f & (BEAM_YIELDED | BEAM_BROKEN)).length, 0);
   assert.equal(world.vessels().ids, 1);
+  // Jerked hard enough, the soft link gives way and the solid one leaves in one piece.
+  const low = craft.tree.find((t) => t.id === 'low')!.nodeOf;
+  const jerk = new CommandBatch();
+  for (const i of low) jerk.addForce(i, 0, -craft.nodes[i]!.mass * 400 * 60, 0);
+  assert.equal(world.apply(jerk).rejected, 0);
+  for (let s = 0; s < 60; s++) world.step();
+  const { nodeVessel } = world.vessels();
+  assert.equal(new Set(low.map((i) => nodeVessel[i])).size, 1, 'the solid link stays whole');
+  assert.notEqual(nodeVessel[low[0]!], nodeVessel[0], 'and comes off');
+  assert.equal(new Set(low.map((i) => world.bodies().nodeBody[i])).size, 1);
   world.free();
 });
 
