@@ -317,6 +317,8 @@ pub struct World {
     pub(crate) cylinder_air: Option<crate::weather::Wall>,
     /// Previous external air for probes, weather edits and parked load changes.
     pub(crate) regions: Vec<crate::regions::Region>,
+    /// Parked ticks supplied by the regional driver, saved alongside its regions.
+    pub(crate) weather_skip: u64,
     /// Hull triangles and compartments (plan 007, phase 7.5). In the state hash once one exists.
     pub hull: crate::hull::Hull,
     /// The aero elements (phase 6.2). In the state hash once one exists.
@@ -513,6 +515,7 @@ impl Default for World {
             cylinder_sea: None,
             cylinder_air: None,
             regions: Vec::new(),
+            weather_skip: 0,
             hull: crate::hull::Hull::default(),
             aero_el: crate::aero::Elements::default(),
             collide: crate::collide::Collide::default(),

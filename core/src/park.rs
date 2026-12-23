@@ -312,12 +312,12 @@ impl World {
         self.node_flags[i] & NODE_ALIVE != 0 && (self.node_body[i] != NO_BODY || self.inv_mass[i] != 0.0)
     }
 
-    // Only the external climate clock can skip. Keep other ticking sources
+    // Only air clocks can skip. Keep other ticking sources
     // and outstanding work on the normal step path. The host still supplies
     // the deadline for its own events and any changes to the atmosphere.
     pub(crate) fn air_can_jump(&self) -> bool {
         self.park.on && self.sleep.on && self.park.wake_all == 0 && self.park.pending.is_empty()
-            && !self.weather.enabled() && self.water.count == 0
+            && self.water.count == 0
             && self.blast.fronts.is_empty() && self.explode.pending_tank.is_empty()
             && self.teleport.staged.is_none() && self.loads.list.is_empty()
             && self.chutes.pending.is_empty()
@@ -326,6 +326,13 @@ impl World {
             && self.thr_throttle.iter().all(|&v| v == 0.)
             && (0..self.pos.len()).all(|i| !self.park_movable(i)
                 || (self.node_parked(i as u32) && self.force[i] == Vec3::ZERO))
+    }
+
+    // Strong gusts already prevent parking across the entire gust cycle.
+    // The step at the first possible vortex contact must run normally.
+    pub(crate) fn weather_limit(&mut self) -> u64 {
+        if !self.air_can_jump() { return 0; }
+        self.next_vortex_wake().unwrap_or(u64::MAX).saturating_sub(self.weather_tick())
     }
 
     /// Clears one movable node's park, with what a wake resets: its still count, and its

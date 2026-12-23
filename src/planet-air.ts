@@ -139,14 +139,21 @@ export type AirClear = (x: number, y: number, z: number, radiusM: number) => boo
 interface RegionSave {
   world: Uint8Array;
   tick: number;
+  weatherSkip?: number;
   previous: Float64Array;
   columns?: 10; // Earlier snapshots had nine columns and no blend width.
 }
 
+const localOnly: AirForecast = {
+  at: () => [],
+  stop: (_, through) => ({ tick: through, swept: 0 }),
+};
+
 /** Experimental single-host driver. Keep the planet centre fixed between
  * steps. Use this for every step, including one empty step to leave it.
  * Save the game's climate inventory separately at the same date.
- * Local weather adds to this background on the world clock. windAt and
+ * Local weather adds to this background on the world clock plus any
+ * parked ticks skipped by warpLocal. Use this driver's save/load. windAt and
  * airDensityAt use the last supplied regions until the next step. */
 export class RegionalAir {
   readonly #world: World;
@@ -154,6 +161,7 @@ export class RegionalAir {
   #last = new Float64Array(32 * 10);
   #used = 0;
   #tick = 0;
+  #weatherSkip = 0;
 
   constructor(world: World) { this.#world = world; }
 
@@ -176,18 +184,32 @@ export class RegionalAir {
    * climate dates only, never increments the world's physics step counter
    * by more than one. Use until = tick + 1 for ordinary swept playback. */
   warp(field: AirForecast, until: number) {
+    return this.#warp(field, until, false);
+  }
+
+  /** Also advance the core's gust and vortex clock across parked time.
+   * Omit field for native weather alone. As with warp, stop at the
+   * next external edit and inspect events after each returned step. */
+  warpLocal(until: number, field: AirForecast = localOnly) {
+    return this.#warp(field, until, true);
+  }
+
+  #warp(field: AirForecast, until: number, local: boolean) {
     const from = this.#tick;
     if (!Number.isSafeInteger(until) || until <= from) throw new RangeError('Invalid warp deadline');
     const sample = (tick: number) => this.#encode(field.atTick?.(tick) ?? field.at(tick / 60));
     const now = sample(from);
-    const quiet = until > from + 1 && this.#world.core.airCanJump(this.#world.host)
-      && this.#quiet(now);
-    const through = quiet ? until - 1 : from;
+    const { core, host } = this.#world;
+    const remaining = until - from - 1;
+    const limit = !remaining ? 0 : local ? Math.min(remaining, core.weatherLimit(host))
+      : core.airCanJump(host) ? remaining : 0;
+    const quiet = limit > 0 && this.#quiet(now);
+    const through = quiet ? from + limit : from;
     const { tick, swept } = field.stop(from, through, quiet ? this.#clear : undefined);
     if (!Number.isSafeInteger(tick) || tick < from || tick > through || swept !== (swept >>> 0)) {
       throw new RangeError('Invalid air forecast');
     }
-    return this.#advance(tick === from ? now : sample(tick), tick, swept);
+    return this.#advance(tick === from ? now : sample(tick), tick, swept, local ? tick - from : 0);
   }
 
   #clear: AirClear = (x, y, z, radius) =>
@@ -226,8 +248,10 @@ export class RegionalAir {
     return rows;
   }
 
-  #advance(rows: Float64Array, tick: number, swept: number) {
-    const n = this.#world.core.updateAirRegions(this.#world.host, rows, tick === this.#tick ? 'step' : 'jump', swept);
+  #advance(rows: Float64Array, tick: number, swept: number, weatherTicks = 0) {
+    const mode = tick === this.#tick ? 'step' : 'jump';
+    const n = this.#world.core.updateAirRegions(this.#world.host, rows, mode, swept, weatherTicks);
+    this.#weatherSkip += weatherTicks;
     [this.#last, this.#rows] = [this.#rows, this.#last];
     this.#used = rows.length;
     this.#tick = tick + 1;
@@ -235,12 +259,15 @@ export class RegionalAir {
   }
 
   save(): RegionSave {
-    return { world: this.#world.save(), tick: this.#tick, previous: this.#last.slice(0, this.#used), columns: 10 };
+    return { world: this.#world.save(), tick: this.#tick, weatherSkip: this.#weatherSkip,
+      previous: this.#last.slice(0, this.#used), columns: 10 };
   }
 
   load(saved: RegionSave) {
     const width = saved.columns ?? 9;
+    const skipped = saved.weatherSkip ?? 0;
     if (!Number.isSafeInteger(saved.tick) || saved.tick < 0 || (width !== 9 && width !== 10) ||
+        !Number.isSafeInteger(skipped) || skipped < 0 || skipped > saved.tick ||
         saved.previous.length > 32 * width || saved.previous.length % width || !saved.previous.every(Number.isFinite)) {
       throw new RangeError('Invalid regional save');
     }
@@ -253,8 +280,10 @@ export class RegionalAir {
           rows[i + 7] < 0 || rows[i + 8] <= 0 || blend < 0 || blend > radius) throw new RangeError('Invalid regional save');
     }
     this.#world.core.requireRegionalAir();
+    if (skipped) this.#world.core.requireWeatherWarp();
     this.#world.load(saved.world);
-    this.#world.core.updateAirRegions(this.#world.host, rows, 'restore');
+    this.#world.core.updateAirRegions(this.#world.host, rows, 'restore', 0, skipped);
+    this.#weatherSkip = skipped;
     [this.#last, this.#rows] = [this.#rows, this.#last];
     this.#used = rows.length;
     this.#tick = saved.tick;

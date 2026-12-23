@@ -1215,7 +1215,7 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
                 } else if (100..=100_000_000).contains(&c.b)
                     && (0.0..=500.).contains(&speed) && east.abs() <= 500. && north.abs() <= 500. {
                     Some(Vortex { base: Vec3::new(x, y, z), radius: c.b as Real / 1000.,
-                        speed, east, north, start: w.step_count })
+                        speed, east, north, start: w.weather_tick() })
                 } else {
                     return REJECTED;
                 };
