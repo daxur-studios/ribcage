@@ -54,6 +54,7 @@ copyFileSync(join(root, 'web', 'tower.html'), join(dist, 'web', 'tower.html'));
 copyFileSync(join(root, 'web', 'megabridge.html'), join(dist, 'web', 'megabridge.html'));
 copyFileSync(join(root, 'web', 'megadome.html'), join(dist, 'web', 'megadome.html'));
 copyFileSync(join(root, 'web', 'arcology.html'), join(dist, 'web', 'arcology.html'));
+copyFileSync(join(root, 'web', 'walker.html'), join(dist, 'web', 'walker.html'));
 copyFileSync(join(root, 'web', 'decompression.html'), join(dist, 'web', 'decompression.html'));
 // The Rubble field page (plan 038, phase 38.5).
 copyFileSync(join(root, 'web', 'rubble.html'), join(dist, 'web', 'rubble.html'));

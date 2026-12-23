@@ -2,7 +2,7 @@
 // page is built into dist/, then record and render with stop-motion-ui.
 // Value: an explainer of headless work is re-runnable from the repo like any other scenario, while
 // the clip itself stays local in artifacts/.
-// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|heat|heat-craft|tank-fire|fire|blast|blastbare|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes|explosions|helicopters|tower|megabridge|megadome|arcology|air-streams|planet-coast> [--no-voice] [--skip-build]
+// Usage: node scripts/explainers/run.mjs <threads|probe|catch|catchram|heat|heat-craft|tank-fire|fire|blast|blastbare|selfcollision|roundplanets|debugview|events|worldsave|rockets|controls-rockets|controls-surfaces|warp|leftovers|stability|surface|characters-assist|characters-walking|characters-injury|characters-eyes|explosions|helicopters|tower|megabridge|megadome|arcology|walker|air-streams|planet-coast> [--no-voice] [--skip-build]
 // Env: STOP_MOTION_CLI (the stop-motion-ui bin) and STOP_MOTION_LIB (its lib/index.mjs) when the
 // package is not installed in this repo; local paths stay in the environment, never in the repo.
 import { runExplainer } from './stages.mjs';
@@ -61,6 +61,14 @@ export const SHORTS = {
       ['blast','Then a charge inside the lowest storey. It is enormous, fifteen thousand tonnes of T N T.'],
       ['corner','Last, a smaller charge at one corner, ten thousand tonnes.'],
       ['end','Only the storey cut is ordered. The walls, floor slabs, fire and dust are only drawn. The weights and steel strengths are my assumptions.'],
+    ],
+  },
+  walker: {
+    audio:'walker', page:'walker.html', out:['artifacts','videos','walker'],
+    segments:[
+      ['standing','This is a first look at the sky crane walker. It is two hundred and ten metres high, on four legs, made of the same beams as the other megastructures.'],
+      ['walking','Now it walks. Only the hinges are driven. It leans its weight clear, lifts one foot, sets it down ahead, and goes on to the next. This is eight times real speed.'],
+      ['low','It is slow on purpose. When I rushed it, the feet skidded and it twisted round. Destruction and the crane load come next.'],
     ],
   },
   megadome: {
