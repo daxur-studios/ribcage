@@ -102,6 +102,15 @@ impl Index {
 }
 
 impl World {
+    /// May a moving regional sample skip this volume while the world is
+    /// parked? Use the same weighted points as the actual wake pass.
+    pub(crate) fn parked_air_clear(&mut self, centre: Vec3, radius: Real) -> bool {
+        let r2 = radius * radius;
+        if !centre.is_finite() || radius <= 0. || !r2.is_finite() || r2 == 0. { return false; }
+        let mut candidates = self.air_candidates(true, |b| b.touches(centre, r2));
+        !candidates.any(|e| self.element_state(e).is_some_and(|s| (s.pos - centre).length_squared() <= r2))
+    }
+
     /// No tree for small or global edits. Return ids detached from the
     /// cache so the caller can queue wakes and check current node flags.
     pub(crate) fn air_candidates(&mut self, local: bool, touches: impl Fn(Bounds) -> bool)
@@ -139,9 +148,13 @@ mod tests {
         let hits = query(&mut w, Vec3::ZERO);
         assert!(hits.len() <= 16 && hits.contains(&0) && hits.contains(&1023));
         assert!(query(&mut w, Vec3::new(-1., 0., 0.)).is_empty());
+        let west = Vec3::new(-1., 0., 0.);
+        assert!(w.parked_air_clear(west, 0.99));
+        assert!(!w.parked_air_clear(west, 1.));
         w.park.still.resize(w.pos.len(), 0);
         w.unpark_node(n as usize);
         w.pos[n as usize] = w.pos[n as usize] - Vec3::new(2., 0., 0.);
         assert_eq!(query(&mut w, Vec3::new(-1., 0., 0.)), [1023]);
+        assert!(!w.parked_air_clear(west, 0.01));
     }
 }
