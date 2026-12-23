@@ -4,7 +4,7 @@ import test from 'node:test';
 import { CommandBatch } from '../src/commands.ts';
 import { Core, EVENT_UNPARK, NODE_PARKED, WAKE_WIND } from '../src/core.ts';
 import { prepareFlight } from '../src/flight.ts';
-import { giantWind, type Storm, stormStop } from '../src/giant-wind.ts';
+import { giantWind, type Storm, stormRegions, stormStop } from '../src/giant-wind.ts';
 import { compileCraft } from '../src/parts/assemble.ts';
 import { type AirColumn, planetAir, RegionalAir } from '../src/planet-air.ts';
 import { Merger } from '../src/scale-merge.ts';
@@ -281,7 +281,22 @@ test('moving one density region checks both ends among parked sites after reload
   } finally { w.free(); }
 });
 
-test('storm missed by both endpoints wakes only the exposed hopper, including after restore', () => {
+test('forecasts use shifted sample directions, ignore vacuum and cover simultaneous fast crossings', () => {
+  const r = giant.radiusM;
+  const sites = Array.from({ length: 32 }, (_, i) => ({
+    centre: [3, i === 0 ? 300000 : i === 1 || i === 31 ? 0 : -2*r, 8] as const, radiusM: 5,
+  }));
+  const origin = [3, -r, 8] as const;
+  const fast = { ...storm, radius: .00001, drift: -.01, longitude: .01 * (100.5 / 60) };
+  const forecast = stormRegions(giant, origin, sites, [fast], 0);
+  assert.deepEqual(forecast.at(100 / 60), forecast.at(101 / 60));
+  assert.deepEqual(forecast.stop(0, 99), { tick: 99, swept: 0 });
+  assert.deepEqual(forecast.stop(0, 5000), { tick: 100, swept: 0x80000002 });
+  assert.deepEqual(forecast.stop(100, 100), { tick: 100, swept: 0x80000002 });
+  assert.deepEqual(forecast.stop(101, 5000), { tick: 5000, swept: 0 });
+});
+
+test('storm missed by both endpoints wakes only the exposed hopper, including after restore', t => {
   const w = new World(core);
   try {
     const r = 100000;
@@ -301,14 +316,12 @@ test('storm missed by both endpoints wakes only the exposed hopper, including af
     setup.setSleeping('park');
     assert.equal(w.apply(CommandBatch.fromBytes(fleet.bytes())).rejected, 0);
     assert.equal(w.apply(setup).rejected, 0);
-    const read = planetAir({ ...giant, radiusM: r, gravityMS2: 9.81, gasConstant: 287, layers: [[0, 285], [3000, 265]] });
-    const at = (seconds: number) => {
-      const wind = giantWind(seconds, [storm], 0);
-      return [1, -1].map(sign => {
-        const centre = [0, sign * r, 0] as const;
-        return { centre, radiusM: 50, sample: read(centre, wind) };
-      });
-    };
+    const column: AirColumn = { ...giant, radiusM: r, gravityMS2: 9.81, gasConstant: 287, layers: [[0, 285], [3000, 265]] };
+    const sites = [-1, 1].map(sign => ({ centre: [0, sign * r, 0] as const, radiusM: 50 }));
+    const field = (tracks: Storm[], jet = 0) => stormRegions(column, [0, 0, 0], sites, tracks, jet);
+    const later = { ...storm, longitude: Math.PI + 1.4, drift: -.01 };
+    const forecast = field([later, storm]);
+    const { at } = forecast;
     const driver = new RegionalAir(w);
     const flags = () => w.snapshot().nodeFlags;
     const parked = (f: number) => (f & NODE_PARKED) !== 0;
@@ -317,21 +330,68 @@ test('storm missed by both endpoints wakes only the exposed hopper, including af
     const saved = driver.save();
     const end = 120 * 60;
     assert.deepEqual(at(saved.tick / 60), at(end / 60));
-    const run = () => {
-      const stop = stormStop(storm, { latitude: 0, longitude: 0 }, driver.tick, end);
-      assert.ok(stop !== null && stop > driver.tick && stop < end);
-      driver.step(at, stop);
-      for (let i = 0; i < 3 && flags().every(parked); i++) driver.step(at);
+    const run = (warp: boolean) => {
+      const start = w.stepCount;
+      while (driver.tick < end) {
+        if (warp) driver.warp(forecast, end);
+        else driver.step(at);
+        if (w.events().some(e => e.kind === EVENT_UNPARK)) break;
+      }
+      const steps = Number(w.stepCount - start);
+      const wake = driver.tick - 1;
+      assert.ok(wake >= 5400 && wake <= 5401);
+      if (warp) assert.ok(steps <= 3);
       assert.deepEqual(w.events().filter(e => e.kind === EVENT_UNPARK).map(e => e.value), [WAKE_WIND]);
       assert.ok(flags().every((f, i) => parked(f) === (i >= w.nodeCount / 2)));
-      for (let i = 0; i < 60; i++) driver.step(at);
+      for (let i = 0; i < 60; i++) {
+        if (warp) driver.warp(forecast, end);
+        else driver.step(at);
+      }
+      assert.equal(driver.tick, wake + 61);
       assert.ok(flags().slice(w.nodeCount / 2).every(parked));
-      return [driver.tick, w.stepCount, w.stateHash];
+      return { wake, steps, pose: w.positions().slice(), hash: w.stateHash };
     };
-    const first = run();
+    const normal = run(false);
+    driver.load(saved);
+    const first = run(true);
+    t.diagnostic(`Wake tick ${first.wake}, ${normal.steps} steps normally, ${first.steps} with warp`);
+    assert.equal(first.wake, normal.wake);
+    assert.deepEqual(first.pose, normal.pose);
     driver.load(saved);
     assert.equal(driver.tick, saved.tick);
-    assert.deepEqual(run(), first);
+    assert.deepEqual(run(true), first);
+
+    // No moving storm can reach either site during this whole interval.
+    driver.load(saved);
+    driver.warp(field([{ ...storm, latitude: 1 }, { ...storm, drift: 0 }]), 60 * 86400);
+    assert.equal(driver.tick, 60 * 86400);
+    assert.ok(flags().every(parked));
+    // A changed climate, a queued force and a live body must not be skipped.
+    driver.load(saved);
+    driver.warp(field([], 20), end);
+    assert.equal(driver.tick, saved.tick + 1);
+    assert.ok(!flags().every(parked));
+    driver.load(saved);
+    const push = new CommandBatch();
+    push.addForce(0, 100, 0, 0);
+    assert.equal(w.apply(push).rejected, 0);
+    driver.warp(forecast, end);
+    assert.equal(driver.tick, saved.tick + 1);
+    assert.ok(!flags().every(parked));
+    driver.warp(forecast, end);
+    assert.equal(driver.tick, saved.tick + 2);
+
+    // Cross only the far site between two adjacent samples at the seam.
+    const fast = field([{ ...later, radius: .00001, longitude: -Math.PI + .01 * (900.5 / 60) }]);
+    assert.deepEqual(fast.at(15), fast.at(901 / 60));
+    for (const warp of [true, false]) {
+      driver.load(saved);
+      while (driver.tick <= 900) driver.warp(fast, warp ? end : driver.tick + 1);
+      assert.equal(driver.tick, 901);
+      assert.deepEqual(w.events().filter(e => e.kind === EVENT_UNPARK).map(e => e.value), [WAKE_WIND]);
+      assert.ok(flags().every((f, i) => parked(f) === (i < w.nodeCount / 2)));
+      assert.ok(w.aero().force.every(f => f === 0));
+    }
     // Restore the regional gas before editing local weather. Neither an
     // immediate edit nor a later crossing can rely on the vacuum fallback.
     for (const moving of [false, true]) {
@@ -341,7 +401,9 @@ test('storm missed by both endpoints wakes only the exposed hopper, including af
       assert.equal(w.apply(b).rejected, 0);
       let steps = 0;
       while (flags().every(parked) && steps < 100) {
-        driver.step(at);
+        const before = driver.tick;
+        driver.warp(forecast, end);
+        assert.equal(driver.tick, before + 1);
         steps++;
       }
       assert.ok(moving ? steps > 60 && steps < 90 : steps === 1);

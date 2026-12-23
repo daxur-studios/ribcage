@@ -20,17 +20,24 @@ pub(crate) struct Region {
     air: Air,
 }
 
+impl Region {
+    fn coverage(&self, p: Vec3) -> Real {
+        let d2 = (p - self.centre).length_squared();
+        if !(d2 <= self.radius2) { return 0.; }
+        if self.blend == 0. { return 1.; }
+        ((self.radius - d2.sqrt()) / self.blend).clamp(0., 1.)
+    }
+}
+
 // Priority order. Only inside a feathered edge do we need the next layer.
 // At most 32 layers. Resolve any exponential fallback at the actual point.
 fn background(rows: &[Region], planet: &Option<Planet>, p: Vec3, base: Air) -> Air {
     for (i, r) in rows.iter().enumerate() {
-        let d2 = (p - r.centre).length_squared();
-        if !(d2 <= r.radius2) { continue; }
-        if r.blend == 0. { return r.air; }
-        let t = ((r.radius - d2.sqrt()) / r.blend).clamp(0., 1.);
+        let t = r.coverage(p);
+        if t == 0. { continue; }
         if t == 1. { return r.air; }
         let mut outer = background(&rows[i + 1..], planet, p, base);
-        if t == 0. || outer == r.air { return outer; }
+        if outer == r.air { return outer; }
         if outer.scale_height != 0. {
             outer.rho0 = outer.density(altitude(planet, p));
             outer.scale_height = 0.;
@@ -81,7 +88,7 @@ impl World {
     // An ordinary or split step must not leave stale probes or sleeping loads.
     pub(crate) fn leave_regions(&mut self) {
         let mut old = core::mem::take(&mut self.regions);
-        Regions::new(self, &[]).wake_changes(self, &old);
+        Regions::new(self, &[]).wake_changes(self, &old, 0);
         old.clear();
         self.regions = old;
     }
@@ -95,14 +102,17 @@ impl<'a> Regions<'a> {
     // Any change to the gas at a parked element merits one conservative
     // wake. Moving a sampling window over identical air does not. Local
     // weather has its own edit, gust and crossing checks.
-    fn wake_changes(&self, world: &mut World, previous: &[Region]) {
-        if !world.park.on || world.park.wake_all != 0 || self.rows == previous { return; }
+    fn wake_changes(&self, world: &mut World, previous: &[Region], swept: u32) {
+        if !world.park.on || world.park.wake_all != 0 || (swept == 0 && self.rows == previous) { return; }
         // The unchanged prefix and suffix cannot change the answer
         // outside the union of the edited windows, even with blending.
         let prefix = self.rows.iter().zip(previous).take_while(|(a, b)| a == b).count();
         let (old, new) = (&previous[prefix..], &self.rows[prefix..]);
         let suffix = old.iter().rev().zip(new.iter().rev()).take_while(|(a, b)| a == b).count();
-        let changed = old[..old.len()-suffix].iter().chain(&new[..new.len()-suffix]);
+        let possible = if swept == 0 { &[][..] } else { self.rows };
+        let crossed = possible.iter().enumerate().filter(|(i, _)| swept & (1 << i) != 0);
+        let changed = old[..old.len()-suffix].iter().chain(&new[..new.len()-suffix])
+            .chain(crossed.map(|(_, r)| r));
         let candidates = world.air_candidates(true, |bounds| {
             changed.clone().any(|r| bounds.touches(r.centre, r.radius2))
         });
@@ -113,7 +123,7 @@ impl<'a> Regions<'a> {
             if !nodes.iter().any(|&n| world.node_parked(n)) { continue; }
             let Some(st) = world.element_state(e) else { continue };
             let gas = |rows| background(rows, &self.planet, st.pos, world.air);
-            if gas(self.rows) != gas(previous) {
+            if gas(self.rows) != gas(previous) || (swept != 0 && self.exposed(st.pos, swept)) {
                 for &n in nodes {
                     if world.node_parked(n) {
                         world.park.pending.push((n, WAKE_WIND));
@@ -122,12 +132,23 @@ impl<'a> Regions<'a> {
             }
         }
     }
+
+    // Respect priority and feathering even when both endpoint winds are calm.
+    fn exposed(&self, p: Vec3, swept: u32) -> bool {
+        for (i, r) in self.rows.iter().enumerate() {
+            let t = r.coverage(p);
+            if t == 0. { continue; }
+            if swept & (1 << i) != 0 && r.air.rho0 > 0. { return true; }
+            if t == 1. { return false; }
+        }
+        false
+    }
 }
 
 // Decode into bounded scratch before touching any world state. Legacy
 // callers supply two sets of nine columns. The new driver supplies only
 // the current ten-column set and restores it explicitly after loading.
-pub(crate) fn update(world: &mut World, bytes: &[u8], legacy: Option<usize>, restore: bool) -> Option<u32> {
+pub(crate) fn update(world: &mut World, bytes: &[u8], legacy: Option<usize>, restore: bool, swept: u32) -> Option<u32> {
     if !restore && (world.cylinder_air.is_some() || world.heat.ever || world.fire.ever) {
         return None;
     }
@@ -155,12 +176,13 @@ pub(crate) fn update(world: &mut World, bytes: &[u8], legacy: Option<usize>, res
             air: Air { wind: Vec3::new(u, v, w), rho0, scale_height: 0., sound_speed, ever: world.air.ever },
         };
     }
+    if (swept as u64) >> (count - previous) != 0 { return None; }
     let now = Regions::new(world, &rows[previous..count]);
     let mut cache = core::mem::take(&mut world.regions);
     if restore {
         world.park.crossings = None;
     } else {
-        now.wake_changes(world, if legacy.is_some() { &rows[..previous] } else { &cache });
+        now.wake_changes(world, if legacy.is_some() { &rows[..previous] } else { &cache }, swept);
     }
     cache.clear();
     cache.extend_from_slice(now.rows);

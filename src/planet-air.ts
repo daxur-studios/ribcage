@@ -123,6 +123,14 @@ export interface AirRegion {
   sample: PlanetAir;
 }
 
+/** A forecast and the exact samples it covers. The first possible change
+ * bounds a jump. Bit i flags a complete between-samples crossing in row i
+ * during the returned tick. Pure functions of an external climate snapshot. */
+export interface AirForecast {
+  at(seconds: number): readonly AirRegion[];
+  stop(from: number, through: number): { tick: number; swept: number };
+}
+
 interface RegionSave {
   world: Uint8Array;
   tick: number;
@@ -154,7 +162,31 @@ export class RegionalAir {
     if (!Number.isSafeInteger(tick + 1) || !Number.isSafeInteger(tick) || tick < this.#tick) {
       throw new RangeError('Invalid climate date');
     }
-    const regions = at(tick / 60);
+    return this.#advance(this.#encode(at(tick / 60)), tick, 0);
+  }
+
+  /** Run one physics step towards an exclusive climate deadline. Inspect
+   * events after each call. The host must bound until by its next external
+   * event. Live or busy worlds advance just one tick. A parked jump skips
+   * climate dates only, never increments the world's physics step counter
+   * by more than one. Use until = tick + 1 for ordinary swept playback. */
+  warp(field: AirForecast, until: number) {
+    const from = this.#tick;
+    if (!Number.isSafeInteger(until) || until <= from) throw new RangeError('Invalid warp deadline');
+    const now = this.#encode(field.at(from / 60));
+    // A new climate, rearranged windows or a storm leaving the site must
+    // reach the parked wake pass before we consider skipping anything.
+    const quiet = until > from + 1 && this.#world.core.airCanJump(this.#world.host)
+      && this.#used === now.length && now.every((v, i) => v === this.#last[i]);
+    const through = quiet ? until - 1 : from;
+    const { tick, swept } = field.stop(from, through);
+    if (!Number.isSafeInteger(tick) || tick < from || tick > through || swept !== (swept >>> 0)) {
+      throw new RangeError('Invalid air forecast');
+    }
+    return this.#advance(tick === from ? now : this.#encode(field.at(tick / 60)), tick, swept);
+  }
+
+  #encode(regions: readonly AirRegion[]) {
     if (regions.length > 32) throw new RangeError('Too many air regions');
     const rows = this.#rows.subarray(0, regions.length * 10);
     let i = 0;
@@ -167,9 +199,13 @@ export class RegionalAir {
       rows[i + 9] = blendM;
       i += 10;
     }
-    const n = this.#world.core.updateAirRegions(this.#world.host, rows, tick === this.#tick ? 'step' : 'jump');
+    return rows;
+  }
+
+  #advance(rows: Float64Array, tick: number, swept: number) {
+    const n = this.#world.core.updateAirRegions(this.#world.host, rows, tick === this.#tick ? 'step' : 'jump', swept);
     [this.#last, this.#rows] = [this.#rows, this.#last];
-    this.#used = i;
+    this.#used = rows.length;
     this.#tick = tick + 1;
     return n;
   }

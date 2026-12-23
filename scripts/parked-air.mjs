@@ -1,13 +1,16 @@
 // Plan 034. Run with release Wasm in an exclusive slot. Optionally pass
-// a pre-change Wasm path to alternate the builds and check identical results.
+// a pre-change Wasm path to alternate the builds and check identical results,
+// or --storms to measure repeated wakes and returns to rest during warp.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { CommandBatch, Core, World } from '../src/index.ts';
 import { EVENT_UNPARK, NODE_PARKED, WAKE_WIND } from '../src/core.ts';
 import { RegionalAir } from '../src/planet-air.ts';
+import { stormRegions } from '../src/giant-wind.ts';
 
 const paths = [new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url)];
-if (process.argv[2]) paths.unshift(process.argv[2]);
+const storms = process.argv[2] === '--storms';
+if (!storms && process.argv[2]) paths.unshift(process.argv[2]);
 const builds = await Promise.all(paths.map(async path => Core.load(readFileSync(path))));
 const radius = 70_000_000;
 const counts = [1000, 4000];
@@ -46,6 +49,58 @@ function checkRest(w) {
   assert.ok(w.snapshot().nodeFlags.every((f, i) => i % 2 || (f & NODE_PARKED)));
 }
 
+function measureStorms(count, points, saved) {
+  const w = new World(builds[0]);
+  try {
+    const air = new RegionalAir(w);
+    air.load(saved);
+    const drift = 2 * Math.PI / 172800;
+    // Short, low-energy passages. Each station should come to rest
+    // before the next encounter so the parked index rebuilds each time.
+    const tracks = Array.from({ length: 17 }, (_, i) => ({
+      latitude: 0, longitude: i * 2 * Math.PI / 17, drift, radius: drift * .1, swirlMS: 1, riseMS: 0,
+    }));
+    const forecast = stormRegions({
+      radiusM: radius, gravityMS2: 9.81, pressurePa: 100000, gasConstant: 287,
+      gamma: 1.4, layers: [[0, 285], [3000, 265]],
+    }, [0, 0, 0], points.slice(0, 32).map(centre => ({ centre, radiusM: 100 })), tracks, 0);
+    for (let i = 0; i < 110; i++) air.step(forecast.at);
+    checkRest(w);
+    const times = { jump: [], wake: [], live: [] };
+    const start = air.tick;
+    const deadline = start + 172800 * 60;
+    let steps = 0;
+    for (let pass = 0; pass < passes; pass++) {
+      progress(count + ' storm passages, pass ' + pass);
+      for (let j = 0; j < 24; j++) {
+        for (let k = 0; k < 100; k++) {
+          const before = air.tick;
+          const t = performance.now();
+          air.warp(forecast, deadline);
+          const ms = performance.now() - t;
+          const wakes = w.events().filter(e => e.kind === EVENT_UNPARK);
+          steps++;
+          assert.ok(air.tick < deadline);
+          if (pass) times[wakes.length ? 'wake' : air.tick > before + 1 ? 'jump' : 'live'].push(ms);
+          if (!wakes.length) continue;
+          assert.equal(wakes.length, 1);
+          assert.equal(wakes[0].value, WAKE_WIND);
+          assert.ok(wakes[0].index < 64);
+          break;
+        }
+      }
+    }
+    assert.equal(times.wake.length, 72);
+    assert.equal(times.jump.length, 72);
+    console.log(count, 'parked, 96 crossings, climate ticks', air.tick - start, 'physics steps', steps);
+    for (const [name, samples] of Object.entries(times)) {
+      samples.sort((a,b) => a-b);
+      const ms = q => samples[Math.floor(samples.length*q)].toFixed(4);
+      console.log(count, name, samples.length, 'median / p95 ms', ms(.5), ms(.95));
+    }
+  } finally { w.free(); }
+}
+
 for (const count of counts) {
   progress('parking ' + count);
   // Scramble insertion order. Each site has exactly one surface station.
@@ -54,6 +109,10 @@ for (const count of counts) {
     return [(radius + 1) * Math.sin(a), (radius + 1) * Math.cos(a), 0];
   });
   const saved = setup(count, points);
+  if (storms) {
+    measureStorms(count, points, saved);
+    continue;
+  }
   const calm = { wind: [0, 0, 0], densityKgM3: 1, soundMS: 340 };
   const columns = points.slice(0, 32).map(centre => ({ centre, radiusM: 100, sample: calm }));
   const edits = points.slice(0, 160).map(base => {

@@ -434,7 +434,7 @@ pub unsafe extern "C" fn rc_step(h: *mut Host) -> u32 {
 pub unsafe extern "C" fn rc_air_regions_step(h: *mut Host, previous: u32) -> u32 {
     let host = &mut *h;
     assert!(host.begun.is_none());
-    crate::regions::update(&mut host.world, &host.inbox, Some(previous as usize), false).unwrap_or(u32::MAX)
+    crate::regions::update(&mut host.world, &host.inbox, Some(previous as usize), false, 0).unwrap_or(u32::MAX)
 }
 
 /// Current regions only, same units as rc_air_regions_step plus edge width
@@ -448,7 +448,26 @@ pub unsafe extern "C" fn rc_air_regions_update(h: *mut Host, mode: u32) -> u32 {
     let host = &mut *h;
     assert!(host.begun.is_none());
     if mode > 2 || (mode == 2 && host.world.weather.enabled()) { return u32::MAX; }
-    crate::regions::update(&mut host.world, &host.inbox, None, mode == 1).unwrap_or(u32::MAX)
+    crate::regions::update(&mut host.world, &host.inbox, None, mode == 1, 0).unwrap_or(u32::MAX)
+}
+
+/// May an external forecast consider skipping parked time?
+/// # Safety
+/// A live host between steps.
+#[no_mangle]
+pub unsafe extern "C" fn rc_air_can_jump(h: *const Host) -> u32 {
+    (*h).world.air_can_jump() as u32
+}
+
+/// One ordinary regional step. Bit i marks a storm that crossed sample i
+/// entirely between ticks. Wake exposed loads without adding a fake impulse.
+/// # Safety
+/// A live host between steps.
+#[no_mangle]
+pub unsafe extern "C" fn rc_air_regions_swept(h: *mut Host, swept: u32) -> u32 {
+    let host = &mut *h;
+    assert!(host.begun.is_none());
+    crate::regions::update(&mut host.world, &host.inbox, None, false, swept).unwrap_or(u32::MAX)
 }
 
 /// Ambient velocity xyz in m/s at the start of the next step.
