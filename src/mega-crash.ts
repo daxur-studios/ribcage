@@ -27,6 +27,9 @@ export interface Structure {
   fixed?: number[];
 }
 
+/** The steepest rubble lies, as a rise over a run: about 35 degrees. */
+const REPOSE = 0.7;
+
 /** How wreckage turns into ground. Lengths in m, speeds in m/s. */
 export interface Rubble {
   /** Ground points along a side, and their spacing. */
@@ -345,9 +348,15 @@ export class MegaCrash {
           Math.abs(p[a * 3 + 1]! + p[e * 3 + 1]! - q[a * 3 + 1]! - q[e * 3 + 1]!) / 2);
       }
     }
+    this.#slump(ground);
+    const n = this.heap.points, step = REPOSE * this.heap.cell;
     for (const [k, left] of this.#due) {
       if (under.has(k)) continue;
-      const up = Math.min(this.heap.rise, left);
+      // No higher than rubble can lie against its neighbours, some of which may still be held back.
+      let low = Infinity;
+      for (const at of neighbours(k, n)) low = Math.min(low, ground[at]!);
+      const up = Math.min(this.heap.rise, left, low + step - ground[k]!);
+      if (up <= 0) continue;
       ground[k]! += up;
       if (left > up) this.#due.set(k, left - up); else this.#due.delete(k);
       b.terrainHeights(k, [ground[k]! / this.#model]);
@@ -355,6 +364,20 @@ export class MegaCrash {
       sent++;
     }
     if (sent) this.world.apply(b);
+  }
+
+  /** Rubble still to come up slides off any pile too steep to hold it, so a heap spreads instead of growing a spike. */
+  #slump(ground: Float64Array): void {
+    const due = this.#due, step = REPOSE * this.heap.cell;
+    const top = (k: number): number => ground[k]! + (due.get(k) ?? 0);
+    for (const [k, left] of due) {
+      let to = -1, low = Infinity;
+      for (const at of neighbours(k, this.heap.points)) if (top(at) < low) { low = top(at); to = at; }
+      const move = Math.min(left, (ground[k]! + left - low - step) / 2);
+      if (move <= 1e-6) continue;
+      if (left > move) due.set(k, left - move); else due.delete(k);
+      due.set(to, (due.get(to) ?? 0) + move);
+    }
   }
 
   /** Adds `volume` m³ to the ground as a low mound about (x, z), wide enough to stay under `this.heap.mound` m high. */
@@ -396,4 +419,14 @@ export class MegaCrash {
   }
 
   dispose(): void { this.world.free(); }
+}
+
+/** The grid points beside `k` on an `n` by `n` grid. */
+function neighbours(k: number, n: number): number[] {
+  const i = k % n, at: number[] = [];
+  if (i > 0) at.push(k - 1);
+  if (i < n - 1) at.push(k + 1);
+  if (k >= n) at.push(k - n);
+  if (k < n * (n - 1)) at.push(k + n);
+  return at;
 }

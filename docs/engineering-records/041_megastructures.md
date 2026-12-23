@@ -66,3 +66,13 @@ Single-layer lattice dome on rings of 24, 12 and 6 joints with a crown, over 29 
 ## 2026-12-23, mega dome landed (41.7)
 
 The look was approved and the branch landed after merging master. Ran on the merged code: wasm build, typecheck, colony-crash 4/4, tower-crash, bridge-crash and dome-crash all passing, site pages 140 of 142 (the effects-browser and separation-browser hash pages already failed on master). No full suites.
+
+## 2026-12-23, arcology (41.8)
+
+Eight 80 m storeys in four tiers, 409 joints and about 1,600 beams. Standing: peak beam load 27%. Cutting the second storey pancakes the whole building in under 20 s; a 150,000 t block takes the upper storeys and the base holds. Charges are 15 kt inside and at a corner; either brings most of it down. Masses, steel strengths, charge sizes and blast widths are assumed; walls, slabs, fire and dust are drawing only. Ran: arcology-crash 5/5.
+
+The look was approved and the branch landed. Ran: wasm build, typecheck, colony, tower, bridge, dome and arcology crash tests all passing, site pages 140 of 142 (the effects-browser and separation-browser hash pages already failed on master). No full suites. Seen and not yet fixed: collapsed wreckage can raise the rubble ground into tall, near-vertical spikes.
+
+## 2026-12-23, rubble spikes (41.8)
+
+Settled wreckage could stack rubble ground about 200 m high and near vertical. Rubble still to come up now slides to the lowest neighbour, and ground rises no steeper than 35 degrees; arcology heaps are now 55 to 70 m. Mass is still conserved, but more of it waits, held back beside wreckage that stays live, so heaps show less volume than before. Shared by every structure. Ran: typecheck, colony, tower, bridge, dome and arcology crash tests (22 passing). Waiting for the look to be accepted before landing.
