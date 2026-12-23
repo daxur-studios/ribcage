@@ -1080,7 +1080,7 @@ export class CommandBatch {
    * platform. A static one never moves, but shifts with the ground. The core's result for the
    * returned record is the solid's segment, which is also its slot in the world's body arrays.
    *
-   * Phase 31.1: solids fall and spin but touch nothing yet; contact comes with 31.2.
+   * They collide with craft that have collision flags, the ground, water and each other.
    */
   addSolid(shapes: readonly SolidShape[], options: { fixed?: boolean; vel?: Triple; spin?: Triple } = {}): number {
     const { fixed = false, vel = [0, 0, 0], spin = [0, 0, 0] } = options;
