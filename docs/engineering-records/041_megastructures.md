@@ -82,3 +82,11 @@ Settled wreckage could stack rubble ground about 200 m high and near vertical. R
 A four-legged walker on the shared crash module: legs are beam trusses with powered hinges, and it walks by setting their angles. A crane jib carries 8,000 t at the front against a 17,000 t counterweight, over a street of houses built of beams. Faster gaits skidded and twisted it, so one cycle of four steps takes 160 s and it goes 36 m. It walks straight only. It comes down when a leg is cut, when about 300 kt goes off at a knee (smaller charges only wreck the houses), or when weight is added to the hook until it tips forward. Sizes, masses and strengths are assumed. Ran: typecheck and the walker tests (5 passing). The look was approved.
 
 Landing check after merging the latest local main: wasm and page build, typecheck, walker and the other crash tests passing, site pages 140 of 142 (the same two browser hash pages that already fail on the main branch). No full suites. Landed on the local main branch on 2026-12-23.
+
+## 2026-12-23, spin launcher (41.10)
+
+A 150 m beam arm on a rotor hinge, on two A-frames, inside a double-walled casing 344 m across, on the shared crash module. The 100 t payload leaves at about 325 m/s through a sector with nothing across it. No air. Sizes, masses and strengths are assumed.
+
+What had to be got right, each found by a probe: the two halves of the arm must be joined past the axle, or the hinge drives only one; the bearing frames must be very stiff, or a vibration grows at full speed; beams built crossing or nested at the axle are left out of collision, or wreckage collision shoves them apart; the release is timed to the step the cut takes effect. An early release only punches a small hole in the casing.
+
+Ran: typecheck, page build and the spin tests (6 passing). Not landed.
