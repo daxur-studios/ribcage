@@ -176,13 +176,13 @@ test("a file that is not a craft file is refused with a reason", () => {
 });
 
 test("a later or a nonsense version is refused", () => {
-  refused(broken((o) => (o.version = 6)), "version", /version 6.*up to 5/);
+  refused(broken((o) => (o.version = 7)), "version", /version 7.*up to 6/);
   refused(broken((o) => (o.version = 99)), "version", /version 99/);
   refused(broken((o) => (o.version = 0)), "version", /not a whole number from 1/);
   refused(broken((o) => (o.version = 1.5)), "version", /1\.5/);
   refused(broken((o) => (o.version = "1")), "version", /"1"/);
   // A later version may have fields this one has never heard of: the version is what is reported.
-  refused(broken((o) => { o.version = 6; o.damage = []; }), "version", /version 6/);
+  refused(broken((o) => { o.version = 7; o.damage = []; }), "version", /version 7/);
 });
 
 test("an unknown field, a missing field or a field of the wrong shape is refused where it is", () => {
