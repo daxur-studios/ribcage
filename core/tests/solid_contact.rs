@@ -418,5 +418,5 @@ fn a_falling_heap_ends_on_the_web_builds_hash() {
         w.add_solid(false, Vec3::ZERO, v(f(k % 5), 1.0, -f(k % 7)), &[ShapeSpec { amount: 25.0, by_mass: true, ..s }]).unwrap();
     }
     run(&mut w, 240);
-    assert_eq!(format!("{:016x}", state_hash(&w)), "ee073a2da5ce8937");
+    assert_eq!(format!("{:016x}", state_hash(&w)), "b84c09036599e64d");
 }

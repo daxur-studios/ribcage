@@ -34,7 +34,8 @@ pub const ON_BODY: u32 = u32::MAX - 1;
 /// In [`SolidContact::soil`]: not on the ground.
 pub const NO_SOIL: u32 = u32::MAX;
 /// Most passes over an island's contacts in one substep. They end early after one that moved no
-/// contact by more than [`SETTLED`] metres, which is most of them for a pile at rest.
+/// contact by more than [`SETTLED`] metres, which is most of them for a pile at rest. With half as
+/// many a pile of 200 boxes costs half as much awake, but keeps stirring and does not all park.
 const PASSES: usize = 24;
 const SETTLED: Real = 1e-8;
 /// The share of old overlap drained in one substep, at most [`RECOVERY_SPEED`]; and the overlap

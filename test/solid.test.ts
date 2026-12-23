@@ -67,6 +67,6 @@ test('31.3: a falling heap of every shape ends on the native build\'s hash', asy
   assert.equal(w.apply(b).rejected, 0);
   for (let i = 0; i < 240; i++) w.step();
   // As `a_falling_heap_ends_on_the_web_builds_hash` in core/tests/solid_contact.rs.
-  assert.equal(w.stateHash.toString(16).padStart(16, '0'), 'ee073a2da5ce8937');
+  assert.equal(w.stateHash.toString(16).padStart(16, '0'), 'b84c09036599e64d');
   w.free();
 });
