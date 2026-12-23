@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { CommandBatch } from '../src/commands.ts';
 import { Core } from '../src/core.ts';
-import { rubbleScene } from '../src/rubble-scene.ts';
+import { rubbleScene, RUBBLE_BLAST_KG, RUBBLE_BLAST_REACH } from '../src/rubble-scene.ts';
 import { World } from '../src/world.ts';
 import { browserPath, openPage } from './browser-page.ts';
 import { Checkpoints } from './progress.ts';
@@ -72,6 +72,45 @@ test('the Rubble page drives, crashes and clears its wreckage', { skip, timeout:
     assert.ok(after.gone >= before.wreck - 5, `${after.gone} went`);
     assert.doesNotMatch(await hint(), /stopped/);
     cp.next('cleared');
+  } finally {
+    await page.close();
+  }
+});
+
+test('automatic slow motion draws dear steps slowly and changes nothing in the world', { skip, timeout: 240_000 }, async () => {
+  const cp = new Checkpoints(3, 'rubble slow motion');
+  const page = await openPage(`rubble.html?stepped=1&pieces=${PIECES}`, { width: 800, height: 600 });
+  try {
+    for (const end = Date.now() + 90_000; (await page.run(`document.documentElement.dataset.ready`)) !== '1'; ) {
+      assert.ok(Date.now() < end, 'the page did not start');
+      await new Promise((ok) => setTimeout(ok, 200));
+    }
+    cp.next('ready');
+    const stats = (): Promise<{ steps: number; shown: number; speed: number }> => page.run('rubble.stats()');
+    const live = (frames: number): Promise<unknown> => page.run(`(async () => { for (let i = 0; i < ${frames}; i++) await liveRubble(1000 / 60); })()`, 90_000);
+    // Half a second of steps that each cost 35 ms, played back as a 60 Hz page would live them.
+    await page.run(`replayRubble(new Array(30).fill(35)), document.getElementById('blast').click()`);
+    const from = await stats();
+    await live(40);
+    const slow = await stats();
+    assert.ok(slow.speed < 0.7 && slow.speed > 0.3, `drawn at ${slow.speed}`);
+    assert.ok(slow.shown <= slow.steps && slow.steps - slow.shown <= 4, `${slow.steps} run, ${slow.shown} drawn`);
+    await live(140);
+    const after = await stats();
+    assert.ok(after.speed > 0.97, `back to ${after.speed}`);
+    cp.next('slowed and back');
+
+    const w = new World(await Core.load(readFileSync(new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url))));
+    const scene = rubbleScene(PIECES);
+    for (let k = 0; k < after.steps; k++) {
+      const b = k === 0 ? scene.setup : new CommandBatch();
+      if (k === from.steps) b.blast(0, 0.3, 0, RUBBLE_BLAST_KG, RUBBLE_BLAST_REACH);
+      assert.equal(w.apply(b).rejected, 0);
+      w.step();
+    }
+    assert.equal(await page.run('rubble.hash()'), String(w.stateHash));
+    w.free();
+    cp.next('same hash as Node');
   } finally {
     await page.close();
   }

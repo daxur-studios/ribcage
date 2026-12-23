@@ -9,6 +9,7 @@ import * as T from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CommandBatch } from '../src/commands.ts';
 import { EVENT_BREAK, EVENT_VESSEL_RETIRED, NODE_ALIVE, NODE_PARKED, type SegmentView, type SleepView, type VesselView } from '../src/core.ts';
+import { Pace } from '../src/pace.ts';
 import { rubbleScene, RUBBLE_BLAST_KG, RUBBLE_BLAST_REACH, RUBBLE_PIECES, type RubbleScene } from '../src/rubble-scene.ts';
 import { SimClient } from '../src/sim-client.ts';
 import type { ReadSpec } from '../src/sim-host.ts';
@@ -63,6 +64,7 @@ async function start(): Promise<void> {
   let next = new CommandBatch();
   const hurt: number[] = [];
   const costs: number[] = [];
+  let pace = new Pace(query.get('slowmo') !== 'off');
   const target = new T.Vector3(), last = new T.Vector3();
   const keys = new Set<string>();
   let driven = '';
@@ -77,8 +79,10 @@ async function start(): Promise<void> {
   }
 
   let current: Snapshot, vessels: VesselView, asleep: SleepView, segments: SegmentView;
-  /** One call to the worker: the steps, then everything the page draws and counts. */
-  async function advance(n: number, now: number, first = false): Promise<void> {
+  /** Finished steps the picture has not reached yet, oldest first. */
+  let waiting: { from: number; to: number; show(): void }[] = [];
+  /** One call to the worker: the steps, then everything the page draws and counts. Returns the steps' seconds. */
+  async function advance(n: number, now: number, first = false, later = false): Promise<number> {
     const lists = Array.from({ length: n }, (_, k) => {
       if (k > 0) return new Uint8Array(0);
       const bytes = next.bytes.slice();
@@ -106,8 +110,12 @@ async function start(): Promise<void> {
       vessels.nodeVessel.forEach((v, i) => { if (v === p.vessel) nodes.push(i); });
       view.clear(nodes, p.x, p.y, p.z, now);
     }
-    view.take(current, asleep.asleep, segments.nodeSegment, heights?.heights ?? null, first);
+    const [snap, sleep, seg] = [current, asleep, segments];
+    const show = (): void => view.take(snap, sleep.asleep, seg.nodeSegment, heights?.heights ?? null, first);
+    if (later) waiting.push({ from: steps - n, to: steps, show });
+    else show();
     if (crashedAt >= 0 && !braked && steps - crashedAt > 120) { scene.brake(next); braked = true; }
+    return r.stepMs.reduce((a, b) => a + b, 0) / 1000;
   }
 
   function look(): void {
@@ -128,6 +136,8 @@ async function start(): Promise<void> {
 
   async function reset(): Promise<void> {
     ready = false;
+    // Steps still running belong to the field being cleared.
+    await running;
     for (const id of ['crash', 'blast', 'reset']) button(id).disabled = true;
     el('hint').textContent = 'Laying out the field…';
     await sim.reset();
@@ -157,6 +167,7 @@ async function start(): Promise<void> {
       el('hint').textContent = `Letting the field settle… ${Math.round((k + 1) * 5)}%`;
     }
     costs.length = 0;
+    repace(pace.slowMo);
     ready = true;
     for (const id of ['crash', 'blast', 'reset']) button(id).disabled = false;
   }
@@ -202,6 +213,7 @@ async function start(): Promise<void> {
   };
   button('reset').onclick = () => { failed(reset()); };
   button('colours').onclick = () => { view.colours = !view.colours; button('colours').setAttribute('aria-pressed', String(view.colours)); };
+  button('slowmo').onclick = () => repace(!pace.slowMo);
   button('follow').onclick = () => setFollow(!follow);
   (el('policy') as HTMLSelectElement).onchange = (e) => {
     choose((e.target as HTMLSelectElement).value);
@@ -217,7 +229,6 @@ async function start(): Promise<void> {
   resize();
 
   const graph = el('graph') as HTMLCanvasElement, pen = graph.getContext('2d')!;
-  let slow = false;
   function readout(): void {
     let awake = 0, rigid = 0, parked = 0;
     for (const p of scene.pieces) {
@@ -232,6 +243,7 @@ async function start(): Promise<void> {
     el('asleep').textContent = String(parked);
     el('wreck').textContent = String(wreckage.pieces.length);
     el('gone').textContent = String(gone);
+    el('speed').textContent = `${Math.round(100 * pace.speed)}%`;
     const recent = costs.slice(-30);
     if (recent.length > 0) el('cost').textContent = (recent.reduce((a, b) => a + b, 0) / recent.length).toFixed(1) + ' ms';
     const w = (graph.width = graph.clientWidth * devicePixelRatio), h = (graph.height = graph.clientHeight * devicePixelRatio);
@@ -244,14 +256,17 @@ async function start(): Promise<void> {
     }
     pen.fillStyle = '#f5f8ff';
     pen.fillRect(0, h - (FRAME / top) * h, w, 1);
-    if (ready) el('hint').textContent = slow ? 'Running slower than real time while so much is moving.' : driven === '' ? 'Drive with the arrow keys or WASD. Drag to look around.' : 'Drive with the arrow keys or WASD.';
+    if (ready) el('hint').textContent = pace.speed < 0.9 ? (pace.slowMo ? 'Slow motion while so much is moving.' : 'Running slower than real time while so much is moving.') : driven === '' ? 'Drive with the arrow keys or WASD. Drag to look around.' : 'Drive with the arrow keys or WASD.';
   }
 
   // `?stepped=1`: a recorder draws each frame itself, `ms` of page time apart, so its pace cannot matter.
   const stepped = query.has('stepped');
-  let clock = 0, previous = 0, owed = 0, seen = 0, took = 0, span = STEP, busy = false, behind = 0;
+  let clock = 0, previous = 0, owed = 0, seen = 0, alpha = 1, busy = false;
+  /** The call to the worker being waited for, if any. */
+  let running: Promise<unknown> = Promise.resolve();
+  let drawn: (typeof waiting)[number] | null = null;
   function paint(): void {
-    view.frame(Math.min(1, (clock - took) / span), clock);
+    view.frame(alpha, clock);
     if (follow) {
       view.middle(scene.player.span.node0, 8, target);
       const by = target.clone().sub(last);
@@ -266,37 +281,83 @@ async function start(): Promise<void> {
     renderer.render(world, camera);
     if (clock - seen > 0.15) { seen = clock; readout(); }
   }
+  /** Brings the drawn state up to where the pace says the picture is. */
+  function reach(): void {
+    while (waiting.length > 0 && waiting[0]!.from < pace.shown) {
+      const w = waiting[0]!;
+      if (drawn !== w) { w.show(); drawn = w; }
+      alpha = Math.min(1, (pace.shown - w.from) / (w.to - w.from));
+      if (alpha < 1) break;
+      waiting.shift();
+    }
+  }
+  /** Starts again from the newest state, with automatic slow motion or without. */
+  function repace(slowMo: boolean): void {
+    for (const w of waiting) if (w !== drawn) w.show();
+    waiting = [];
+    alpha = 1;
+    pace = new Pace(slowMo, steps);
+    button('slowmo').setAttribute('aria-pressed', String(slowMo));
+  }
+  /** Runs `n` steps, and whatever the pace asks for as they finish. */
   async function work(n: number): Promise<void> {
-    busy = true;
-    steer();
-    await advance(n, clock);
-    span = n * STEP;
-    took = clock;
-    busy = false;
+    while (n > 0) {
+      const mine = pace;
+      steer();
+      const took = await advance(n, clock, false, true);
+      if (!ready) return;
+      if (mine !== pace) return repace(pace.slowMo); // switched meanwhile
+      n = pace.done(took);
+    }
   }
   function draw(ms: number): void {
     const dt = previous > 0 ? (ms - previous) / 1000 : 0;
     previous = ms;
     clock += dt;
     if (ready) {
-      owed += dt;
-      // Slow down rather than fall ever further behind.
-      const lost = Math.max(0, owed - 4 * STEP);
-      owed -= lost;
-      behind = behind * 0.97 + (lost > 0 ? 0.03 : 0);
-      slow = behind > 0.25;
-      const n = Math.min(2, Math.floor(owed / STEP));
-      if (!busy && n > 0) { owed -= n * STEP; failed(work(n)); }
+      const n = pace.tick(dt);
+      if (n > 0 && !busy) {
+        busy = true;
+        running = work(n).finally(() => { busy = false; });
+        failed(running);
+      }
+      reach();
       paint();
     }
     requestAnimationFrame(draw);
   }
+  /** Stepped: every step due in `ms` runs, however long it takes. */
   async function step(ms: number): Promise<void> {
     clock += ms / 1000;
     owed += ms / 1000;
     const n = Math.floor(owed / STEP + 1e-6);
-    if (n > 0) { owed -= n * STEP; await work(n); }
-    took = clock - span;
+    if (n > 0) { owed -= n * STEP; steer(); await advance(n, clock); }
+    alpha = 1;
+    paint();
+  }
+  // Stepped, but as it would have looked live on a 60 Hz screen: the pace is told that each step took
+  // the next of `replay`'s times (ms), not what it took here. After the last one a step costs 3 ms.
+  let replay: number[] = [], due: { at: number; took: number } | null = null;
+  async function live(ms: number): Promise<void> {
+    const begin = async (n: number, at: number): Promise<void> => {
+      if (n <= 0) return;
+      let took = 0;
+      for (let k = 0; k < n; k++) took += (replay.shift() ?? 3) / 1000;
+      steer();
+      await advance(n, clock, false, true);
+      due = { at: at + took, took };
+    };
+    for (const end = clock + ms / 1000; clock < end - 1e-6; ) {
+      const to = clock + STEP;
+      while (due !== null && due.at <= to) {
+        const { at, took } = due;
+        due = null;
+        await begin(pace.done(took), at);
+      }
+      clock = to;
+      await begin(pace.tick(STEP), to);
+      reach();
+    }
     paint();
   }
   function failed(p: Promise<unknown>): void {
@@ -307,12 +368,12 @@ async function start(): Promise<void> {
   /** What the page's test reads. */
   Object.assign(window, {
     rubble: {
-      stats: () => ({ steps, gone, wreck: wreckage.pieces.length, mode: sim.mode, note: sim.note, rover: view.middle(scene.player.span.node0, 8, new T.Vector3()).toArray(), costs: [...costs] }),
+      stats: () => ({ steps, gone, wreck: wreckage.pieces.length, mode: sim.mode, note: sim.note, rover: view.middle(scene.player.span.node0, 8, new T.Vector3()).toArray(), costs: [...costs], speed: pace.speed, shown: pace.shown }),
       hash: async () => String(await sim.stateHash()),
     },
   });
   if (stepped) {
-    Object.assign(window, { stepRubble: step });
+    Object.assign(window, { stepRubble: step, liveRubble: live, replayRubble: (ms: number[]) => { replay = [...ms]; } });
     await step(1000 / 60);
   } else requestAnimationFrame(draw);
   document.documentElement.dataset['ready'] = '1';

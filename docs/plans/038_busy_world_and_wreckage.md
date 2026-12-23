@@ -56,6 +56,10 @@ Standing rules: honest numbers through the queue, misses written as misses; live
   - [x] Sleep through a nudge: a blast that would barely slide a resting piece leaves it alone. On the busy scene's field the pieces it leaves asleep would have slid 5 mm in the middle case and 12 at most.
   - [x] Browser, 3 pool workers: the blast window 20.4 → 11.8 ms mean, 130 → 42 steps over a frame in the whole scene. The budget is still missed: 10 ms mean, 16.7 worst; the worst step is 35 to 40 ms.
   - [x] Narrated side-by-side video, kept local (`node scripts/explainers/run.mjs rubble-blast`).
+- [ ] **38.7 Automatic slow motion, a prototype.** `src/pace.ts` on the Rubble page: while steps cost more than the machine can keep up with, the picture eases into smooth slow motion and comes back. A switch turns it off. Host only: the core, the step length and every hash stay as they are.
+  - [x] Pace module with its tests, the page's switch and speed readout, and a page test that ends on Node's hash.
+  - [ ] Narrated side-by-side video, kept local (`node scripts/explainers/run.mjs rubble-slowmo`), and Bruno's word on how it feels.
+  - [ ] Export it from the package once the feel is settled.
 
 ### Checks (become the milestone's checks once placed)
 
