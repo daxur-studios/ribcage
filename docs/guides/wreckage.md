@@ -46,12 +46,12 @@ A blast over a dense field wakes every piece it can move, and each stays awake f
 batch.setSleeping('park', { settleSteps: 15, nudge: 0.04 });
 ```
 
-A rock that need not break can be one solid: `addSolid` with the hull of its corners. It keeps its shape and weight, is thrown by blasts, and costs less than a body of nodes and beams.
-
 - **`settleSteps`** is how many still steps a piece needs before it rests: 10 to 60, 60 by default.
 - **`nudge`** leaves a resting piece asleep when a blast would slide it less than this, in metres: up to 0.1, 1 mm by default. The rule guesses long. With 0.04 on the busy scene's field, the pieces left asleep would have slid 5 mm in the middle case and 12 mm at most.
 
-Without them everything rests as before. Craft are never affected.
+A rock that need not break can be one solid: `addSolid` with the hull of its corners. It keeps its shape and weight, is thrown by blasts, and costs less than a body of nodes and beams.
+
+Without the two settings everything rests as before. Craft are never affected.
 
 ## The policies
 
