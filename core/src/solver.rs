@@ -39,6 +39,11 @@ macro_rules! mass {
     };
 }
 
+/// What an island's ends weigh.
+pub fn mass_of(isl: &Island) -> Mass<'_> {
+    mass!(isl)
+}
+
 /// Substep rule constant: the count is the smallest `n` with `ω_max · h ≤ SUBSTEP_C`.
 /// Measured in phase 1.4: every scene measured stays bounded past `c = 2.5` (the test
 /// truss even at `c = 20`), so `c` is a cost and accuracy dial, not a stability limit. A
@@ -2143,6 +2148,11 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                         }
                     }
                 }
+            }
+            // Solids last (plan 031), so nothing after them pushes a craft back into one.
+            if !isl.solid.is_empty() {
+                let soils = crate::solid_contact::Soils { stiffness: &isl.mat_stiffness, damping: &isl.mat_damping };
+                crate::solid_contact::solve(&mut s, &mut start, &mut pred, &m, &mut isl.solid, &soils, h, &mut isl.contact_impulse);
             }
         }
         // Each character's load for the next substep: the normal impulse its feet were given

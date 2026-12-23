@@ -172,6 +172,8 @@ impl World {
         let mut segments: Vec<u32> = (0..n).filter(|&i| gone[i]).map(|i| self.node_segment[i]).filter(|&s| s != NO_SEGMENT).collect();
         segments.sort_unstable();
         segments.dedup();
+        // A craft's shapes go with it (plan 031).
+        self.shapes.retain(|s| segments.binary_search(&s.segment).is_err());
         self.release(&segments);
         for i in 0..n {
             if gone[i] {

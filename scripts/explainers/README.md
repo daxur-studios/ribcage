@@ -1,6 +1,6 @@
 # Recording an explainer
 
-For a standalone take on a dedicated machine, run `node scripts/explainers/run.mjs threads` from the checkout. Use the short name from `run.mjs`. A local Stop Motion UI installation with `kokoroSpeech` or an approved build is required. For a separate build set `STOP_MOTION_CLI` to its absolute `bin/stop-motion-ui.mjs` path and `STOP_MOTION_LIB` to its `lib/index.mjs` file URL. Have the local Kokoro voice, Chrome, FFmpeg and FFprobe available.
+For a standalone take on a dedicated machine, run `node scripts/explainers/run.mjs threads` from the checkout. Use any short name from `scripts/explainers/shorts/` (each `<name>.mjs` is discovered automatically by `run.mjs`). A local Stop Motion UI installation with `kokoroSpeech` or an approved build is required. For a separate build set `STOP_MOTION_CLI` to its absolute `bin/stop-motion-ui.mjs` path and `STOP_MOTION_LIB` to its `lib/index.mjs` file URL. Have the local Kokoro voice, Chrome, FFmpeg and FFprobe available.
 
 Build the current page with `node scripts/build-web.mjs` and generate any scene data **before** starting a shared run. Build once in a checkout where no other build is rewriting `dist/`. A standalone run can build a missing page unless given `--skip-build`. Staged runs always consume an existing build. The snapshot protects against later rebuilds. It cannot tell if you started with an old build.
 

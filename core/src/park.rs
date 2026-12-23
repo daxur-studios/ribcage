@@ -24,6 +24,10 @@
 //! with a character, a hull node under water (a ship going down slowly) or a joint being driven
 //! somewhere. Something falling over speeds up well past it before the time is up.
 //!
+//! **Solids** (plan 031). A solid of shapes alone has no node, so its shapes carry the flag and the
+//! still count, and it is grounded by a contact with the ground or a static solid, or afloat. A
+//! parked one is in no island; [`crate::solid_contact`] wakes what something awake reaches.
+//!
 //! **Wakes.** A parked island wakes whole, with zero velocity, so waking adds no energy, and goes
 //! back to what its segments were (rigid sleep or live):
 //! - a host force on one of its nodes, or a thruster on one of them with a throttle above zero
@@ -144,6 +148,17 @@ fn still_enough(still: u32) -> bool {
     still & STILL_SLOW != 0 || still & STILL_COUNT >= PARK_STEPS
 }
 
+/// A still count ([`Park::still`]) after one more step, in which its anchor `moved` or did not.
+pub(crate) fn next_still(still: u32, moved: bool) -> u32 {
+    let count = still & STILL_COUNT;
+    if moved {
+        let crept = (still >> CREEP_SHIFT & CREEP_MAX) + count + 1;
+        return if count >= PARK_STEPS { STILL_SLOW } else { 0 }
+            | if count + 1 >= SLOW_LEAVE { crept.min(CREEP_MAX) << CREEP_SHIFT } else { 0 };
+    }
+    if count < STILL_COUNT { still + 1 } else { still }
+}
+
 /// The same for the slow rest.
 fn slow_enough(still: u32) -> bool {
     (still >> CREEP_SHIFT & CREEP_MAX) + (still & STILL_COUNT) >= SLOW_STEPS
@@ -210,21 +225,27 @@ impl World {
             // (plan 022, phase 22.3).
             CMD_SET_TANK_EXPLOSIVE | CMD_EXPLODE => {}
             // It queued the wakes of what stood close to the piece ([`crate::retire`]).
-            CMD_RETIRE_VESSEL => {}
+            CMD_RETIRE_VESSEL => {
+                if !self.shapes.is_empty() {
+                    self.park.wake_all = WAKE_COMMAND;
+                }
+            }
             // A leak wakes its craft when it runs (plan 035, phase 35.2b).
             CMD_SET_TANK_FIRE | CMD_SET_TANK_FLAME | CMD_LEAK_TANK => {}
             // The grid's or the patch's move queued the wakes at the edges of its windows.
             CMD_MOVE_DEFORM_GRID => {}
             // New slots, and settings that move nothing at rest. A new piece that touches a parked
             // one wakes it by the touch rule.
-            CMD_ADD_NODE | CMD_ADD_SEGMENT | CMD_ADD_BREAK_GROUP | CMD_ADD_GROUP_BEAMS | CMD_ADD_COMPARTMENT | CMD_ADD_AERO_ELEMENT
+            CMD_ADD_SOLID | CMD_ADD_NODE | CMD_ADD_SEGMENT | CMD_ADD_BREAK_GROUP | CMD_ADD_GROUP_BEAMS | CMD_ADD_COMPARTMENT | CMD_ADD_AERO_ELEMENT
             | CMD_ADD_FEED | CMD_SET_PART | CMD_SET_SELF_COLLIDE | CMD_SET_COLLIDE | CMD_SET_STRUCT_DAMP => {}
             // The craft at both ends.
             CMD_ADD_BEAM | CMD_ADD_THRUSTER | CMD_ADD_JOINT | CMD_ADD_SLIDER | CMD_ADD_WHEEL | CMD_ADD_WHEEL_UNIT | CMD_ADD_HULL_TRI
             | CMD_ADD_COARSE_SHAPE | CMD_DOCK => self.park.pending.extend([(c.a, WAKE_COMMAND), (c.b, WAKE_COMMAND)]),
             CMD_SET_NODE_SEGMENT => self.park.pending.push((c.a, WAKE_COMMAND)),
             // A new craft's segment is the newest, so it is looked for from the end.
-            CMD_MAKE_RIGID | CMD_RELEASE_RIGID => {
+            // Something may have stood on what is gone.
+            CMD_REMOVE_SHAPES => self.park.wake_all = WAKE_COMMAND,
+            CMD_MAKE_RIGID | CMD_RELEASE_RIGID | CMD_ADD_SHAPES => {
                 for s in [c.a, if c.kind == CMD_MAKE_RIGID { c.b } else { NO_SEGMENT }] {
                     if s != NO_SEGMENT {
                         if let Some(i) = self.node_segment.iter().rposition(|&x| x == s) {
@@ -345,6 +366,9 @@ impl World {
         }
         self.node_flags[i] &= !NODE_PARKED;
         self.park.still[i] = 0;
+        if !self.shapes.is_empty() && self.node_body[i] != NO_BODY {
+            self.wake_solid(self.node_body[i]);
+        }
         let s = self.node_segment[i];
         if s != NO_SEGMENT && (s as usize) < self.sleep.asleep.len() {
             // A rigid sleeper settles its estimate again; a live segment starts a new quiet run.
@@ -352,6 +376,21 @@ impl World {
                 self.sleep.settle_left[s as usize] = SETTLE_STEPS;
             } else {
                 self.sleep.quiet_steps[s as usize] = 0;
+            }
+        }
+    }
+
+    /// Wakes the parked nodes of node `i`'s group ([`World::park_groups`]), which something awake
+    /// reached.
+    pub(crate) fn wake_group(&mut self, groups: &[u32], i: u32, step: u64) {
+        let mut first = true;
+        for k in 0..self.pos.len() {
+            if groups[k] == groups[i as usize] && self.node_flags[k] & NODE_PARKED != 0 {
+                self.unpark_node(k);
+                if first {
+                    first = false;
+                    self.events.push(Event { kind: EVENT_UNPARK, index: k as u32, step, value: WAKE_CRAFT as Real });
+                }
             }
         }
     }
@@ -420,6 +459,11 @@ impl World {
         if !self.park.on || !self.sleep.on {
             all = if all != 0 { all } else { WAKE_OFF };
         }
+        if all != 0 {
+            for s in &mut self.shapes {
+                (s.parked, s.still) = (false, 0);
+            }
+        }
         let mut why = vec![0u32; n];
         for (i, r) in core::mem::take(&mut self.park.pending) {
             if (i as usize) < n && why[i as usize] == 0 {
@@ -487,7 +531,21 @@ impl World {
         let packing = self.any_packed();
         let chars = self.park_characters();
         self.park.rest.fill(false);
+        let by_body = if self.shapes.is_empty() { Vec::new() } else { self.shapes_by_body() };
         for isl in islands.iter_mut() {
+            // Its solids of shapes alone count beside its nodes; only awake ones are in an island.
+            let mut ridden = vec![false; isl.body_world.len()];
+            for &b in isl.node_body.iter().filter(|&&b| b != NO_BODY) {
+                ridden[b as usize] = true;
+            }
+            let shapes: Vec<usize> = isl
+                .body_world
+                .iter()
+                .zip(&ridden)
+                .filter(|_| !by_body.is_empty())
+                .flat_map(|(&b, &r)| by_body[by_body.partition_point(|e| e.0 < b)..].iter().take_while(move |e| e.0 == b && !r))
+                .map(|e| e.1 as usize)
+                .collect();
             // A packed vessel's island (phase 25.4) is skipped already and never parks.
             if packing && isl.node_world.iter().any(|&i| self.node_packed(i)) {
                 continue;
@@ -523,7 +581,7 @@ impl World {
             }
             // The park rule. Soft ground too (plan 038, phase 38.1): a parked island presses
             // nothing, and ground that moves under it wakes it (`surface_load::ground_pass`).
-            if !self.park.on || !self.sleep.on || live == 0 {
+            if !self.park.on || !self.sleep.on || live + shapes.len() == 0 {
                 continue;
             }
             // A character waiting to get up lies still and must not be frozen there; one that
@@ -566,8 +624,32 @@ impl World {
                     grounded |= afloat.binary_search(&i).is_ok();
                 }
             }
-            if !ok || !grounded || creeps && !self.may_rest_slowly(isl, held, &afloat) {
+            for &k in &shapes {
+                let still = self.shapes[k].still;
+                if !still_enough(still) {
+                    creeps = true;
+                    ok &= slow_enough(still);
+                }
+            }
+            let floats = |k: &usize| self.shape_afloat(*k);
+            if !ok {
                 continue;
+            }
+            grounded = grounded || isl.solid.iter().any(|c| crate::solid_contact::grounds(isl, c)) || shapes.iter().any(floats);
+            if !grounded || creeps && (!self.may_rest_slowly(isl, held, &afloat) || shapes.iter().any(floats)) {
+                continue;
+            }
+            for &b in &isl.body_world {
+                self.body_vel[b as usize] = Vec3::ZERO;
+                self.body_omega[b as usize] = Vec3::ZERO;
+            }
+            if !by_body.is_empty() {
+                for &(b, k) in &by_body {
+                    if isl.body_world.binary_search(&b).is_ok() {
+                        let s = &mut self.shapes[k as usize];
+                        (s.parked, s.still) = (true, 0);
+                    }
+                }
             }
             let mut first = u32::MAX;
             let mut count = 0u32;
@@ -588,7 +670,10 @@ impl World {
             }
             self.park.crossings = None;
             self.park.air_index = None;
-            self.events.push(Event { kind: EVENT_PARK, index: first, step, value: count as Real });
+            // An event names a node, so an island of solids alone sends none.
+            if count > 0 {
+                self.events.push(Event { kind: EVENT_PARK, index: first, step, value: count as Real });
+            }
             isl.skipped = true;
         }
     }
@@ -778,18 +863,16 @@ impl World {
             let d = self.pos[i] - self.park.last[i];
             let bound = if self.park.rest[i] { CHARACTER_PARK_DRIFT } else { PARK_DRIFT };
             let limit = bound * bound;
-            let count = self.park.still[i] & STILL_COUNT;
             if !self.park_movable(i) || self.node_flags[i] & NODE_PARKED != 0 {
                 self.park.last[i] = self.pos[i];
                 self.park.still[i] = 0;
             } else if d.dot(d) >= limit {
                 self.park.last[i] = self.pos[i];
-                let crept = (self.park.still[i] >> CREEP_SHIFT & CREEP_MAX) + count + 1;
-                self.park.still[i] = if count >= PARK_STEPS { STILL_SLOW } else { 0 }
-                    | if count + 1 >= SLOW_LEAVE { crept.min(CREEP_MAX) << CREEP_SHIFT } else { 0 };
-            } else if count < STILL_COUNT {
-                self.park.still[i] += 1;
+                self.park.still[i] = next_still(self.park.still[i], true);
+            } else {
+                self.park.still[i] = next_still(self.park.still[i], false);
             }
         }
+        self.park_after_shapes();
     }
 }

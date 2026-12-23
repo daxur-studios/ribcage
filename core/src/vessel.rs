@@ -201,6 +201,25 @@ impl World {
                 }
             }
         }
+        // A segment with shapes is solid (plan 031): its nodes are one piece with no beam between them.
+        if !self.shapes.is_empty() {
+            let mut first = vec![u32::MAX; self.seg_parent.len()];
+            let mut shaped = vec![false; first.len()];
+            for s in &self.shapes {
+                shaped[s.segment as usize] = true;
+            }
+            for i in 0..n as u32 {
+                let s = self.node_segment[i as usize] as usize;
+                if !alive(self, i) || !shaped.get(s).copied().unwrap_or(false) {
+                    continue;
+                }
+                if first[s] == u32::MAX {
+                    first[s] = i;
+                } else {
+                    join(&mut root, first[s], i);
+                }
+            }
+        }
         // The seat beams connect only torso corners to the vehicle. The seat itself locks
         // the entire occupant together until seat_pass actually processes an ejection.
         let mut occupants = self.chars.iter().enumerate().filter_map(|(c, s)| {

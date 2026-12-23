@@ -12,6 +12,7 @@ use crate::joint::JointSpec;
 use crate::maths::{Quat, Sym3};
 use crate::real::{Real, Vec3};
 use crate::terrain::MAX_MATERIALS;
+use crate::solid_contact::{Side, SolidContact, ON_BODY};
 use crate::task::Pool;
 use crate::world::{World, NODE_ALIVE};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -170,6 +171,11 @@ pub struct Island {
     /// Friction coefficient and recovery cap (m/s) of every craft contact.
     pub craft_mu: Real,
     pub craft_recovery: Real,
+    /// What its solids touch (plan 031), sides in packed nodes and bodies, from the bottom of the pile
+    /// up.
+    pub solid: Vec<SolidContact>,
+    /// Each one's place in the world's list.
+    pub solid_world: Vec<u32>,
     /// Structural damping (phase 13.4), all empty while no node has a rate. Per packed node: its
     /// beam-connected piece ([`NO_PIECE`] for a pinned node). Per packed body: its piece. Per
     /// piece: the mass-weighted rate α (1/s) and whether a beam ties it to a pinned node.
@@ -218,6 +224,14 @@ fn left_out(world: &World, i: usize) -> bool {
 /// root. Resolve a node's island root with [`find_root`]. Read-only; the debug view (plan 026)
 /// reads islands from it without building them.
 pub fn components(world: &World) -> Vec<u32> {
+    let mut parent = joined(world).0;
+    parent.truncate(world.node_count() as usize);
+    parent
+}
+
+/// [`components`], followed by one element per body slot, for the solids no movable node rides; and
+/// each slot's element: its lowest movable rider, or that one.
+fn joined(world: &World) -> (Vec<u32>, Vec<u32>) {
     let n = world.node_count() as usize;
     // Worked out once per node: the beam, joint and pair passes read it many times (phase 38.2).
     let mov: Vec<bool> = (0..n)
@@ -231,7 +245,8 @@ pub fn components(world: &World) -> Vec<u32> {
     let inside = |a: usize, c: usize| {
         world.node_body[a] != NO_BODY && world.node_body[a] == world.node_body[c]
     };
-    let mut parent: Vec<u32> = (0..n as u32).collect();
+    let slots = if world.shapes.is_empty() { 0 } else { world.body_slot_count() as usize };
+    let mut parent: Vec<u32> = (0..(n + slots) as u32).collect();
     fn union(parent: &mut [u32], a: u32, c: u32) {
         let (ra, rc) = (find_root(parent, a), find_root(parent, c));
         if ra != rc {
@@ -293,7 +308,29 @@ pub fn components(world: &World) -> Vec<u32> {
             }
         }
     }
-    parent
+    // Solids and all they touch. The world and pinned nodes join nothing. A body's own element never
+    // outranks a node, so an island with a movable node is still named by its lowest one.
+    let element: Vec<u32> = (0..slots).map(|s| if first_rider[s] == u32::MAX { (n + s) as u32 } else { first_rider[s] }).collect();
+    for c in &world.solids.contacts {
+        let mut first = None;
+        for i in contact_elements(c, &element, &movable) {
+            match first {
+                None => first = Some(i),
+                Some(f) => union(&mut parent, f, i),
+            }
+        }
+    }
+    (parent, element)
+}
+
+/// The union-find elements of a solid contact's two sides, those that can move.
+fn contact_elements<'a>(c: &SolidContact, element: &'a [u32], movable: &'a dyn Fn(usize) -> bool) -> impl Iterator<Item = u32> + 'a {
+    let of = move |s: &Side| match s.n1 {
+        ON_BODY => [element[s.n0 as usize], NO_NODE],
+        _ => s.nodes().map(|i| if i != NO_NODE && movable(i as usize) { i } else { NO_NODE }),
+    };
+    let ([a, b], [c, d]) = (of(&c.high), of(&c.low));
+    [a, b, c, d].into_iter().filter(|&i| i != NO_NODE)
 }
 
 /// The root of `x` in a [`components`] parent array, compressing the path as it goes.
@@ -324,6 +361,9 @@ pub fn find_root(parent: &mut [u32], mut x: u32) -> u32 {
 /// - A live joint (phase 5.5) joins all its movable nodes, as a beam does; its pinned nodes are
 ///   copied in. A joint with no movable node, or with all six nodes on one body, is not packed.
 ///
+/// - A solid contact (plan 031) joins what can move on its two sides. Solids of shapes alone that
+///   touch no movable node are in islands after all of those, by slot (`root` is `u32::MAX`).
+///
 /// Union-find with the smaller index as root, so the root is the lowest joining index of the
 /// component and no hashing or iteration order enters. Rebuilt every step.
 pub fn build_islands(world: &World) -> Vec<Island> {
@@ -349,7 +389,7 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
     let inside = |a: usize, c: usize| {
         world.node_body[a] != NO_BODY && world.node_body[a] == world.node_body[c]
     };
-    let mut parent = components(world);
+    let (mut parent, element) = joined(world);
     let find = find_root;
     let joint_on = |j: usize| {
         let ns = world.joint_nodes[j];
@@ -495,6 +535,53 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
             }
         }
     }
+    // Bodies of shapes alone (plan 031): with the nodes they are joined to, or in islands of their
+    // own after all the others, by lowest slot. A parked one is in none.
+    let by_body = if world.shapes.is_empty() { Vec::new() } else { world.shapes_by_body() };
+    let mut bare: Vec<u32> = by_body.iter().filter(|e| !world.shapes[e.1 as usize].parked).map(|e| e.0).collect();
+    bare.dedup();
+    if !bare.is_empty() {
+        let mut ridden = vec![false; world.body_slot_count() as usize];
+        for i in 0..n {
+            if world.node_body[i] != NO_BODY && world.node_flags[i] & NODE_ALIVE != 0 {
+                ridden[world.node_body[i] as usize] = true;
+            }
+        }
+        bare.retain(|&s| !ridden[s as usize]);
+    }
+    let mut extra: Vec<Vec<u32>> = vec![Vec::new(); count as usize];
+    let mut held: Vec<Vec<u32>> = vec![Vec::new(); count as usize];
+    let mut solids: Vec<SolidIsland> = Vec::new();
+    let mut solid_of = vec![u32::MAX; element.len()];
+    for &s in &bare {
+        let r = find(&mut parent, n as u32 + s) as usize;
+        if r < n {
+            extra[island_of_root[r] as usize].push(s);
+            continue;
+        }
+        if solid_of[r - n] == u32::MAX {
+            solid_of[r - n] = solids.len() as u32;
+            solids.push(SolidIsland::default());
+        }
+        solids[solid_of[r - n] as usize].slots.push(s);
+    }
+    for (k, c) in world.solids.contacts.iter().enumerate() {
+        let Some(i) = contact_elements(c, &element, &movable).next() else { continue };
+        let r = find(&mut parent, i) as usize;
+        let (list, ns) = if r < n {
+            let id = island_of_root[r] as usize;
+            (&mut held[id], &mut nodes[id])
+        } else {
+            let s = &mut solids[solid_of[r - n] as usize];
+            (&mut s.held, &mut s.nodes)
+        };
+        list.push(k as u32);
+        ns.extend(c.high.nodes().into_iter().chain(c.low.nodes()).filter(|&i| i != NO_NODE && !movable(i as usize)));
+    }
+    for s in &mut solids {
+        s.nodes.sort_unstable();
+        s.nodes.dedup();
+    }
     let mut roots = Vec::with_capacity(count as usize);
     for (id, ns) in nodes.iter_mut().enumerate() {
         ns.sort_unstable();
@@ -508,7 +595,8 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
     }
     fixed_nodes.sort_unstable();
     fixed_nodes.dedup();
-    let total = count as usize + usize::from(!fixed_beams.is_empty());
+    let with_nodes = count as usize + usize::from(!fixed_beams.is_empty());
+    let total = with_nodes + solids.len();
     // Each island is packed from the world and its own lists alone.
     let pack_one = |id: usize| -> Island {
         if id < count as usize && parked_whole[id] {
@@ -523,7 +611,9 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
             }
         } else if id < count as usize {
             let ns = &nodes[id];
-            let mut isl = pack(world, ns, &beams[id], roots[id]);
+            let mut isl = pack(world, ns, &beams[id], roots[id], &extra[id]);
+            pack_shape_loads(world, &mut isl, &by_body);
+            pack_solid(world, &mut isl, &held[id], ns);
             pack_joints(world, &mut isl, &joints[id], ns);
             pack_wheels(world, &mut isl, &wheels[id], ns);
             pack_chars(world, &mut isl, &chars[id], ns);
@@ -536,8 +626,15 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
                 isl.inner_b.push(local(ns, world.beam_b[b as usize]));
             }
             isl
+        } else if id < with_nodes {
+            pack(world, &fixed_nodes, &fixed_beams, u32::MAX, &[])
         } else {
-            pack(world, &fixed_nodes, &fixed_beams, u32::MAX)
+            let s = &solids[id - with_nodes];
+            let mut isl = pack(world, &s.nodes, &[], u32::MAX, &s.slots);
+            pack_shape_loads(world, &mut isl, &by_body);
+            pack_solid(world, &mut isl, &s.held, &s.nodes);
+            pack_crafts(world, &mut isl, &[], &[]);
+            isl
         }
     };
     let workers = workers.min(total);
@@ -545,7 +642,15 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
         return (0..total).map(pack_one).collect();
     }
     // Largest first (nodes plus beams), so the last island packed is a small one. Stored by id.
-    let size = |id: usize| if id < count as usize { nodes[id].len() + beams[id].len() } else { fixed_beams.len() };
+    let size = |id: usize| {
+        if id < count as usize {
+            nodes[id].len() + beams[id].len()
+        } else if id < with_nodes {
+            fixed_beams.len()
+        } else {
+            solids[id - with_nodes].slots.len()
+        }
+    };
     let mut order: Vec<usize> = (0..total).collect();
     order.sort_by_key(|&id| std::cmp::Reverse(size(id)));
     let slots: Vec<Mutex<Option<Island>>> = (0..total).map(|_| Mutex::new(None)).collect();
@@ -562,6 +667,14 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
         .collect()
 }
 
+/// An island with no movable node: its body slots, contacts and pinned nodes, each ascending.
+#[derive(Default)]
+struct SolidIsland {
+    slots: Vec<u32>,
+    held: Vec<u32>,
+    nodes: Vec<u32>,
+}
+
 /// A world node's place in an island whose nodes are `nodes` (ascending), or `u32::MAX` if it is
 /// not there.
 fn local(nodes: &[u32], i: u32) -> u32 {
@@ -573,7 +686,7 @@ fn local(nodes: &[u32], i: u32) -> u32 {
 // or a repeated out-of-order body needs the ordinary component builder.
 pub(crate) fn pack_loose_bodies(world: &World, scratch: &mut Vec<Island>) -> Option<Vec<Island>> {
     if world.beam_count() != 0 || world.joint_count() != 0 || world.wheel_count() != 0
-        || !world.chars.is_empty() || !world.collide.pairs.is_empty() || world.struct_damp_on
+        || !world.shapes.is_empty() || !world.chars.is_empty() || !world.collide.pairs.is_empty() || world.struct_damp_on
         || world.node_flags.iter().any(|f| f & NODE_ALIVE == 0)
         || world.node_body.contains(&NO_BODY) || !world.node_body.is_sorted()
     {
@@ -694,9 +807,84 @@ fn pack_nodes(world: &World, island: &mut Island, nodes: impl Iterator<Item = u3
     }
 }
 
+/// What pulls and pushes on the shapes of the packed bodies from outside
+/// ([`World::shape_load`]), each at its own place, as [`pack_nodes`] adds a rider's.
+fn pack_shape_loads(world: &World, island: &mut Island, by_body: &[(u32, u32)]) {
+    if by_body.is_empty() || (world.planet.is_none() && world.solids.force.is_empty() && !world.water.ever) {
+        return;
+    }
+    for b in 0..island.body_world.len() {
+        let slot = island.body_world[b];
+        for &(_, k) in by_body[by_body.partition_point(|e| e.0 < slot)..].iter().take_while(|e| e.0 == slot) {
+            let k = k as usize;
+            let loads = world.shape_load(k);
+            for (f, at) in loads {
+                island.body_force[b] = island.body_force[b] + f;
+                island.body_torque[b] = island.body_torque[b] + (at - island.body_centre[b]).cross(f);
+            }
+            if loads[1].0 != Vec3::ZERO {
+                island.body_torque[b] = island.body_torque[b] + world.shape_water_spin(k);
+            }
+        }
+    }
+}
+
+/// Adds the listed solid contacts, from the bottom of the pile up: a push found low then carries
+/// what stands on it in the same pass.
+fn pack_solid(world: &World, island: &mut Island, held: &[u32], nodes: &[u32]) {
+    if held.is_empty() {
+        return;
+    }
+    let mut pull = Vec3::ZERO;
+    for b in 0..island.body_world.len() {
+        pull = pull + island.body_force[b];
+        if world.planet.is_none() {
+            pull = pull + crate::planet::FLAT_GRAVITY * island.body_mass[b];
+        }
+    }
+    let height = |s: &Side| -> Option<Real> {
+        match (s.n0, s.n1) {
+            (NO_NODE, _) => None,
+            (b, ON_BODY) => {
+                let b = b as usize;
+                Some(world.body_centre[b] + world.body_rot[b].rotate(s.at))
+            }
+            (i, _) => Some(world.pos[i as usize]),
+        }
+        .map(|p| -pull.dot(p))
+    };
+    let mut order: Vec<(Real, u32)> = held
+        .iter()
+        .map(|&k| {
+            let c = &world.solids.contacts[k as usize];
+            (height(&c.high).or(height(&c.low)).unwrap_or(0.0), k)
+        })
+        .collect();
+    order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let here = |mut s: Side| {
+        if s.n1 == ON_BODY {
+            s.n0 = island.body_world.binary_search(&s.n0).expect("a contact's body is packed") as u32;
+        } else {
+            [s.n0, s.n1] = [s.n0, s.n1].map(|i| if i == NO_NODE { NO_NODE } else { local(nodes, i) });
+        }
+        s
+    };
+    island.solid = order
+        .iter()
+        .map(|&(_, k)| {
+            let c = world.solids.contacts[k as usize];
+            SolidContact { high: here(c.high), low: here(c.low), ..c }
+        })
+        .collect();
+    island.solid_world = order.iter().map(|e| e.1).collect();
+    if let Some(ground) = world.ground() {
+        (island.mat_stiffness, island.mat_damping, island.mat_friction) = ground.materials();
+    }
+}
+
 /// Copies the listed nodes and beams (both ascending), and the bodies the nodes ride
-/// (ascending slot), into one packed island.
-fn pack(world: &World, nodes: &[u32], beams: &[u32], root: u32) -> Island {
+/// and the `bare` ones (ascending slot), into one packed island.
+fn pack(world: &World, nodes: &[u32], beams: &[u32], root: u32, bare: &[u32]) -> Island {
     let mut island = Island {
         root,
         spin_form: world.spin_form,
@@ -709,6 +897,7 @@ fn pack(world: &World, nodes: &[u32], beams: &[u32], root: u32) -> Island {
         .iter()
         .map(|&i| world.node_body[i as usize])
         .filter(|&s| s != NO_BODY)
+        .chain(bare.iter().copied())
         .collect();
     slots.sort_unstable();
     slots.dedup();
@@ -819,7 +1008,7 @@ fn pack_pieces(world: &World, island: &mut Island) {
     island.piece_rate = (0..count as usize)
         .map(|p| if mass[p] > 0.0 { weighted[p] / mass[p] } else { 0.0 })
         .collect();
-    island.body_piece = first_rider.iter().map(|&i| node_piece[i as usize]).collect();
+    island.body_piece = first_rider.iter().map(|&i| node_piece.get(i as usize).copied().unwrap_or(NO_PIECE)).collect();
     island.node_piece = node_piece;
     island.piece_anchored = anchored;
 }
@@ -973,6 +1162,10 @@ pub fn copy_back(world: &mut World, island: &Island) {
         world.body_omega[s] = island.body_omega[p];
         world.body_prev_centre[s] = island.body_pred_centre[p];
         world.body_prev_rot[s] = island.body_pred_rot[p];
+    }
+    for (c, &k) in island.solid.iter().zip(&island.solid_world) {
+        let to = &mut world.solids.contacts[k as usize];
+        (to.push, to.rub) = (c.push, c.rub);
     }
     for (p, &j) in island.joint_world.iter().enumerate() {
         let j = j as usize;
