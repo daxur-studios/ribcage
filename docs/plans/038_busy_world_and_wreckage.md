@@ -64,7 +64,7 @@ Standing rules: honest numbers through the queue, misses written as misses; live
 - [ ] **38.8 Solid rocks.** A rock that need not break can be one rigid solid of the same shape (Plan 031) instead of a node-beam body. ABI 71, package 0.36.0.
   - [x] Blasts push solids by the faces that look at them (`core/src/blast_solid.rs`), and the loose pieces' rest rules reach solids of shapes alone.
   - [x] The Rubble page has a rock switch, breakable or solid (`?rocks=solid`), with a page test that ends on Node's hash.
-  - [ ] Narrated side-by-side video, kept local (`node scripts/explainers/run.mjs rubble-solid`).
+  - [x] Narrated side-by-side video, kept local (`node scripts/explainers/run.mjs rubble-solid`).
   - [ ] Bruno's word on which rocks the page should start with.
 
 ### Checks (become the milestone's checks once placed)
