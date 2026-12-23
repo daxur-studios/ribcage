@@ -1865,6 +1865,7 @@ impl World {
     /// Moves every live node of vessel `v`, and each body they ride (once), by `by`: position
     /// only, velocities untouched.
     fn shift_vessel(&mut self, v: u32, by: Vec3) {
+        self.park.air_index = None;
         let mut bodies: Vec<u32> = Vec::new();
         for i in 0..self.node_count() {
             let u = i as usize;

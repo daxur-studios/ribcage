@@ -319,6 +319,8 @@ pub struct World {
     pub(crate) cylinder_sea: Option<crate::water::CylinderSea>,
     /// Also used between frame steps for pressure checks on weather edits.
     pub(crate) cylinder_air: Option<crate::weather::Wall>,
+    /// Previous external air for probes, weather edits and parked load changes.
+    pub(crate) regions: Vec<crate::regions::Region>,
     /// Hull triangles and compartments (plan 007, phase 7.5). In the state hash once one exists.
     pub hull: crate::hull::Hull,
     /// The aero elements (phase 6.2). In the state hash once one exists.
@@ -516,6 +518,7 @@ impl Default for World {
             water: crate::water::Water::default(),
             cylinder_sea: None,
             cylinder_air: None,
+            regions: Vec::new(),
             hull: crate::hull::Hull::default(),
             aero_el: crate::aero::Elements::default(),
             collide: crate::collide::Collide::default(),

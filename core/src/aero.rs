@@ -328,6 +328,7 @@ impl World {
         e.node_gen.push(gen);
         e.weight.push(weight);
         e.node_count[element as usize] += 1;
+        self.park.air_index = None;
         true
     }
 

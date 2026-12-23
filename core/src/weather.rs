@@ -240,6 +240,26 @@ pub struct Field {
 }
 
 impl Field {
+    // Conservative support of a local edit in world coordinates. Use
+    // the current eye, not the storm's starting point. On a sphere the
+    // chord test bounds the lateral distance by one radius at eye height.
+    // Add the vertical cutoff (12 radii) and round out for large origins.
+    fn touches(&self, bounds: crate::park_air::Bounds) -> bool {
+        if let Some(t) = self.thermal {
+            let reach = t.extent + 180.;
+            if bounds.touches(t.base, reach * reach) { return true; }
+        }
+        if let Some(track) = &self.track {
+            let mut reach = 14. * track.storm.radius;
+            let eye = if let Some(o) = &track.orbit {
+                reach += 32. * Real::EPSILON * (o.origin.length() + o.radius);
+                o.origin + o.eye * o.radius
+            } else { track.centre };
+            return bounds.touches(eye, reach * reach);
+        }
+        false
+    }
+
     // A signed column with zero integrated vertical flux on a flat slice.
     // The far hemisphere must not get a second column through the planet.
     fn column(&self, p: Vec3, up: Vec3, t: Thermal) -> Real {
@@ -260,28 +280,31 @@ impl Field {
     }
 
     pub fn velocity(&self, p: Vec3) -> Vec3 {
-        let Some(wall) = self.wall else { return self.sample(p, None) };
+        self.over(p, self.wind)
+    }
+
+    pub(crate) fn over(&self, p: Vec3, wind: Vec3) -> Vec3 {
+        let Some(wall) = self.wall else { return self.sample(p, None, wind) };
         if self.breeze.is_none() && self.thermal.is_none() && self.track.is_none() {
-            return self.wind;
+            return wind;
         }
         let (radial, axial) = wall.split(p);
         let r = radial.length();
-        if r == 0. { return self.wind; }
+        if r == 0. { return wind; }
         let outward = radial / r;
         let axis = wall.cylinder.axis();
         let east = axis.cross(outward);
         let radius = wall.cylinder.radius;
-        let v = self.sample(wall.point(radial, axial, r), Some(TAU * radius));
+        let v = self.sample(wall.point(radial, axial, r), Some(TAU * radius), Vec3::ZERO);
         // At the spin axis there is no unique wall normal.
-        self.wind + (east * v.x + outward * (wall.sign() * v.y) + axis * v.z)
+        wind + (east * v.x + outward * (wall.sign() * v.y) + axis * v.z)
             * (r / radius * 1000.).min(1.)
     }
 
     // A cylinder unwraps to the same flat field in (east, height, axial)
     // metres. Only the east coordinate repeats. Uniform wind stays local.
-    fn sample(&self, p: Vec3, circumference: Option<Real>) -> Vec3 {
+    fn sample(&self, p: Vec3, circumference: Option<Real>, mut v: Vec3) -> Vec3 {
         let up = up_at(&self.planet, p);
-        let mut v = if circumference.is_some() { Vec3::ZERO } else { self.wind };
         if let Some(b) = self.breeze {
             let fixed = p - self.planet.map_or(b.origin, |body| body.centre);
             let h = self.planet.map_or(fixed.y, |_| altitude(&self.planet, p));
@@ -404,7 +427,8 @@ impl World {
     pub(crate) fn vortex_wakes(&mut self) {
         let Some(v) = self.weather.vortex else { return };
         if self.planet.is_some_and(|body| v.base == body.centre) { return; }
-        if !self.park.on || self.air.rho0 == 0. || v.speed == 0. || (v.east == 0. && v.north == 0.)
+        if !self.park.on || (self.air.rho0 == 0. && self.regions.is_empty())
+            || v.speed == 0. || (v.east == 0. && v.north == 0.)
         {
             return;
         }
@@ -420,7 +444,7 @@ impl World {
             }
             // Bound the change even if a background gust peaks just as the
             // vortex arrives. Swirl, inflow and lift together are below 1.3 V.
-            let ambient = self.air.wind.length()
+            let ambient = |wind: Vec3| wind.length()
                 + self.weather.thermal.map_or(0., |t| t.rise.abs())
                 + self.weather.breeze.map_or(0., |b| {
                     (b.east.abs() + b.north.abs()) * (1. + b.shear.max(0.)) * (1. + b.gust)
@@ -437,7 +461,8 @@ impl World {
                 let Some(st) = self.element_state(e) else {
                     continue;
                 };
-                if self.air.density(st.py) * swing * (ambient + swing) < REST_PRESSURE {
+                let air = self.background_at(st.pos);
+                if air.density(st.py) * swing * (ambient(air.wind) + swing) < REST_PRESSURE {
                     continue;
                 }
                 let up = up_at(&self.planet, st.pos);
@@ -475,11 +500,14 @@ impl World {
         self.park.crossings = None;
         let changed_breeze = self.weather.breeze != next.breeze;
         self.weather = next;
-        if !self.park.on || self.park.wake_all != 0 || self.air.rho0 == 0. {
+        if !self.park.on || self.park.wake_all != 0 || (self.air.rho0 == 0. && self.regions.is_empty()) {
             return;
         }
         let after = self.wind_field();
-        for e in 0..self.aero_el.kind.len() {
+        // A breeze is global. Cylinders use periodic wall coordinates
+        // rather than these world-space bounds. Keep their exact scan.
+        let local = !changed_breeze && self.cylinder_air.is_none();
+        for e in self.air_candidates(local, |b| before.touches(b) || after.touches(b)) {
             let el = &self.aero_el;
             let start = el.node_start[e] as usize;
             let nodes = &el.node[start..start + el.node_count[e] as usize];
@@ -489,15 +517,16 @@ impl World {
             let Some(st) = self.element_state(e) else {
                 continue;
             };
-            let rho = self.air.density(st.py);
-            let old = before.velocity(st.pos);
-            let new = after.velocity(st.pos);
+            let air = self.background_at(st.pos);
+            let rho = air.density(st.py);
+            let old = before.over(st.pos, air.wind);
+            let new = after.over(st.pos, air.wind);
             // Compare both absolute contributions, so repeated small edits
             // cannot walk a parked craft into a large wind unnoticed.
-            let delta = (old - self.air.wind)
+            let delta = (old - air.wind)
                 .length()
-                .max((new - self.air.wind).length());
-            let pressure = rho * delta * (self.air.wind.length() + delta);
+                .max((new - air.wind).length());
+            let pressure = rho * delta * (air.wind.length() + delta);
             if (old != new && pressure >= REST_PRESSURE)
                 || ((changed_breeze || old != new) && self.gust_can_move(rho, new))
             {

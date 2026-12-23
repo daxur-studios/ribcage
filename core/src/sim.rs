@@ -213,6 +213,9 @@ fn begin_in_air(
 ) -> Begun {
     let mut sw = crate::clock::Stopwatch::start();
     let mut profile = Profile::default();
+    if !world.regions.is_empty() && !wind.regional() {
+        world.leave_regions();
+    }
     world.events.clear();
     // Events a teleport's forced vessel check raised at command time (phase 15.7).
     world.events.append(&mut world.teleport.events);
