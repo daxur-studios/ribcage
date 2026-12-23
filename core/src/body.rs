@@ -126,7 +126,7 @@ impl World {
     /// is degenerate ([`DEGENERATE`]). No node moves.
     pub fn make_rigid(&mut self, segments: &[u32]) -> Option<u32> {
         let ns = self.seg_body.len();
-        if segments.is_empty() || segments.iter().any(|&s| s as usize >= ns) {
+        if segments.is_empty() || segments.iter().any(|&s| s as usize >= ns || self.solid_static(s)) {
             return None;
         }
         // The group: the listed segments, then every segment of a body they touch.
@@ -168,6 +168,16 @@ impl World {
                 momentum = momentum + self.body_vel[b] * m;
             }
         }
+        // Then the group's shapes that no touched body carries (plan 031), in shape order.
+        let loose: Vec<usize> = (0..self.shapes.len())
+            .filter(|&k| in_group[self.shapes[k].segment as usize] && self.shape_body(k) == NO_BODY)
+            .collect();
+        for &k in &loose {
+            let s = &self.shapes[k];
+            mass += s.mass;
+            moment = moment + s.offset * s.mass;
+            momentum = momentum + s.vel * s.mass;
+        }
         if !(mass > 0.0) {
             return None;
         }
@@ -190,6 +200,12 @@ impl World {
                 spin = spin + self.body_spin(b as u32) + d.cross(self.body_vel[b] * m);
             }
         }
+        for &k in &loose {
+            let s = &self.shapes[k];
+            let (own, d) = (s.inertia_in(s.rot), s.offset - centre);
+            inertia = inertia.add(own).add(Sym3::point(s.mass, d));
+            spin = spin + own.mul_vec(s.omega) + d.cross(s.vel * s.mass);
+        }
         let inv = degenerate_or_inverse(inertia)?;
         let vel = momentum / mass;
         let omega = inv.mul_vec(spin);
@@ -198,6 +214,12 @@ impl World {
         }
         // Commit: the touched bodies end, the group becomes one body in its lowest slot.
         self.grow_body_slots();
+        for k in 0..self.shapes.len() {
+            if in_group[self.shapes[k].segment as usize] {
+                let (p, q) = self.shape_pose(k);
+                self.attach_shape(k, p, q, centre);
+            }
+        }
         let slot = (0..ns).find(|&s| in_group[s]).expect("group is not empty") as u32;
         for b in 0..ns {
             if touched[b] {
@@ -233,6 +255,7 @@ impl World {
 
     /// Releases the listed segments from their bodies (wake, the plan's formulas). Each released
     /// node takes `V + ω × r`; what stays rigid keeps `ω` and moves its centre ([`World::refresh_body`]).
+    /// A segment with shapes is made a body of its own at once ([`crate::solid`]).
     /// Segments not in a body are ignored. `false` and nothing changes when a segment does not
     /// exist. No node moves.
     pub fn release(&mut self, segments: &[u32]) -> bool {
@@ -240,6 +263,23 @@ impl World {
         if segments.iter().any(|&s| s as usize >= ns) {
             return false;
         }
+        self.unmake(segments);
+        if !self.shapes.is_empty() {
+            let mut own: Vec<u32> = segments.to_vec();
+            own.sort_unstable();
+            own.dedup();
+            for s in own {
+                if self.seg_body[s as usize] == NO_BODY && !self.solid_static(s) && self.segment_shaped(s) {
+                    self.make_rigid(&[s]);
+                }
+            }
+        }
+        true
+    }
+
+    /// [`World::release`] proper: a segment's shapes are left loose, for the caller to put on a body.
+    pub(crate) fn unmake(&mut self, segments: &[u32]) {
+        let ns = self.seg_body.len();
         let mut leaving = vec![false; ns];
         let mut touched = vec![false; ns];
         for &s in segments {
@@ -255,6 +295,11 @@ impl World {
                 self.detach_node(i);
             }
         }
+        for k in 0..self.shapes.len() {
+            if leaving[self.shapes[k].segment as usize] {
+                self.detach_shape(k);
+            }
+        }
         for s in 0..ns {
             if leaving[s] {
                 self.seg_body[s] = NO_BODY;
@@ -265,7 +310,6 @@ impl World {
                 self.refresh_body(b as u32);
             }
         }
-        true
     }
 
     /// The node leaves its body with the body's velocity at its position.
@@ -277,7 +321,7 @@ impl World {
         self.node_offset[i] = Vec3::ZERO;
     }
 
-    /// Recomputes a body from the nodes still riding it, after some left: mass, centre and
+    /// Recomputes a body from the nodes and shapes still riding it, after some left: mass, centre and
     /// inertia from their positions, the same `ω`, and `V' = V + ω × (c' − c)`, so the velocity
     /// of every point is unchanged. The rotation restarts at identity (offsets are re-taken in
     /// the world frame). If the rest has no mass or a degenerate inertia it is released whole.
@@ -296,6 +340,17 @@ impl World {
                 moment = moment + self.pos[i] * m;
             }
         }
+        let shapes: Vec<(usize, Vec3, Quat)> = (0..self.shapes.len())
+            .filter(|&k| self.shape_body(k) == slot)
+            .map(|k| {
+                let (p, q) = self.shape_pose(k);
+                (k, p, q)
+            })
+            .collect();
+        for &(k, p, _) in &shapes {
+            mass += self.shapes[k].mass;
+            moment = moment + p * self.shapes[k].mass;
+        }
         let fallback = || -> Option<(Vec3, Sym3, Sym3)> { None };
         let mut result = fallback();
         if mass > 0.0 {
@@ -305,6 +360,10 @@ impl World {
                 if self.node_body[i] == slot {
                     inertia = inertia.add(Sym3::point(1.0 / self.inv_mass[i], self.pos[i] - centre));
                 }
+            }
+            for &(k, p, q) in &shapes {
+                let s = &self.shapes[k];
+                inertia = inertia.add(s.inertia_in(q)).add(Sym3::point(s.mass, p - centre));
             }
             if let Some(inv) = degenerate_or_inverse(inertia) {
                 result = Some((centre, inertia, inv));
@@ -341,6 +400,9 @@ impl World {
                 self.node_body[i] = new_slot;
                 self.node_offset[i] = self.pos[i] - centre;
             }
+        }
+        for (k, p, q) in shapes {
+            self.attach_shape(k, p, q, centre);
         }
         let t = new_slot as usize;
         self.body_flags[t] = BODY_ALIVE;

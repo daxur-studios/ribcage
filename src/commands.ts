@@ -197,6 +197,32 @@ export const CMD_LEAK_TANK = 102;
 export const CMD_RETIRE_VESSEL = 103;
 /** The wind a thruster blows. See `CommandBatch.setStream`. */
 export const CMD_SET_STREAM = 104;
+/** A rigid solid made of shapes, and shapes on a rigid part. See `CommandBatch.addSolid`. */
+export const CMD_ADD_SOLID = 105;
+export const CMD_ADD_SHAPES = 106;
+export const CMD_SHAPE = 107;
+export const CMD_SHAPE_TURN = 108;
+export const CMD_HULL_POINTS = 109;
+export const CMD_REMOVE_SHAPES = 110;
+
+type Triple = readonly [number, number, number];
+/** One collision shape, placed in the world (plan 031). Give `density` (kg/m³) or `mass` (kg); a static solid needs neither. */
+export type SolidShape = (
+  | { kind: 'sphere'; radius: number }
+  | { kind: 'box'; half: Triple }
+  /** Along its own y; `halfLength` is half the distance between the centres of its round ends. */
+  | { kind: 'capsule'; radius: number; halfLength: number }
+  /** The convex hull of 4 to 64 points given from `at`, with at most 64 faces. */
+  | { kind: 'hull'; points: readonly Triple[] }
+) & {
+  at: Triple;
+  /** Quaternion `[w, x, y, z]`. Default: not turned. */
+  rot?: readonly [number, number, number, number];
+  density?: number;
+  mass?: number;
+};
+const SHAPE_KINDS = { sphere: 0, box: 1, capsule: 2, hull: 3 } as const;
+
 /** No heat material, for `setBeamHeat`. */
 export const NO_HEAT_MATERIAL = 0xffff_ffff;
 
@@ -1047,6 +1073,52 @@ export class CommandBatch {
    */
   leakTank(tank: number, lit = true, node = 0xffff_ffff): number {
     return this.#push(CMD_LEAK_TANK, tank, node, [lit ? 1 : 0]);
+  }
+
+  /**
+   * Makes a rigid solid from shapes alone, with no nodes or beams (plan 031): a crate, a rock, a
+   * platform. A static one never moves, but shifts with the ground. The core's result for the
+   * returned record is the solid's segment, which is also its slot in the world's body arrays.
+   *
+   * They collide with craft that have collision flags, the ground, water and each other.
+   */
+  addSolid(shapes: readonly SolidShape[], options: { fixed?: boolean; vel?: Triple; spin?: Triple } = {}): number {
+    const { fixed = false, vel = [0, 0, 0], spin = [0, 0, 0] } = options;
+    return this.#shapes(CMD_ADD_SOLID, fixed ? 1 : 0, [...vel, ...spin], shapes, fixed);
+  }
+
+  /**
+   * Adds shapes to a segment made with `SEG_NEVER_LIVE`, which goes rigid with them and moves with its
+   * nodes, or to a static solid. Their mass adds to the nodes'.
+   */
+  addShapes(segment: number, shapes: readonly SolidShape[]): number {
+    return this.#shapes(CMD_ADD_SHAPES, segment, [], shapes, false);
+  }
+
+  /** Takes every shape off a segment; a solid made by `addSolid` is gone. */
+  removeShapes(segment: number): number {
+    return this.#push(CMD_REMOVE_SHAPES, segment, 0, []);
+  }
+
+  #shapes(kind: number, a: number, f: readonly number[], shapes: readonly SolidShape[], fixed: boolean): number {
+    let records = 0;
+    for (const s of shapes) {
+      if (!fixed && kind === CMD_ADD_SOLID && (s.density === undefined) === (s.mass === undefined)) {
+        throw new Error('a shape needs a density or a mass, and not both');
+      }
+      if (s.kind === 'hull' && (s.points.length < 4 || s.points.length > 64)) throw new Error('a hull needs 4 to 64 points');
+      records += 2 + (s.kind === 'hull' ? Math.ceil(s.points.length / 2) : 0);
+    }
+    const head = this.#push(kind, a, records, f);
+    for (const s of shapes) {
+      const size = s.kind === 'sphere' ? [s.radius] : s.kind === 'box' ? s.half : s.kind === 'capsule' ? [s.radius, s.halfLength] : [];
+      this.#push(CMD_SHAPE, SHAPE_KINDS[s.kind], s.kind === 'hull' ? s.points.length : 0, [...s.at, ...size]);
+      this.#push(CMD_SHAPE_TURN, s.mass === undefined ? 0 : 1, 0, [...(s.rot ?? [1, 0, 0, 0]), s.mass ?? s.density ?? 0]);
+      if (s.kind === 'hull') {
+        for (let i = 0; i < s.points.length; i += 2) this.#push(CMD_HULL_POINTS, 0, 0, [...s.points[i]!, ...(s.points[i + 1] ?? [])]);
+      }
+    }
+    return head;
   }
 
   /**

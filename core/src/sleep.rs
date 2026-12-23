@@ -459,6 +459,13 @@ impl World {
             l = l + self.pos[i].cross(v * m);
             e += 0.5 * m * v.length_squared();
         }
+        for (k, s) in self.shapes.iter().enumerate() {
+            let ((c, q), (v, w)) = (self.shape_pose(k), self.shape_motion(k));
+            let spin = s.inertia_in(q).mul_vec(w);
+            p = p + v * s.mass;
+            l = l + c.cross(v * s.mass) + spin;
+            e += 0.5 * s.mass * v.length_squared() + 0.5 * w.dot(spin);
+        }
         (p, l, e)
     }
 
@@ -567,11 +574,17 @@ impl World {
                 }
             }
         }
-        if trig.is_empty() {
+        self.sleep_wake_hits(&trig, step);
+    }
+
+    /// Wakes the sleeping craft these segments are on, whole where the hit was a crash.
+    pub(crate) fn sleep_wake_hits(&mut self, hits: &[(usize, bool)], step: u64) {
+        if hits.is_empty() || !self.sleep.on || !self.sleep.asleep.iter().any(|&a| a != 0) {
             return;
         }
-        let mut wake = vec![0u32; self.sleep.asleep.len()];
-        for (s, crash) in trig {
+        let segments = self.sleep.asleep.len();
+        let mut wake = vec![0u32; segments];
+        for &(s, crash) in hits.iter().filter(|h| h.0 < segments) {
             if crash {
                 self.sleep_spread_craft(s, WAKE_CRAFT, &mut wake);
             } else {

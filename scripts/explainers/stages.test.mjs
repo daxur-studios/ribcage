@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { SHORTS } from './run.mjs';
+import { loadShorts, SHORTS } from './run.mjs';
 
 // Use temporary files and child processes so tests never serve a page or invoke real speech.
 function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), 'explainer-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const scripts = join(cwd, 'scripts/explainers');
-  mkdirSync(scripts, { recursive: true });
-  for (const file of ['run.mjs', 'stages.mjs', 'take.demo.mjs', 'threads.demo.mjs', 'craft-cases.mjs', '../serve.mjs']) {
+  mkdirSync(join(scripts, 'shorts'), { recursive: true });
+  for (const file of ['run.mjs', 'stages.mjs', 'take.demo.mjs', 'threads.demo.mjs', 'craft-cases.mjs', '../serve.mjs', 'shorts/threads.mjs']) {
     copyFileSync(join(import.meta.dirname, file), join(scripts, file));
   }
   const page = join(cwd, 'dist/web/explainers/threads.html');
@@ -71,9 +71,9 @@ test('independent snapshots and speech cache survive interleaved takes and a reb
   writeFileSync(page, 'second');
   const repeat = run(b, 'prepare', { NO_SYNTH: '1' });
   assert.equal(repeat.status, 0, repeat.stderr);
-  const runner = join(scripts, 'run.mjs');
+  const shortFile = join(scripts, 'shorts/threads.mjs');
   const original = SHORTS.threads.segments[0][1];
-  writeFileSync(runner, readFileSync(runner, 'utf8').replace(original, 'new line'));
+  writeFileSync(shortFile, readFileSync(shortFile, 'utf8').replace(original, 'new line'));
   const changed = run(c, 'prepare');
   assert.equal(changed.status, 0, changed.stderr);
   for (const [id, expectedPage, speech] of [[a, 'first', original], [b, 'second', original], [c, 'second', 'new line']]) {
@@ -129,4 +129,17 @@ test('Threads requires all four flight paths even with a bright header', t => {
     if (x === 425) check(1);
   }
   check(0);
+});
+
+test('auto-discovered shorts all resolve to existing recipe files and reject malformed modules', async (t) => {
+  const names = Object.keys(SHORTS);
+  assert.ok(names.length > 0, 'expected at least one discovered short');
+  for (const [name, short] of Object.entries(SHORTS)) {
+    const recipe = (short.recipe ?? short.audio) + '.demo.mjs';
+    assert.ok(existsSync(join(import.meta.dirname, recipe)), `${name}: missing recipe ${recipe}`);
+  }
+  const badDir = mkdtempSync(join(tmpdir(), 'bad-shorts-'));
+  t.after(() => rmSync(badDir, { recursive: true, force: true }));
+  writeFileSync(join(badDir, 'broken.mjs'), 'export default { audio: "broken", segments: [] };\n');
+  await assert.rejects(() => loadShorts(badDir), /Invalid explainer short definition in broken\.mjs/);
 });
