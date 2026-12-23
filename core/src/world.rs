@@ -299,6 +299,8 @@ pub struct World {
     pub streams: Vec<crate::stream::Stream>,
     /// Shapes on rigid bodies and static solids, in the order added (plan 031; [`crate::solid`]).
     pub shapes: Vec<crate::solid::Shape>,
+    /// What they touch ([`crate::solid_contact`]).
+    pub solids: crate::solid_contact::Solids,
     /// Temperatures, heat materials and hot strengths (plan 035, [`crate::heat`]).
     pub heat: crate::heat::Heat,
     /// The planet (plan 020, phase 20.1): gravity toward its centre. `None` is the flat world.
@@ -503,6 +505,7 @@ impl Default for World {
             weather: Default::default(),
             streams: Vec::new(),
             shapes: Vec::new(),
+            solids: Default::default(),
             heat: Default::default(),
             planet: None,
             planet_ever: false,

@@ -8,7 +8,9 @@
 //!
 //! The solve ([`solve`]) goes over an island's list a few times each substep, up the pile and back
 //! down, and keeps each contact's push and friction as running sums. A later pass can so take back
-//! part of an earlier push, which is what lets a stack stand still. Overlap from before the
+//! part of an earlier push. The sums start from what the contact last gave, in the substep before
+//! or at the end of the last step, so a resting pile starts solved and stands still. That memory is
+//! state: it is saved and hashed. Overlap from before the
 //! substep drains apart from that, by moving the poses alone, so it adds no speed.
 //!
 //! Resting solids park with the craft (`crate::park`). A solid has no node to carry the parked
@@ -17,12 +19,13 @@
 use crate::body::NO_BODY;
 use crate::contact::CONTACT_SKIN;
 use crate::island::{Island, NO_NODE};
-use crate::maths::{Quat, PI};
+use crate::maths::PI;
 use crate::real::{Real, Vec3};
 use crate::segment::NO_SEGMENT;
 use crate::solid::{Hull, SHAPE_CAPSULE, SHAPE_SPHERE};
 use crate::solver::{apply_correction, Endpoint, Mass, Pose, Soil, RECOVERY_SPEED};
-use crate::touch::{touch, volume_under, Faces, Geo, Touch, MAX_POINTS};
+use crate::terrain::MIN_FOOTPRINT_RADIUS;
+use crate::touch::{touch, volume_under, Faces, Geo, Touch};
 use crate::world::{World, NODE_ALIVE};
 use crate::STEP_SECONDS;
 
@@ -30,12 +33,15 @@ use crate::STEP_SECONDS;
 pub const ON_BODY: u32 = u32::MAX - 1;
 /// In [`SolidContact::soil`]: not on the ground.
 pub const NO_SOIL: u32 = u32::MAX;
-/// Passes over an island's contacts in one substep.
-const PASSES: usize = 6;
+/// Most passes over an island's contacts in one substep. They end early after one that moved no
+/// contact by more than [`SETTLED`] metres, which is most of them for a pile at rest.
+const PASSES: usize = 24;
+const SETTLED: Real = 1e-8;
 /// The share of old overlap drained in one substep, at most [`RECOVERY_SPEED`]; and the overlap
-/// left alone, m, so that a resting pair keeps touching.
+/// left alone, m. A tall stack rocks by hundredths of a millimetre while it settles; draining those
+/// lifts it again and again, and the rocking grew until it fell.
 const DRAIN: Real = 0.2;
-const REST_OVERLAP: Real = 1e-5;
+const REST_OVERLAP: Real = 5e-4;
 /// Drag of the water on a solid: the pressure term's coefficient, and the rate, 1/s, at which the
 /// water it drags along slows it however slow it is (so a floating crate stops bobbing).
 const WATER_DRAG: Real = 1.0;
@@ -82,11 +88,24 @@ pub struct SolidContact {
     /// The ground's material, or [`NO_SOIL`].
     pub soil: u32,
     pub mu: Real,
+    /// Which shape, what it touches (a kind and a number) and nothing about where.
+    pub key: [u32; 3],
+    /// The push along the normal and the friction it last gave, N.
+    pub push: Real,
+    pub rub: Vec3,
 }
 
-/// Per step, never saved or hashed: rebuilt before the islands.
+impl SolidContact {
+    /// Its place on a body it is on: how it is known again a step later.
+    fn mark(&self) -> Vec3 {
+        if self.high.n1 == ON_BODY { self.high.at } else { self.low.at }
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Solids {
+    /// Found anew each step, in ascending [`SolidContact::key`] order but for the ground's, which
+    /// come last. Only what a contact last gave is read from the step before.
     pub contacts: Vec<SolidContact>,
     /// Per shape: the outside force on it this step (a moving frame's), at its centre.
     pub(crate) force: Vec<Vec3>,
@@ -154,6 +173,33 @@ enum Other {
 }
 
 const NO_VESSEL: u32 = u32::MAX;
+/// The ground in [`SolidContact::key`].
+const GROUND: u32 = 3;
+
+/// Gives each contact what the nearest one between the same two things last gave.
+fn remember(before: &[SolidContact], now: &mut [SolidContact]) {
+    if before.is_empty() {
+        return;
+    }
+    let mut order: Vec<u32> = (0..before.len() as u32).collect();
+    order.sort_by_key(|&k| (before[k as usize].key, k));
+    let mut taken = vec![false; before.len()];
+    for c in now {
+        let from = order.partition_point(|&k| before[k as usize].key < c.key);
+        let mut best: Option<(Real, usize)> = None;
+        for &k in order[from..].iter().take_while(|&&k| before[k as usize].key == c.key) {
+            let k = k as usize;
+            let far = (before[k].mark() - c.mark()).length_squared();
+            if !taken[k] && best.is_none_or(|b| far < b.0) {
+                best = Some((far, k));
+            }
+        }
+        if let Some((_, k)) = best {
+            taken[k] = true;
+            (c.push, c.rub) = (before[k].push, before[k].rub);
+        }
+    }
+}
 
 impl World {
     /// Radius around shape `k`'s core.
@@ -257,8 +303,9 @@ impl World {
                 let v = self.node_vessel(i as u32) as usize;
                 if self.node_flags[i] & NODE_ALIVE != 0 && v < vessels {
                     let (lo, hi) = node_box(i);
-                    grow(&mut boxes[v].0, &mut boxes[v].1, lo);
-                    grow(&mut boxes[v].0, &mut boxes[v].1, hi);
+                    let (l, h) = &mut boxes[v];
+                    grow(l, h, lo);
+                    grow(l, h, hi);
                 }
             }
             let mut found = Vec::new();
@@ -279,11 +326,10 @@ impl World {
                     }
                 }
             };
-            let pinned = |i: u32| self.inv_mass[i as usize] == 0.0 && self.node_body[i as usize] == NO_BODY;
             for i in 0..self.node_count() {
                 if self.collide.node_flag(i) && may(i) {
                     let (lo, hi) = node_box(i as usize);
-                    add(lo, hi, i, Other::Node(i), pinned(i));
+                    add(lo, hi, i, Other::Node(i), self.node_pinned(i));
                 }
             }
             for k in 0..self.beam_count() {
@@ -292,7 +338,7 @@ impl World {
                     let ((mut lo, mut hi), (l, h)) = (node_box(a as usize), node_box(b as usize));
                     grow(&mut lo, &mut hi, l);
                     grow(&mut lo, &mut hi, h);
-                    add(lo, hi, a, Other::Beam(k), pinned(a) && pinned(b));
+                    add(lo, hi, a, Other::Beam(k), self.node_pinned(a) && self.node_pinned(b));
                 }
             }
         }
@@ -302,7 +348,7 @@ impl World {
 
     /// The step's contacts of every solid (module docs), after waking what they reach.
     pub(crate) fn solid_pass(&mut self, step: u64) {
-        self.solids.contacts.clear();
+        let before = std::mem::take(&mut self.solids.contacts);
         if self.shapes.is_empty() {
             return;
         }
@@ -329,10 +375,14 @@ impl World {
                 }
                 let rests = |b: u32, k: usize| b == NO_BODY || self.shapes[k].parked;
                 let one = rests(items[k as usize].body, k as usize);
+                let ends = match other {
+                    Other::Shape(_) => [NO_NODE; 2],
+                    Other::Node(i) => [i, NO_NODE],
+                    Other::Beam(b) => [self.beam_a[b as usize], self.beam_b[b as usize]],
+                };
                 let two = match other {
                     Other::Shape(j) => rests(items[j as usize].body, j as usize),
-                    Other::Node(i) => self.node_parked(i),
-                    Other::Beam(b) => self.node_parked(self.beam_a[b as usize]) && self.node_parked(self.beam_b[b as usize]),
+                    _ => ends.iter().all(|&i| i == NO_NODE || self.node_parked(i) || self.node_pinned(i)),
                 };
                 if one && two {
                     continue;
@@ -346,21 +396,32 @@ impl World {
                     self.wake_solid(items[k as usize].body);
                     woke = true;
                 }
-                if two {
-                    match other {
-                        Other::Shape(j) if items[j as usize].body != NO_BODY => {
-                            self.wake_solid(items[j as usize].body);
-                            woke = true;
-                        }
-                        Other::Shape(_) => {}
-                        Other::Node(i) | Other::Beam(i) => {
-                            let i = if let Other::Beam(_) = other { self.beam_a[i as usize] } else { i };
-                            if self.node_parked(i) {
-                                let groups = groups.get_or_insert_with(|| self.park_groups());
-                                self.wake_group(groups, i, step);
-                                woke = true;
-                            }
-                        }
+                if let (Other::Shape(j), true) = (other, two) {
+                    if items[j as usize].body != NO_BODY {
+                        self.wake_solid(items[j as usize].body);
+                        woke = true;
+                    }
+                }
+                for i in ends {
+                    if i != NO_NODE && self.node_parked(i) {
+                        let groups = groups.get_or_insert_with(|| self.park_groups());
+                        self.wake_group(groups, i, step);
+                        woke = true;
+                    }
+                }
+            }
+            // A craft that woke wakes the craft it touches, and that one what it stands on: the
+            // islands' own touch rule comes too late for this step's contacts.
+            if self.park.ever {
+                for p in 0..self.collide.pairs.len() {
+                    let pair = self.collide.pairs[p];
+                    let ns = crate::island::pair_nodes(self, pair.kind, pair.a, pair.b);
+                    let parked = ns.into_iter().find(|&i| i != NO_NODE && self.node_parked(i));
+                    let awake = ns.into_iter().any(|i| i != NO_NODE && !self.node_parked(i) && !self.node_pinned(i));
+                    if let (Some(i), true) = (parked, awake) {
+                        let groups = groups.get_or_insert_with(|| self.park_groups());
+                        self.wake_group(groups, i, step);
+                        woke = true;
                     }
                 }
             }
@@ -370,16 +431,17 @@ impl World {
         }
         // A craft asleep in one piece wakes when something hits it, or it hits something.
         let mut hits = Vec::new();
-        for (&(_, other), found) in pairs.iter().zip(&found) {
+        for (&(k, other), found) in pairs.iter().zip(&found) {
             let Some((_, closing)) = found else { continue };
             if *closing > crate::sleep::CONTACT_WAKE_SPEED {
+                let mut hit = |s: u32| hits.push((s as usize, *closing > crate::sleep::CRASH_WAKE_SPEED));
+                hit(self.shapes[k as usize].segment);
                 match other {
-                    Other::Shape(_) => {}
-                    Other::Node(i) => hits.push((self.node_segment[i as usize], *closing)),
+                    Other::Shape(j) => hit(self.shapes[j as usize].segment),
+                    Other::Node(i) => hit(self.node_segment[i as usize]),
                     Other::Beam(b) => {
-                        for i in [self.beam_a[b as usize], self.beam_b[b as usize]] {
-                            hits.push((self.node_segment[i as usize], *closing));
-                        }
+                        hit(self.node_segment[self.beam_a[b as usize] as usize]);
+                        hit(self.node_segment[self.beam_b[b as usize] as usize]);
                     }
                 }
             }
@@ -415,10 +477,16 @@ impl World {
                         Side { n0: a, n1: c, at: Vec3::new(u, 0.0, 0.0) }
                     }
                 };
-                contacts.push(SolidContact { high, low, normal: t.normal, off, soil: NO_SOIL, mu });
+                let key = match other {
+                    Other::Shape(j) => [k as u32, 0, j],
+                    Other::Node(i) => [k as u32, 1, i],
+                    Other::Beam(b) => [k as u32, 2, b],
+                };
+                contacts.push(SolidContact { high, low, normal: t.normal, off, soil: NO_SOIL, mu, key, push: 0.0, rub: Vec3::ZERO });
             }
         }
         self.solid_ground(&items, &mut contacts);
+        remember(&before, &mut contacts);
         self.solids.contacts = contacts;
     }
 
@@ -481,7 +549,7 @@ impl World {
                 _ => &s.hull.points,
             };
             let fall = 0.5 * crate::planet::gravity_at(&self.planet, item.centre).length() * STEP_SECONDS * STEP_SECONDS;
-            for &p in points {
+            for (corner, &p) in points.iter().enumerate() {
                 let arm = q.rotate(p);
                 let at = c + arm;
                 let surface = ground.surface_at(at);
@@ -495,10 +563,17 @@ impl World {
                         off: surface.plane.offset + r,
                         soil: surface.material as u32,
                         mu: friction[surface.material as usize],
+                        key: [k as u32, GROUND, corner as u32],
+                        push: 0.0,
+                        rub: Vec3::ZERO,
                     });
                 }
             }
         }
+    }
+
+    fn node_pinned(&self, i: u32) -> bool {
+        self.inv_mass[i as usize] == 0.0 && self.node_body[i as usize] == NO_BODY
     }
 
     /// Unparks every shape of a body.
@@ -580,15 +655,18 @@ impl World {
         (up * (rho * g * volume) - v * drag, at)
     }
 
-    /// The water's hold on the turning of body `b`'s shapes, N·m.
-    pub(crate) fn shape_water_spin(&self, k: usize, under: bool) -> Vec3 {
-        if !under {
-            return Vec3::ZERO;
-        }
+    pub(crate) fn shape_afloat(&self, k: usize) -> bool {
+        self.water.ever && self.shape_water(k).0 != Vec3::ZERO
+    }
+
+    /// The water's hold on the turning of a shape that is in it, N·m.
+    pub(crate) fn shape_water_spin(&self, k: usize) -> Vec3 {
         let b = self.shape_body(k) as usize;
-        // The rate of `WATER_SLOWS`, on the body's own inertia: never more than it can lose.
+        // The rate of `WATER_SLOWS` on the shape's share of the body's own inertia: never more spin
+        // than there is.
         let q = self.body_rot[b];
-        q.rotate(self.body_inertia[b].mul_vec(q.inv_rotate(self.body_omega[b]))) * -(2.0 * WATER_SLOWS)
+        let rate = 2.0 * WATER_SLOWS * self.shapes[k].mass / self.body_mass[b];
+        q.rotate(self.body_inertia[b].mul_vec(q.inv_rotate(self.body_omega[b]))) * -rate
     }
 
     /// Per shape, after the solve: how long it has been still, by the nodes' rule.
@@ -645,9 +723,8 @@ pub fn solve(
     start: &mut Pose,
     pred: &mut Pose,
     m: &Mass,
-    contacts: &[SolidContact],
+    contacts: &mut [SolidContact],
     soils: &Soils,
-    radius_of: Real,
     h: Real,
     impulse: &mut [Vec3],
 ) {
@@ -659,11 +736,25 @@ pub fn solve(
         .map(|c| {
             let mut e = Held { high: c.high.end(m), low: c.low.end(m), base: 0.0, push: 0.0, rub: Vec3::ZERO };
             e.base = gap_now(start, c, &e);
+            // Forces to this substep's units: a push of `F h²` moves an end by `w F h²`.
+            e.push = c.push * h * h;
+            let rub = c.rub - c.normal * c.normal.dot(c.rub);
+            e.rub = rub * (h * h);
             e
         })
         .collect();
+    for (c, e) in contacts.iter().zip(&held) {
+        if e.push != 0.0 {
+            apply_correction(s, m, e.low, e.high, c.normal, e.push);
+        }
+        let size = e.rub.length();
+        if size > 0.0 {
+            apply_correction(s, m, e.low, e.high, e.rub / size, size);
+        }
+    }
     let n = contacts.len();
     for pass in 0..PASSES {
+        let mut moved_most: Real = 0.0;
         for k in 0..n {
             let k = if pass % 2 == 0 { k } else { n - 1 - k };
             let (c, e) = (&contacts[k], &mut held[k]);
@@ -681,13 +772,14 @@ pub fn solve(
                 (d - e.base.max(0.0)) / w
             } else {
                 // Soft ground, as `push_ground_contact_from`: a spring and a damper.
-                let area = PI * radius_of * radius_of;
+                let area = PI * MIN_FOOTPRINT_RADIUS * MIN_FOOTPRINT_RADIUS;
                 let alpha = 1.0 / (soil.stiffness * area * h * h);
                 let gamma = soil.damping / (soil.stiffness * h);
                 let x = (d + gamma * (d - e.base) - alpha * e.push) / ((1.0 + gamma) * w + alpha);
                 x.min((RECOVERY_SPEED * h - (e.base - d)) / w)
             };
             let push = (e.push + more).max(0.0);
+            moved_most = moved_most.max((push - e.push).abs() * w);
             if push != e.push {
                 apply_correction(s, m, e.low, e.high, c.normal, push - e.push);
                 e.push = push;
@@ -712,13 +804,18 @@ pub fn solve(
             }
             let change = rub - e.rub;
             let size = change.length();
+            moved_most = moved_most.max(size * w);
             if size > 0.0 {
                 apply_correction(s, m, e.low, e.high, change / size, size);
                 e.rub = rub;
             }
         }
+        if moved_most < SETTLED {
+            break;
+        }
     }
-    for (c, e) in contacts.iter().zip(&held) {
+    for (c, e) in contacts.iter_mut().zip(&held) {
+        (c.push, c.rub) = (e.push / (h * h), e.rub / (h * h));
         if !impulse.is_empty() && e.push != 0.0 {
             let j = (c.normal * e.push + e.rub) / h;
             for (side, j) in [(&c.high, j), (&c.low, -j)] {
@@ -738,18 +835,27 @@ pub fn solve(
         let w = e.high.weight(m, s.rot, c.normal) + e.low.weight(m, s.rot, c.normal);
         if hard && d > 0.0 && w > 0.0 {
             let dl = (d * DRAIN).min(RECOVERY_SPEED * h) / w;
-            for (pose, nodes) in [(&mut *s, true), (&mut *start, true), (&mut *pred, false)] {
+            let drain = |pose: &mut Pose, nodes: bool| {
                 e.low.shift(pose, m, c.normal, dl, false, nodes);
                 e.high.shift(pose, m, c.normal, dl, true, nodes);
-            }
+            };
+            drain(s, true);
+            drain(start, true);
+            drain(pred, false);
         }
     }
 }
 
-/// The turn of `q` from `p`, as twice the vector part: used only to compare sizes.
-#[allow(dead_code)]
-fn turned(q: Quat, p: Quat) -> Real {
-    2.0 * q.delta_vec(p).length()
+/// Adds what the contacts remember to a hash.
+pub(crate) fn hash(w: &World, h: &mut u64) {
+    use crate::sim::{mix, mix_vec};
+    mix(h, w.solids.contacts.len() as u64);
+    for c in &w.solids.contacts {
+        for x in c.key {
+            mix(h, x as u64);
+        }
+        mix(h, c.push.to_bits());
+        mix_vec(h, c.rub);
+        mix_vec(h, c.mark());
+    }
 }
-
-const _: () = assert!(MAX_POINTS == 4);

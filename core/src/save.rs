@@ -33,6 +33,7 @@ use crate::aero::{Air, Elements};
 use crate::fire::{FireSpec, Fires};
 use crate::heat::{Heat, HeatMaterial};
 use crate::solid::{Hull as SolidHull, Shape};
+use crate::solid_contact::{Side, SolidContact, Solids};
 use crate::stream::Stream;
 use crate::weather::{Breeze, Thermal, Vortex, Weather};
 use crate::blast::{Blast, Front, Hit};
@@ -270,8 +271,11 @@ codec!(Thermal { base, extent, rise });
 codec!(Vortex { base, radius, speed, east, north, start });
 codec!(Weather { breeze, thermal, vortex });
 codec!(Stream { thruster, radius, reach, own_first, own_count });
-codec!(SolidHull { points, normals, planes, start, corners });
-codec!(Shape { segment, kind, size, hull, mass, inertia, offset, rot, vel, omega });
+codec!(SolidHull { points, normals, planes, start, corners, edges });
+codec!(Shape { segment, kind, size, hull, mass, inertia, offset, rot, vel, omega, reach, parked, still, anchor, anchor_rot });
+codec!(Side { n0, n1, at });
+codec!(SolidContact { high, low, normal, off, soil, mu, key, push, rub });
+codec!(Solids { contacts } skip { force = Vec::new() });
 codec!(HeatMaterial { conductivity, flags, strength });
 codec!(Heat {
     ever, on, air, sky, exchange, emissivity, water, materials, temp, capacity, soak, area, power, material,
@@ -372,7 +376,7 @@ codec!(World {
     joint_stiffness, joint_damping, joint_spring_rest, joint_sliders_used, joint_slide_min,
     joint_slide_max, joint_spin_target, joint_spin_cap, joint_unit_break, joint_dead,
     joint_units_used, joint_pin_break, joint_pins_used, joint_hurt_force, joint_hurt_widen, joint_hurt_weak, joint_hurtable, joint_hurt, joint_hurts_used, wheel_nodes, wheel_gen, wheel_spec, chars, characters_used, seats_used, assist_work, seg_triggered,
-    est, sleep, park, pack, vessel, air, weather, streams, shapes, heat, planet, planet_ever, planet_ground, planet_ground_ever, water,
+    est, sleep, park, pack, vessel, air, weather, streams, shapes, solids, heat, planet, planet_ever, planet_ground, planet_ground_ever, water,
     hull, aero_el, collide, aero_force, aero_flow, water_wet, teleport, hooks, fuel, chutes, loads, blast, explode, fire,
     debug_keep_forces, debug_force, debug_env_force,
 } skip {

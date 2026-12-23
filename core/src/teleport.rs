@@ -119,6 +119,9 @@ impl World {
         for point in &mut self.park.last {
             *point = *point + shift;
         }
+        for shape in &mut self.shapes {
+            shape.anchor = shape.anchor + shift;
+        }
         // Surface loads already sent for the coming step were placed in the old frame.
         for load in &mut self.loads.list {
             load.centre = load.centre + shift;

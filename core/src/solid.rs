@@ -1,4 +1,4 @@
-//! Rigid solids (plan 031, phase 31.1): collision shapes on rigid bodies, and bodies made of
+//! Rigid solids (plan 031): collision shapes on rigid bodies, and bodies made of
 //! shapes alone.
 //!
 //! A shape is a sphere, a box, a capsule (its axis along its own y) or a convex hull. It belongs
@@ -22,7 +22,7 @@
 //! by the points, so every host gets the same bits. Mass, centre and inertia are exact for the
 //! solid's volume at one density.
 //!
-//! Shapes are saved and hashed only once one exists. Phase 31.1 collides with nothing.
+//! Shapes are saved and hashed only once one exists. What they touch is in [`crate::solid_contact`].
 
 use crate::body::NO_BODY;
 use crate::maths::{Quat, Sym3, PI};
@@ -68,6 +68,8 @@ pub struct Hull {
     /// Face `f`'s corners are `corners[start[f] .. start[f + 1]]`, anticlockwise seen from outside.
     pub start: Vec<u32>,
     pub corners: Vec<u32>,
+    /// Four numbers per edge: its two corners, then the two faces it is between.
+    pub edges: Vec<u32>,
 }
 
 /// One shape in the world (module docs for its three states).
@@ -76,6 +78,7 @@ pub struct Shape {
     pub segment: u32,
     pub kind: u32,
     pub size: Vec3,
+    /// A hull's, and a box's too: empty for the round shapes.
     pub hull: Hull,
     /// Zero on a static solid.
     pub mass: Real,
@@ -85,6 +88,14 @@ pub struct Shape {
     pub rot: Quat,
     pub vel: Vec3,
     pub omega: Vec3,
+    /// How far its surface is from its centre at most.
+    pub reach: Real,
+    /// Parked (`crate::park`), how long it has been still, by the nodes' count, and the pose that
+    /// is counted from.
+    pub parked: bool,
+    pub still: u32,
+    pub anchor: Vec3,
+    pub anchor_rot: Quat,
 }
 
 impl Shape {
@@ -254,7 +265,18 @@ fn build_hull(points: &[Vec3]) -> Option<(Hull, Real, Vec3, Sym3)> {
         *c = renamed[*c as usize];
     }
     let planes = (0..normals.len()).map(|f| normals[f].dot(kept[corners[start[f] as usize] as usize])).collect();
-    Some((Hull { points: kept, normals, planes, start, corners }, volume, centre, inertia))
+    let mut sides: Vec<(u32, u32, u32)> = Vec::new();
+    for f in 0..normals.len() {
+        let face = &corners[start[f] as usize..start[f + 1] as usize];
+        for (k, &a) in face.iter().enumerate() {
+            let b = face[(k + 1) % face.len()];
+            sides.push((a.min(b), a.max(b), f as u32));
+        }
+    }
+    // Closed, so each edge is there exactly twice.
+    sides.sort_unstable();
+    let edges = sides.chunks_exact(2).flat_map(|e| [e[0].0, e[0].1, e[0].2, e[1].2]).collect();
+    Some((Hull { points: kept, normals, planes, start, corners, edges }, volume, centre, inertia))
 }
 
 /// A shape's own data from its spec, loose in the world and still; `None` when anything is out of
@@ -281,6 +303,9 @@ fn build(spec: &ShapeSpec, segment: u32, fixed: bool) -> Option<Shape> {
         }
         SHAPE_BOX if positive(s.x) && positive(s.y) && positive(s.z) => {
             size = s;
+            let sign = |on: usize, x: Real| if on == 0 { -x } else { x };
+            let corners: Vec<Vec3> = (0..8).map(|k| Vec3::new(sign(k & 1, s.x), sign(k & 2, s.y), sign(k & 4, s.z))).collect();
+            hull = build_hull(&corners)?.0;
             let v = 8.0 * s.x * s.y * s.z;
             let (x, y, z) = (s.x * s.x, s.y * s.y, s.z * s.z);
             (v, Sym3::diag(v * (y + z) / 3.0, v * (x + z) / 3.0, v * (x + y) / 3.0))
@@ -313,7 +338,27 @@ fn build(spec: &ShapeSpec, segment: u32, fixed: bool) -> Option<Shape> {
     if !(centre.is_finite() && inertia.is_finite() && (fixed || positive(mass))) {
         return None;
     }
-    Some(Shape { segment, kind: spec.kind, size, hull, mass, inertia, offset: centre, rot, vel: Vec3::ZERO, omega: Vec3::ZERO })
+    let reach = match spec.kind {
+        SHAPE_SPHERE | SHAPE_CAPSULE => size.x + size.y,
+        _ => hull.points.iter().fold(0.0 as Real, |m, p| m.max(p.length())),
+    };
+    Some(Shape {
+        segment,
+        kind: spec.kind,
+        size,
+        hull,
+        mass,
+        inertia,
+        offset: centre,
+        rot,
+        vel: Vec3::ZERO,
+        omega: Vec3::ZERO,
+        reach,
+        parked: false,
+        still: 0,
+        anchor: centre,
+        anchor_rot: rot,
+    })
 }
 
 impl World {
@@ -367,6 +412,8 @@ impl World {
     pub(crate) fn attach_shape(&mut self, k: usize, p: Vec3, q: Quat, centre: Vec3) {
         let s = &mut self.shapes[k];
         (s.offset, s.rot, s.vel, s.omega) = (p - centre, q, Vec3::ZERO, Vec3::ZERO);
+        // In another body it is not what came to rest.
+        (s.parked, s.still, s.anchor, s.anchor_rot) = (false, 0, p, q);
     }
 
     /// Makes a solid of `specs` alone and returns its segment, whose number is also its body's
@@ -516,6 +563,13 @@ pub(crate) fn hash(w: &World, h: &mut u64) {
         mix(h, s.hull.points.len() as u64);
         for p in &s.hull.points {
             mix_vec(h, *p);
+        }
+        if w.park.ever {
+            mix(h, (s.parked as u64) << 32 | s.still as u64);
+            mix_vec(h, s.anchor);
+            for x in [s.anchor_rot.w, s.anchor_rot.x, s.anchor_rot.y, s.anchor_rot.z] {
+                real(h, x);
+            }
         }
     }
 }

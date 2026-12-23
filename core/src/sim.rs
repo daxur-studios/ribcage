@@ -287,6 +287,8 @@ fn begin_in_air(
     if world.collide.ever {
         world.craft_touch_pass(done);
     }
+    // What the solids touch (plan 031), waking what they reach. No-op without one.
+    world.solid_pass(done);
     profile.touch = sw.lap();
     // Packing is shared over the step's pool (B3 follow-up); taken out so the world stays readable.
     let mut pool = std::mem::take(&mut world.pool);
@@ -410,6 +412,7 @@ pub(crate) fn finish_with_buffers(
     crate::estimate::finish_step(world);
     world.sleep_after_step(done);
     world.park_after_step();
+    world.solids.force.clear();
     // The debug view's force arrows (plan 026): a copy before the clear, only when asked. In no
     // hash and read by nothing in the step.
     // The debug energy monitor reads the step's end (not state; off in release by default).
@@ -1044,6 +1047,7 @@ fn physics_hash_state(world: &World) -> u64 {
     // Solids' shapes (plan 031, phase 31.1), only while there is one.
     if !world.shapes.is_empty() {
         crate::solid::hash(world, &mut h);
+        crate::solid_contact::hash(world, &mut h);
     }
     // Heat (plan 035, phase 35.1), only once a heat command has run.
     if world.heat.ever {
