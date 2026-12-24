@@ -2,9 +2,9 @@ import { fileURLToPath } from 'node:url';
 const { defineVideo } = await import(process.env.STOP_MOTION_LIB ?? '@daxur-studios/stop-motion-ui');
 const base = 'http://127.0.0.1:5207';
 const lines = {
-  hurricane: "The tower's glass is now part of the physics. Each panel holds the wind out until the pressure is too much for it. In a hurricane, at eighty metres a second, the corners go first, because the wind sucks hardest there.",
-  violent: "Now a hundred and sixty metres a second. The windward glass blows in, the wind gets inside, and it pushes the other sides out. With its glass gone, the bare frame catches far less wind, so the tower stands.",
-  windproof: "Here is the same tower in the same wind, with glass the wind cannot break. Every panel holds, so the frame has to take the full push. Its steel gives way, and the whole tower goes over.",
+  hurricane: "The tower's glass is much stronger now. In a hurricane, at eighty metres a second, every panel holds, and the frame carries the push.",
+  violent: "Now a hundred and sixty metres a second. The glass goes in small patches, starting near the corners, where the wind sucks hardest. Most of the glass stays on, so the wind keeps its full grip on the building.",
+  fall: "That push is more than the steel can take. The columns give way, and the tower goes over as a building, with much of its glass still on it.",
 };
 const open = async (page, name) => {
   await page.goto(`${base}/web/${name}.html?stepped=1`);
@@ -29,9 +29,9 @@ export default defineVideo({
     const frames = n => { let i = 0; return video.advanceUntil(() => ++i >= n, { maxFrames: n + 10, timeoutMs: 600_000 }); };
     // Round to the side, so the wind blows across the picture.
     const side = async () => { await page.mouse.move(800, 300); await page.mouse.down(); await page.mouse.move(600, 300, { steps: 5 }); await page.mouse.up(); await frames(2); };
-    await video.segment('hurricane', async () => { await side(); await press('Hurricane'); await frames(340); });
-    await video.segment('violent', async () => { await press('Violent wind'); await frames(460); });
-    await open(page, 'tower');
-    await video.segment('windproof', async () => { await press('Windproof glass'); await side(); await press('2×'); await press('Violent wind'); await frames(620); });
+    const zoom = async by => { await page.mouse.move(640, 300); await page.mouse.wheel(0, by); await frames(2); };
+    await video.segment('hurricane', async () => { await side(); await press('Hurricane'); await frames(230); });
+    await video.segment('violent', async () => { await press('Violent wind'); await zoom(-500); await press('2×'); await frames(400); });
+    await video.segment('fall', async () => { await zoom(500); await frames(400); });
   },
 });

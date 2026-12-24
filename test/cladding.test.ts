@@ -1,4 +1,4 @@
-/** Cladding: the wind's push on a closed block is the usual one, one hole lets it press from inside, and a tower that sheds its glass outlives one that cannot. */
+/** Cladding: the wind's push on a closed block is the usual one, one hole lets it press from inside, and on the tower it goes in patches before the frame fails. */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -55,26 +55,36 @@ test('a flood breaks the glass below it and none above', () => {
   for (const [p, gone] of block.clad.gone.entries()) if (gone) assert.ok(Math.floor(p / EACH) < ROUND && 3 + (p % FINE) * STOREY / FINE < 60, `panel ${p}`);
 });
 
-const storm = (glass: number | undefined, wind: number, seconds: number): { hash: bigint; broken: number; gone: number; load: number } => {
+const storm = (glass: number | undefined, wind: number, seconds: number): { hash: bigint; broken: number; gone: number; load: number; before: number } => {
   const c = new TowerCrash(core, glass === undefined ? {} : { glass });
   try {
     c.wind(0, wind, 0.3);
-    let load = 0;
-    for (let i = 0; i < seconds / c.dt; i++) { c.step(); heartbeat(c.tick * c.dt); if (i % 10 === 0) load = Math.max(load, c.load); }
-    return { hash: c.world.stateHash, broken: c.brokenCount, gone: c.clad!.goneCount / c.clad!.gone.length, load };
+    /** `before` is the share of the glass gone when the first beam broke. */
+    let load = 0, before = 0;
+    for (let i = 0; i < seconds / c.dt; i++) {
+      c.step(); heartbeat(c.tick * c.dt);
+      if (i % 10 === 0) load = Math.max(load, c.load);
+      if (!c.brokenCount) before = c.clad!.goneCount / c.clad!.gone.length;
+    }
+    return { hash: c.world.stateHash, broken: c.brokenCount, gone: c.clad!.goneCount / c.clad!.gone.length, load, before };
   } finally { c.dispose(); }
 };
 
-test('a hurricane takes some of the glass and leaves the tower sound, the same way twice', () => {
-  const once = storm(undefined, 80, 30);
-  assert.ok(once.gone > 0.02 && once.gone < 0.2, `${once.gone} of the glass gone`);
-  assert.equal(once.broken, 0);
-  assert.ok(once.load < 1, `load ${once.load}`);
-  assert.deepEqual(storm(undefined, 80, 30), once);
+test('a hurricane leaves the glass and the frame whole', () => {
+  const { gone, broken, load } = storm(undefined, 80, 30);
+  assert.deepEqual([gone, broken], [0, 0]);
+  assert.ok(load < 1, `load ${load}`);
 });
 
-test('at twice that, a tower that sheds its glass stands, and one that cannot breaks', () => {
-  const sheds = storm(undefined, 160, 35), holds = storm(Infinity, 160, 35);
+test('at twice that the glass goes in patches and the frame is what fails, the same way twice', () => {
+  const once = storm(undefined, 160, 42);
+  assert.ok(once.before > 0.02 && once.before < 0.2, `${once.before} of the glass gone before a beam broke`);
+  assert.ok(once.broken > 0);
+  assert.deepEqual(storm(undefined, 160, 42), once);
+});
+
+test('a tower with glass weak enough to go first stands where one that keeps it all breaks', () => {
+  const sheds = storm(7000, 160, 35), holds = storm(Infinity, 160, 35);
   assert.ok(sheds.gone > 0.9 && sheds.broken === 0, `${sheds.gone} gone, ${sheds.broken} beams broken`);
   assert.ok(holds.broken > 0 && holds.load > 2 * sheds.load, `${holds.broken} beams broken, load ${holds.load} against ${sheds.load}`);
 });

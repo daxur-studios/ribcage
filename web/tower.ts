@@ -3,20 +3,13 @@ import { ROUND, STOREYS, TOWER_DT, TowerCrash, at, type Cut } from '../src/tower
 import { TowerView } from './tower-view.ts';
 import { mountMegaPage } from './mega-page.ts';
 
-const tough = document.getElementById('tough') as HTMLButtonElement;
-// A structure is glazed once, so changing the glass builds it afresh.
-tough.onclick = () => {
-  tough.setAttribute('aria-pressed', String(tough.getAttribute('aria-pressed') !== 'true'));
-  document.getElementById('reset')!.click();
-};
-
 type ViewName = 'whole' | 'ground';
 
 mountMegaPage<TowerCrash, TowerView, ViewName>({
   dt: TOWER_DT,
   initialView: 'whole',
   create(core) {
-    const sim = new TowerCrash(core, tough.getAttribute('aria-pressed') === 'true' ? { glass: Infinity } : {});
+    const sim = new TowerCrash(core);
     return { sim, view: new TowerView(sim) };
   },
   look(next, wide, controls, camera) {

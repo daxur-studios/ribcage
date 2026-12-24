@@ -149,3 +149,21 @@ glass a higher load (0.99) than whole glass, so the through-flow rule was added.
 Limits: loose panels fall and drift with the wind but hit nothing, and their weight stays on the frame; panels do not stiffen the frame;
 no blast pressure on panels; the water's push on them is not passed to the frame. Physics cost on the page 1 to 2 ms a frame.
 Ran: typecheck, page build, the cladding tests (6), the weather tests (6) and all eight crash tests (38), all passing; site check 140 of 142, the same two failures as on master. Not landed.
+
+### Same day: stronger glass, after review
+
+The look was not accepted: at 160 m/s nearly the whole skin came off in one cloud and left an empty cage, like a tree losing its leaves.
+Panels now hold 30 kPa on average, not 7. That is several times what real towers are glazed for, chosen for how it looks: the glass goes in
+patches and the frame is what fails. Wind across a face, gusts 30%, 75 s:
+
+| | Glass gone when the first beam broke | Frame |
+|---|---|---|
+| 80 m/s | none in 75 s | none broken, load 1.40 |
+| 130 m/s | none by 50 s | first beam at 56 s, leaning at 75 s |
+| 160 m/s | about 5% | first beam at 38 s, down by 70 s with 52% of the glass on |
+| 220 m/s | about a quarter | first beam at 12 s, down by 40 s |
+
+At 160 m/s, 15 kPa still lost two thirds of the glass, 20 kPa 40%, 35 kPa about 2% (first beam at 30 s). The page's "Windproof glass" button is gone.
+Inner walls between opposite columns are now drawn, so a hole shows a building behind it. They are drawing only.
+In the wind the holes are small and shaded, so those walls hardly show from a distance.
+Ran: typecheck, page build, the cladding tests (7), the weather tests (6) and all eight crash tests (38), all passing; site check 140 of 142, the same two failures. Not landed.

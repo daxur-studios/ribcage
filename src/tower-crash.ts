@@ -36,8 +36,8 @@ function plan(k: number): [number, number] {
 
 /** Panels per bay and storey, each way: each is a block of windows about 17 m by 20 m. */
 export const FINE = 4;
-/** Pressure an average panel holds, Pa. Real towers are glazed for about 2 to 6 kPa. */
-const GLASS = 7000;
+/** Pressure an average panel holds, Pa. Several times what real towers are glazed for, so that the glass goes in patches and the frame is what fails. */
+const GLASS = 30_000;
 /** Drag of the frame and floors with the glass off, as a share of the face they fill (assumed). */
 const BARE = 0.7;
 
@@ -53,6 +53,11 @@ export const FACES: Cell[] = [
 /** One level, as three strips from the south face's joints to their opposites on the north. */
 export function floor(level: number): Cell[] {
   return [0, 1, 2].map((s): Cell => [at(level, s), at(level, s + 1), at(level, 8 - s), at(level, 9 - s)]);
+}
+
+/** The walls inside one storey, two each way between opposite columns, round the middle of the building. */
+export function walls(level: number): Cell[] {
+  return [[1, 8], [2, 7], [4, 11], [5, 10]].map(([a, b]): Cell => [at(level, a!), at(level, b!), at(level + 1, b!), at(level + 1, a!)]);
 }
 
 /** Floors close each storey off from the next. */
