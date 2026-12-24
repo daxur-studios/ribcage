@@ -68,7 +68,7 @@ use crate::island::Island;
 use crate::real::{Real, Vec3};
 use crate::segment::NO_SEGMENT;
 use crate::character::{CHAR_STANDING, GAIT_MIN_SPEED, SEAT_SEATED};
-use crate::sleep::{SETTLE_STEPS, WAKE_CRAFT, WAKE_FORCE, WAKE_JOINT, WAKE_OFF, WAKE_THRUST};
+use crate::sleep::{CONTACT_WAKE_SPEED, SETTLE_STEPS, WAKE_CRAFT, WAKE_FORCE, WAKE_JOINT, WAKE_OFF, WAKE_THRUST};
 use crate::world::{World, NODE_ALIVE};
 
 /// Set on every movable node of a parked island. Part of the state hash with the other flags.
@@ -463,6 +463,48 @@ impl World {
                     first = false;
                     self.events.push(Event { kind: EVENT_UNPARK, index: k as u32, step, value: WAKE_CRAFT as Real });
                 }
+            }
+        }
+    }
+
+    /// Wakes the parked craft that something awake hits, before the touch wakes: a craft may be
+    /// asleep where it is parked, and the touch wakes leave a parked one alone. The islands' own
+    /// touch rule wakes it this step too, but after the bodies are settled, so it would meet its
+    /// first hit rigid, however hard (plan 038, phase 38.11). Only a pair closing faster than
+    /// [`CONTACT_WAKE_SPEED`] on a sleeping craft counts; gentler touches are the islands'.
+    ///
+    /// With pieces kept whole (`crate::whole`) any touch wakes a loose piece here, and what it
+    /// touches in turn.
+    pub(crate) fn park_touched(&mut self, step: u64) {
+        if !self.park.ever {
+            return;
+        }
+        let none = crate::island::NO_NODE;
+        let mut groups: Option<Vec<u32>> = None;
+        loop {
+            let mut woke = false;
+            for p in 0..self.collide.pairs.len() {
+                let pair = self.collide.pairs[p];
+                let hit = (pair.margin - crate::contact::CONTACT_SKIN) / crate::STEP_SECONDS > CONTACT_WAKE_SPEED;
+                if !hit && !self.whole.on {
+                    continue;
+                }
+                let ns = crate::island::pair_nodes(self, pair.kind, pair.a, pair.b);
+                let wakes = |i: u32| {
+                    i != none
+                        && self.node_parked(i)
+                        && (hit && self.node_asleep(i) || self.whole.on && self.is_loose(self.node_vessel(i)))
+                };
+                let parked = ns.into_iter().find(|&i| wakes(i));
+                let awake = ns.into_iter().any(|i| i != none && !self.node_parked(i) && !self.node_pinned(i) && !self.node_packed(i));
+                if let (Some(i), true) = (parked, awake) {
+                    let groups = groups.get_or_insert_with(|| self.park_groups());
+                    self.wake_group(groups, i, step);
+                    woke = true;
+                }
+            }
+            if !woke {
+                return;
             }
         }
     }
