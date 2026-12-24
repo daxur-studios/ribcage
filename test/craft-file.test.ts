@@ -161,7 +161,7 @@ test("every part type and every optional field survives save and load", () => {
   assert.ok(loaded.craft.nodes.length > 0);
   assert.deepEqual(commandBytes(loaded.craft), commandBytes(loadCraft(out).craft));
   assert.equal(CRAFT_FORMAT, "ribcage-craft");
-  assert.equal(CRAFT_VERSION, 5);
+  assert.equal(CRAFT_VERSION, 6);
   // A craft with no moving part is still written as version 1 (plan 014, phase 14.0).
   assert.match(out, /"version": 1,/);
 });
@@ -176,13 +176,13 @@ test("a file that is not a craft file is refused with a reason", () => {
 });
 
 test("a later or a nonsense version is refused", () => {
-  refused(broken((o) => (o.version = 6)), "version", /version 6.*up to 5/);
+  refused(broken((o) => (o.version = 7)), "version", /version 7.*up to 6/);
   refused(broken((o) => (o.version = 99)), "version", /version 99/);
   refused(broken((o) => (o.version = 0)), "version", /not a whole number from 1/);
   refused(broken((o) => (o.version = 1.5)), "version", /1\.5/);
   refused(broken((o) => (o.version = "1")), "version", /"1"/);
   // A later version may have fields this one has never heard of: the version is what is reported.
-  refused(broken((o) => { o.version = 6; o.damage = []; }), "version", /version 6/);
+  refused(broken((o) => { o.version = 7; o.damage = []; }), "version", /version 7/);
 });
 
 test("an unknown field, a missing field or a field of the wrong shape is refused where it is", () => {

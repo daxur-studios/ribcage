@@ -168,6 +168,12 @@ export function trimFromDegrees(t: { alpha: number; elevator: number; throttle: 
  */
 export const LIVE_TRIM_DEGREES = { alpha: 5.9517, elevator: -3.7779, throttle: 0.24189, aileron: -0.0009, rudder: 0.0242 } as const;
 
+/**
+ * The same for the plane whose fuselage, nose, tail and engine are solid (plan 031, phase 31.7;
+ * test/fixtures/plane-solid.craft.json): it no longer bends, so it needs half the up elevator.
+ */
+export const SOLID_TRIM_DEGREES = { alpha: 5.9559, elevator: -1.9221, throttle: 0.24208, aileron: 0, rudder: -0.0006 } as const;
+
 /** The control strips of a craft, with the sign each takes: ailerons by side, elevators and the rudder by the measured sense. */
 export function controlStrips(craft: Part): ControlStrip[] {
   const out: ControlStrip[] = [];
@@ -386,8 +392,11 @@ export class CircuitPilot {
   readonly flight: PlaneFlight;
   readonly plan: CircuitPlan;
   readonly height: number;
+  /** Times the elevator gains: a plane that does not bend answers the elevator about twice as strongly. */
+  readonly elevatorGain: number;
 
-  constructor(flight: PlaneFlight, plan: CircuitPlan = CIRCUIT, height = START_HEIGHT) {
+  constructor(flight: PlaneFlight, plan: CircuitPlan = CIRCUIT, height = START_HEIGHT, elevatorGain = 1) {
+    this.elevatorGain = elevatorGain;
     this.flight = flight;
     this.plan = plan;
     this.height = height;
@@ -430,7 +439,7 @@ export class CircuitPilot {
     const bank = this.phase === 'turn' ? plan.bank : limit(2 * (this.target - this.heading), 10);
     const aileron = limit(round(0.2 * (bank - st.roll) - 0.08 * rollRate, 0.5), 6);
     // Gains halved in 6.11, when the tailplane got a full-span elevator (twice the authority); the turn feed-forward measured down to 6.
-    const elevator = limit(round(0.05 * (this.height - st.height) - 0.2 * st.velocity[1] + 6 * (1 / Math.cos(st.roll * DEG) - 1), 0.5), 6);
+    const elevator = limit(round(this.elevatorGain * (0.05 * (this.height - st.height) - 0.2 * st.velocity[1] + 6 * (1 / Math.cos(st.roll * DEG) - 1)), 0.5 * this.elevatorGain), 6);
     const throttle = Math.max(0, Math.min(1, round(this.flight.trim.throttle + 0.05 * (this.flight.speed - st.speed), 0.01)));
     const key: ControlKey = { step };
     if (aileron !== this.current.aileron) key.aileron = aileron * DEG;
@@ -452,8 +461,8 @@ export interface FlownCircuit {
  * Flies `flight` round a circuit with a `CircuitPilot` in `world` (a fresh world), recording every
  * step's commands, and stops when the pilot is done (or after `maxSteps`).
  */
-export function recordCircuit(world: World, flight: PlaneFlight, plan: CircuitPlan = CIRCUIT, maxSteps = 12000): FlownCircuit {
-  const pilot = new CircuitPilot(flight, plan);
+export function recordCircuit(world: World, flight: PlaneFlight, plan: CircuitPlan = CIRCUIT, maxSteps = 12000, elevatorGain = 1): FlownCircuit {
+  const pilot = new CircuitPilot(flight, plan, START_HEIGHT, elevatorGain);
   const rec = new Recorder(world);
   rec.setup(flight.setup);
   let maxSubsteps = 0;

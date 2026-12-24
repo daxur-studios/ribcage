@@ -92,3 +92,12 @@ What had to be got right, each found by a probe: the two halves of the arm must 
 Ran: typecheck, page build and the spin tests (6 passing). Not landed.
 
 Landing (41.10): clip accepted; merged local main; wasm and page build, typecheck and the spin, walker, colony, tower, bridge, dome and arcology crash tests pass; site page check 140/142, the two hash-page failures already on main (effects-browser, separation-browser edited since its baseline).
+
+## 2026-12-24, mass driver (41.11)
+
+A stand-in for the launch loop: a true loop is held up by a fast stream inside it, which the engine cannot simulate yet.
+The coils are an equal and opposite force between each sled joint and its rail, limited in strength (9 MN) and reach (7 m).
+A clean launch leaves the tip at about 480 m/s with nothing broken. Losing two pylons does not stop it: the girder spans the gap.
+At the usual time step the light, stiff track slowly gathered energy after a launch and broke itself, so it runs at half
+the step (about twice the physics time) and its ringing is damped only until the first break, so wreckage falls undamped.
+Ran: typecheck, page build and the driver tests (5 passing). Bruno accepted the clip and asked to land it.
