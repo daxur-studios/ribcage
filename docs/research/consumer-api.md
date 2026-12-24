@@ -24,6 +24,8 @@ What a game (or any host) may import from the package entry, `src/index.ts`. Thi
 
 ## Pressure in a deformable hull
 
+For a round tank, build the part with `pressureTank(params)` before assembly. It takes the same parameters as `tank` and mirrors adjacent wall triangles around each ring. This balances the pressure loads on the rim so that the wall does not twist the engine mounts under uniform pressure. Both diagonal beams remain. The selected diagonal determines which beam opens each pair of faces. Keep using `tank` to reproduce existing craft. Attaching gas to an existing mesh preserves its triangles, including any directional bias.
+
 Experimental, opt in per dry compartment. Use a matching core with the pressure exports. Compile a closed craft with `compileCraft(setup, craft, { hull: true })`, apply setup, then attach one inventory to each pressure boundary. The index is the world compartment number. For example, in a world with one tank as compartment zero,
 
 ```ts

@@ -2,14 +2,14 @@
 // members. Only the chords of the intermediate rings change.
 import { DEFAULT_NODE_RADIUS, distributeMass } from './shared.ts';
 import { fitSurfaceRadius } from './gap.ts';
-import { tank, type TankParams } from './tank.ts';
+import { pressureTank, type TankParams } from './tank.ts';
 
 export type Framing = 'braced' | 'frames' | 'skin';
 
 export function cylindricalHull(p: Omit<TankParams, 'material'>, framing: Framing) {
   const n = p.ringNodes;
   if (n < 12 || p.rings < 3) throw Error('Use at least 12 points and one intermediate frame');
-  const part = tank({ ...p, material: 'aluminium', nodeRadius: p.nodeRadius ?? DEFAULT_NODE_RADIUS });
+  const part = pressureTank({ ...p, material: 'aluminium', nodeRadius: p.nodeRadius ?? DEFAULT_NODE_RADIUS });
   part.beams = part.beams.filter(b => {
     const ring = Math.floor(b.a / n);
     const cap = b.ring && (ring === 0 || ring === p.rings - 1);

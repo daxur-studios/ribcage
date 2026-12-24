@@ -3,7 +3,7 @@ export default {
   page: 'max-q.html',
   out: ['artifacts', 'videos', 'max-q'],
   segments: [
-    ['launch', 'Same hollow rocket, three launches. Fuel burns at the base. The dry shell above it carries the payload.'],
+    ['launch', 'Watch the blue stripe. With balanced pressure loads, the rockets stay straight without any artificial brake on rotation.'],
     ['vent', 'In the middle, a valve sticks open. Watch the pressure difference fall as the shell loses support.'],
     ['peak', 'At Max Q, the first two have the same air load and G reading. Only the middle one has yielded, in gold.'],
     ['shear', 'On the right, wind shear bends the rocket near the nose, even with pressure support.'],

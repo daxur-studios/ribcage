@@ -87,7 +87,9 @@ function projection(craft: Craft) {
       const yielded = edges[i].some(k => f.flags[k] & BEAM_YIELDED);
       const bay = Math.floor(i / (2*n));
       const light = Math.max(46, Math.min(94, 54 + z * 9 - (a.x + b.x + d.x - 1.5*w) / scale * 4));
-      ctx.fillStyle = yielded ? 'hsl(39,96%,59%)' : bay === 0 || bay === 5 ?
+      // Colour a single column of material panels to make roll visible.
+      const stripe = bay < rings - 1 && Math.floor(i / 2) % n === 2;
+      ctx.fillStyle = yielded ? 'hsl(39,96%,59%)' : stripe ? '#176b87' : bay === 0 || bay === 5 ?
         'hsl(208,45%,' + light * 0.55 + '%)' : 'hsl(202,38%,' + light + '%)';
       ctx.beginPath();
       ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(d.x, d.y); ctx.closePath();

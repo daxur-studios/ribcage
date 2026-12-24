@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { Core, STEP_SECONDS } from '../src/index.ts';
-import { duration, fuel, launches, type Flight } from '../web/max-q-trial.ts';
+import { centre, duration, fuel, launches, n, type Flight } from '../web/max-q-trial.ts';
 import { Checkpoints, heartbeat } from './progress.ts';
 
 const core = await Core.load(readFileSync(new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url)));
@@ -19,6 +19,22 @@ test('Max Q, a stuck valve, shear and a reduced-thrust control on the same hollo
   }
   const { craft, flights } = result.value;
   const [normal, leak, shear, reduced] = flights;
+  // Track a material point every step, relative to its own ring. A final
+  // orientation alone could miss whole revolutions. After the gust or
+  // buckling starts there is no longer any reason to expect symmetry.
+  for (const flight of flights) {
+    let maxRoll = 0;
+    for (const { points, wind, yielded } of flight.frames) {
+      if (wind || yielded) break;
+      const ring = 3, first = 3 * ring * n;
+      const x = points[first] - centre(points, ring, 0);
+      const z = points[first + 2] - centre(points, ring, 2);
+      maxRoll = Math.max(maxRoll, Math.abs(Math.atan2(z, x)) * 180 / Math.PI);
+    }
+    console.log(flight.name, 'peak calm roll (degrees)', maxRoll,
+      'peak Q, yield, break (steps)', flight.peak, flight.yieldAt, flight.breakAt);
+    assert.ok(maxRoll < 0.1, flight.name + ' rolled under axial thrust');
+  }
   const last = (flight: Flight) => flight.frames.at(-1)!;
   assert.equal(craft.compartments.length, 1);
   assert.equal(craft.thrusters.length, 12);

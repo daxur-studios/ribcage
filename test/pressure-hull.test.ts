@@ -1,9 +1,33 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { CommandBatch, Core, EVENT_COMPARTMENT_BREACHED, EVENT_BREAK, PressureHull, World, planetAir, assemble, compileCraft, tank } from '../src/index.ts';
+import { CommandBatch, Core, EVENT_COMPARTMENT_BREACHED, EVENT_BREAK, PressureHull, World, planetAir, assemble, compileCraft, pressureTank, tank } from '../src/index.ts';
+import { RING_COUNTS } from '../src/parts/shared.ts';
+import { hullProblems } from '../src/parts/hull.ts';
 
 const core = await Core.load(readFileSync(new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url)));
+
+test('pressure tank walls have no tangential load at any rim point', () => {
+  for (const ringNodes of RING_COUNTS) {
+    const params = { radius: 1, length: 3, ringNodes, rings: 4, material: 'aluminium' as const,
+      wallArea: 0.0001, mass: 500, nodeRadius: 0.05, turn: 6 };
+    const part = pressureTank(params);
+    assert.deepEqual(hullProblems(part), []);
+    const stock = tank(params);
+    assert.deepEqual(part.nodes, stock.nodes);
+    assert.deepEqual(part.beams.map(({ surface, ...b }) => b), stock.beams.map(({ surface, ...b }) => b));
+    // The whole hull can have zero net torque even when opposite ends
+    // twist against one another. Sum each node's share of unit pressure.
+    const twist = new Float64Array(part.nodes.length);
+    for (const { nodes } of part.hull) {
+      const [a, b, c] = nodes.map(i => part.nodes[i]);
+      const fx = ((b.y - a.y) * (c.z - a.z) - (b.z - a.z) * (c.y - a.y)) / 6;
+      const fz = ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) / 6;
+      for (const i of nodes) twist[i] += part.nodes[i].z * fx - part.nodes[i].x * fz;
+    }
+    assert.ok(twist.every(t => Math.abs(t) < 1e-12));
+  }
+});
 
 function rig(insidePa: number) {
   const part = tank({ radius: 0.5, length: 1.4, ringNodes: 8, rings: 4, material: 'aluminium', wallArea: 0.0001, mass: 120 });

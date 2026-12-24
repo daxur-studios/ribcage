@@ -45,7 +45,7 @@ export default defineVideo({
     await video.segment('load', async () => {
       await move(18, 0.12, 3600);
       await move(29, 0.12, 2800);
-      await spans('2.99 m,2.00 m,1.78 m');
+      await spans('2.99 m,2.00 m,1.87 m');
       await video.hold(900);
     });
     await video.segment('wall', async () => {
@@ -60,7 +60,7 @@ export default defineVideo({
     await video.segment('release', async () => {
       await move(60, -3.02, 3400);
       await move(120, -3.02, 2300);
-      await spans('3.00 m,2.61 m,2.76 m');
+      await spans('3.00 m,2.64 m,2.73 m');
       await video.hold(1000);
     });
   },
