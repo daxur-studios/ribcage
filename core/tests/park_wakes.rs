@@ -358,6 +358,50 @@ fn a_resting_pile_keeps_its_contacts_without_searching_again() {
     assert!(searched, "the ball reached nothing");
 }
 
+/// The same for the parts of one craft, with every part colliding: two cubes one on the other, tied
+/// by a beam, twice. A ball hits the first; the second is never searched against itself again.
+#[test]
+fn a_resting_craft_keeps_its_own_contacts_without_searching_again() {
+    let make = || {
+        let mut w = ground(false);
+        for (k, x) in [0.0, 6.0].into_iter().enumerate() {
+            let (low, _) = cube(&mut w, x, 0.0);
+            let (top, _) = cube(&mut w, x + 0.1, 0.92);
+            let far = (w.pos[top as usize] - w.pos[low as usize]).length();
+            let part = 2.0 * k as Real;
+            apply(&mut w, &[
+                cmd(CMD_ADD_BEAM, low, top, &[far, 1e-4, 0.002, 1.0, 2.0]),
+                cmd(CMD_SET_PART, low, 8, &[part]),
+                cmd(CMD_SET_PART, top, 8, &[part + 1.0]),
+            ]);
+        }
+        apply(&mut w, &[cmd(CMD_SET_SELF_COLLIDE, 2, 0, &[])]);
+        w
+    };
+    let (mut kept, mut full) = (make(), make());
+    let (mut rested, mut hit) = (0, false);
+    for s in 0..1500 {
+        if s == 700 {
+            for w in [&mut kept, &mut full] {
+                let ball = apply(w, &[cmd(CMD_ADD_NODE, 0, 0, &[-1.5, 0.1, 0.05, 0.01, 0.1])])[0];
+                apply(w, &collide_flags(false, ball, 1));
+                apply(w, &[cmd(CMD_ADD_FORCE, ball, 0, &[100.0 * 60.0 * 8.0, 0.0, 0.0])]);
+            }
+        }
+        full.forget_search();
+        step(&mut kept);
+        step(&mut full);
+        assert_eq!(kept.craft_pairs(), full.craft_pairs(), "step {s}");
+        assert_eq!(state_hash(&kept), state_hash(&full), "step {s}");
+        let (few, all) = (kept.craft_search_stats(), full.craft_search_stats());
+        assert_eq!(few.self_pairs, all.self_pairs);
+        rested += (all.self_pairs > 0 && few.kept < all.kept) as u32;
+        hit |= rested > 0 && kept.node_parked(16) && !kept.node_parked(0);
+    }
+    assert!(rested > 60, "a craft at rest was still searched against itself");
+    assert!(hit, "the ball never woke the first craft alone");
+}
+
 /// A blast wakes the pieces it would shift and no others. The rule says a resting piece it leaves
 /// asleep would have slid under a millimetre: the same field with no parking says how far each went.
 /// A light part on a heavy piece takes its push however far off, so it cannot hide behind the mass.
