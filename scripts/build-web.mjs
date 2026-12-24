@@ -56,6 +56,7 @@ copyFileSync(join(root, 'web', 'megadome.html'), join(dist, 'web', 'megadome.htm
 copyFileSync(join(root, 'web', 'arcology.html'), join(dist, 'web', 'arcology.html'));
 copyFileSync(join(root, 'web', 'walker.html'), join(dist, 'web', 'walker.html'));
 copyFileSync(join(root, 'web', 'spin.html'), join(dist, 'web', 'spin.html'));
+copyFileSync(join(root, 'web', 'driver.html'), join(dist, 'web', 'driver.html'));
 copyFileSync(join(root, 'web', 'decompression.html'), join(dist, 'web', 'decompression.html'));
 // The Rubble field page (plan 038, phase 38.5).
 copyFileSync(join(root, 'web', 'rubble.html'), join(dist, 'web', 'rubble.html'));
@@ -79,6 +80,8 @@ const vendored = [
   ['build/three.webgpu.js', 'three.webgpu.js'],
   ['build/three.tsl.js', 'three.tsl.js'],
   ['examples/jsm/controls/OrbitControls.js', 'addons/controls/OrbitControls.js'],
+  ['examples/jsm/geometries/ConvexGeometry.js', 'addons/geometries/ConvexGeometry.js'],
+  ['examples/jsm/math/ConvexHull.js', 'addons/math/ConvexHull.js'],
   ['LICENSE', 'LICENSE-three.txt'],
 ];
 for (const [from, to] of vendored) {
@@ -109,6 +112,9 @@ if (existsSync(join(root, 'pkg', 'index.js'))) cpSync(join(root, 'pkg'), join(di
 copyFileSync(join(root, 'web', 'characters.html'), join(dist, 'web', 'characters.html'));
 // The Explosions page (plan 022, phase 22.6).
 copyFileSync(join(root, 'web', 'explosions.html'), join(dist, 'web', 'explosions.html'));
+// The Solids page (plan 031) and the plane with a solid fuselage.
+copyFileSync(join(root, 'web', 'solids.html'), join(dist, 'web', 'solids.html'));
+copyFileSync(join(root, 'test', 'fixtures', 'plane-solid.craft.json'), join(dist, 'web', 'plane-solid.craft.json'));
 // The Heat page (plan 035).
 copyFileSync(join(root, 'web', 'heat.html'), join(dist, 'web', 'heat.html'));
 // The thread check page (plan 008, phase 8.11) and the fixtures its scenes are built from; the

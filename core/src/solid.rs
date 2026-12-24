@@ -17,6 +17,10 @@
 //! A segment with shapes on a dynamic body cannot be left without one: [`World::release`] makes
 //! it a body of its own again at once.
 //!
+//! A shape with no mass is a **skin** ([`World::add_shapes`] only): the segment's nodes keep the
+//! weight and the hull triangles the water, and the shape stands for those nodes and the beams
+//! between them against everything outside their own craft (phase 31.7).
+//!
 //! A hull is built here from its points: every plane through three points with none outside it is
 //! a face, points on one plane share the face, and the faces must close. Work and order are fixed
 //! by the points, so every host gets the same bits. Mass, centre and inertia are exact for the
@@ -52,7 +56,7 @@ pub struct ShapeSpec {
     /// Sphere: radius. Box: half sizes. Capsule: radius, then half the length between its ends'
     /// centres. Hull: unused.
     pub size: Vec3,
-    /// kg/m³, or kg with `by_mass`. Not read for a static solid.
+    /// kg/m³, or kg with `by_mass`; zero makes a skin (module docs). Not read for a static solid.
     pub amount: Real,
     pub by_mass: bool,
     pub points: Vec<Vec3>,
@@ -80,7 +84,7 @@ pub struct Shape {
     pub size: Vec3,
     /// A hull's, and a box's too: empty for the round shapes.
     pub hull: Hull,
-    /// Zero on a static solid.
+    /// Zero on a static solid and on a skin.
     pub mass: Real,
     /// About its centre, in its own frame.
     pub inertia: Sym3,
@@ -280,12 +284,12 @@ fn build_hull(points: &[Vec3]) -> Option<(Hull, Real, Vec3, Sym3)> {
 }
 
 /// A shape's own data from its spec, loose in the world and still; `None` when anything is out of
-/// range. `fixed` leaves its mass out.
-fn build(spec: &ShapeSpec, segment: u32, fixed: bool) -> Option<Shape> {
+/// range. `massless` leaves its mass out.
+fn build(spec: &ShapeSpec, segment: u32, massless: bool) -> Option<Shape> {
     let positive = |x: Real| x.is_finite() && x > 0.0;
     let q = spec.rot;
     let len = q.length_squared();
-    if !spec.at.is_finite() || !(positive(len) && len > 1e-6) || !(fixed || positive(spec.amount)) {
+    if !spec.at.is_finite() || !(positive(len) && len > 1e-6) || !(massless || positive(spec.amount)) {
         return None;
     }
     let rot = q.normalize();
@@ -327,7 +331,7 @@ fn build(spec: &ShapeSpec, segment: u32, fixed: bool) -> Option<Shape> {
         }
         _ => return None,
     };
-    let (mass, inertia) = if fixed {
+    let (mass, inertia) = if massless {
         (0.0, Sym3::ZERO)
     } else {
         let density = if spec.by_mass { spec.amount / volume } else { spec.amount };
@@ -335,7 +339,7 @@ fn build(spec: &ShapeSpec, segment: u32, fixed: bool) -> Option<Shape> {
         let i = inertia;
         (volume * density, Sym3 { xx: k(i.xx), yy: k(i.yy), zz: k(i.zz), xy: k(i.xy), xz: k(i.xz), yz: k(i.yz) })
     };
-    if !(centre.is_finite() && inertia.is_finite() && (fixed || positive(mass))) {
+    if !(centre.is_finite() && inertia.is_finite() && (massless || positive(mass))) {
         return None;
     }
     let reach = match spec.kind {
@@ -457,14 +461,14 @@ impl World {
 
     /// Adds shapes to a never-live segment, which goes rigid with them if it is not yet; to a
     /// static solid they are static too. They join moving as the body does, or as the segment's
-    /// nodes do on average. `false`, and nothing changes, for another segment or a bad shape.
+    /// nodes do on average. One of amount zero is a skin. `false`, and nothing changes, for another segment or a bad shape.
     pub fn add_shapes(&mut self, segment: u32, specs: &[ShapeSpec]) -> bool {
         let s = segment as usize;
         if segment >= self.segment_count() || self.seg_flags[s] & SEG_NEVER_LIVE == 0 || specs.is_empty() {
             return false;
         }
         let fixed = self.solid_static(segment);
-        let Some(mut shapes) = specs.iter().map(|x| build(x, segment, fixed)).collect::<Option<Vec<_>>>() else {
+        let Some(mut shapes) = specs.iter().map(|x| build(x, segment, fixed || x.amount == 0.0)).collect::<Option<Vec<_>>>() else {
             return false;
         };
         let before = self.shapes.len();
@@ -517,6 +521,7 @@ impl World {
         if !self.segment_shaped(segment) {
             return false;
         }
+        self.blast_forget_shapes(|s| s == segment);
         self.shapes.retain(|s| s.segment != segment);
         self.recompute_segment_mass(segment);
         let b = self.seg_body[segment as usize];
@@ -524,6 +529,19 @@ impl World {
             self.refresh_body(b);
         }
         true
+    }
+
+    /// Per node, whether a skin stands for it; empty when there is no skin.
+    pub(crate) fn skinned_nodes(&self) -> Vec<bool> {
+        let mut skinned = Vec::new();
+        for s in self.shapes.iter().filter(|s| s.mass == 0.0 && !self.solid_static(s.segment)) {
+            skinned.resize(self.seg_parent.len(), false);
+            skinned[s.segment as usize] = true;
+        }
+        if skinned.is_empty() {
+            return skinned;
+        }
+        self.node_segment.iter().map(|&s| skinned.get(s as usize) == Some(&true)).collect()
     }
 
     /// Moves every static solid with the ground.

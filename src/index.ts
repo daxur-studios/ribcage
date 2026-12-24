@@ -76,6 +76,7 @@ export {
   type CraftFeed,
   type CraftStageAction,
 } from './parts/craft-file.ts';
+export { makeSolid, SOLID_TYPES } from './parts/solid.ts';
 // Part contract, custom parts and the CAD conformance check (plan 018): what each part promises, a part given as data, and the check a consuming game runs against its CAD export.
 export { generatePart, partParams, paramProblem, centreOfMass, partDatums, partContacts, type PartContract, type ParamDecl, type ParamKind, type Datum, type DatumKind, type PartContacts } from './parts/contract.ts';
 export { customPart, CUSTOM_SHAPE_TOLERANCE, type CustomParams, type CustomPoint, type CustomMember, type CustomRing, type CustomPatch, type CustomAero, type CustomAeroKind, type CustomControl, type CustomThruster } from './parts/custom.ts';

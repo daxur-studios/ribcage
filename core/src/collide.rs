@@ -829,10 +829,16 @@ impl World {
                     && (b.4.is_some_and(|(lo, hi)| overlaps(f.slo, f.shi, lo, hi)) || ((f.act || f.new) && overlaps(f.slo, f.shi, b.2, b.3)))
             })
         };
+        // A skin stands for its nodes and the beams between them against other vessels (plan 031).
+        let skinned = self.skinned_nodes();
+        let covered = |f: &Feature| {
+            let on = |i: u32| skinned.get(i as usize) == Some(&true);
+            if f.capsule { on(self.beam_a[f.index as usize]) && on(self.beam_b[f.index as usize]) } else { on(f.index) }
+        };
         let mut kept: Vec<u32> = Vec::new();
         let mut skept: Vec<u32> = Vec::new();
         for (n, f) in feats.iter().enumerate() {
-            let cross = active[f.vessel as usize] && inside[n].iter().all(|&s| hot[s as usize]);
+            let cross = active[f.vessel as usize] && !covered(f) && inside[n].iter().all(|&s| hot[s as usize]);
             if cross {
                 kept.push(n as u32);
             }

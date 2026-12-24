@@ -375,7 +375,7 @@ export function planetPhysicsOrigin(point: readonly [number, number, number]): [
   return [snap(point[0]), snap(point[1]), snap(point[2])];
 }
 
-/** How loose pieces rest: see {@link CommandBatch.setSleeping}. */
+/** How loose pieces rest, solids made by `addSolid` included: see {@link CommandBatch.setSleeping}. */
 export interface LooseRest {
   /** Still steps before one rests: 10 to 60. Default 60, one second. */
   settleSteps?: number;
@@ -827,9 +827,10 @@ export class CommandBatch {
    * `π·max(r, 0.05 m)²` (and walls and wings their facing area), away from the centre; its speed
    * change is clipped to the max speed. The impulse travels as a shock front: a node takes it from
    * when the front reaches it (the source's arrival time), over the positive phase that follows,
-   * so 100 kg reaches 60 m about 0.13 s after 6 m. Pinned nodes take nothing, there is no
-   * shielding. The craft it reaches wake. The core sends `EVENT_EXPLOSION` at the start of the
-   * coming step, and the front has a row in `Core.blasts` each step until it has passed. `vessel`
+   * so 100 kg reaches 60 m about 0.13 s after 6 m. A rigid solid takes it on every face that looks
+   * at the centre, so it is pushed and turned (plan 038, ABI 71); it is not in the count
+   * returned. Pinned nodes and static solids take nothing, there is no shielding. The craft it
+   * reaches wake. The core sends `EVENT_EXPLOSION` at the start of the coming step, and the front has a row in `Core.blasts` each step until it has passed. `vessel`
    * is kept in the row (0xFFFFFFFF for none). Result: the number of nodes within reach at the
    * command. Rejected for a centre that is not finite or a yield or radius not finite and above
    * zero.
@@ -1105,7 +1106,9 @@ export class CommandBatch {
 
   /**
    * Adds shapes to a segment made with `SEG_NEVER_LIVE`, which goes rigid with them and moves with its
-   * nodes, or to a static solid. Their mass adds to the nodes'.
+   * nodes, or to a static solid. Their mass adds to the nodes'. One with no density and no mass is a
+   * skin: the nodes keep the weight and the buoyancy, and it stands for them and the beams between
+   * them against everything outside their own craft.
    */
   addShapes(segment: number, shapes: readonly SolidShape[]): number {
     return this.#shapes(CMD_ADD_SHAPES, segment, [], shapes, false);

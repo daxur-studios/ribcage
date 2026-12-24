@@ -1388,6 +1388,16 @@ fn physics_hash_state(world: &World) -> u64 {
             mix(&mut h, f.clipped as u64);
             mix_vec(&mut h, f.total);
             mix_real(&mut h, f.size);
+            // Solids (phase 38.8), only for a front that has reached one.
+            for x in &f.shapes {
+                mix(&mut h, x.id as u64);
+                mix_real(&mut h, x.arrive);
+                mix_real(&mut h, x.duration);
+                mix_real(&mut h, x.taken);
+                let (push, turn) = f.shape_gives[x.first as usize];
+                mix_vec(&mut h, push);
+                mix_vec(&mut h, turn);
+            }
         }
     }
     // Explosive tanks (plan 022, phase 22.3), only once one has been tagged: the tags, the tanks

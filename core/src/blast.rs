@@ -82,6 +82,8 @@
 //! `value` its yield. The list has a row for every front live in the step, [`BLAST_ROW`] numbers,
 //! see [`Blast::last`]; a front's last row is the step it gives its last share in.
 //!
+//! **Solids** take it by their faces: [`crate::blast_solid`].
+//!
 //! **Hash.** A live front is state: its targets and what they have taken are in the state hash
 //! and the save. A world with no front hashes and steps as before, and one whose fronts have all
 //! passed hashes as the same motion with no blast would.
@@ -103,7 +105,7 @@ pub const WAKE_BLAST: u32 = 14;
 
 /// The least share of its weight the ground's grip is taken to hold a parked node with, against a
 /// blast. Lower than any dry ground's friction, for slopes and for what leans on it.
-const HOLD: Real = 0.3;
+pub(crate) const HOLD: Real = 0.3;
 
 /// The floor of the law's scaled distance, m/kg^(1/3): closer nodes take the value here.
 pub const Z_FLOOR: Real = 0.96;
@@ -235,7 +237,7 @@ pub fn share_by(t: Real, arrive: Real, duration: Real) -> Real {
 /// One node, surface or beam a front has reached, frozen when it reached it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Hit {
-    /// The node, the surface's aero element or the beam.
+    /// The node, the surface's aero element, the beam or the shape.
     pub id: u32,
     /// When the front reached it and how long it pushes, seconds after the blast.
     pub arrive: Real,
@@ -269,6 +271,10 @@ pub struct Front {
     pub beams: Vec<Hit>,
     /// Every hit's impulses: the node and its whole impulse (N·s), clipped when frozen.
     pub gives: Vec<(u32, Vec3)>,
+    /// The shapes it has reached, by shape ascending (phase 38.8, [`crate::blast_solid`]), each with
+    /// one row of `shape_gives`: its whole impulse and the angular impulse about its centre.
+    pub shapes: Vec<Hit>,
+    pub shape_gives: Vec<(Vec3, Vec3)>,
     /// Every node that has taken a share, ascending, once each.
     pub reached: Vec<u32>,
     /// Impulses clipped so far; the impulse given so far and the sum of its sizes (N·s).
@@ -539,9 +545,9 @@ impl World {
         }
     }
 
-    /// A new hit for `id` at scaled distance `z`, its impulses the gives from `first` on.
-    fn front_hit(f: &Front, id: u32, z: Real, w3: Real, first: usize) -> Hit {
-        let count = (f.gives.len() - first) as u32;
+    /// A new hit for `id` at scaled distance `z`, with `count` impulses from `first` on.
+    pub(crate) fn front_hit(id: u32, z: Real, w3: Real, first: usize, count: usize) -> Hit {
+        let count = count as u32;
         Hit {
             id,
             arrive: 0.001 * w3 * scaled_arrival(z),
@@ -578,7 +584,7 @@ impl World {
             }
             let first = f.gives.len();
             self.front_freeze(f, i, j, dir);
-            let mut h = Self::front_hit(f, i as u32, z, w3, first);
+            let mut h = Self::front_hit(i as u32, z, w3, first, f.gives.len() - first);
             self.front_give(f, &mut h, t1, took, held);
             hits.push(h);
         }
@@ -614,7 +620,7 @@ impl World {
                     self.front_freeze(f, i, ji, dir);
                 }
             }
-            let mut h = Self::front_hit(f, e as u32, z, w3, first);
+            let mut h = Self::front_hit(e as u32, z, w3, first, f.gives.len() - first);
             self.front_give(f, &mut h, t1, took, held);
             hits.push(h);
         }
@@ -651,7 +657,7 @@ impl World {
                     self.front_freeze(f, i, 0.5 * j, dir);
                 }
             }
-            let mut h = Self::front_hit(f, k as u32, z, w3, first);
+            let mut h = Self::front_hit(k as u32, z, w3, first, f.gives.len() - first);
             self.front_give(f, &mut h, t1, took, held);
             hits.push(h);
         }
@@ -663,6 +669,7 @@ impl World {
     /// sends its event, the fronts' rows become the readable list, the nodes that took a share
     /// queue their wakes, and the fronts that have passed are dropped.
     pub(crate) fn blast_begin_step(&mut self) {
+        self.solids.blast.clear();
         if self.blast.fronts.is_empty() {
             self.blast.last.clear();
             return;
@@ -672,6 +679,7 @@ impl World {
         let mut rows = core::mem::take(&mut self.blast.last);
         rows.clear();
         let mut took_all: Vec<u32> = Vec::new();
+        let (mut segs, mut riders) = (Vec::new(), Vec::new());
         let mut keep = vec![true; fronts.len()];
         for (row, f) in fronts.iter_mut().enumerate() {
             let k = now.saturating_sub(f.start);
@@ -688,6 +696,7 @@ impl World {
             self.front_surfaces(f, w3, t1, &mut took, &mut held);
             self.front_beams(f, w3, t1, &mut took, &mut held);
             self.front_wakes(f, &mut held, &mut took);
+            self.front_shapes(f, w3, t1, &mut segs, &mut riders);
             took.sort_unstable();
             took.dedup();
             f.reached = merge(&f.reached, &took);
@@ -714,7 +723,7 @@ impl World {
                 t1,
             ]);
             // Passed: no node within reach is left for it, and every target has its whole share.
-            keep[row] = !(t1 >= t_reach && f.nodes.iter().chain(f.surfaces.iter()).chain(f.beams.iter()).all(|h| !(h.taken < 1.0)));
+            keep[row] = !(t1 >= t_reach && f.nodes.iter().chain(f.surfaces.iter()).chain(f.beams.iter()).chain(f.shapes.iter()).all(|h| !(h.taken < 1.0)));
         }
         let mut k = 0;
         fronts.retain(|_| {
@@ -725,7 +734,7 @@ impl World {
         self.blast.last = rows;
         took_all.sort_unstable();
         took_all.dedup();
-        let mut segs = Vec::new();
+        self.front_wake_riders(&riders);
         for &i in &took_all {
             if self.park.ever {
                 self.park.pending.push((i, WAKE_BLAST));

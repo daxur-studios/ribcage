@@ -42,9 +42,13 @@
  * panel or airbrake target holds its angle at value times scale, a chute target opens the canopy
  * to value times scale over `seconds`. A gimbal has no action: the host steers it each step. The
  * builder is `controls.ts`.
+ * Version 6 (plan 031, phase 31.7) adds `solid: true` on a tank, truss, pod, engine or chassis: the
+ * part is one rigid piece that never bends or breaks, and its convex hull is what the world
+ * touches. Neighbouring solid parts, pods and engines make one body.
  * A file is saved at the lowest version that says it, so a craft with no moving part is still
  * written as version 1, one with no rocket part or list as version 1 or 2, one with no custom
- * part as version 3 or lower, and one with no control as version 4 or lower, byte for byte as before.
+ * part as version 3 or lower, one with no control as version 4 or
+ * lower, and one with no solid part as version 5 or lower, byte for byte as before.
  */
 
 import { JOINT_MODES, type CraftAction, type JointMode } from './actions.ts';
@@ -60,6 +64,7 @@ import { engine, type EngineParams } from './engine.ts';
 import { leg, type LegParams } from './leg.ts';
 import { MATERIALS } from './material.ts';
 import { shortenStrip } from './control-surface.ts';
+import { SOLID_TYPES, makeSolid } from './solid.ts';
 import type { Part } from './part.ts';
 import { pod, type PodParams } from './pod.ts';
 import { tank, type TankParams } from './tank.ts';
@@ -67,7 +72,7 @@ import { truss, type TrussParams } from './truss.ts';
 import { wing, type WingParams } from './wing.ts';
 
 export const CRAFT_FORMAT = 'ribcage-craft';
-export const CRAFT_VERSION = 5;
+export const CRAFT_VERSION = 6;
 
 /** Why a craft file is refused. */
 export type CraftFileRefusal =
@@ -91,7 +96,8 @@ export class CraftFileError extends Error {
   }
 }
 
-export type CraftPartSpec =
+/** A part of a craft file. `solid` (version 6) is only ever `true`, and only on a part type in `SOLID_TYPES`. */
+export type CraftPartSpec = { solid?: true } & (
   | { id: string; type: 'tank'; params: TankParams }
   | { id: string; type: 'truss'; params: TrussParams }
   | { id: string; type: 'leg'; params: LegParams }
@@ -110,7 +116,8 @@ export type CraftPartSpec =
   | { id: string; type: 'catcharm'; params: CatchArmParams }
   | { id: string; type: 'catchpin'; params: CatchPinParams }
   | { id: string; type: 'decoupler'; params: DecouplerParams }
-  | { id: string; type: 'custom'; params: CustomParams };
+  | { id: string; type: 'custom'; params: CustomParams }
+);
 
 /** The part types a version 1 file may not use. */
 const V2_TYPES: readonly string[] = ['wheel', 'chassis', 'legbracket', 'legstrut', 'legfoot', 'legcarriage', 'armlink', 'rotorhub', 'catchtower', 'catcharm', 'catchpin'];
@@ -397,7 +404,7 @@ function readFile(raw: unknown): CraftFile {
   if (!Array.isArray(top.parts)) throw new CraftFileError('shape', `parts must be a list, not ${describe(top.parts)}`);
   const parts = (top.parts as unknown[]).map((p, i): CraftPartSpec => {
     const where = `parts[${i}]`;
-    const o = exactKeys(p, ['id', 'type', 'params'], [], where);
+    const o = exactKeys(p, ['id', 'type', ...(v >= 6 ? ['solid'] : []), 'params'], ['solid'], where);
     const id = text(o.id, `${where}.id`);
     const type = o.type;
     if (typeof type !== 'string' || !PART_TYPES.includes(type as CraftPartType)) {
@@ -408,7 +415,10 @@ function readFile(raw: unknown): CraftFile {
     if (!v4 && V4_TYPES.includes(type)) throw new CraftFileError('unknown-part-type', `${where} (${id}) is a ${type}, which needs version 4`);
     const params = readParams(type as CraftPartType, o.params, `${where}.params`);
     if (!v3 && type === 'engine' && (params as { nozzlePort?: boolean }).nozzlePort !== undefined) throw new CraftFileError('shape', `${where} (${id}) is an engine with a nozzle port, which needs version 3`);
-    return { id, type, params } as unknown as CraftPartSpec;
+    if (o.solid === undefined) return { id, type, params } as unknown as CraftPartSpec;
+    if (o.solid !== true) throw new CraftFileError('bad-value', `${where}.solid must be true or left out, not ${describe(o.solid)}`);
+    if (!SOLID_TYPES.includes(type)) throw new CraftFileError('bad-value', `${where} (${id}) is a ${type}, which cannot be solid; ${SOLID_TYPES.join(', ')} can`);
+    return { id, type, solid: true, params } as unknown as CraftPartSpec;
   });
 
   if (!Array.isArray(top.joins)) throw new CraftFileError('shape', `joins must be a list, not ${describe(top.joins)}`);
@@ -676,11 +686,12 @@ export function saveCraft(file: CraftFile): string {
 }
 
 /**
- * The lowest version that says the file: 5 once it has a control or a control action; 4 once it has a custom part; 3 once it has a decoupler, an engine with a nozzle port,
+ * The lowest version that says the file: 6 once it has a solid part; 5 once it has a control or a control action; 4 once it has a custom part; 3 once it has a decoupler, an engine with a nozzle port,
  * a tank, a feed or a staging
  * list; else 2 once it has a wheel, a chassis, a hinge, a slider or an action; else 1.
  */
 export function craftVersion(file: CraftFile): number {
+  if (file.parts.some((p) => p.solid !== undefined)) return 6;
   if (file.controls !== undefined || file.controlActions !== undefined) return 5;
   if (file.parts.some((p) => V4_TYPES.includes(p.type))) return 4;
   const rocket = file.tanks !== undefined || file.feeds !== undefined || file.staging !== undefined || file.parts.some((p) => V3_TYPES.includes(p.type) || (p.type === 'engine' && p.params.nozzlePort !== undefined));
@@ -691,6 +702,11 @@ export function craftVersion(file: CraftFile): number {
 
 /** Builds one part from its spec with its generator (the generator refuses bad parameters by throwing). */
 export function buildPart(spec: CraftPartSpec): Part {
+  const part = generate(spec);
+  return spec.solid === true ? makeSolid(part) : part;
+}
+
+function generate(spec: CraftPartSpec): Part {
   switch (spec.type) {
     case 'tank':
       return tank(spec.params);

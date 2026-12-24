@@ -8,14 +8,14 @@
 import * as T from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CommandBatch } from '../src/commands.ts';
-import { EVENT_BREAK, EVENT_VESSEL_RETIRED, NODE_ALIVE, NODE_PARKED, type SegmentView, type SleepView, type VesselView } from '../src/core.ts';
+import { EVENT_BREAK, EVENT_VESSEL_RETIRED, NODE_ALIVE, NODE_PARKED, type BodyView, type SegmentView, type SleepView, type VesselView } from '../src/core.ts';
 import { Pace } from '../src/pace.ts';
-import { rubbleScene, RUBBLE_BLAST_KG, RUBBLE_BLAST_REACH, RUBBLE_PIECES, type RubbleScene } from '../src/rubble-scene.ts';
+import { rubbleScene, RUBBLE_BLAST_KG, RUBBLE_BLAST_REACH, RUBBLE_LOOSE, RUBBLE_PIECES, type RubbleRocks, type RubbleScene } from '../src/rubble-scene.ts';
 import { SimClient } from '../src/sim-client.ts';
 import type { ReadSpec } from '../src/sim-host.ts';
 import type { Snapshot } from '../src/world.ts';
 import { capPieces, fadeAfter, trimWhenBusy, Wreckage, WreckageFeed, type WreckagePolicy } from '../src/wreckage.ts';
-import { RubbleView } from './rubble-view.ts';
+import { bodyRests, RubbleView } from './rubble-view.ts';
 
 const el = (id: string): HTMLElement => document.getElementById(id)!;
 const button = (id: string): HTMLButtonElement => el(id) as HTMLButtonElement;
@@ -60,6 +60,7 @@ async function start(): Promise<void> {
 
   const count = Number(query.get('pieces') ?? RUBBLE_PIECES);
   let scene: RubbleScene, view: RubbleView, feed: WreckageFeed, wreckage: Wreckage;
+  let rocks: RubbleRocks = query.get('rocks') === 'solid' ? 'solid' : 'breakable';
   let policy = 'keep', gone = 0, crashedAt = -1, steps = 0, ready = false, follow = true, braked = false;
   let next = new CommandBatch();
   const hurt: number[] = [];
@@ -78,6 +79,7 @@ async function start(): Promise<void> {
     if (fresh) wreckage.guard(scene.player.span.node0);
   }
 
+  let bodies: BodyView | undefined;
   let current: Snapshot, vessels: VesselView, asleep: SleepView, segments: SegmentView;
   /** Finished steps the picture has not reached yet, oldest first. */
   let waiting: { from: number; to: number; show(): void }[] = [];
@@ -89,13 +91,14 @@ async function start(): Promise<void> {
       next = new CommandBatch();
       return bytes;
     });
-    const r = await sim.frame({ lists, after: READS, events: true, hash: false });
+    const r = await sim.frame({ lists, after: rocks === 'solid' ? [...READS, ['bodies']] : READS, events: true, hash: false });
     if (r.rejected > 0) console.warn(`the core refused ${r.rejected} commands`);
     steps += n;
     costs.push(...r.stepMs);
     if (costs.length > 600) costs.splice(0, costs.length - 600);
     const heights = r.after![5] as { heights: Float64Array } | null;
     [, current, vessels, asleep, segments] = r.after as [bigint, Snapshot, VesselView, SleepView, SegmentView];
+    bodies = rocks === 'solid' ? (r.after!.at(-1) as BodyView) : undefined;
     if (first) {
       view = new RubbleView(scene, current.beams.ends);
       view.own(scene);
@@ -110,8 +113,8 @@ async function start(): Promise<void> {
       vessels.nodeVessel.forEach((v, i) => { if (v === p.vessel) nodes.push(i); });
       view.clear(nodes, p.x, p.y, p.z, now);
     }
-    const [snap, sleep, seg] = [current, asleep, segments];
-    const show = (): void => view.take(snap, sleep.asleep, seg.nodeSegment, heights?.heights ?? null, first);
+    const [snap, sleep, seg, solids] = [current, asleep, segments, bodies];
+    const show = (): void => view.take(snap, sleep.asleep, seg.nodeSegment, heights?.heights ?? null, first, solids);
     if (later) waiting.push({ from: steps - n, to: steps, show });
     else show();
     if (crashedAt >= 0 && !braked && steps - crashedAt > 120) { scene.brake(next); braked = true; }
@@ -138,13 +141,13 @@ async function start(): Promise<void> {
     ready = false;
     // Steps still running belong to the field being cleared.
     await running;
-    for (const id of ['crash', 'blast', 'reset']) button(id).disabled = true;
+    for (const id of ['crash', 'blast', 'reset', 'rocks']) button(id).disabled = true;
     el('hint').textContent = 'Laying out the field…';
     await sim.reset();
     view?.dispose();
     wreckage?.dispose();
     // `?rest=usual` keeps the rules for craft on every piece, to compare.
-    scene = query.get('rest') === 'usual' ? rubbleScene(count, {}) : rubbleScene(count);
+    scene = rubbleScene(count, query.get('rest') === 'usual' ? {} : RUBBLE_LOOSE, rocks);
     feed = new WreckageFeed();
     feed.on(EVENT_BREAK, (e) => hurt.push(feed.beamEnds()[e.index * 2]!, feed.beamEnds()[e.index * 2 + 1]!));
     feed.on(EVENT_VESSEL_RETIRED, () => gone++);
@@ -169,7 +172,7 @@ async function start(): Promise<void> {
     costs.length = 0;
     repace(pace.slowMo);
     ready = true;
-    for (const id of ['crash', 'blast', 'reset']) button(id).disabled = false;
+    for (const id of ['crash', 'blast', 'reset', 'rocks']) button(id).disabled = false;
   }
 
   function steer(): void {
@@ -220,6 +223,14 @@ async function start(): Promise<void> {
     (e.target as HTMLSelectElement).blur();
   };
 
+  const kind = el('rocks') as HTMLSelectElement;
+  kind.value = rocks;
+  kind.onchange = () => {
+    rocks = kind.value as RubbleRocks;
+    kind.blur();
+    failed(reset());
+  };
+
   function resize(): void {
     camera.aspect = canvas.clientWidth / canvas.clientHeight;
     camera.updateProjectionMatrix();
@@ -232,6 +243,11 @@ async function start(): Promise<void> {
   function readout(): void {
     let awake = 0, rigid = 0, parked = 0;
     for (const p of scene.pieces) {
+      if (p.solid !== undefined) {
+        if (bodyRests(bodies!, p.solid.body)) parked++;
+        else awake++;
+        continue;
+      }
       const f = current.nodeFlags[p.node0]!;
       if ((f & NODE_ALIVE) === 0) continue;
       if ((f & NODE_PARKED) !== 0) parked++;
