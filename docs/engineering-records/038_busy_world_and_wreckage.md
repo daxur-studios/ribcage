@@ -174,3 +174,18 @@ tags: [performance, sleep, parking, wreckage, debris, budget]
 - **[finding]** Rubble page field, solid rocks: 17 of 611 awake after 110 steps of settling before, none after 50 now; a second after the blast 53 before, 4 now.
 - **[decision]** The fix moves hashes of solids on soft ground, which a patch version may not do, so it joins 0.36.0 (not yet pushed) instead of a 0.36.1.
 - Affected checks, 2026-12-24: Rust `solid`, `solid_contact`, `solid_blast`, `park_wakes`, `planet_ground`, `stream`, `afloat` (61 pass); TypeScript `solid`, `air-regions` (16), the Rubble, wreckage, host, busy-scene and package group (59, and the version rule after the change above); site checks as on master, two known C4 failures.
+
+## 2026-12-24: what a crate costs in the blast
+
+- **[finding]** The Rubble page's blast wakes 166 crates and hurts none of them, solid rocks beside them. Native, one thread, first 30 steps, mean ms a step, the runs of one round side by side:
+
+  | Crates | Exclusive | Shared machine |
+  |---|---|---|
+  | as now, live once woken | 17.4, 13.9 | 25.5, 12.7, 13.6 |
+  | the same frames held rigid | not run | 13.8, 9.4, 10.7 |
+  | rigid frame with a skin | not run | 15.9, 13.3, 15.8 |
+  | rigid solids of the same corners | 11.7, 6.7 | 10.0, 7.0, 11.8 |
+  | none | 5.6, 4.8 | 4.5, 4.5, 8.0 |
+
+  Held rigid, a crate can still be let go to break, and the blast costs about a quarter less in the two steadier rounds. A skin costs more than the bare frame, since the corners' own contacts are no dearer than a hull's.
+- **[correction]** A first try only set `SEG_NEVER_LIVE` on the crates' segments. That does not make a body, so they stayed live and the saving looked like nothing.
