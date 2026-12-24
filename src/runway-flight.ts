@@ -127,7 +127,7 @@ export const BELLY_LANDING: FlightPlan = { ...FLIGHT, straight: true, height: 60
  * Crash scene 2 (17.3): a hard landing, a steep glide with no flare. Measured: touchdown at 43.1 m/s,
  * sink 6.21 m/s; the main gear's carbon fuse bracket breaks first (step 4827) and the leg leaves as
  * its own vessel; the plane stops 147 m later at x 10.4; 13 bad events, 5361 steps, hash
- * 5cc1d5c432e872e9.
+ * 7bcd36590c085958.
  */
 export const HARD_LANDING: FlightPlan = { ...FLIGHT, straight: true, height: 60, aimZ: 2500, glide: 9, flareHeight: 0.01 };
 
