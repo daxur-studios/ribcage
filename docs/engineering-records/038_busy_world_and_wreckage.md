@@ -174,3 +174,45 @@ tags: [performance, sleep, parking, wreckage, debris, budget]
 - **[finding]** Rubble page field, solid rocks: 17 of 611 awake after 110 steps of settling before, none after 50 now; a second after the blast 53 before, 4 now.
 - **[decision]** The fix moves hashes of solids on soft ground, which a patch version may not do, so it joins 0.36.0 (not yet pushed) instead of a 0.36.1.
 - Affected checks, 2026-12-24: Rust `solid`, `solid_contact`, `solid_blast`, `park_wakes`, `planet_ground`, `stream`, `afloat` (61 pass); TypeScript `solid`, `air-regions` (16), the Rubble, wreckage, host, busy-scene and package group (59, and the version rule after the change above); site checks as on master, two known C4 failures.
+
+## 2026-12-24: what a crate costs in the blast
+
+- **[finding]** The Rubble page's blast wakes 166 crates and hurts none of them, solid rocks beside them. Native, one thread, first 30 steps, mean ms a step, the runs of one round side by side:
+
+  | Crates | Exclusive | Shared machine |
+  |---|---|---|
+  | as now, live once woken | 17.4, 13.9 | 25.5, 12.7, 13.6 |
+  | the same frames held rigid | not run | 13.8, 9.4, 10.7 |
+  | rigid frame with a skin | not run | 15.9, 13.3, 15.8 |
+  | rigid solids of the same corners | 11.7, 6.7 | 10.0, 7.0, 11.8 |
+  | none | 5.6, 4.8 | 4.5, 4.5, 8.0 |
+
+  Held rigid, a crate can still be let go to break, and the blast costs about a quarter less in the two steadier rounds. A skin costs more than the bare frame, since the corners' own contacts are no dearer than a hull's.
+- **[correction]** A first try only set `SEG_NEVER_LIVE` on the crates' segments. That does not make a body, so they stayed live and the saving looked like nothing.
+
+## 2026-12-24: pieces kept whole until hurt (38.10)
+
+- **[decision]** A third state between asleep and live: rigid, awake, a body of its own. `CMD_SET_SLEEPING`'s `f[2]` turns it on for loose pieces, so craft and every world that leaves it at zero keep their hashes. Rigid solids for crates would save more, but swapping one for a frame at the hit needs a second model of each piece.
+- **[decision]** It goes live before the solve when a hit's closing speed, or the uneven part of the outside force on a node, could load its weakest beam past half of yield less what it already carried; after a step, when the estimate reads that. The speed limit takes the whole piece stopped by one beam, so it errs towards live: 0.4 to 1.7 m/s for the page's crates.
+- **[finding]** Most pieces park before they have been quiet long enough to sleep (both take 15 steps here), so they woke live and only 25 of 166 were kept. With the setting on, a parked piece that carried little falls asleep where it is.
+- **[finding]** A piece both parked and asleep is unparked only when the islands are built, after the touch wakes, so it met its first hit rigid: 0 beams bent at 8 m/s against 22. With the setting on, touched loose pieces unpark first. Then 200 crate-on-crate hits from 1 to 20 m/s bend the same number of crates by the same number of beams as with it off.
+- **[limit]** The same late wake is in the usual rules: a test crate put to rest parked and asleep takes 3, 5 and 8 m/s hits with nothing bent. The code path is every craft's. Not changed here; the fix moves hashes.
+- **[finding]** The Rubble page's blast, exclusive, one thread, mean ms over the first 30 steps, off then on. Native, solid rocks: 19.5, 18.5, 17.0 against 13.8, 12.7, 13.4 (28% less). Wasm, last two of three rounds: solid rocks 18.7, 18.5 against 13.5, 12.9; breakable rocks 18.5, 20.9 against 14.0, 14.3. The first wasm round was disturbed and is left out: there solid rocks read 21.6 against 24.2 with a 50 ms step, breakable 24.5 against 14.6. Worst step about 26 against 20 ms. Nothing bent either way; fastest node 1.31 against 1.23 m/s.
+- Affected checks, 2026-12-24: TypeScript recordings, sleep, flight, scenes, rubble, wreckage, package (222 pass); Rust sleep, parking, blasts, solids, saves, contact, threads (all pass; two strengths in the new file were mistuned, corrected and rerun).
+
+## 2026-12-24: the first hit bends what is asleep (38.11)
+
+- **[finding]** A parked craft that also slept met its first hit as one rigid body, because the touch wakes skip parked craft and the islands unpark them after the bodies are settled. A 160 kg crate thrown at a tank, its beams made five times weaker once at rest, beams bent or broken (of them broken):
+
+  | Craft, speed | Live | Asleep, before | Asleep, now |
+  |---|---|---|---|
+  | tank, 10 m/s | 9 (0) | 5 (0) | 9 (0) |
+  | tank, 20 m/s | 25 (15) | 11 (3) | 25 (15) |
+  | stack, 8 m/s | 2 (0) | 0 (0) | 2 (0) |
+  | stack, 15 m/s | 12 (4) | 12 (0) | 12 (4) |
+
+  At 25 m/s the two still differ slightly (stack 52 against 48).
+- **[finding]** The legged hopper and the wheel-unit rover never fell asleep once parked: they rest live, so their first hit was always right.
+- **[decision]** A pair closing faster than `CONTACT_WAKE_SPEED` (0.25 m/s) on a sleeping, parked craft unparks it before the touch wakes. Gentler touches keep the old path, so a nudge changes no hash. This replaces 38.10's rule for loose pieces alone, which it keeps for any touch while that setting is on.
+- **[decision]** It can move the hash of a scene with such a hit, so it joins 0.37.0, which is not pushed. No committed recording moved.
+- Affected checks, 2026-12-24: Rust sleep, parking, blasts, solids, saves, contact, threads, `whole` (215 pass); TypeScript recordings, sleep, flight, scenes, craft contact, planets, weather, rubble, wreckage, package (274 pass).

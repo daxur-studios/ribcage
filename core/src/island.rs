@@ -183,6 +183,10 @@ pub struct Island {
     pub body_piece: Vec<u32>,
     pub piece_rate: Vec<Real>,
     pub piece_anchored: Vec<bool>,
+    /// Plan 040, phase 40.2: largest `w / compliance` of internal beams inside bodies resting in
+    /// air (`CMD_SET_SLEEPING` mode 4), so [`crate::solver::substep_count_with`] keeps the awake
+    /// substep count while skipping the beam solve. Zero in modes 0..=3 and in vacuum.
+    pub min_omega2: Real,
 }
 
 /// A packed node in no damped piece (a pinned node).
@@ -416,6 +420,7 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
     let mut fixed_beams: Vec<u32> = Vec::new();
     let mut fixed_nodes: Vec<u32> = Vec::new();
     let mut inner: Vec<Vec<u32>> = vec![Vec::new(); count as usize];
+    let mut air_omega2: Vec<Real> = vec![0.0; count as usize];
     for i in 0..n {
         if movable(i) {
             let r = find(&mut parent, i as u32);
@@ -450,6 +455,29 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
             if world.planet.is_some() && movable(a as usize) {
                 let r = find(&mut parent, a);
                 inner[island_of_root[r as usize] as usize].push(b);
+            }
+            // Plan 040, phase 40.2: when resting in air (mode 4), preserve the awake substep floor
+            // from the body's internal beams so air integration keeps the same substep size.
+            if world.sleep.on && world.sleep.air_rest && movable(a as usize) {
+                let sa = world.node_segment[a as usize];
+                let sb = world.node_segment[c as usize];
+                let air_rest = |s: u32| {
+                    s != crate::segment::NO_SEGMENT
+                        && world.sleep.asleep.get(s as usize).copied().unwrap_or(0) != 0
+                        && world.sleep.air.get(s as usize).copied().unwrap_or(0) != 0
+                };
+                if air_rest(sa) || air_rest(sb) {
+                    let w = world.inv_mass[a as usize] + world.inv_mass[c as usize];
+                    if w > 0.0 {
+                        let comp = world.compliance[b as usize];
+                        let o2 = if comp == 0.0 { Real::INFINITY } else { w / comp };
+                        let r = find(&mut parent, a);
+                        let id = island_of_root[r as usize] as usize;
+                        if o2 > air_omega2[id] {
+                            air_omega2[id] = o2;
+                        }
+                    }
+                }
             }
             continue;
         }
@@ -625,6 +653,7 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
                 isl.inner_a.push(local(ns, world.beam_a[b as usize]));
                 isl.inner_b.push(local(ns, world.beam_b[b as usize]));
             }
+            isl.min_omega2 = air_omega2[id];
             isl
         } else if id < with_nodes {
             pack(world, &fixed_nodes, &fixed_beams, u32::MAX, &[])

@@ -41,10 +41,13 @@
 //! 20.2, brief D4) a vessel not grounded is in flight whatever the dynamic pressure, so an
 //! airless coast cannot fall asleep in mid-air; with none the old rule stands, bit for bit.
 //!
-//! **Rest in flight (plan 040, phase 40.1).** In `CMD_SET_SLEEPING` mode 3 the flight rule holds only
-//! in air ([`AIR_DENSITY`], or a dynamic pressure over [`FLIGHT_Q`]), so a coast in vacuum may sleep
-//! under the usual rule, around a planet too. Two sleeping craft that begin to touch wake each other
-//! at any speed, and a sleeping craft that enters water wakes before the water acts on it.
+//! **Rest in flight (plan 040, phases 40.1 and 40.2).** In `CMD_SET_SLEEPING` mode 3 the flight
+//! rule holds only in air ([`AIR_DENSITY`], or a dynamic pressure over [`FLIGHT_Q`]), so a coast
+//! in vacuum may sleep under the usual rule, around a planet too. In mode 4 ([`Sleep::air_rest`],
+//! ABI 73) a vessel in steady air flight may also rest whole (all eligible segments at once, or
+//! none) while keeping its awake substep count so air integration keeps the same step size. Two
+//! sleeping craft that begin to touch wake each other at any speed, and a sleeping craft that
+//! enters water wakes before the water acts on it.
 //!
 //! **Afloat (plan 007, phase 7.7).** A vessel with a hull node under the local water surface at
 //! the step's start is *afloat*, and afloat counts as grounded: entering water clears the flight
@@ -209,13 +212,20 @@ pub struct Sleep {
     /// Some vessel has been in flight: from then the flight latch is in the state hash, so a
     /// world that never flew hashes as before.
     pub flight_ever: bool,
-    /// Rest in flight (`CMD_SET_SLEEPING` mode 3, plan 040): the flight rule holds only in air
-    /// ([`AIR_DENSITY`]), so a coast in vacuum may sleep. Hashed while on.
+    /// Rest in flight (`CMD_SET_SLEEPING` modes 3 and 4, plan 040): the flight rule holds only in
+    /// air ([`AIR_DENSITY`]), so a coast in vacuum may sleep. Hashed while on.
     pub flight_rest: bool,
+    /// Rest in air (`CMD_SET_SLEEPING` mode 4, plan 040, phase 40.2, ABI 73): mode 3 plus resting
+    /// whole in steady air flight while preserving the awake substep count. Hashed while on.
+    pub air_rest: bool,
     /// Per segment, with [`Sleep::flight_rest`] only: 1 when water acted on its vessel at the start
     /// of the last step. Going from 0 to 1 wakes the vessel. Empty until the mode's first step.
     /// Hashed with the mode.
     pub wet: Vec<u32>,
+    /// Per segment, with [`Sleep::air_rest`] only (plan 040, phase 40.2): 1 while its vessel is in
+    /// flight in air, where it rests whole or not at all and keeps its awake substep count. Worked
+    /// out before every solve from hashed state, so neither hashed nor saved.
+    pub air: Vec<u32>,
     /// Per segment: 1 when its vessel had a hull node under the local water surface at the start
     /// of the last step (phase 7.7). Derived each step from hashed state, so not hashed itself.
     pub afloat: Vec<u32>,
@@ -367,9 +377,13 @@ impl World {
         sl.settle_left.resize(segs, 0);
         sl.flying.resize(segs, 0);
         sl.afloat.resize(segs, 0);
+        if sl.air_rest {
+            sl.air.resize(segs, 0);
+        }
         sl.throttle.resize(self.thr_throttle.len(), 0.0);
         sl.near.resize(self.pos.len(), false);
         sl.pushed.resize(self.pos.len(), Vec3::ZERO);
+        self.whole_begin(segs);
     }
 
     /// Per segment: may this module put it to sleep? Not never-live or never-sleep, not rigid already, with
@@ -380,7 +394,7 @@ impl World {
         let mut ok: Vec<bool> = (0..segs)
             .map(|s| {
                 self.seg_flags[s] & (SEG_NEVER_LIVE | SEG_NEVER_SLEEP) == 0
-                    && self.seg_body[s] == NO_BODY
+                    && (self.seg_body[s] == NO_BODY || self.whole.is_kept(s as u32))
                     && !self.segment_torn(s as u32)
             })
             .collect();
@@ -436,7 +450,7 @@ impl World {
     }
 
     /// A movable node's velocity: a rider's from its body.
-    fn sleep_node_vel(&self, i: usize) -> Vec3 {
+    pub(crate) fn sleep_node_vel(&self, i: usize) -> Vec3 {
         let b = self.node_body[i];
         if b == NO_BODY {
             self.vel[i]
@@ -593,7 +607,14 @@ impl World {
         }
         let checks = self.sleep.checks.len();
         self.sleep_wake_pass(&wake, step);
-        if self.sleep.checks.len() != checks && self.est.on {
+        if self.sleep.checks.len() != checks {
+            self.sleep_estimate_again();
+        }
+    }
+
+    /// Takes the estimate's start velocities again, after a wake later in the step than they were.
+    pub(crate) fn sleep_estimate_again(&mut self) {
+        if self.est.on {
             let mut prev = core::mem::take(&mut self.est.prev_vel);
             prev.clear();
             prev.extend_from_slice(&self.vel);
@@ -614,17 +635,22 @@ impl World {
             return;
         }
         let (p0, l0, e0) = self.sleep_totals();
+        // The loose pieces that stay one body, awake (phase 38.10, `crate::whole`).
+        let keep = self.whole_keep(wake, &list);
         self.release(&list);
         for &s in &list {
             let u = s as usize;
             self.sleep.asleep[u] = 0;
             self.sleep.live_steps[u] = 0;
             self.sleep.quiet_steps[u] = 0;
-            self.sleep.damp_left[u] = WAKE_DAMP_STEPS;
+            if keep.get(u) == Some(&true) {
+                self.whole.kept[u] = 1;
+            } else {
+                self.sleep.damp_left[u] = WAKE_DAMP_STEPS;
+            }
             self.events.push(Event { kind: EVENT_WAKE, index: s, step, value: wake[u] as Real });
         }
-        let none = vec![false; wake.len()];
-        self.sleep_form_bodies(&none);
+        self.sleep_form_bodies(&if keep.is_empty() { vec![false; wake.len()] } else { keep });
         self.sleep_settle_all();
         let (p1, l1, e1) = self.sleep_totals();
         self.sleep.checks.push(SwitchCheck {
@@ -689,6 +715,10 @@ impl World {
             let ns = crate::island::pair_nodes(self, pair.kind, pair.a, pair.b);
             let (sa, sb) = (self.node_segment[ns[0] as usize], self.node_segment[ns[2] as usize]);
             if sa == NO_SEGMENT || sb == NO_SEGMENT || sa == sb || !rigid[sa as usize] || !rigid[sb as usize] {
+                continue;
+            }
+            // An awake piece kept whole moves on its own.
+            if self.whole.is_kept(sa) || self.whole.is_kept(sb) {
                 continue;
             }
             let (ra, rb) = (find(&mut root, sa), find(&mut root, sb));
@@ -842,8 +872,14 @@ impl World {
             // Phase 20.2 (D4): with a planet, a vessel not grounded is in flight whatever the
             // dynamic pressure, so an airless coast cannot fall asleep in mid-air.
             let mut fly = v < nv && !grounded[v] && (self.planet.is_some() || latched[v] || q[v] > FLIGHT_Q);
-            // Plan 040: with rest in flight, only in air.
-            if fly && self.sleep.flight_rest {
+            // Plan 040: with rest in flight (mode 3), only in air (with leaving hysteresis).
+            // With rest in air (mode 4), a vessel in air may also rest whole (while keeping its
+            // awake substep count).
+            if self.sleep.air_rest {
+                let in_air = fly && (q[v] > FLIGHT_Q || rho[v] > AIR_DENSITY);
+                self.sleep.air[s] = in_air as u32;
+                fly = false;
+            } else if fly && self.sleep.flight_rest {
                 fly = q[v] > FLIGHT_Q || rho[v] > if latched[v] { AIR_DENSITY_LEAVE } else { AIR_DENSITY };
             }
             // Quiet time in flight does not count, or a part the landing shock has not reached yet
@@ -857,6 +893,30 @@ impl World {
                 if self.sleep.asleep[s] != 0 && wake[s] == 0 {
                     wake[s] = WAKE_FLIGHT;
                 }
+            }
+        }
+    }
+
+    /// Plan 040, phase 40.2: with [`Sleep::air_rest`], in air a vessel rests whole or not at all.
+    /// One that is only partly asleep, or has a segment waking now, wakes whole here, before the
+    /// solve. Resting some parts of it saves next to nothing (the substep count is the stiffest
+    /// live part's), and the resting ones were woken over and over by a loaded neighbour.
+    fn sleep_air_whole(&mut self, wake: &mut [u32]) {
+        if !self.sleep.air_rest || !self.sleep.air.iter().any(|&a| a != 0) {
+            return;
+        }
+        let nv = self.vessel_ids() as usize;
+        let mut stir = vec![false; nv];
+        for s in 0..wake.len() {
+            let v = self.segment_vessel(s as u32) as usize;
+            if v < nv && self.seg_flags[s] & SEG_NEVER_LIVE == 0 && (self.sleep.asleep[s] == 0 || wake[s] != 0) {
+                stir[v] = true;
+            }
+        }
+        for s in 0..wake.len() {
+            let v = self.segment_vessel(s as u32) as usize;
+            if v < nv && stir[v] && self.sleep.air[s] != 0 && self.sleep.asleep[s] != 0 && wake[s] == 0 {
+                wake[s] = WAKE_FLIGHT;
             }
         }
     }
@@ -953,6 +1013,7 @@ impl World {
             }
             self.sleep.primed = false;
             self.sleep_wake_pass(&wake, step);
+            self.whole_before_solve(&[], &[], step);
             return;
         }
         self.est.on = true;
@@ -990,6 +1051,9 @@ impl World {
                 let near = gap < margin;
                 if self.sleep.primed && near {
                     let closing = -v.dot(plane.normal);
+                    if let Some(c) = self.whole.closing.get_mut(s as usize) {
+                        *c = if closing > *c { closing } else { *c };
+                    }
                     let reason = if !self.sleep.near[i] {
                         WAKE_CONTACT
                     } else if closing > CONTACT_WAKE_SPEED {
@@ -1064,17 +1128,19 @@ impl World {
                 wake[s as usize] = crate::blast::WAKE_BLAST;
             }
         }
-        for s in blasted {
+        for &s in &blasted {
             if (s as usize) < segs {
                 self.sleep_spread_craft(s as usize, crate::blast::WAKE_BLAST, &mut wake);
             }
         }
-        for s in heated {
+        for &s in &heated {
             if (s as usize) < segs {
                 self.sleep_spread(s as usize, crate::heat::WAKE_HEAT, &mut wake);
             }
         }
+        self.sleep_air_whole(&mut wake);
         self.sleep_wake_pass(&wake, step);
+        self.whole_before_solve(&blasted, &heated, step);
     }
 
     /// The sleep cache `near` for node `i` as [`World::sleep_before_solve`] computes it, now: within
@@ -1154,6 +1220,14 @@ impl World {
                 self.sleep_spread(s, WAKE_ESTIMATE, &mut wake);
             }
         }
+        // A kept piece loaded past its safe load goes live (phase 38.10).
+        if self.whole.any() {
+            let hurt: Vec<u32> = (0..segs)
+                .map(|s| if self.whole.kept[s] != 0 && reading[s] > self.whole.load[s] { WAKE_ESTIMATE } else { 0 })
+                .collect();
+            self.whole_release(&hurt, step);
+        }
+        let moving = self.whole_moving();
         // Counters for the step just taken.
         for s in 0..segs {
             if parked[s] {
@@ -1163,10 +1237,11 @@ impl World {
             if sl.damp_left[s] > 0 {
                 sl.damp_left[s] -= 1;
             }
-            if self.seg_body[s] == NO_BODY {
+            if self.seg_body[s] == NO_BODY || self.whole.is_kept(s as u32) {
                 sl.live_steps[s] = sl.live_steps[s].saturating_add(1);
                 let change = reading[s] - sl.ratio[s];
-                let quiet = reading[s] < SLEEP_LEVEL && change <= QUIET_CHANGE && change >= -QUIET_CHANGE;
+                let quiet = moving.get(s) != Some(&true)
+                    && reading[s] < SLEEP_LEVEL && change <= QUIET_CHANGE && change >= -QUIET_CHANGE;
                 sl.quiet_steps[s] = if quiet { sl.quiet_steps[s].saturating_add(1) } else { 0 };
             }
             sl.ratio[s] = reading[s];
@@ -1184,15 +1259,49 @@ impl World {
         };
         // The eligibility pass reads every node; with no segment that could sleep it decides
         // nothing, so it is skipped (phase 38.2: a resting field has none).
-        if !(0..segs).any(could) {
+        let rests = self.whole_rests();
+        if !(0..segs).any(could) && !rests.contains(&true) {
             return;
         }
         let ok = self.sleep_eligible();
-        let sleepers: Vec<bool> = (0..segs).map(|s| ok[s] && could(s)).collect();
+        let mut sleepers: Vec<bool> = (0..segs).map(|s| ok[s] && (could(s) || rests.get(s) == Some(&true))).collect();
+        // A parked segment's reading is the last it had awake.
+        for s in 0..segs {
+            if rests.get(s) == Some(&true) {
+                reading[s] = self.sleep.ratio[s];
+            }
+        }
+        // Plan 040, phase 40.2: with `air_rest` (mode 4), in air all of the vessel rests at once
+        // or none of it.
+        if self.sleep.air_rest && self.sleep.air.iter().any(|&a| a != 0) {
+            let nv = self.vessel_ids() as usize;
+            let mut held = vec![false; nv];
+            for s in 0..segs {
+                let v = self.segment_vessel(s as u32) as usize;
+                if v < nv && self.seg_flags[s] & SEG_NEVER_LIVE == 0 && self.sleep.asleep[s] == 0 && !sleepers[s] {
+                    held[v] = true;
+                }
+            }
+            for s in 0..segs {
+                let v = self.segment_vessel(s as u32) as usize;
+                if self.sleep.air[s] != 0 && v < nv && held[v] {
+                    sleepers[s] = false;
+                }
+            }
+        }
         if !sleepers.iter().any(|&x| x) {
             return;
         }
         let (p0, l0, e0) = self.sleep_totals();
+        // Kept pieces fall asleep like live ones, and may join a stack again. The estimate cannot
+        // see locked-in stress, so what was measured before the piece was kept still counts.
+        let mut was_kept = vec![false; segs];
+        for s in 0..segs {
+            if sleepers[s] && self.whole.is_kept(s as u32) {
+                was_kept[s] = true;
+                self.whole.kept[s] = 0;
+            }
+        }
         self.sleep_form_bodies(&sleepers);
         for s in 0..segs {
             if !sleepers[s] {
@@ -1200,7 +1309,9 @@ impl World {
             }
             if self.seg_body[s] != NO_BODY {
                 self.sleep.asleep[s] = 1;
-                self.sleep.ref_measured[s] = reading[s];
+                if !was_kept[s] || reading[s] > self.sleep.ref_measured[s] {
+                    self.sleep.ref_measured[s] = reading[s];
+                }
                 self.events.push(Event { kind: EVENT_SLEEP, index: s as u32, step, value: reading[s] });
             } else {
                 // A degenerate group: try again after another full quiet run.

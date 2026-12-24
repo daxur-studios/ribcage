@@ -146,8 +146,8 @@ async function start(): Promise<void> {
     await sim.reset();
     view?.dispose();
     wreckage?.dispose();
-    // `?rest=usual` keeps the rules for craft on every piece, to compare.
-    scene = rubbleScene(count, query.get('rest') === 'usual' ? {} : RUBBLE_LOOSE, rocks);
+    // To compare: `?rest=usual` keeps the rules for craft on every piece, `?whole=0` wakes every piece breakable.
+    scene = rubbleScene(count, query.get('rest') === 'usual' ? {} : { ...RUBBLE_LOOSE, whole: query.get('whole') !== '0' }, rocks);
     feed = new WreckageFeed();
     feed.on(EVENT_BREAK, (e) => hurt.push(feed.beamEnds()[e.index * 2]!, feed.beamEnds()[e.index * 2 + 1]!));
     feed.on(EVENT_VESSEL_RETIRED, () => gone++);

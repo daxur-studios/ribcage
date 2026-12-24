@@ -284,6 +284,8 @@ pub struct World {
     /// Sleep and wake (phase 5.8): the switch and its per-segment state. Off by default; in the
     /// state hash once `CMD_SET_SLEEPING` has run.
     pub sleep: crate::sleep::Sleep,
+    /// Loose pieces kept rigid until something could hurt them (phase 38.10).
+    pub whole: crate::whole::Whole,
     /// The parked tier (plan 020, phase 20.3): sleeping mode 2. Hashed once mode 2 was sent.
     pub park: crate::park::Park,
     /// Packing for rails (plan 025, phase 25.4). Hashed once a vessel was packed.
@@ -504,6 +506,7 @@ impl Default for World {
             seg_triggered: Vec::new(),
             est: crate::estimate::Estimate::default(),
             sleep: crate::sleep::Sleep::default(),
+            whole: crate::whole::Whole::default(),
             vessel: crate::vessel::Vessel::default(),
             air: crate::aero::Air::default(),
             weather: Default::default(),

@@ -120,7 +120,7 @@ world.free();
 
     progress.next("worker and WASM paths");
     // The shipped declarations type-check for a consumer, with no allowImportingTsExtensions.
-    writeFileSync(join(app, "use.ts"), `import { Core, World, wing, loadCraft, SimClient, EventStream, EVENT_IMPACT, type Craft, type GameEvent, type EventFilter } from "@daxur-studios/ribcage";\nexport const keep = [Core, World, wing, loadCraft, SimClient] as const;\nexport type C = Craft;\nexport function listen(s: EventStream, f: EventFilter): () => void { return s.on(EVENT_IMPACT, (e: GameEvent) => void e.size, f); }\n`);
+    writeFileSync(join(app, "use.ts"), `import { CommandBatch, Core, GAME_FAST_LOOSE, World, wing, loadCraft, SimClient, EventStream, EVENT_IMPACT, type Craft, type GameEvent, type EventFilter, type SleepMode } from "@daxur-studios/ribcage";\nexport const keep = [CommandBatch, Core, GAME_FAST_LOOSE, World, wing, loadCraft, SimClient] as const;\nexport type C = Craft;\nexport type M = SleepMode;\nexport function fast(b: CommandBatch): number { return b.setFastGameMode(); }\nexport function listen(s: EventStream, f: EventFilter): () => void { return s.on(EVENT_IMPACT, (e: GameEvent) => void e.size, f); }\n`);
     // The consumer page's surface-loads sample (plan 030, 30.4) type-checks against the same declarations.
     const frame = /## Moving frames\n[\s\S]*?```ts\n([\s\S]*?)```/.exec(page);
     assert.ok(frame, "the moving-frame section has a ts sample");

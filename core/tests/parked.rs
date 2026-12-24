@@ -12,6 +12,7 @@
 //!   single bit; a knock on one craft wakes that craft alone, and it parks again.
 //! - R6: the first legs hopper alone at the north pole of the 1,000 km planet parks within 5% of
 //!   the steps it takes on flat rock, rests within 1 mm of where it rests there, and sags no more.
+//! - A craft asleep where it is parked is hurt by its first hit as a live one is (plan 038, 38.11).
 //! - A parked craft woken by a throttle passes the milestone 5 switch test (the sleep scene of
 //!   `tests/sleep.rs` on a 100 m planet's sphere).
 //!
@@ -800,3 +801,84 @@ fn a_parked_craft_woken_by_a_throttle_passes_the_switch_test() {
     assert_eq!(w.body_count(), 0, "awake after the throttle step");
 }
 
+
+// ---- The first hit (plan 038, phase 38.11) ---------------------------------------------------
+
+/// What a craft at rest takes from a 160 kg crate thrown at its side at `v`: beams bent or broken,
+/// beams broken, and whether it was asleep and parked when the crate left. `rest` off switches
+/// sleeping off just before the throw, so the craft is live: that is the expected damage. Its beams
+/// are made five times weaker first, once it rests, so that these speeds hurt it.
+fn first_hit(craft: &Craft, v: Real, rest: bool) -> (usize, usize, bool) {
+    let mut scene = build(rock(), &[(craft, None)]);
+    settle(&mut scene)[0].expect("it parks");
+    let w = &mut scene.w;
+    for _ in 0..60 {
+        step(w);
+    }
+    let (n, beams) = (w.pos.len(), w.rest.len());
+    let mut own: Vec<Command> = (0..n as u32).flat_map(|i| parts::collide_flags(false, i, 1)).collect();
+    own.extend((0..beams as u32).flat_map(|k| parts::collide_flags(true, k, 1)));
+    let mut res = Vec::new();
+    apply_commands(w, &own, &mut res);
+    // The flags are commands, which wake what they name: it rests again.
+    for _ in 0..1_200 {
+        step(w);
+    }
+    let slept = all_parked(w, &scene.crafts[0].nodes) && w.sleep.asleep.iter().all(|&a| a != 0);
+    for k in 0..beams {
+        w.yield_strain[k] *= 0.2;
+        w.break_strain[k] *= 0.2;
+    }
+    if !rest {
+        apply(w, &[cmd(CMD_SET_SLEEPING, 0, 0, &[])]);
+        step(w);
+    }
+    let (mut lo, mut hi) = (w.pos[0], w.pos[0]);
+    for i in 0..n {
+        if movable(w, i) {
+            let p = w.pos[i];
+            lo = Vec3::new(lo.x.min(p.x), lo.y.min(p.y), lo.z.min(p.z));
+            hi = Vec3::new(hi.x.max(p.x), hi.y.max(p.y), hi.z.max(p.z));
+        }
+    }
+    let was = w.rest.clone();
+    let mid = (lo + hi) * 0.5;
+    let base = Vec3::new(hi.x + 0.9, (lo.y + 0.1).max(mid.y - 0.4), mid.z);
+    let ps: Vec<Vec3> = (0..8).map(|k| base + Vec3::new(if k & 1 != 0 { 0.4 } else { -0.4 }, if k & 2 != 0 { 0.8 } else { 0.0 }, if k & 4 != 0 { 0.4 } else { -0.4 })).collect();
+    let ns = apply(w, &ps.iter().map(|p| cmd(CMD_ADD_NODE, 0, 0, &[p.x, p.y, p.z, 0.05, 0.05])).collect::<Vec<_>>());
+    let mut bs = Vec::new();
+    for i in 0..8 {
+        for j in i + 1..8 {
+            bs.push(cmd(CMD_ADD_BEAM, ns[i], ns[j], &[(ps[j] - ps[i]).length(), 1e-7, 0.0, 0.0, 2.0]));
+        }
+    }
+    let ks = apply(w, &bs);
+    let mut set: Vec<Command> = ns.iter().flat_map(|&i| parts::collide_flags(false, i, 1)).collect();
+    set.extend(ks.iter().flat_map(|&k| parts::collide_flags(true, k, 1)));
+    set.extend(ns.iter().map(|&i| cmd(CMD_ADD_FORCE, i, 0, &[-v * 1200.0, 0.0, 0.0])));
+    apply(w, &set);
+    for _ in 0..90 {
+        step(w);
+    }
+    let broken = (0..beams).filter(|&k| w.beam_flags[k] & beam_core::world::BEAM_BROKEN != 0).count();
+    let hurt = (0..beams).filter(|&k| w.beam_flags[k] & beam_core::world::BEAM_BROKEN != 0 || w.rest[k] != was[k]).count();
+    (hurt, broken, slept)
+}
+
+/// A parked craft may be asleep, one rigid body. A hit must still find its beams.
+#[test]
+fn a_craft_asleep_where_it_is_parked_takes_its_first_hit_as_a_live_one_does() {
+    let six = crafts();
+    std::thread::scope(|s| {
+        for (craft, v) in [(&six[5], 4.0), (&six[5], 10.0), (&six[5], 20.0), (&six[4], 8.0), (&six[4], 15.0)] {
+            s.spawn(move || {
+                let live = first_hit(craft, v, false);
+                let resting = first_hit(craft, v, true);
+                println!("{} at {v} m/s: bent or broken, broken: live {live:?}, resting {resting:?}", craft.name);
+                assert!(resting.2, "{} rests asleep and parked", craft.name);
+                assert_eq!(live.0 > 0, v > 5.0, "the strengths span the damage");
+                assert_eq!(live, resting, "{} at {v} m/s", craft.name);
+            });
+        }
+    });
+}
