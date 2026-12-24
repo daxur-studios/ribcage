@@ -49,6 +49,8 @@
 //! - a build, wing, wheel, decoupler, parachute or fuel command: only the craft it names;
 //! - changing an indexed terrain window wakes only the groups over its old or new footprint.
 //!   An atomic frame shift moves the parking anchors with the craft and leaves them parked.
+//! - a deleted node wakes the craft it was part of and what may have leaned on it, and a changed
+//!   terrain height what stands over the cells around it ([`crate::near`]);
 //! - weather edits check the pressure change at parked elements. Strong periodic gusts
 //!   block new rests for exposed elements during the air pass (see `crate::weather`).
 //! - any other accepted command but the read-only ones, a staged move, a force or a throttle: it
@@ -300,6 +302,8 @@ impl World {
                     self.park.wake_all = WAKE_COMMAND;
                 }
             }
+            // They noted what they changed; the end of the run wakes what is close ([`crate::near`]).
+            CMD_DELETE_NODE | CMD_TERRAIN_HEIGHTS => {}
             // A leak wakes its craft when it runs (plan 035, phase 35.2b).
             CMD_SET_TANK_FIRE | CMD_SET_TANK_FLAME | CMD_LEAK_TANK => {}
             // The grid's or the patch's move queued the wakes at the edges of its windows.

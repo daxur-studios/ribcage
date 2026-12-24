@@ -31,6 +31,7 @@ pub mod ffi;
 pub mod island;
 pub mod joint;
 pub mod maths;
+pub mod near;
 pub mod pack;
 pub mod park;
 mod park_air;

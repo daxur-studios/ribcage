@@ -962,9 +962,9 @@ export class CommandBatch {
    * under load or on a trigger. On also switches the stress estimate on. Off wakes every sleeping
    * segment at the start of the next step. Off by default. `'park'` is on with parking (ABI 37,
    * plan 020, phase 20.3): a grounded island at rest is frozen whole and skipped until a force, a
-   * throttle, a touch, soft ground sinking beside it or a command that names it wakes it. Commands
-   * that change the world (terrain, water, air, contact settings), a moved vessel or a deleted node
-   * wake everything.
+   * throttle, a touch, soft ground sinking beside it, a terrain height changed under it, a deleted
+   * node it was joined to or leaned on, or a command that names it wakes it. Commands that change the
+   * world (a new terrain, water, air, contact settings) or move a vessel wake everything.
    * `'coast'` is `'park'` plus rest in flight (ABI 67, plan 040): a craft coasting in vacuum,
    * around a planet too, may go rigid until something loads it. A craft with joints rests there
    * while they hold still, one body a side; a joint that moves wakes it (plan 040, phase 40.3).

@@ -176,6 +176,92 @@ fn a_command_wakes_the_craft_it_names_and_no_other() {
     assert!(w.node_parked(a));
 }
 
+/// Rock in 4 m cells, 9 points by 9 from (-16, -16), all at height 0.
+fn cells() -> World {
+    let mut w = World::new();
+    apply(&mut w, &[cmd(CMD_SET_TERRAIN, 9, 9, &[-16.0, -16.0, 4.0, 0.8]), cmd(PARK.0, PARK.1, 0, &[]), cmd(CMD_SET_CONTACT, 0, 0, &[0.5, 2.0])]);
+    w
+}
+
+/// Sets the height at point (`i`, `j`) of [`cells`].
+fn height(i: u32, j: u32, y: Real) -> beam_core::command::Command {
+    cmd(CMD_TERRAIN_HEIGHTS, i + 9 * j, 1, &[y])
+}
+
+#[test]
+fn a_changed_height_wakes_only_what_stands_over_it() {
+    let mut w = cells();
+    // In the cells from x = -12, 0 and 8 m, and 24 m past the last point, where the edge goes on.
+    let c: Vec<u32> = [-10.0, 2.0, 10.0, 40.0].iter().map(|&x| cube(&mut w, x, 0.0).0).collect();
+    settle(&mut w);
+    let woke = |w: &mut World, set: &[beam_core::command::Command]| {
+        apply(w, set);
+        let woke = woken(w, 1);
+        assert!(woke.iter().all(|e| e.1 == WAKE_GROUND as Real), "{woke:?}");
+        settle(w);
+        woke.iter().map(|e| e.0).collect::<Vec<_>>()
+    };
+    assert!(woke(&mut w, &[height(4, 4, 0.0), height(5, 4, 0.0)]).is_empty(), "the same heights again");
+    assert!(woke(&mut w, &[height(0, 0, 3.0), height(6, 8, -2.0)]).is_empty(), "points beside no cube");
+    assert_eq!(woke(&mut w, &[height(4, 4, -0.5), height(5, 4, -0.5), height(4, 3, -0.5), height(5, 3, -0.5), height(4, 5, -0.5), height(5, 5, -0.5)]), [c[1]]);
+    assert!((w.pos[c[1] as usize].y - RADIUS + 0.5).abs() < 0.02, "it did not come down with the ground: {}", w.pos[c[1] as usize].y);
+    // A point under the first and one under the third, in one batch: nothing between them wakes.
+    assert_eq!(woke(&mut w, &[height(1, 4, 0.1), height(7, 4, 0.1)]), [c[0], c[2]]);
+    assert_eq!(woke(&mut w, &[height(8, 4, -0.2)]), [c[3]], "the last point holds up the ground past it");
+}
+
+#[test]
+fn ground_changed_under_the_middle_of_a_long_beam_wakes_it() {
+    let mut w = cells();
+    // Ends in the cells from x = -12 and 8 m; only points under its middle change.
+    let ps = [Vec3::new(-10.0, RADIUS, 1.0), Vec3::new(10.0, RADIUS, 1.0), Vec3::new(-10.0, RADIUS, 1.5)];
+    let ns = apply(&mut w, &ps.map(|p| cmd(CMD_ADD_NODE, 0, 0, &[p.x, p.y, p.z, 0.05, RADIUS])));
+    let beams = [(0, 1), (0, 2), (1, 2)].map(|(i, j): (usize, usize)| cmd(CMD_ADD_BEAM, ns[i], ns[j], &[(ps[j] - ps[i]).length(), 1e-7, 0.002, 1.0, 2.0]));
+    apply(&mut w, &beams);
+    settle(&mut w);
+    apply(&mut w, &[height(4, 4, 0.01)]);
+    assert_eq!(woken(&mut w, 1), [(ns[0], WAKE_GROUND as Real)]);
+}
+
+#[test]
+fn a_deleted_node_wakes_its_craft_and_what_leaned_on_it() {
+    let mut w = ground(false);
+    let (low, _) = cube(&mut w, 0.0, 0.0);
+    let (top, _) = cube(&mut w, 0.05, 0.92);
+    let (far, _) = cube(&mut w, 4.0, 0.0);
+    settle(&mut w);
+    // One corner: the pile wakes, and its cubes settle on what is left.
+    apply(&mut w, &[cmd(CMD_DELETE_NODE, low, 0, &[])]);
+    let woke: Vec<u32> = woken(&mut w, 1).iter().map(|e| e.0).collect();
+    assert_eq!(woke, [low + 1, top]);
+    settle(&mut w);
+    // The rest of the lower cube, in one batch: the upper one must not stay hanging where it was.
+    apply(&mut w, &(1..8).map(|k| cmd(CMD_DELETE_NODE, low + k, 0, &[])).collect::<Vec<_>>());
+    let woke: Vec<u32> = woken(&mut w, 1).iter().map(|e| e.0).collect();
+    assert_eq!(woke, [top]);
+    settle(&mut w);
+    let feet = (top..top + 8).map(|i| w.pos[i as usize].y).fold(Real::INFINITY, Real::min);
+    assert!((feet - RADIUS).abs() < 0.01, "its lowest corner is at {feet} m");
+    assert!(w.node_parked(far));
+}
+
+#[test]
+fn a_save_between_the_change_and_the_wake_runs_on_the_same() {
+    let mut w = cells();
+    let (a, _) = cube(&mut w, 2.0, 0.0);
+    let (b, _) = cube(&mut w, -10.0, 0.0);
+    settle(&mut w);
+    apply(&mut w, &[height(4, 4, -0.3), cmd(CMD_DELETE_NODE, b, 0, &[])]);
+    assert!(w.node_parked(a) && w.node_parked(b + 1));
+    let mut twin = World::load(&w.save()).expect("the save loads");
+    for s in 0..240 {
+        step(&mut w);
+        step(&mut twin);
+        assert_eq!(state_hash(&w), state_hash(&twin), "step {s}");
+        assert!(s > 0 || !w.node_parked(a) && !w.node_parked(b + 1));
+    }
+}
+
 #[test]
 fn a_new_piece_in_an_old_slot_earns_its_own_rest() {
     let mut w = ground(false);
@@ -270,6 +356,50 @@ fn a_resting_pile_keeps_its_contacts_without_searching_again() {
     }
     assert!(rested, "a pile at rest was still searched");
     assert!(searched, "the ball reached nothing");
+}
+
+/// The same for the parts of one craft, with every part colliding: two cubes one on the other, tied
+/// by a beam, twice. A ball hits the first; the second is never searched against itself again.
+#[test]
+fn a_resting_craft_keeps_its_own_contacts_without_searching_again() {
+    let make = || {
+        let mut w = ground(false);
+        for (k, x) in [0.0, 6.0].into_iter().enumerate() {
+            let (low, _) = cube(&mut w, x, 0.0);
+            let (top, _) = cube(&mut w, x + 0.1, 0.92);
+            let far = (w.pos[top as usize] - w.pos[low as usize]).length();
+            let part = 2.0 * k as Real;
+            apply(&mut w, &[
+                cmd(CMD_ADD_BEAM, low, top, &[far, 1e-4, 0.002, 1.0, 2.0]),
+                cmd(CMD_SET_PART, low, 8, &[part]),
+                cmd(CMD_SET_PART, top, 8, &[part + 1.0]),
+            ]);
+        }
+        apply(&mut w, &[cmd(CMD_SET_SELF_COLLIDE, 2, 0, &[])]);
+        w
+    };
+    let (mut kept, mut full) = (make(), make());
+    let (mut rested, mut hit) = (0, false);
+    for s in 0..1500 {
+        if s == 700 {
+            for w in [&mut kept, &mut full] {
+                let ball = apply(w, &[cmd(CMD_ADD_NODE, 0, 0, &[-1.5, 0.1, 0.05, 0.01, 0.1])])[0];
+                apply(w, &collide_flags(false, ball, 1));
+                apply(w, &[cmd(CMD_ADD_FORCE, ball, 0, &[100.0 * 60.0 * 8.0, 0.0, 0.0])]);
+            }
+        }
+        full.forget_search();
+        step(&mut kept);
+        step(&mut full);
+        assert_eq!(kept.craft_pairs(), full.craft_pairs(), "step {s}");
+        assert_eq!(state_hash(&kept), state_hash(&full), "step {s}");
+        let (few, all) = (kept.craft_search_stats(), full.craft_search_stats());
+        assert_eq!(few.self_pairs, all.self_pairs);
+        rested += (all.self_pairs > 0 && few.kept < all.kept) as u32;
+        hit |= rested > 0 && kept.node_parked(16) && !kept.node_parked(0);
+    }
+    assert!(rested > 60, "a craft at rest was still searched against itself");
+    assert!(hit, "the ball never woke the first craft alone");
 }
 
 /// A blast wakes the pieces it would shift and no others. The rule says a resting piece it leaves

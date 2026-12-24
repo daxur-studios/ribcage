@@ -188,3 +188,9 @@ Merged master (ABI 73) before landing. Its engine changes act only with sleeping
 - **Cost of the city.** 100 buildings, 9,840 joints, 47,520 beams, shared machine, median ms a step over 5 s stretches: standing 0.0; one felled at most 7; five felled at most 22 with 12 buildings in; a street of ten felled at most 39 with 27 in, slower than real time. Worst single steps 45 ms (five) and 118 ms (street, as ten go in at once).
 - **Limits.** Damaged buildings that still stand stay in and keep costing about 1 to 2 ms a step each. No wind or water, which would reach every building at once. Panels are drawing only. One thread.
 - **Ran.** Typecheck, page build, the city tests (3), all eight crash suites (38), weather (6), cladding (7), all passing; site check 140 of 142, the same two failures as on master. Look accepted 2026-12-24.
+
+### Same day: the city again, with ordinary sleeping
+
+- With Plan 038's 38.13 the engine can hold all 100 towers asleep: 3.5 ms standing, and 11 to 24 ms with five falling, about what it costs with buildings left out (12 to 21).
+- **Leaving buildings out stays for now.** The whole step is still over 33 ms in 378 of 1,200 steps with five falling and 688 of 1,050 with a street of ten, against 25 and 2 of 1,200. Two causes: `MegaCrash` walks every joint each step, asleep or not (up to about 16 ms at five towers, more for the street), and single steps of 0.4 to 1 s when the fall starts.
+- Next: make `MegaCrash` walk only what is awake and remove that first spike, then measure again and drop `blocks` if it holds.

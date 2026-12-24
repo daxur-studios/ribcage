@@ -382,6 +382,8 @@ codec!(World {
     hull, aero_el, collide, aero_force, aero_flow, water_wet, teleport, hooks, fuel, chutes, loads, blast, explode, fire,
     debug_keep_forces, debug_force, debug_env_force,
 } skip {
+    // Empty between command batches.
+    changes = Default::default(),
     // Engine telemetry is a local subscription, empty after loading.
     engine_burns = None,
     // A test's command tape: a loaded world starts with none, as a new one does.
