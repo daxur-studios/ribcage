@@ -5,6 +5,7 @@
  */
 import * as T from 'three/webgpu';
 import { attribute, texture } from 'three/tsl';
+import type { Cladding } from '../src/cladding.ts';
 import { scatter, type MegaCrash } from '../src/mega-crash.ts';
 
 const PUFFS = 1500;
@@ -166,8 +167,11 @@ export class Panels {
   readonly #cellsOf: number[][];
   #seed = 1;
 
-  /** `chance`: how likely each piece is to let go when a beam of its cell breaks. */
-  constructor(sim: MegaCrash, cells: readonly (readonly [number, number, number, number])[], fine: number, scale: number, material: T.Material, chance: number) {
+  readonly #clad: Cladding | null;
+
+  /** `chance`: how likely each piece is to let go when a beam of its cell breaks. With `clad`, pieces go when the simulation's own panels do, and blow away. */
+  constructor(sim: MegaCrash, cells: readonly (readonly [number, number, number, number])[], fine: number, scale: number, material: T.Material, chance: number, clad: Cladding | null = null) {
+    this.#clad = clad;
     this.#cells = cells;
     this.#fine = fine;
     this.#scale = scale;
@@ -205,6 +209,10 @@ export class Panels {
 
   /** Lets go of pieces. Call after every step. */
   sample(sim: MegaCrash): void {
+    if (this.#clad) {
+      for (const pane of this.#clad.fresh) this.#free(sim, pane);
+      return;
+    }
     for (const n of sim.fresh) for (const c of this.#cellsOf[n]!) this.#release(sim, c, this.#chance);
     const far = (at: Float64Array, a: number, b: number): number => Math.hypot(at[a * 3]! - at[b * 3]!, at[a * 3 + 1]! - at[b * 3 + 1]!, at[a * 3 + 2]! - at[b * 3 + 2]!);
     this.#cells.forEach(([a, b, d, e], c) => {
@@ -220,18 +228,19 @@ export class Panels {
   beside(n: number): boolean { return this.#cellsOf[n]!.length > 0; }
 
   #release(sim: MegaCrash, c: number, chance: number): void {
-    const joints = this.#cells[c]!, each = this.#fine * this.#fine;
-    for (let k = 0; k < each; k++) {
-      const pane = c * each + k;
-      if (this.#loose[pane] || this.#random() >= chance) continue;
-      this.#loose[pane] = 1;
-      for (let q = 0; q < 3; q++) {
-        let v = 0;
-        for (const n of joints) v += (sim.pos[n * 3 + q]! - sim.was[n * 3 + q]!) / sim.dt / 4;
-        this.#speed[pane * 3 + q] = v + (this.#random() - 0.5) * 14;
-      }
-      this.#spin[pane] = (this.#random() - 0.5) * 4;
+    const each = this.#fine * this.#fine;
+    for (let pane = c * each; pane < (c + 1) * each; pane++) if (!this.#loose[pane] && this.#random() < chance) this.#free(sim, pane);
+  }
+
+  #free(sim: MegaCrash, pane: number): void {
+    const joints = this.#cells[Math.floor(pane / (this.#fine * this.#fine))]!;
+    this.#loose[pane] = 1;
+    for (let q = 0; q < 3; q++) {
+      let v = 0;
+      for (const n of joints) v += (sim.pos[n * 3 + q]! - sim.was[n * 3 + q]!) / sim.dt / 4;
+      this.#speed[pane * 3 + q] = v + (this.#random() - 0.5) * 14;
     }
+    this.#spin[pane] = (this.#random() - 0.5) * 4;
   }
 
   /** A loose piece falls, turning about its upright middle line, and lies where it lands. */
@@ -240,6 +249,11 @@ export class Panels {
     let x = 0, y = 0, z = 0;
     for (let k = 0; k < 4; k++) { x += s[o + k * 3]! / 4; y += s[o + k * 3 + 1]! / 4; z += s[o + k * 3 + 2]! / 4; }
     v[q + 1]! -= 9.81 * dt;
+    if (this.#clad) {
+      // Drag of a tumbling panel of about 50 kg/m², which soon goes with the wind.
+      const [east, south] = sim.windNow, a = v[q]! - east, b = v[q + 1]!, c = v[q + 2]! - south, drag = 0.01 * Math.hypot(a, b, c) * dt, keep = 1 / (1 + drag);
+      v[q] = east + a * keep; v[q + 1] = b * keep; v[q + 2] = south + c * keep;
+    }
     const floor = (sim.groundAt(x / unit, z / unit) + 1 + 6 * scatter(pane)) * unit, down = y + v[q + 1]! * dt * unit <= floor;
     const dy = down ? floor - y : v[q + 1]! * dt * unit, turn = this.#spin[pane]! * dt, c = Math.cos(turn), n = Math.sin(turn);
     for (let k = 0; k < 4; k++) {

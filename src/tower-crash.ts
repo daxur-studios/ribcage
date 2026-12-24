@@ -6,6 +6,7 @@
  * it; what then leans, buckles or falls comes from the live beams. Figures for mass and steel are assumed.
  */
 
+import type { Cell, Skin } from './cladding.ts';
 import type { Core } from './core.ts';
 import { G, MegaCrash, scatter, strut, type Beam, type Rubble, type Structure } from './mega-crash.ts';
 
@@ -32,6 +33,34 @@ function plan(k: number): [number, number] {
   const side = Math.floor(k / 3), t = (k % 3) / 3, h = SIDE / 2;
   return side === 0 ? [-h + SIDE * t, -h] : side === 1 ? [h, -h + SIDE * t] : side === 2 ? [h - SIDE * t, h] : [-h, h - SIDE * t];
 }
+
+/** Panels per bay and storey, each way: each is a block of windows about 17 m by 20 m. */
+export const FINE = 4;
+/** Pressure an average panel holds, Pa. Real towers are glazed for about 2 to 6 kPa. */
+const GLASS = 7000;
+/** Drag of the frame and floors with the glass off, as a share of the face they fill (assumed). */
+const BARE = 0.7;
+
+/** The four faces, storey by storey, then the roof as three strips from one side to the other. */
+export const FACES: Cell[] = [
+  ...Array.from({ length: STOREYS * ROUND }, (_, c): Cell => {
+    const i = Math.floor(c / ROUND), k = c % ROUND;
+    return [at(i, k), at(i, k + 1), at(i + 1, k + 1), at(i + 1, k)];
+  }),
+  ...floor(STOREYS),
+];
+
+/** One level, as three strips from the south face's joints to their opposites on the north. */
+export function floor(level: number): Cell[] {
+  return [0, 1, 2].map((s): Cell => [at(level, s), at(level, s + 1), at(level, 8 - s), at(level, 9 - s)]);
+}
+
+/** Floors close each storey off from the next. */
+const skin = (strength: number): Skin => ({
+  cells: FACES, fine: FINE, strength,
+  rooms: FACES.map((_, c) => Math.min(STOREYS - 1, Math.floor(c / ROUND))),
+  corners: FACES.map((_, c) => c >= STOREYS * ROUND || c % 3 === 1 ? 0 : c % 3 ? 1 : -1),
+});
 
 export function tower(): Structure {
   const count = (STOREYS + 1) * ROUND;
@@ -67,12 +96,13 @@ export function tower(): Structure {
 export type Cut = 'side' | 'foot' | 'waist';
 
 export class TowerCrash extends MegaCrash {
-  constructor(core: Core, options: { collide?: boolean; rubble?: boolean } = {}) {
-    const { collide = true, rubble = true } = options;
+  constructor(core: Core, options: { collide?: boolean; rubble?: boolean; /** Pressure an average panel holds, Pa. */ glass?: number } = {}) {
+    const { collide = true, rubble = true, glass = GLASS } = options;
     const shape = tower();
     super(core, shape, { model: MODEL, rest: n => n < ROUND ? FOOT : FOOT + 12 * scatter(n + 9000) ** 3, armOn: 'break', standing: true, rubble: TOWER_RUBBLE, collide, settle: rubble,
-      // The facade hangs on the twelve columns of each storey.
-      sail: k => { const s = shape.beams[k]!; return s.b - s.a === ROUND ? 1.2 * SIDE / ROUND : 0; } });
+      // The frame and floors hang on the twelve columns of each storey.
+      sail: k => { const s = shape.beams[k]!; return s.b - s.a === ROUND ? BARE * SIDE / ROUND : 0; },
+      cladding: skin(glass) });
     // It takes up its own weight before anyone looks.
     this.damp(3);
     for (let i = 0; i < 150; i++) this.step();

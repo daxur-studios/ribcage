@@ -83,6 +83,7 @@ class WeatherView {
 /** The weather every megastructure page offers. Wind speeds are sustained, m/s, and gust by 30%. */
 const WEATHER = {
   hurricane: { label: 'Hurricane', wind: 80, said: 'Hurricane: 80 m/s wind.' },
+  violent: { label: 'Violent wind', wind: 160, said: 'Violent wind: 160 m/s, more than the strongest tornado measured.' },
   extreme: { label: 'Extreme wind', wind: 220, said: 'Extreme wind: 220 m/s, beyond any storm on Earth.' },
   flood: { label: 'Flood', wind: 0, said: 'Flood: 60 m of water with 40 m waves.' },
 } as const;
@@ -120,8 +121,7 @@ export class Skies {
     const on = !this.#on.has(kind);
     if (kind === 'flood') sim.flood(on ? FLOOD : 0, on ? SWELLS : []);
     else {
-      this.#on.delete('hurricane');
-      this.#on.delete('extreme');
+      for (const k of ['hurricane', 'violent', 'extreme'] as const) this.#on.delete(k);
       sim.wind(0, on ? WEATHER[kind].wind : 0, on ? GUST : 0);
     }
     if (on) this.#on.add(kind); else this.#on.delete(kind);

@@ -125,3 +125,27 @@ Peak load (1 = yield) or beams broken in 40 s, wind across the long side, gusts 
 The spin launcher's thin casing folds broadside, starting beside the exit gap. Waves carry little speed this deep, so floods do little.
 Limits: joints catch the wind, not walls; nothing shelters anything; nothing floats; the sea has no current, so there is no tsunami.
 Ran: typecheck, page build, the weather tests (6 passing) and all eight crash tests (38 passing). Clip accepted 2026-12-24; run again after merging master, before landing.
+
+## 2026-12-24, cladding on the tower (41.13)
+
+`src/cladding.ts` holds the tower's 3,888 panels (about 17 m by 20 m each) and takes over the push of the air on it. Each face cell
+feels the wind pressure times +0.8 facing it to -0.5 behind and -0.7 along the sides and roof, half as much again in suction at corners.
+A panel goes when the pressure across it passes its strength: 7 kPa on average, 30% either way. Each 80 m storey is one closed room: a hole lets
+the outside pressure in over 1.5 s (assumed), and that pushes the other sides out. Where panels have gone, the frame drags with 0.7 of the
+face it fills (assumed), but only as far as the storey has both a way in and a way out. Deep water breaks panels by its weight.
+The engine's own drag elements now feel only water on a clad structure (air density 0). With no weather, results are bit for bit as before.
+
+Wind across a face, gusts 30%, 45 s (peak load, 1 = yield):
+
+| | Panels that tear | Panels that cannot |
+|---|---|---|
+| 80 m/s | 7% gone, load 0.84 | load 0.88 |
+| 130 m/s | 85% gone, load 1.15 | load 5.00, none broken |
+| 160 m/s | 97% gone, load 2.10, none broken | breaks at 27 s and topples |
+| 220 m/s | all gone by 20 s, breaks at 42 s | breaks at 12 s (measured before the through-flow rule below) |
+
+So shedding the glass saves the frame at 160 m/s. First version let the wind drag on the frame through any hole; at 80 m/s that gave torn
+glass a higher load (0.99) than whole glass, so the through-flow rule was added.
+Limits: loose panels fall and drift with the wind but hit nothing, and their weight stays on the frame; panels do not stiffen the frame;
+no blast pressure on panels; the water's push on them is not passed to the frame. Physics cost on the page 1 to 2 ms a frame.
+Ran: typecheck, page build, the cladding tests (6), the weather tests (6) and all eight crash tests (38), all passing; site check 140 of 142, the same two failures as on master. Not landed.
