@@ -179,3 +179,9 @@ tags: [joints, wheels, legs, landing-gear, wings, parts, craft-file]
 - **[change]** Re-recorded the 32 recordings that move and updated every stored hash and digest that follows from them.
 - **[verification]** Typecheck and the web build pass. Rust, 31 test files and the library: all pass after the updates. TypeScript, the affected files: 7 tests fail, each a limit named above (robot slope, rover J1, overloaded booster, heavy booster, thrown robot, moved hopper twice). The four K7 far rows stay the known 15.8 result. Not run: the full suites, the flight pages in a browser, `debug-page`, `warp-page`.
 - **[progress]** Not landed. No limit was changed; the seven need a decision.
+
+## 2026-12-24 (landing): limits set from the varied runs
+
+- **[decision]** Bruno approved six test limits, from the varied runs above: robot across a slope 0.40 m (was 0.35); file rover against hand-wired rover, the mean of five mud runs within 4% (was one run within 2%); overloaded booster under 9 m (was 5); heavy booster, either arm may give first; thrown robot within 2% of the seat's speed (was 1%); leg hopper moved nearby, six control runs (was two), in 15.7 and K7. The two booster hashes are updated.
+- **[finding]** The rover means differ by 1.7% in sinkage and 2.5% in speed.
+- **[verification]** Merged with the solver's skip of far craft pairs (38.12), engine rebuilt: 29 Rust test files and the library, and the affected TypeScript files including the browser pages, `debug-page` and the tower and city tests, pass with every stored hash unchanged by the merge. One timed check in `warp-page` (rover at Max, median frame under 16.7 ms) comes and goes, and does on master too: ten alternating pairs averaged 15.3 ms on master and 15.0 here, over the limit once and twice. The full suites were not run.
