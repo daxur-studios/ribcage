@@ -37,6 +37,8 @@ export const STREET: readonly (readonly [number, number, number])[] = [[-40, -14
 
 export type Part = 'deck' | 'thigh' | 'shin' | 'jib' | 'cable' | 'house';
 const WIDTH: Record<Part, number> = { deck: 10, thigh: 20, shin: 20, jib: 3, cable: 2, house: 8 };
+/** Width each part shows wind and water, m, drag coefficient included: about its outline from the side, shared among its beams. */
+const SAIL: Record<Part, number> = { deck: 1, thigh: 3, shin: 3, jib: 1, cable: 0.5, house: 1.5 };
 export interface Walker extends Structure {
   part: Part[];
   /** Six joints per hinge, hip then knee, leg by leg. */
@@ -157,7 +159,7 @@ export class WalkerCrash extends MegaCrash {
     const small = new Set(shape.houses.flat());
     super(core, shape, {
       model: MODEL, rest: n => small.has(n) ? 3 : n === shape.hook ? 14 : FOOT, armOn: 'break', standing: true,
-      rubble: WALKER_RUBBLE, collide: true, settle: true, width: k => WIDTH[shape.part[k]!],
+      rubble: WALKER_RUBBLE, collide: true, settle: true, width: k => WIDTH[shape.part[k]!], sail: k => SAIL[shape.part[k]!],
     });
     const b = new CommandBatch();
     for (const h of shape.hinges) b.addJoint(h[0]!, h[1]!, h[2]!, h[3]!, h[4]!, h[5]!);

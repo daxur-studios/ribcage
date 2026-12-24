@@ -101,3 +101,27 @@ A clean launch leaves the tip at about 480 m/s with nothing broken. Losing two p
 At the usual time step the light, stiff track slowly gathered energy after a launch and broke itself, so it runs at half
 the step (about twice the physics time) and its ringing is damped only until the first break, so wreckage falls undamped.
 Ran: typecheck, page build and the driver tests (5 passing). Bruno accepted the clip and asked to land it.
+
+## 2026-12-24, wind and water (41.12)
+
+Until now weather moved nothing: the engine pushes only on aero elements, and these structures had none. `MegaCrash.wind` and
+`MegaCrash.flood` give each joint one loose-drag element, for half of every beam meeting there, the first time either is called,
+so a calm structure keeps its old results. Areas come from a `sail` width per part, hand-sized to about the outline from the side.
+In a 1/m model speeds fall by sqrt(m) and forces stay full size, so areas are m times larger; a test checks the push at m = 0.25, 1 and 4.
+The engine's wind shear is not used: its 100 m layer does not scale with the model, and gave the 4x driver a different wind.
+
+Peak load (1 = yield) or beams broken in 40 s, wind across the long side, gusts 30%:
+
+| | 80 m/s | 160 m/s | 220 m/s | 60 m flood, 60 m waves |
+|---|---|---|---|---|
+| Arcology | 0.27 | 0.49 | 0.90 | 0.27 |
+| Dome | 0.34 | 0.52 | 0.95 | 0.35 |
+| Tower | 0.52 | 2.82 | 543 broken | 0.21 |
+| Bridge | 0.70 | 7 broken | 152 broken | 0.31 |
+| Walker | 0.08 | 56 broken | 65 broken | 0.09 |
+| Spin launcher | 24 broken | 151 broken | 176 broken | 0.30 |
+| Mass driver | 8.61, none broken | 425 broken | 418 broken | 29 broken |
+
+The spin launcher's thin casing folds broadside, starting beside the exit gap. Waves carry little speed this deep, so floods do little.
+Limits: joints catch the wind, not walls; nothing shelters anything; nothing floats; the sea has no current, so there is no tsunami.
+Ran: typecheck, page build, the weather tests (6 passing) and all eight crash tests (38 passing). Clip accepted 2026-12-24; run again after merging master, before landing.

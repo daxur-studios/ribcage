@@ -2,6 +2,8 @@
 import * as T from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Core } from '../src/core.ts';
+import { MegaCrash } from '../src/mega-crash.ts';
+import { Skies } from './weather-view.ts';
 
 const MAX_PIXEL_RATIO = 1.5;
 const HAZE_COLOR = 0xb4c6d4;
@@ -122,13 +124,14 @@ export function mountMegaPage<S extends MegaSim, V extends MegaView<S>, ViewName
     let name: ViewName = config.initialView;
     let said = '';
     let paused = false;
-    let rate = 1;
+    let rate = Number(document.querySelector<HTMLButtonElement>('#rates [aria-pressed=true]')?.dataset['rate'] ?? 1);
     let carry = 0;
     let previous = 0;
     let cost = 0;
     let seen = 0;
     let shownAt = 0;
     let done = 0;
+    let skies: Skies | null = null;
     const cuts = [...document.querySelectorAll<HTMLButtonElement>('button.cut')];
 
     function look(next: ViewName): void {
@@ -147,6 +150,7 @@ export function mountMegaPage<S extends MegaSim, V extends MegaView<S>, ViewName
     }
 
     function reset(arg?: A): void {
+      skies?.reset();
       sim?.dispose();
       view?.dispose();
       const built = config.create(core, arg);
@@ -174,6 +178,8 @@ export function mountMegaPage<S extends MegaSim, V extends MegaView<S>, ViewName
     window.addEventListener('resize', resize);
     resize();
     reset();
+
+    if (sim instanceof MegaCrash && sim.exposed) skies = new Skies(scene, button('structure'), () => { pause(false); return sim as unknown as MegaCrash; });
 
     for (const b of cuts) {
       b.onclick = () => {
@@ -223,6 +229,7 @@ export function mountMegaPage<S extends MegaSim, V extends MegaView<S>, ViewName
       shownAt = time;
       controls.update();
       view.update(sim, camera, passed);
+      if (sim instanceof MegaCrash) skies?.update(sim, carry / config.dt, passed);
       renderer.render(scene, camera);
 
       if (now - seen > HUD_REFRESH_MS) {
@@ -231,13 +238,16 @@ export function mountMegaPage<S extends MegaSim, V extends MegaView<S>, ViewName
         el('broken').textContent = `${sim.brokenCount.toLocaleString('en')} / ${sim.hull.beams.length.toLocaleString('en')}`;
         config.readout(sim, el);
         el('cost').textContent = (cost / (FRAME_RATE_HZ * config.dt)).toFixed(1) + ' ms per frame';
-        el('hint').textContent = paused
+        const blowing = skies?.said ?? '';
+        el('hint').textContent = blowing + (paused
           ? 'Paused. Drag to look around.'
+          : blowing && sim.brokenCount && !done
+            ? 'It is giving way.'
           : config.hint
             ? config.hint(sim, done, said)
             : done
               ? `${said} ${((sim.tick - done + 1) * config.dt).toFixed(0)} s ago.`
-              : 'Standing. Try to bring it down.';
+              : 'Standing. Try to bring it down.');
       }
       if (!stepped) requestAnimationFrame(draw);
     }

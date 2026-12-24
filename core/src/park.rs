@@ -202,7 +202,7 @@ impl World {
     /// Finds the loose pieces of this step. No-op unless one of their settings is on.
     pub(crate) fn park_find_loose(&mut self) {
         self.park.loose.clear();
-        if !self.park.on || self.park.loose_settle == 0 && self.park.loose_nudge == 0.0 {
+        if !self.park.on || self.park.loose_settle == 0 && self.park.loose_nudge == 0.0 && !self.whole.on {
             return;
         }
         let mut nodes = vec![0u32; self.vessel_ids() as usize];

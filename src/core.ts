@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 71;
+export const ABI_VERSION = 72;
 
 /** Last step, in thruster order. Exhaust points opposite to the push on
  * the craft. Nozzle position is meaningful only for nonzero output. */

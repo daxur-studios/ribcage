@@ -260,7 +260,11 @@ use crate::world::{BeamSpec, World};
 /// 71 lets blasts push rigid solids (plan 038, phase 38.8; [`crate::blast_solid`]), and the loose
 /// pieces' rest rules reach solids of shapes alone. Saves carry what a live front has given them. A
 /// world with no solid steps and hashes as before.
-pub const ABI_VERSION: u32 = 71;
+///
+/// 72 can keep loose pieces whole until something could hurt them (plan 038, phase 38.10;
+/// [`crate::whole`]): `CMD_SET_SLEEPING`'s third value. Saves carry the setting and the pieces kept,
+/// and they are hashed only while in use, so a world that leaves it at zero steps and hashes as before.
+pub const ABI_VERSION: u32 = 72;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]
