@@ -19,9 +19,9 @@
 //! pose is angle zero.
 //!
 //! **Angular correction (limits and drives).** `φ` depends only on the two arms, so its gradient
-//! is a couple on each side: `+t_B / L_B` at `rb` and `−t_B / L_B` at `b0`, `−t_A / L_A` at `ra` and
-//! `+t_A / L_A` at `a0`, with `t = u × p / |p|` and `L = |p|`. An XPBD step on `C` is
-//! `Δλ = −C / ((w_ra + w_a0) / L_A² + (w_rb + w_b0) / L_B²)` (each `w` the kernel's weight of that
+//! is a couple on each side: `+t_B / L_B` at `rb` and `−t_B / L_B` at its foot on B's axis,
+//! `−t_A / L_A` at `ra` and `+t_A / L_A` at its foot on A's, with `t = u × p / |p|` and `L = |p|`. An XPBD step on `C` is
+//! `Δλ = −C / ((w_ra + w_qa) / L_A² + (w_rb + w_qb) / L_B²)` (`qa` and `qb` the feet, each `w` the kernel's weight of that
 //! end along its tangent), applied as two calls of the kernel. The pushes on each side sum to zero
 //! force, and the two sides' torques about the axis are equal and opposite, so a drive inside a
 //! free assembly keeps its linear and angular momentum. `Δλ / h²` is the torque in newton-metres.
@@ -177,21 +177,26 @@ pub fn geometry(
 
 /// One angular correction of `C` (radians) with `Δλ` clamped to `[lo, hi]`, through the kernel.
 /// Returns `Δλ` and whether the clamp bound (the unclamped `Δλ` lay outside `[lo, hi]`).
+#[allow(clippy::too_many_arguments)]
 fn turn_joint(
     s: &mut Pose,
     m: &Mass,
+    packed: &[u32; 6],
     e: &[Endpoint; 6],
     g: &JointGeom,
     c: Real,
     lo: Real,
     hi: Real,
 ) -> (Real, bool) {
-    turn_pair(s, m, [e[0], e[2], e[3], e[5]], g, c, lo, hi)
+    let ends = twist_pivots(s, m, packed, e).unwrap_or([e[0], e[2], e[3], e[5]]);
+    turn_pair(s, m, ends, g, c, lo, hi)
 }
 
-/// [`turn_joint`]'s couple with its pivots given: `ends = [pivot_a, ra, pivot_b, rb]`. A hinge
-/// pivots on `a0` and `b0`; a slider on the reference nodes' feet on each axis, so each arm is
-/// square to the line and the couple turns about the line alone.
+/// [`turn_joint`]'s couple with its pivots given: `ends = [pivot_a, ra, pivot_b, rb]`. A hinge and
+/// a slider pivot on the reference nodes' feet on each axis, so each arm is square to the line and
+/// the couple turns about the line alone. Pivoting on `a0` and `b0` left a torque across the line
+/// wherever a reference node sits along it. The two sides' cancelled at angle zero only, so a
+/// free craft with folded legs spun itself up (ER 014, 2026-12-24).
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
 pub(crate) fn turn_pair(
@@ -302,6 +307,7 @@ pub const LOCK_PASSES: u32 = 32;
 pub fn solve_joint(
     s: &mut Pose,
     m: &Mass,
+    packed: &[u32; 6],
     e: &[Endpoint; 6],
     j: &JointSpec,
     phi0: Real,
@@ -348,7 +354,7 @@ pub fn solve_joint(
         if (driven || locked) && !broke {
             if let Some(g) = geometry(m, s.pos, s.centre, s.rot, e, j.zero) {
                 let (dl, bound) =
-                    turn_joint(s, m, e, &g, wrap(g.angle - aim), -cap - total, cap - total);
+                    turn_joint(s, m, packed, e, &g, wrap(g.angle - aim), -cap - total, cap - total);
                 total += dl;
                 // A lock whose clamp binds breaks at once: what it gave in this substep stays
                 // (no more than its break torque), and it pushes no more.
@@ -361,6 +367,7 @@ pub fn solve_joint(
                     turn_joint(
                         s,
                         m,
+                        packed,
                         e,
                         &g,
                         g.angle - j.min,
@@ -371,6 +378,7 @@ pub fn solve_joint(
                     turn_joint(
                         s,
                         m,
+                        packed,
                         e,
                         &g,
                         g.angle - j.max,
@@ -414,7 +422,7 @@ fn foot(s: &Pose, m: &Mass, packed: &[u32; 6], e: &[Endpoint; 6], k: usize) -> O
     Some((craft_end(m, (packed[0], packed[1], along / al)), u, along))
 }
 
-/// A slider's twist pivots: `ra`'s foot on A's line and `rb`'s on B's (`b0 → b1`), as kernel
+/// A hinge's or slider's twist pivots: `ra`'s foot on A's line and `rb`'s on B's (`b0 → b1`), as kernel
 /// ends, with `ra` and `rb`: `[pivot_a, ra, pivot_b, rb]`. `None` when an axis has no length.
 #[inline(always)]
 fn twist_pivots(s: &Pose, m: &Mass, packed: &[u32; 6], e: &[Endpoint; 6]) -> Option<[Endpoint; 4]> {

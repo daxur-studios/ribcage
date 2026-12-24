@@ -1647,6 +1647,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                     solve_joint(
                         &mut s,
                         &m,
+                        &isl.joint_ends[j],
                         &joint_ends[j],
                         &isl.joint_spec[j],
                         phi0[j],
