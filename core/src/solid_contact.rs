@@ -854,6 +854,7 @@ pub fn solve(
         let first = first / first.length();
         let along = [first, n.cross(first)];
         let mine = &holds[from..];
+        let weight = resists(&movers, mine, n);
         rows.push(Row {
             from: from as u32,
             to: holds.len() as u32,
@@ -862,12 +863,18 @@ pub fn solve(
             slid: along.map(|d| d.dot(now - then)),
             normal: n,
             along,
-            weight: resists(&movers, mine, n),
+            weight,
             gives: along.map(|d| resists(&movers, mine, d)),
             soil: if c.soil == NO_SOIL {
                 Soil::HARD
             } else {
-                Soil { stiffness: soils.stiffness[c.soil as usize], damping: soils.damping[c.soil as usize] }
+                // The material's damper is set for a node's load. Under a heavy solid it is a
+                // few hundredths of what stops the spring, and the solid rocks for seconds, so a
+                // corner has at least the critical damping of the mass it carries (plan 038, 38.9).
+                let stiffness = soils.stiffness[c.soil as usize];
+                let area = PI * MIN_FOOTPRINT_RADIUS * MIN_FOOTPRINT_RADIUS;
+                let critical = if weight > 0.0 { 2.0 * (stiffness / (area * weight)).sqrt() } else { 0.0 };
+                Soil { stiffness, damping: soils.damping[c.soil as usize].max(critical) }
             },
             mu: c.mu,
             // Forces to this substep's units: a push of `F h²` moves an end by `w F h²`.
