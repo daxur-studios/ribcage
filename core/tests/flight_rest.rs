@@ -482,3 +482,71 @@ fn thin_air_met_very_fast_wakes_it() {
     let rho = 1.2 * beam_core::maths::exp(-(y + 200.0) / 8500.0);
     assert!(rho < beam_core::sleep::AIR_DENSITY, "woken by the pressure, above the density level: {y} m, {rho:e}");
 }
+
+#[test]
+fn air_rest_preserves_substeps_while_vacuum_stays_at_four() {
+    let stiff = |w: &mut World| {
+        for c in &mut w.compliance {
+            *c = 1e-7;
+        }
+    };
+    // Vacuum coast around a planet still drops to 4 substeps once asleep, even on a stiff craft.
+    let (mut vac, _) = aloft(3);
+    stiff(&mut vac);
+    until_asleep(&mut vac);
+    assert_eq!(step(&mut vac), 4, "vacuum coast stays at 4 substeps");
+
+    // In air, a resting stiff cube keeps the awake substep count instead of dropping to 4.
+    let mut live = in_air(2000.0, -30.0);
+    stiff(&mut live);
+    apply(&mut live, &[sleeping(2)]);
+    let mut rest = in_air(2000.0, -30.0);
+    stiff(&mut rest);
+    let mut live_sub = 0;
+    let mut rest_sub = 0;
+    let mut slept = false;
+    for _ in 0..120 {
+        live_sub = step(&mut live);
+        rest_sub = step(&mut rest);
+        slept |= asleep(&rest, 0);
+    }
+    assert!(slept, "cube rests in steady air");
+    assert!(live_sub > 4, "cube needs more than 4 substeps awake: {live_sub}");
+    assert_eq!(rest_sub, live_sub, "air rest preserves awake substep count");
+}
+
+#[test]
+fn one_hash_on_every_thread_count_in_air() {
+    let hashes: Vec<u64> = [1u32, 2, 8]
+        .iter()
+        .map(|&threads| {
+            let mut cmds = vec![
+                planet(600_000.0),
+                cmd(CMD_SET_AIR, 0, 0, &[1.2, 8500.0, 4.0, 0.0, 0.0, 340.0]),
+            ];
+            for k in 0..6 {
+                let at = Vec3::new(4.0 * k as Real, 2000.0 + 5.0 * k as Real, 0.0);
+                cmds.extend(cube(k, at));
+                cmds.push(cmd(CMD_ADD_AERO_ELEMENT, 1, 0, &[1.0, 1.0, 0.0, 1.0, 1.0]));
+                let n0 = k * NODES;
+                cmds.extend((0..NODES).map(|n| cmd(CMD_ADD_AERO_NODE, k, n0 + n, &[1.0])));
+                cmds.push(cmd(CMD_SET_AERO_FRAME, k, n0, &[(n0 + 2) as Real, (n0 + 1) as Real, u32::MAX as Real]));
+            }
+            cmds.push(sleeping(3));
+            let mut w = parts::world_of(&cmds);
+            for k in 0..6 {
+                let at = Vec3::new(4.0 * k as Real, 2000.0 + 5.0 * k as Real, 0.0);
+                launch(&mut w, k, at, Vec3::new(0.0, -30.0, 0.0), Vec3::ZERO);
+            }
+            w.threads = threads;
+            let mut rested = 0;
+            for _ in 0..180 {
+                step(&mut w);
+                rested += (0..6).filter(|&k| asleep(&w, k)).count();
+            }
+            assert!(rested > 0);
+            state_hash(&w)
+        })
+        .collect();
+    assert!(hashes.iter().all(|&h| h == hashes[0]), "{hashes:x?}");
+}

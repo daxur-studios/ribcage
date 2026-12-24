@@ -87,7 +87,10 @@ impl SubstepRule {
 /// [`substep_count`] with an explicit rule. Same arithmetic, so `DEFAULT` gives the same bits.
 pub fn substep_count_with(isl: &Island, rule: SubstepRule) -> u32 {
     let max = rule.max.max(MIN_SUBSTEPS);
-    let mut omega2_max: Real = 0.0;
+    let mut omega2_max: Real = isl.min_omega2;
+    if !omega2_max.is_finite() {
+        return max;
+    }
     let m = mass!(isl);
     for k in 0..isl.beam_a.len() {
         let w = match (m.end(isl.beam_a[k]), m.end(isl.beam_b[k])) {
