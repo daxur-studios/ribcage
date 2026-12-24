@@ -46,6 +46,8 @@ export type Trial = 'stand' | 'overload' | 'drop' | 'blast' | 'pier';
 export type Part = 'cable' | 'hanger' | 'deck' | 'tower' | 'block';
 /** Width each part shows a blast, m. */
 const WIDTH: Record<Part, number> = { cable: 2, hanger: 0.5, deck: 8, tower: 8, block: 8 };
+/** Width each part shows wind and water, m, drag coefficient included: the deck's beams together make its 20 m side. */
+const SAIL: Record<Part, number> = { cable: 1.4, hanger: 0.4, deck: 1.8, tower: 2.5, block: 8 };
 
 export interface Bridge extends Structure {
   part: Part[];
@@ -175,7 +177,7 @@ export class BridgeCrash extends MegaCrash {
     const shape = bridge(trial === 'drop');
     super(core, shape, {
       model: MODEL, rest: n => shape.fixed!.includes(n) ? FOOT : FOOT + 1 + 5 * scatter(n + 9000) ** 2,
-      armOn: 'break', standing: true, rubble: BRIDGE_RUBBLE, collide, settle: rubble, width: k => WIDTH[shape.part[k]!],
+      armOn: 'break', standing: true, rubble: BRIDGE_RUBBLE, collide, settle: rubble, width: k => WIDTH[shape.part[k]!], sail: k => SAIL[shape.part[k]!],
     });
     this.trial = 'stand';
     for (let i = 11; i <= 19; i++) for (let side = 0; side < 2; side++) this.loaded.push(shape.deck(i, side, 0));

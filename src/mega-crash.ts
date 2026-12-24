@@ -11,6 +11,7 @@
 import { CommandBatch, SELF_FORCED } from './commands.ts';
 import { BEAM_BROKEN, EVENT_BREAK, type Core } from './core.ts';
 import { hypot3 } from './det-math.ts';
+import { AERO_DRAG } from './parts/aero.ts';
 import { World } from './world.ts';
 
 export const G = 9.81;
@@ -60,11 +61,23 @@ export interface MegaOptions {
   standing?: boolean;
   /** How wide beam `k` is to a blast, m; without it only the joints' own small footprints catch one. */
   width?: (beam: number) => number;
+  /** How wide beam `k` is to wind and water, m, drag coefficient included; `width` by default. Leave out what others shelter. */
+  sail?: (beam: number) => number;
   /** Structure stops structure. */
   collide?: boolean;
   /** Wreckage that has come to rest leaves the simulation and raises the ground instead. */
   settle?: boolean;
 }
+
+/** A swell: the way it travels, its length and its height from trough to crest, m, and how peaked it is (0 to 1). */
+export interface Swell { x: number; z: number; length: number; height: number; steepness: number }
+
+/** Moving from one setting to another, over so many steps. */
+interface Ramp { from: number[]; to: number[]; start: number; steps: number }
+const along = (r: Ramp, tick: number): number[] => {
+  const t = Math.min(1, (tick - r.start) / r.steps);
+  return r.to.map((v, i) => r.from[i]! + (v - r.from[i]!) * t);
+};
 
 /** Fixed scatter in 0..1: no two welds are equally good, so tears do not run in perfect rings. */
 export function scatter(n: number): number {
@@ -120,6 +133,14 @@ export class MegaCrash {
   /** Settled joints still holding a live one: fixed in place, not yet deleted. */
   readonly #anchors = new Set<number>();
   readonly #beamsOf: number[][];
+  readonly #sail: ((beam: number) => number) | undefined;
+  #caught = false;
+  /** Wind along x and z, m/s, and its gusts as a share of it. */
+  #wind: Ramp | null = null;
+  /** Water level, m, and how much of the swell's height has built up. */
+  #sea: Ramp | null = null;
+  /** The swells the sea carries. */
+  swells: readonly Swell[] = [];
   /** Beams that broke during the last step. */
   readonly fresh: number[] = [];
   /** Beams cut since the last step. */
@@ -145,6 +166,7 @@ export class MegaCrash {
     this.rest = Float64Array.from(mass, (_, n) => options.rest(n));
     this.settled = new Uint8Array(mass.length);
     this.#collide = collide;
+    this.#sail = options.sail ?? options.width;
     this.#calm = new Float64Array(mass.length);
     this.#beamsOf = Array.from(mass, () => []);
     beams.forEach((s, k) => { this.#beamsOf[s.a]!.push(k); this.#beamsOf[s.b]!.push(k); });
@@ -165,6 +187,11 @@ export class MegaCrash {
     this.broken = new Uint8Array(beams.length);
     this.shown = nodes.slice();
   }
+
+  /** How many times smaller the engine's model is. */
+  get scale(): number { return this.#model; }
+  /** Wind and water have something to push on. */
+  get exposed(): boolean { return this.#sail !== undefined; }
 
   /** Flex lost to the structure, 1/s. */
   protected damp(rate: number): void {
@@ -205,6 +232,67 @@ export class MegaCrash {
     const b = new CommandBatch(), { mass } = this.hull;
     for (const n of joints ?? mass.keys()) if (!this.settled[n]) b.addForce(n, mass[n]! * x / this.dt, mass[n]! * y / this.dt, mass[n]! * z / this.dt);
     this.world.apply(b);
+  }
+
+  /**
+   * A wind along (x, z), m/s, the same at every height, with gusts of this share of it, building up over `over` seconds. It pushes on every joint for the beams that meet there.
+   */
+  wind(x: number, z: number, gust = 0, over = 10): void {
+    this.#catch();
+    this.#wind = { from: this.#wind ? along(this.#wind, this.tick) : [0, 0, 0], to: [x, z, gust], start: this.tick, steps: Math.max(1, over / this.dt) };
+  }
+
+  /**
+   * Water up to `level` m with these swells (four at most) on it, rising over `over` seconds from the ground. It drags
+   * on what is under it. Nothing floats, and nothing holds water back.
+   */
+  flood(level: number, swells: readonly Swell[] = [], over = 20): void {
+    this.#catch();
+    this.swells = swells;
+    this.#sea = { from: this.#sea ? [this.seaLevel!, 0] : [0, 0], to: [level, 1], start: this.tick, steps: Math.max(1, over / this.dt) };
+  }
+
+  /** Still water level now, m, or null without water. */
+  get seaLevel(): number | null { return this.#sea && along(this.#sea, this.tick)[0]!; }
+  /** How much of the swells' height has built up, 0 to 1. */
+  get swelling(): number { return this.#sea ? along(this.#sea, this.tick)[1]! : 0; }
+  /** Wind now, without its gusts, m/s along x and z. */
+  get windNow(): [number, number] { const [x, z] = this.#wind ? along(this.#wind, this.tick) : [0, 0]; return [x!, z!]; }
+
+  /** Gives each joint the drag of half of every beam that meets there. Only once asked, so a calm structure costs and does what it always did. */
+  #catch(): void {
+    if (this.#caught) return;
+    this.#caught = true;
+    if (!this.#sail) throw new Error('this structure has no surfaces for wind or water');
+    const { beams, mass } = this.hull, area = new Float64Array(mass.length);
+    // Force is as at full size and speeds are sqrt(model) lower, so areas are only `model` times larger, over the engine's own lengths.
+    beams.forEach((s, k) => { if (!this.broken[k]) for (const n of [s.a, s.b]) area[n]! += this.#sail!(k) * s.rest * this.#model / 2; });
+    const b = new CommandBatch();
+    let element = 0;
+    for (let n = 0; n < mass.length; n++) if (area[n]! > 0 && !this.settled[n] && !this.#fixed.has(n)) {
+      b.addAeroElement(AERO_DRAG, [area[n]! * this.#model]);
+      b.addAeroNode(element++, n, 1);
+    }
+    b.setAir(1.225, 8500 / this.#model, [0, 0, 0], 340 / Math.sqrt(this.#model));
+    if (this.world.apply(b).rejected) throw new Error('the drag surfaces were refused');
+  }
+
+  /** Sends the engine this step's wind and water, while they change. */
+  #weather(): void {
+    const m = this.#model, slow = Math.sqrt(m), b = new CommandBatch(), { tick } = this;
+    let sent = false;
+    if (this.#wind && tick <= this.#wind.start + this.#wind.steps + 1) {
+      const [x, z, gust] = along(this.#wind, tick);
+      b.setWeather({ east: x! / slow, north: -z! / slow, gust: gust! });
+      sent = true;
+    }
+    if (this.#sea && tick <= this.#sea.start + this.#sea.steps + 1) {
+      const [level, share] = along(this.#sea, tick);
+      b.setWater(level! / m);
+      for (const s of this.swells) b.addWave(s.x, s.z, s.length / m, s.height * share! / 2 / m, s.steepness);
+      sent = true;
+    }
+    if (sent && this.world.apply(b).rejected) throw new Error('the weather was refused');
   }
 
   /** Weight piled on by `pile` so far, N. */
@@ -256,6 +344,7 @@ export class MegaCrash {
 
   step(): void {
     this.drive();
+    this.#weather();
     if (this.falling) this.world.step();
     else this.world.stepInFrame({ pivot: [0, 0, 0], residual: [0, 0, 0], omega: [0, 0, 0], alpha: [0, 0, 0] });
     this.tick++;

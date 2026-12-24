@@ -42,6 +42,8 @@ export function railHeight(x: number): number {
 
 export type Part = 'rail' | 'girder' | 'pylon' | 'sled' | 'hold';
 const WIDTH: Record<Part, number> = { rail: 4, girder: 3, pylon: 8, sled: 5, hold: 2 };
+/** Width each part shows wind and water, m, drag coefficient included: about its outline from the side, shared among its beams. */
+const SAIL: Record<Part, number> = { rail: 1, girder: 0.8, pylon: 2, sled: 3, hold: 0 };
 
 export interface Driver extends Structure {
   part: Part[];
@@ -150,7 +152,7 @@ export class DriverCrash extends MegaCrash {
 
   constructor(core: Core) {
     const shape = driver();
-    super(core, shape, { model: MODEL, rest: () => 3, armOn: 'break', standing: true, rubble: DRIVER_RUBBLE, collide: true, settle: true, width: k => WIDTH[shape.part[k]!] });
+    super(core, shape, { model: MODEL, rest: () => 3, armOn: 'break', standing: true, rubble: DRIVER_RUBBLE, collide: true, settle: true, width: k => WIDTH[shape.part[k]!], sail: k => SAIL[shape.part[k]!] });
     this.damp(1);
     for (let i = 0; i < 960; i++) this.step();
     this.tick = 0;

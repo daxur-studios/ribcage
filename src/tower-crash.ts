@@ -69,7 +69,10 @@ export type Cut = 'side' | 'foot' | 'waist';
 export class TowerCrash extends MegaCrash {
   constructor(core: Core, options: { collide?: boolean; rubble?: boolean } = {}) {
     const { collide = true, rubble = true } = options;
-    super(core, tower(), { model: MODEL, rest: n => n < ROUND ? FOOT : FOOT + 12 * scatter(n + 9000) ** 3, armOn: 'break', standing: true, rubble: TOWER_RUBBLE, collide, settle: rubble });
+    const shape = tower();
+    super(core, shape, { model: MODEL, rest: n => n < ROUND ? FOOT : FOOT + 12 * scatter(n + 9000) ** 3, armOn: 'break', standing: true, rubble: TOWER_RUBBLE, collide, settle: rubble,
+      // The facade hangs on the twelve columns of each storey.
+      sail: k => { const s = shape.beams[k]!; return s.b - s.a === ROUND ? 1.2 * SIDE / ROUND : 0; } });
     // It takes up its own weight before anyone looks.
     this.damp(3);
     for (let i = 0; i < 150; i++) this.step();
