@@ -1,8 +1,9 @@
 /**
  * Purpose: the Rubble page's world (Plan 038, phase 38.5): a field covered in loose blocks and rocks,
  * a rover to drive through it, two more waiting to meet head-on, and a sand bed for craters.
- * Value: every piece is a live, breakable node-beam body that sleeps until touched, so the page
- * shows what a covered world costs and what each wreckage policy does. The page and its test build
+ * Value: every piece is a live, breakable node-beam body that sleeps until touched, or its rocks are
+ * rigid solids of the same shape, weight and place, so the page shows what a covered world costs, what
+ * a cheaper rock saves and what each wreckage policy does. The page and its test build
  * the same world from here; the same drive replays to one hash.
  */
 import { append, at, compiled, contactBytes, counts, flagsAll, joinBytes, type Counts, type Span } from './collision-scenes.ts';
@@ -46,11 +47,19 @@ export interface RubbleRover {
   radius: number;
 }
 
+/** A rock made as one rigid solid. */
+export interface SolidRock {
+  /** Its body's slot, and its segment. */
+  body: number;
+  /** Its eight corners where it is placed. */
+  corners: [number, number, number][];
+}
+
 export interface RubbleScene {
   terrain: Terrain;
   setup: CommandBatch;
-  /** The loose pieces; `rock` says which are rocks. Each has eight nodes: two rings of four. */
-  pieces: (Span & { rock: boolean })[];
+  /** The loose pieces; `rock` says which are rocks. Each has eight nodes, two rings of four, but for a solid rock, which has none. */
+  pieces: (Span & { rock: boolean; solid?: SolidRock })[];
   player: RubbleRover;
   crash: [RubbleRover, RubbleRover];
   nodes: number;
@@ -123,6 +132,21 @@ function rockOf(block: Uint8Array, size: number, roll: () => number): Uint8Array
   return out;
 }
 
+/** A rock's records as one solid: the hull of its corners, resting where its round corners did. */
+function solidOf(rock: Uint8Array, n: Counts): { record: Uint8Array; solid: SolidRock } {
+  const v = new DataView(rock.buffer, rock.byteOffset, rock.byteLength);
+  const corners: SolidRock['corners'] = [];
+  for (let o = 0; o < rock.byteLength; o += COMMAND_BYTES) {
+    if (v.getUint32(o, true) !== 1) continue;
+    const [x, y, z, , r] = [0, 1, 2, 3, 4].map((i) => v.getFloat64(o + 16 + 8 * i, true)) as [number, number, number, number, number];
+    corners.push([x, y - r, z]);
+  }
+  const at = corners[0]!;
+  const b = new CommandBatch();
+  b.addSolid([{ kind: 'hull', at, mass: massesOf(rock).reduce((a, m) => a + m, 0), points: corners.map((c) => [c[0] - at[0], c[1] - at[1], c[2] - at[2]] as const) }]);
+  return { record: b.bytes.slice(), solid: { body: n.segments++, corners } };
+}
+
 /** Each node's mass, kg, in the order the records add them. */
 function massesOf(records: Uint8Array): number[] {
   const v = new DataView(records.buffer, records.byteOffset, records.byteLength);
@@ -157,7 +181,10 @@ function crate(size: number): string {
 /** How the field's loose pieces rest (38.6), as in the busy scene. */
 export const RUBBLE_LOOSE: LooseRest = { settleSteps: 15, nudge: 0.04 };
 
-export function rubbleScene(count = RUBBLE_PIECES, loose: LooseRest = RUBBLE_LOOSE): RubbleScene {
+/** What the field's rocks are: node-beam bodies that can break, or rigid solids that cannot. */
+export type RubbleRocks = 'breakable' | 'solid';
+
+export function rubbleScene(count = RUBBLE_PIECES, loose: LooseRest = RUBBLE_LOOSE, rocks: RubbleRocks = 'breakable'): RubbleScene {
   const side = Math.ceil(Math.sqrt(count));
   const half = Math.max(RUBBLE_SAND, (side * RUBBLE_SPACING) / 2);
   const terrain = groundOf(half);
@@ -204,7 +231,12 @@ export function rubbleScene(count = RUBBLE_PIECES, loose: LooseRest = RUBBLE_LOO
     const mass = Math.max(12, 600 * size * size * size);
     const craft = rock ? onePartCraft('truss', { section: 'square', length: size, width: size, bays: 1, material: 'aluminium', memberArea: 0.0001 * size, mass }) : crate(size);
     const block = compiled(at(craft, x, 0.002, z, Math.floor(roll() * 360)));
-    pieces.push({ ...append(records, rock ? rockOf(block, size, roll) : block, n, `piece${k}`), rock });
+    const made = rock ? rockOf(block, size, roll) : block;
+    if (rock && rocks === 'solid') {
+      const { record, solid } = solidOf(made, n);
+      records.push(record);
+      pieces.push({ ...append(records, new Uint8Array(0), n, `piece${k}`), rock, solid });
+    } else pieces.push({ ...append(records, made, n, `piece${k}`), rock });
   }
 
   const setup = CommandBatch.fromBytes(joinBytes(records));

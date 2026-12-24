@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { CommandBatch } from '../src/commands.ts';
 import { Core } from '../src/core.ts';
-import { rubbleScene, RUBBLE_BLAST_KG, RUBBLE_BLAST_REACH } from '../src/rubble-scene.ts';
+import { rubbleScene, RUBBLE_BLAST_KG, RUBBLE_BLAST_REACH, RUBBLE_LOOSE } from '../src/rubble-scene.ts';
 import { World } from '../src/world.ts';
 import { browserPath, openPage } from './browser-page.ts';
 import { Checkpoints } from './progress.ts';
@@ -109,6 +109,50 @@ test('automatic slow motion draws dear steps slowly and changes nothing in the w
       w.step();
     }
     assert.equal(await page.run('rubble.hash()'), String(w.stateHash));
+    w.free();
+    cp.next('same hash as Node');
+  } finally {
+    await page.close();
+  }
+});
+
+test('picking solid rocks lays the same field out again, and the blast throws them as in Node', { skip, timeout: 240_000 }, async () => {
+  const cp = new Checkpoints(3, 'rubble solid rocks');
+  const page = await openPage(`rubble.html?stepped=1&pieces=${PIECES}`, { width: 800, height: 600 });
+  try {
+    const until = async (what: string, why: string): Promise<void> => {
+      for (const end = Date.now() + 90_000; (await page.run(what)) !== true; ) {
+        assert.ok(Date.now() < end, why);
+        await new Promise((ok) => setTimeout(ok, 200));
+      }
+    };
+    await until(`document.documentElement?.dataset.ready === '1'`, 'the page did not start');
+    cp.next('ready');
+    await page.run(`(() => { const s = document.getElementById('rocks'); s.value = 'solid'; s.dispatchEvent(new Event('change')); })()`);
+    await until(`!document.getElementById('blast').disabled`, 'the solid field was not laid out');
+    const stats = (): Promise<{ steps: number }> => page.run('rubble.stats()');
+    const from = (await stats()).steps;
+    await page.run(`document.getElementById('blast').click()`);
+    await page.run(`(async () => { for (let i = 0; i < 15; i++) await stepRubble(4000 / 60); })()`, 90_000);
+    const steps = (await stats()).steps;
+    assert.doesNotMatch(await page.run(`document.getElementById('hint').textContent`), /stopped/);
+    cp.next('blown');
+
+    const w = new World(await Core.load(readFileSync(new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url))));
+    const scene = rubbleScene(PIECES, RUBBLE_LOOSE, 'solid');
+    const rocks = scene.pieces.filter((p) => p.solid !== undefined).map((p) => p.solid!.body);
+    assert.equal(rocks.length, rubbleScene(PIECES).pieces.filter((p) => p.rock).length);
+    let before: Float64Array = new Float64Array(0);
+    for (let k = 0; k < steps; k++) {
+      const b = k === 0 ? scene.setup : new CommandBatch();
+      if (k === from) { b.blast(0, 0.3, 0, RUBBLE_BLAST_KG, RUBBLE_BLAST_REACH); before = w.bodies().centre; }
+      assert.equal(w.apply(b).rejected, 0);
+      w.step();
+    }
+    assert.equal(await page.run('rubble.hash()'), String(w.stateHash));
+    const now = w.bodies().centre;
+    const thrown = rocks.filter((r) => Math.hypot(now[3 * r]! - before[3 * r]!, now[3 * r + 2]! - before[3 * r + 2]!) > 0.2).length;
+    assert.ok(thrown > 5, `the blast threw ${thrown} rocks`);
     w.free();
     cp.next('same hash as Node');
   } finally {

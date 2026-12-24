@@ -14,7 +14,7 @@ import { COMMAND_BYTES, type CommandBatch } from './commands.ts';
  * of phase 8.11 (`stepBegin` to `stepFinish`) only adds exports and changes no command, record or
  * hash, so it stays 24.
  */
-export const ABI_VERSION = 70;
+export const ABI_VERSION = 71;
 
 /** Last step, in thruster order. Exhaust points opposite to the push on
  * the craft. Nozzle position is meaningful only for nonzero output. */
@@ -96,6 +96,8 @@ interface Exports {
   rc_air_regions_step?(h: number, previous: number): number;
   rc_air_regions_update?(h: number, mode: number): number;
   rc_air_can_jump?(h: number): number;
+  rc_air_weather_limit?(h: number): bigint;
+  rc_air_weather_update?(h: number, ticks: bigint, swept: number, restore: number): number;
   rc_parked_air_clear?(h: number, x: number, y: number, z: number, radius: number): number;
   rc_air_regions_swept?(h: number, swept: number): number;
   rc_wind_at(h: number, x: number, y: number, z: number): number;
@@ -885,18 +887,37 @@ export class Core {
     return this.#x.rc_air_can_jump(h) === 1;
   }
 
+  requireWeatherWarp(): void {
+    if (!this.#x.rc_air_weather_limit || !this.#x.rc_air_weather_update) {
+      throw new Error('Rebuild the core for local weather warp');
+    }
+  }
+
+  /** Upper bound on skipped ticks, capped at the host's exact date range. */
+  weatherLimit(h: HostPtr): number {
+    this.requireWeatherWarp();
+    // Wasm exposes i64 results as signed, including the open-ended u64 horizon.
+    const limit = BigInt.asUintN(64, this.#x.rc_air_weather_limit!(h));
+    return Math.min(Number.MAX_SAFE_INTEGER, Number(limit));
+  }
+
   /** Older builds conservatively step through moving regional air. */
   parkedAirClear(h: HostPtr, x: number, y: number, z: number, radius: number): boolean {
     return this.#x.rc_parked_air_clear?.(h, x, y, z, radius) === 1;
   }
 
   /** The regional driver restores its last input alongside the world. */
-  updateAirRegions(h: HostPtr, rows: Float64Array, mode: 'step' | 'restore' | 'jump', swept = 0): number {
+  updateAirRegions(h: HostPtr, rows: Float64Array, mode: 'step' | 'restore' | 'jump', swept = 0, weatherTicks = 0): number {
     this.requireRegionalAir();
     if (rows.length % 10 || rows.length > 320) throw new RangeError('Invalid air region count');
     if (swept && (!this.#x.rc_air_regions_swept || mode === 'restore')) throw new Error('Unsupported storm sweep');
+    if (weatherTicks !== 0) {
+      this.requireWeatherWarp();
+      if (!Number.isSafeInteger(weatherTicks) || weatherTicks < 0 || mode === 'step') throw new RangeError('Invalid weather ticks');
+    }
     this.#inbox(h, new Uint8Array(rows.buffer, rows.byteOffset, rows.byteLength));
-    const n = swept ? this.#x.rc_air_regions_swept!(h, swept)
+    const n = weatherTicks ? this.#x.rc_air_weather_update!(h, BigInt(weatherTicks), swept, Number(mode === 'restore'))
+      : swept ? this.#x.rc_air_regions_swept!(h, swept)
       : this.#x.rc_air_regions_update!(h, mode === 'restore' ? 1 : mode === 'jump' ? 2 : 0);
     if (n === -1) throw new RangeError('Invalid regions, local weather during a jump, or incompatible frame, heat or fire');
     return n;

@@ -10,6 +10,7 @@ What a game (or any host) may import from the package entry, `src/index.ts`. Thi
 | Commands | `CommandBatch` and the `CMD_*` constants | The only way to change the world: add nodes and beams, terrain, forces, thrusters, segments, joints |
 | Game events | `EventStream` (`EventStream.of(world)`, `on`, `pull`, `read`), `GameEvent`, `EventFilter`, `EventListener`, `ANY_EVENT`, `EVENT_NAMES`, `EVENT_KIND_MAX`, `NO_NODE`, with the `EVENT_*`, `IMPACT_GROUND` and `NO_VESSEL` constants from `core.ts` | Sound, effects, damage and logs from what each step did; see the [events guide](/docs/guides/events.md) |
 | Time and gravity | `STEP_SECONDS` (1/60), `GRAVITY` | The fixed step; never use frame time |
+| Planetary air | `planetAir`, `giantWind`, `stormEyes`, `stormTimeline`, `RegionalAir` | [Share a storm](#planetary-storms) between physics and a renderer |
 | Moving frames | `World.stepInFrame(motion)`, `FrameMotion`, `World.saveInFrame()`, `World.loadInFrame(saved)`, `FrameSave` | Step and resume a [local world](#moving-frames) on a moving deck |
 | Record and replay | `Recorder`, `Player`, `ListRecorder`, `ListPlayer`, `encodeRecording`, `decodeRecording`, `replayRecording` | Same bytes replay to the same hash |
 | World save | `World.save()`, `World.load(bytes)`; `SimClient.saveWorld()`, `SimClient.loadWorld(bytes)` | Save a game mid-flight, wrecks and all, and load it back; see [World save](#world-save) |
@@ -313,6 +314,64 @@ Limits per world are 32 windows, each with 3–8,192 vertices and 1–16,384 tri
 32-bit ids and revisions and one surface row (0–7) per window. The spatial index rejects oversized
 windows or excessive bin overlap. A 25 × 25 vertex window takes 890 command records (56,960 bytes).
 Upload only when the window changes. The mesh and its lookup are reused on every step.
+
+## Planetary storms
+
+The game supplies a planet, dated climate snapshots and a clock. Ribcage computes
+the moving eyes, wind, density, pressure and aerodynamic loads. The game draws
+the clouds and owns their appearance. No renderer is needed to query a forecast.
+
+```ts
+import { RegionalAir, stormTimeline, type World } from '@daxur-studios/ribcage';
+
+// A world with its planet centred on the origin. One active patch on
+// the equator, 100 m above the reference radius.
+export function weather(world: World) {
+  const radiusM = 70_000_000;
+  const centre = [0, radiusM + 100, 0] as const;
+  const field = stormTimeline([0, 0, 0], [{
+    tick: 0,
+    column: { radiusM, gravityMS2: 25, pressurePa: 100000, gasConstant: 3600,
+      gamma: 1.4, layers: [[-60000, 345], [0, 160], [50000, 120], [300000, 130]] },
+    sites: [{ centre, radiusM: 500 }],
+    storms: [{ latitude: 0, longitude: 0, drift: 0.0000013, radius: 0.24,
+      swirlMS: 150, riseMS: 42 }],
+  }]);
+  const air = new RegionalAir(world);
+  return {
+    air, field,
+    advance(until = air.tick + 1) {
+      air.warpLocal(until, field); // one physics step, possibly after a quiet interval
+      return field.frameAtTick(air.tick - 1); // last applied date
+    },
+  };
+}
+```
+
+- Use `advance()` in place of `world.step()`. Read events after each call.
+  For parked time warp, pass the next external event's exclusive 60 Hz tick.
+  Keep calling until that date or an event needs attention. Save `air.save()`
+  with the game's climate history and restore with `air.load()` on the same build.
+- Each revision replaces all tracks, sites and column data. Start at tick
+  zero, then use increasing integer ticks. Longitudes and site centres are
+  poses at the start of each revision. Angles are radians, drift is eastward
+  radians/s. `field.frameAtTick(tick)` can seek without advancing physics.
+- Upload each eye's `[x, y, z, chord]` from `frame.eyes`. The first three
+  values are a unit direction. The last is the straight-line distance to the
+  edge on the unit sphere. `frame.wind(direction, clearanceM, altitudeM)`
+  returns background m/s in the same planet-fixed axes, +Y north, +Z at zero
+  longitude and +X east there. Sample each cloud layer at its own height.
+- `frame.sample([x, y, z])` takes an offset from the planet centre in Ribcage
+  metres (+X east, +Y at zero longitude, -Z north) and returns air in those
+  axes. The last layer starts vacuum. Supply a deeper column before crossing
+  below the first layer. For other climates use `planetAir(column)` with a
+  game-supplied wind function.
+- The background covers the planet. Physics samples up to 32 world-space
+  balls per step, each at its centre, in priority order with optional edge
+  blending. Keep sites around live craft. Outside those balls the world's
+  air applies. Use `world.windAt` for the resolved local wind including
+  native gusts. Avoid applying the jet twice. This driver is single-host
+  and excludes moving frames, heat and fire.
 
 ## Spatial wind
 
@@ -694,7 +753,8 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 | 0.32.0 | 67 | Craft coasting in vacuum may rest: `setSleeping('coast')` is `'park'` plus rest in flight, so a long coast around a planet costs far less. Air, water, the ground, thrust, a blast or a touch wakes it; entering water has its own wake reason, 18 (`WAKE_WATER`). Planes, rovers and craft with live joints do not gain. The other modes step and hash as before. Load older saves with their original build. |
 | 0.33.0 | 68 | Engines blow wind (plan 034). Command 104, `setStream`, ties a stream to a thruster; wings, parachutes, sails, loose drag and the wind probe all read it with the weather. Aero element kind 4 is drag with no frame, for people, boxes and debris. Load older saves with their original build. Recordings with neither keep their physics hashes. 0.33.1 (same ABI): `Wreckage` works with physics in a worker: `WreckageFeed` gives it a `SimClient` frame's events and reads. `retireVessel` can take one piece out of a sleeping pile, whose pieces share a rigid body; before, it was refused. It still refuses a vessel with a rigid segment lying partly in another. `FrameResult.stepMs` has the cost of each step, and `hash: false` in a frame's arguments skips the final hash. No saved format changes. A recording that holds a removal refused by 0.31.0, 0.32.0 or 0.33.0 replays differently. |
 | 0.34.0 | 69 | Rigid solids (plan 031): `addSolid` makes a body from spheres, boxes, capsules and convex hulls with no nodes or beams, dynamic or static; `addShapes` puts shapes on a `SEG_NEVER_LIVE` part; `removeShapes` takes them off. Commands 105 to 110. They collide with craft that have collision flags, the ground, water and each other, stack and park. Not yet: triangle meshes, per-shape materials, moving platforms, contact events and ray casts. Load older saves with their original build. Recordings without solids keep their physics hashes. |
-| 0.35.0 | 70 | Loose pieces may rest by their own rules (plan 038): `setSleeping('park', { settleSteps, nudge })`. Rocks, crates and wreckage then rest after fewer still steps, and a blast that would barely slide one leaves it asleep; see the [wreckage guide](../guides/wreckage.md). Craft keep the usual rules, and so does everything when the settings are left out: such worlds step and hash as before. Load older saves with their original build. 0.35.1 (same ABI): craft with solid parts (plan 031, phase 31.7). A tank, truss, pod, engine or chassis in a craft file may say `solid: true` (file version 6; `makeSolid` does the same to a part in code). It becomes one rigid piece that never bends or breaks, and its convex hull is what other craft and solids touch; live parts welded to it still flex and tear off. `compileCraft` makes the bodies whether or not `rigid` is set, and refuses such a craft with `segments: false`. A shape given to `addShapes` with neither `mass` nor `density` is such a skin; it was rejected before. No contact event names a solid part yet. No saved format changes. Craft without solid parts keep their hashes. |
+| 0.35.0 | 70 | Loose pieces may rest by their own rules (plan 038): `setSleeping('park', { settleSteps, nudge })`. Rocks, crates and wreckage then rest after fewer still steps, and a blast that would barely slide one leaves it asleep; see the [wreckage guide](../guides/wreckage.md). Craft keep the usual rules, and so does everything when the settings are left out: such worlds step and hash as before. Load older saves with their original build. |
+| 0.36.0 | 71 | Blasts push rigid solids (plan 038): each face of a box or hull that looks at the blast takes it as a wall does, so a solid is thrown and turned; balls and capsules take the same over their lit half. Static solids stay put. The loose pieces' settings, `settleSteps` and `nudge`, reach solids made by `addSolid`. Load older saves with their original build. Recordings without solids keep their physics hashes. 0.36.1 (same ABI): craft with solid parts (plan 031, phase 31.7). A tank, truss, pod, engine or chassis in a craft file may say `solid: true` (file version 6; `makeSolid` does the same to a part in code). It becomes one rigid piece that never bends or breaks, and its convex hull is what other craft and solids touch; live parts welded to it still flex and tear off. `compileCraft` makes the bodies whether or not `rigid` is set, and refuses such a craft with `segments: false`. A shape given to `addShapes` with neither `mass` nor `density` is such a skin; it was rejected before. A blast pushes such a part by its nodes, beams and surfaces as before, never by the skin too. No contact event names a solid part yet. No saved format changes. Craft without solid parts keep their hashes. |
 
 ## Hosting the workers and the wasm
 

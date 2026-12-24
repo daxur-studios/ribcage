@@ -121,3 +121,36 @@ tags: [performance, sleep, parking, wreckage, debris, budget]
 - **[change]** The merge joins two edits of the still count: `next_still` takes the steps a thing needs, the loose piece's own or `PARK_STEPS`. A solid of shapes alone always uses `PARK_STEPS`; the loose settings do not reach it yet.
 - **[change]** The Rubble page test asked for the page's root before the page had one, and failed once. It now waits.
 - **[verification]** Merged with master (regional air, parked warp, the arcology, rigid solids), queued: builds and `pnpm typecheck`; the changed modules' Rust binaries with the solids' own, the ones that replay recordings or saves, and the library's; the TypeScript groups of 38.6 with the air, crash, pace and solid tests. All pass but the two C4 site checks already failing on master. The explosion effect's frame budget was run alone. No full suite was run.
+
+## 2026-12-23: rocks as rigid solids
+
+- **[finding]** The Rubble field's 900 loose pieces as they are (8 nodes, 24 beams), as four-node ones, and as solids (Plan 031): the convex hull of the same corners, a box, a ball. Node, one thread, exclusive, each kind twice, ms a step. A solid takes a speed only when it is made, so the 231 pieces the blast throws (median 0.63 m/s) were made at the blast with the speed measured on today's pieces. The 24 crates stay lattice in every run.
+
+  | Pieces | Blast, first 30 steps | Blast, worst | All 900 tossed, steps 30 to 90 | Toss, worst |
+  |---|---|---|---|---|
+  | as they are | 15.5, 29.0 | 23.0, 41.5 | 75.2, 94.0 | 125, 140 |
+  | four nodes | 8.5, 7.1 | 13.4, 10.5 | 31.5, 38.3 | 68, 68 |
+  | hull | 8.0, 7.7 | 12.0, 9.5 | 19.3, 20.9 | 39, 30 |
+  | box | 8.8, 9.4 | 12.2, 13.6 | 18.9, 21.7 | 36, 63 |
+  | ball | 4.2, 3.0 | 8.8, 4.2 | 11.3, 9.7 | 19, 13 |
+
+- **[finding]** Today's pieces differ by nearly two between their own runs, so read the ratios loosely: a hull is about four times cheaper in the toss and two to four in the blast. A hull costs what a box does, so a rock can keep its shape. The four-node blast is flattered: 103 pieces woke, not 231.
+- **[finding]** Hulls end where today's pieces do: 90th percentile and furthest 0.06 and 1.40 m against 0.07 and 1.41. Four-node ones do not (0.01 and 0.34).
+- **[finding]** The rover, 8 s through the field: 46.5 m through today's pieces, 40.2 through hulls; mean step 9.4 and 2.6 ms (shared machine).
+- **[limit]** Missing before a game can use them as rubble: blasts do not push solids; the loose pieces' rest rules do not reach them, so the blast's hulls take 182 steps to rest against 55; they never break.
+
+## 2026-12-23: blasts push solids (38.8)
+
+- **[decision]** Each face of a box or hull that looks at the blast takes it as a one-sided wall does, at its own middle, so an uneven rock turns as it is thrown. Balls and capsules have the same pressure summed exactly. Saves carry what a live front has given each solid, so ABI 71 and package 0.36.0; hashes without solids hold.
+- **[decision]** A solid of shapes alone is always a loose piece: `settleSteps` and `nudge` apply to it.
+- **[finding]** Solid rocks do not make the Rubble page's blast cheaper. Exclusive, Node, one thread, 900 pieces of which 611 are rocks, each kind twice:
+
+  | Rocks | First 30 steps, mean ms | Worst ms | Rocks woken | Furthest thrown |
+  |---|---|---|---|---|
+  | breakable | 21.9, 23.4 | 31.3, 34.0 | 65 | 0.32 m |
+  | solid | 27.9, 25.2 | 38.3, 32.8 | 234 | 1.16 m |
+
+  A breakable rock catches a blast only at eight 5 cm nodes, a solid one on its real faces, so more fly and farther. The 166 breakable crates it wakes are about half of either bill (13 of 26 ms on a shared machine), and a moving solid rock costs about a third of a breakable one (0.05 against 0.17 ms, rough).
+- **[correction]** The comparison above threw both kinds at the same speeds and had no crates in it. Its savings hold for tumbling and driving, not for this blast.
+- **[limit]** On sand, some solid rocks rock by a millimetre or two for seconds before they rest: the field settles in 231 steps against 57, and 50 of 234 are still awake a second after the blast. The soil's damping is set for a node's load. Not changed here: it is every solid's ground contact.
+- 2026-12-23: 38.8 affected suites passed (TypeScript groups; Rust modules 262, air and solids 81, recordings 116, lib 33; explosion timing 9, exclusive); only the two known C4 site checks fail, as on master. Narrated side-by-side video recorded locally (49 s, sound and sampled frames checked). Landing and the page default wait for review.

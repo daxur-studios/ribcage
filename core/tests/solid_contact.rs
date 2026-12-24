@@ -484,6 +484,19 @@ fn a_skin_leaves_the_water_to_the_hull() {
 }
 
 #[test]
+fn a_skin_leaves_the_blast_to_the_frame() {
+    let thrown = [false, true].map(|skin| {
+        let mut w = World::new();
+        let s = case(&mut w, v(0., 5., 0.), v(1., 0.5, 1.), skin);
+        w.blast(v(-6., 5., 0.), 20.0, 100.0, u32::MAX).unwrap();
+        run(&mut w, 60);
+        w.body_vel[w.segment_body(s) as usize]
+    });
+    assert!(thrown[0].x > 0.1, "{:?}", thrown[0]);
+    assert!((thrown[1] - thrown[0]).length() < 1e-9 * thrown[0].length(), "{thrown:?}");
+}
+
+#[test]
 fn a_solid_of_shapes_alone_needs_a_mass() {
     let mut w = World::new();
     assert!(w.add_solid(false, Vec3::ZERO, Vec3::ZERO, &[ShapeSpec { amount: 0.0, ..boxed(Vec3::ZERO, v(1., 1., 1.)) }]).is_none());

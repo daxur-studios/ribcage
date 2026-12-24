@@ -272,3 +272,172 @@ export class Panels {
     (this.#geometry.getAttribute('position') as T.BufferAttribute).needsUpdate = true;
   }
 }
+
+const GROUND_SIZE = 600;
+const GROUND_REPEAT = 30;
+const BLAST_PUFFS = 160;
+const BLAST_HOT_PUFFS = 60;
+const FULL_TURN = 6.283;
+const GROUND_CLEARANCE_M = 30;
+const GROUND_MIN_SPEED_MPS = 8;
+const GROUND_SPEED_CHANCE_DIV = 200;
+
+const GIRDER_MATRIX = new T.Matrix4();
+const GIRDER_COLOR = new T.Color();
+const GIRDER_A = new T.Vector3();
+const GIRDER_B = new T.Vector3();
+const GIRDER_Z = new T.Vector3();
+const GIRDER_X = new T.Vector3();
+const GIRDER_Y = new T.Vector3();
+
+/** Purpose: build the shared 64x64 office-window facade texture. Value: avoids repeating identical canvas setup in Arcology and Dome views. */
+export function windowFacadeMap(): T.CanvasTexture {
+  return canvas(64, 64, g => {
+    g.fillStyle = '#8b8e95'; g.fillRect(0, 0, 64, 64);
+    g.fillStyle = '#33404f';
+    for (let x = 6; x < 64; x += 20) for (let y = 8; y < 64; y += 18) g.fillRect(x, y, 12, 10);
+  });
+}
+
+/** Purpose: create an instanced beam mesh oriented along +Z from 0 to 1. Value: shared girder setup across megastructure views. */
+export function createGirderMesh(count: number, material: T.MeshStandardMaterialParameters = { roughness: 0.6, metalness: 0.25 }): T.InstancedMesh {
+  const mesh = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1).translate(0, 0, 0.5), new T.MeshStandardMaterial(material), count);
+  mesh.frustumCulled = false;
+  mesh.castShadow = true;
+  return mesh;
+}
+
+/** Purpose: create the standard textured flat ground plane under a megastructure. Value: removes duplicated ground mesh setup across views. */
+export function createGroundPlain(): T.Mesh {
+  const ground = groundMap();
+  ground.repeat.set(GROUND_REPEAT, GROUND_REPEAT);
+  const plain = new T.Mesh(new T.PlaneGeometry(GROUND_SIZE, GROUND_SIZE).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ map: ground, roughness: 1 }));
+  plain.receiveShadow = true;
+  return plain;
+}
+
+/** Purpose: update instanced girder transforms and load-or-paint colours from the current sim snapshot. Value: unifies beam rendering across all megastructure views. */
+export function updateGirders(
+  mesh: T.InstancedMesh,
+  sim: MegaCrash,
+  unit: number,
+  structure: boolean,
+  styleOf: (beamIndex: number) => readonly [number, number] | null,
+): void {
+  const { ratio } = sim.world.snapshot().beams;
+  const p = sim.shown;
+  let n = 0;
+  for (let k = 0; k < sim.hull.beams.length; k++) {
+    const s = sim.hull.beams[k]!;
+    if (sim.broken[k] || sim.settled[s.a] || sim.settled[s.b]) continue;
+    const style = styleOf(k);
+    if (!style) continue;
+    GIRDER_A.fromArray(p, s.a * 3).multiplyScalar(unit);
+    GIRDER_B.fromArray(p, s.b * 3).multiplyScalar(unit);
+    GIRDER_Z.subVectors(GIRDER_B, GIRDER_A);
+    GIRDER_X.set(GIRDER_Z.z + 1e-3, 0.3 * GIRDER_Z.x, -GIRDER_Z.x).cross(GIRDER_Z).normalize();
+    GIRDER_Y.crossVectors(GIRDER_Z, GIRDER_X).normalize();
+    const [width, paint] = style;
+    GIRDER_MATRIX.makeBasis(GIRDER_X.multiplyScalar(width), GIRDER_Y.multiplyScalar(width), GIRDER_Z).setPosition(GIRDER_A);
+    if (structure) {
+      const load = Math.min(1, Math.abs(ratio[k]!));
+      GIRDER_COLOR.setHSL(0.55 - 0.55 * load, 0.85, 0.45 + 0.1 * load);
+    } else {
+      GIRDER_COLOR.set(paint);
+    }
+    mesh.setMatrixAt(n, GIRDER_MATRIX);
+    mesh.setColorAt(n++, GIRDER_COLOR);
+  }
+  mesh.count = n;
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+}
+
+/** Purpose: emit dust puffs from beams that broke on the current step. Value: removes repeated break-dust loops across megastructure views. */
+export function emitBreakDust(
+  dust: Dust,
+  sim: MegaCrash,
+  random: () => number,
+  options: { chance?: number; minSize?: number; spreadSize?: number; minLife?: number; spreadLife?: number; filter?: (beamIndex: number) => boolean } = {},
+): void {
+  const { chance = 0.3, minSize = 14, spreadSize = 12, minLife = 4, spreadLife = 4, filter } = options;
+  const p = sim.pos;
+  for (const n of sim.fresh) {
+    if (filter && !filter(n)) continue;
+    if (random() >= chance) continue;
+    const { a, b } = sim.hull.beams[n]!;
+    dust.emit(
+      (p[a * 3]! + p[b * 3]!) / 2,
+      (p[a * 3 + 1]! + p[b * 3 + 1]!) / 2,
+      (p[a * 3 + 2]! + p[b * 3 + 2]!) / 2,
+      0, 4, 0,
+      minSize + spreadSize * random(),
+      minLife + spreadLife * random(),
+      false,
+    );
+  }
+}
+
+/** Purpose: emit the hot-and-dust fireball plume when a demolition charge fires. Value: shares the blast burst across Arcology, Dome, and Bridge views. */
+export function emitBlastPlume(dust: Dust, charge: readonly [number, number, number], random: () => number): void {
+  const [x, y, z] = charge;
+  for (let k = 0; k < BLAST_PUFFS; k++) {
+    const a = random() * FULL_TURN;
+    const up = random();
+    const speed = 40 + 120 * random();
+    const hot = k < BLAST_HOT_PUFFS;
+    dust.emit(
+      x, y, z,
+      speed * Math.cos(a) * (1 - up * 0.6),
+      speed * up,
+      speed * Math.sin(a) * (1 - up * 0.6),
+      (hot ? 25 : 40) + 30 * random(),
+      (hot ? 1.5 : 6) + 3 * random(),
+      hot,
+    );
+  }
+}
+
+/** Purpose: emit ground-impact dust clouds from fast-moving low nodes after impact. Value: shares ground-billow logic across all megastructure views. */
+export function emitGroundDust(
+  dust: Dust,
+  sim: MegaCrash,
+  random: () => number,
+  options: { y?: number; minSize?: number; spreadSize?: number; minLife?: number; spreadLife?: number } = {},
+): void {
+  if (!sim.impact) return;
+  const { y = 15, minSize = 25, spreadSize = 30, minLife = 8, spreadLife = 10 } = options;
+  const p = sim.pos;
+  const w = sim.was;
+  for (let n = 0; n < p.length / 3; n++) {
+    if (sim.settled[n] || p[n * 3 + 1]! > sim.rest[n]! + GROUND_CLEARANCE_M + sim.groundAt(p[n * 3]!, p[n * 3 + 2]!)) continue;
+    const vx = (p[n * 3]! - w[n * 3]!) / sim.dt;
+    const vy = (p[n * 3 + 1]! - w[n * 3 + 1]!) / sim.dt;
+    const vz = (p[n * 3 + 2]! - w[n * 3 + 2]!) / sim.dt;
+    const speed = Math.hypot(vx, vy, vz);
+    if (speed < GROUND_MIN_SPEED_MPS || random() > speed / GROUND_SPEED_CHANCE_DIV) continue;
+    const a = random() * FULL_TURN;
+    const out = 10 + 0.5 * speed * random();
+    dust.emit(
+      p[n * 3]!, y, p[n * 3 + 2]!,
+      vx * 0.3 + out * Math.cos(a),
+      4 + 0.2 * speed * random(),
+      vz * 0.3 + out * Math.sin(a),
+      minSize + spreadSize * random(),
+      minLife + spreadLife * random(),
+      false,
+    );
+  }
+}
+
+/** Purpose: remove a view group from the scene and dispose its geometries, textures, and materials. Value: avoids duplicated GPU cleanup across megastructure views. */
+export function disposeGroup(group: T.Group): void {
+  group.removeFromParent();
+  group.traverse(o => {
+    if (!(o instanceof T.Mesh)) return;
+    o.geometry.dispose();
+    const m = o.material as T.MeshStandardMaterial;
+    m.map?.dispose();
+    m.dispose();
+  });
+}

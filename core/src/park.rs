@@ -26,7 +26,8 @@
 //!
 //! **Loose pieces** (plan 038, phase 38.6). `CMD_SET_SLEEPING` may carry two settings for loose
 //! pieces only: rocks, crates and wreckage, not craft. A loose piece is a vessel of at most
-//! [`LOOSE_NODES`] nodes with no thruster, wheel, character, hull or working joint. The first setting
+//! [`LOOSE_NODES`] nodes with no thruster, wheel, character, hull or working joint, or a rigid
+//! solid of shapes alone. The first setting
 //! is how many still steps it needs instead of [`PARK_STEPS`], to go rigid (`crate::sleep`) and to
 //! park. The second is how far a blast must be able to slide it, m, before it wakes a parked one,
 //! instead of [`PARK_DRIFT`] (`crate::blast`). Both zero, the default, leave the rules as they were.
@@ -238,6 +239,12 @@ impl World {
         if self.park.loose_settle > 0 && self.is_loose(v) { self.park.loose_settle } else { PARK_STEPS }
     }
 
+    /// Still steps a solid of shapes alone needs before it rests: it has nothing a craft has, so it
+    /// is always a loose piece.
+    pub(crate) fn solid_settle(&self) -> u32 {
+        if self.park.loose_settle > 0 { self.park.loose_settle } else { PARK_STEPS }
+    }
+
     pub fn node_parked(&self, i: u32) -> bool {
         self.node_flags[i as usize] & NODE_PARKED != 0
     }
@@ -396,20 +403,29 @@ impl World {
         self.node_flags[i] & NODE_ALIVE != 0 && (self.node_body[i] != NO_BODY || self.inv_mass[i] != 0.0)
     }
 
-    // Only the external climate clock can skip. Keep other ticking sources
+    // Only air clocks can skip. Keep other ticking sources
     // and outstanding work on the normal step path. The host still supplies
     // the deadline for its own events and any changes to the atmosphere.
     pub(crate) fn air_can_jump(&self) -> bool {
         self.park.on && self.sleep.on && self.park.wake_all == 0 && self.park.pending.is_empty()
-            && !self.weather.enabled() && self.water.count == 0
+            && self.water.count == 0
             && self.blast.fronts.is_empty() && self.explode.pending_tank.is_empty()
             && self.teleport.staged.is_none() && self.loads.list.is_empty()
             && self.chutes.pending.is_empty()
             && self.chutes.plate.iter().zip(&self.chutes.target)
                 .all(|(&e, &target)| self.aero_el.deflection[e as usize] >= target)
             && self.thr_throttle.iter().all(|&v| v == 0.)
+            // A moving solid can have no nodes. Its shapes park with the body.
+            && self.shapes.iter().all(|s| s.parked || self.solid_static(s.segment))
             && (0..self.pos.len()).all(|i| !self.park_movable(i)
                 || (self.node_parked(i as u32) && self.force[i] == Vec3::ZERO))
+    }
+
+    // Strong gusts already prevent parking across the entire gust cycle.
+    // The step at the first possible vortex contact must run normally.
+    pub(crate) fn weather_limit(&mut self) -> u64 {
+        if !self.air_can_jump() { return 0; }
+        self.next_vortex_wake().unwrap_or(u64::MAX).saturating_sub(self.weather_tick())
     }
 
     /// Clears one movable node's park, with what a wake resets: its still count, and its
@@ -682,7 +698,7 @@ impl World {
             }
             for &k in &shapes {
                 let still = self.shapes[k].still;
-                if !still_enough(still, PARK_STEPS) {
+                if !still_enough(still, self.solid_settle()) {
                     creeps = true;
                     ok &= slow_enough(still);
                 }

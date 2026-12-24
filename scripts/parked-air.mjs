@@ -1,6 +1,7 @@
 // Plan 034. Run with release Wasm in an exclusive slot. Optionally pass
 // a pre-change Wasm path to alternate the builds and check identical results,
-// --storms for repeated storm passages, or --sites for a drifting region.
+// --storms for regional storms, --sites for a drifting region, --local
+// for a native vortex following the equator.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { CommandBatch, Core, World } from '../src/index.ts';
@@ -10,7 +11,8 @@ import { stormRegions, stormTimeline } from '../src/giant-wind.ts';
 
 const paths = [new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url)];
 const moving = process.argv[2] === '--sites';
-const storms = moving || process.argv[2] === '--storms';
+const local = process.argv[2] === '--local';
+const storms = local || moving || process.argv[2] === '--storms';
 if (!storms && process.argv[2]) paths.unshift(process.argv[2]);
 const builds = await Promise.all(paths.map(async path => Core.load(readFileSync(path))));
 const radius = 70_000_000;
@@ -75,7 +77,14 @@ function measureStorms(count, points, saved) {
       const centre = [(radius + 1) * Math.sin(a), (radius + 1) * Math.cos(a), 0];
       return { tick, sites: [{ centre, radiusM: 100, drift: rate }], column, storms: [], jetMS: i % 2 ? 1 : -1 };
     })) : stormRegions(column, [0, 0, 0], points.slice(0, 32).map(centre => ({ centre, radiusM: 100 })), tracks, 0);
-    for (let i = 0; i < 110; i++) air.step(forecast.at);
+    if (local) {
+      const a = spacing / 2;
+      const b = new CommandBatch();
+      b.setVortex({ base: [radius * Math.sin(a), radius * Math.cos(a), 0], radius: 50, speed: 1, east: 500 });
+      assert.equal(w.apply(b).rejected, 0);
+    } else {
+      for (let i = 0; i < 110; i++) air.step(forecast.at);
+    }
     checkRest(w);
     const times = { jump: [], wake: [], live: [] };
     const start = air.tick;
@@ -87,7 +96,8 @@ function measureStorms(count, points, saved) {
         for (let k = 0; k < 100; k++) {
           const before = air.tick;
           const t = performance.now();
-          air.warp(forecast, deadline);
+          if (local) air.warpLocal(deadline);
+          else air.warp(forecast, deadline);
           const ms = performance.now() - t;
           const wakes = w.events().filter(e => e.kind === EVENT_UNPARK);
           steps++;
@@ -96,7 +106,8 @@ function measureStorms(count, points, saved) {
           if (!wakes.length) continue;
           assert.equal(wakes.length, 1);
           assert.equal(wakes[0].value, WAKE_WIND);
-          if (moving) assert.equal((wakes[0].index / 2 * 337) % count, pass * 24 + j + 1);
+          if (local) assert.ok(air.tick > before + 1);
+          if (moving || local) assert.equal((wakes[0].index / 2 * 337) % count, pass * 24 + j + 1);
           else assert.ok(wakes[0].index < 64);
           break;
         }
@@ -104,11 +115,12 @@ function measureStorms(count, points, saved) {
     }
     assert.equal(times.wake.length, 72);
     if (moving) assert.ok(times.jump.length >= 72 && times.jump.length <= 144);
-    else assert.equal(times.jump.length, 72);
+    else assert.equal(times.jump.length, local ? 0 : 72);
     console.log(count, 'parked, 96 crossings, climate ticks', air.tick - start, 'physics steps', steps);
     const total = Object.values(times).flat().reduce((sum, ms) => sum + ms, 0);
     console.log(count, 'mean ms per passage including return to rest', (total / times.wake.length).toFixed(3));
     for (const [name, samples] of Object.entries(times)) {
+      if (!samples.length) continue;
       samples.sort((a,b) => a-b);
       const ms = q => samples[Math.floor(samples.length*q)].toFixed(4);
       console.log(count, name, samples.length, 'median / p95 ms', ms(.5), ms(.95));

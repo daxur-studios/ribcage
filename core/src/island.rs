@@ -810,7 +810,7 @@ fn pack_nodes(world: &World, island: &mut Island, nodes: impl Iterator<Item = u3
 /// What pulls and pushes on the shapes of the packed bodies from outside
 /// ([`World::shape_load`]), each at its own place, as [`pack_nodes`] adds a rider's.
 fn pack_shape_loads(world: &World, island: &mut Island, by_body: &[(u32, u32)]) {
-    if by_body.is_empty() || (world.planet.is_none() && world.solids.force.is_empty() && !world.water.ever) {
+    if by_body.is_empty() || (world.planet.is_none() && world.solids.force.is_empty() && world.solids.blast.is_empty() && !world.water.ever) {
         return;
     }
     for b in 0..island.body_world.len() {
@@ -821,6 +821,10 @@ fn pack_shape_loads(world: &World, island: &mut Island, by_body: &[(u32, u32)]) 
             for (f, at) in loads {
                 island.body_force[b] = island.body_force[b] + f;
                 island.body_torque[b] = island.body_torque[b] + (at - island.body_centre[b]).cross(f);
+            }
+            if let Some(&(f, turn)) = world.solids.blast.get(k) {
+                island.body_force[b] = island.body_force[b] + f;
+                island.body_torque[b] = island.body_torque[b] + (loads[0].1 - island.body_centre[b]).cross(f) + turn;
             }
             if loads[1].0 != Vec3::ZERO {
                 island.body_torque[b] = island.body_torque[b] + world.shape_water_spin(k);
