@@ -82,3 +82,22 @@ Settled wreckage could stack rubble ground about 200 m high and near vertical. R
 A four-legged walker on the shared crash module: legs are beam trusses with powered hinges, and it walks by setting their angles. A crane jib carries 8,000 t at the front against a 17,000 t counterweight, over a street of houses built of beams. Faster gaits skidded and twisted it, so one cycle of four steps takes 160 s and it goes 36 m. It walks straight only. It comes down when a leg is cut, when about 300 kt goes off at a knee (smaller charges only wreck the houses), or when weight is added to the hook until it tips forward. Sizes, masses and strengths are assumed. Ran: typecheck and the walker tests (5 passing). The look was approved.
 
 Landing check after merging the latest local main: wasm and page build, typecheck, walker and the other crash tests passing, site pages 140 of 142 (the same two browser hash pages that already fail on the main branch). No full suites. Landed on the local main branch on 2026-12-23.
+
+## 2026-12-23, spin launcher (41.10)
+
+A 150 m beam arm on a rotor hinge, on two A-frames, inside a double-walled casing 344 m across, on the shared crash module. The 100 t payload leaves at about 325 m/s through a sector with nothing across it. No air. Sizes, masses and strengths are assumed.
+
+What had to be got right, each found by a probe: the two halves of the arm must be joined past the axle, or the hinge drives only one; the bearing frames must be very stiff, or a vibration grows at full speed; beams built crossing or nested at the axle are left out of collision, or wreckage collision shoves them apart; the release is timed to the step the cut takes effect. An early release only punches a small hole in the casing.
+
+Ran: typecheck, page build and the spin tests (6 passing). Not landed.
+
+Landing (41.10): clip accepted; merged local main; wasm and page build, typecheck and the spin, walker, colony, tower, bridge, dome and arcology crash tests pass; site page check 140/142, the two hash-page failures already on main (effects-browser, separation-browser edited since its baseline).
+
+## 2026-12-24, mass driver (41.11)
+
+A stand-in for the launch loop: a true loop is held up by a fast stream inside it, which the engine cannot simulate yet.
+The coils are an equal and opposite force between each sled joint and its rail, limited in strength (9 MN) and reach (7 m).
+A clean launch leaves the tip at about 480 m/s with nothing broken. Losing two pylons does not stop it: the girder spans the gap.
+At the usual time step the light, stiff track slowly gathered energy after a launch and broke itself, so it runs at half
+the step (about twice the physics time) and its ringing is damped only until the first break, so wreckage falls undamped.
+Ran: typecheck, page build and the driver tests (5 passing). Bruno accepted the clip and asked to land it.

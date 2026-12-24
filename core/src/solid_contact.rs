@@ -110,6 +110,9 @@ pub struct Solids {
     pub contacts: Vec<SolidContact>,
     /// Per shape: the outside force on it this step (a moving frame's), at its centre.
     pub(crate) force: Vec<Vec3>,
+    /// Per shape: the force at its centre and the torque a blast gives it this step, or empty
+    /// ([`crate::blast_solid`]).
+    pub(crate) blast: Vec<(Vec3, Vec3)>,
 }
 
 /// A shape's geometry in the world, for one step.
@@ -309,6 +312,8 @@ impl World {
                     grow(l, h, hi);
                 }
             }
+            let skinned = self.skinned_nodes();
+            let bare = |i: u32| skinned.get(i as usize) != Some(&true);
             let mut found = Vec::new();
             let close: Vec<bool> = boxes
                 .iter()
@@ -328,14 +333,14 @@ impl World {
                 }
             };
             for i in 0..self.node_count() {
-                if self.collide.node_flag(i) && may(i) {
+                if self.collide.node_flag(i) && may(i) && bare(i) {
                     let (lo, hi) = node_box(i as usize);
                     add(lo, hi, i, Other::Node(i), self.node_pinned(i));
                 }
             }
             for k in 0..self.beam_count() {
                 let (a, b) = (self.beam_a[k as usize], self.beam_b[k as usize]);
-                if self.collide.beam_flag(k) && self.beam_alive(k) && may(a) && self.node_alive(b) {
+                if self.collide.beam_flag(k) && self.beam_alive(k) && may(a) && self.node_alive(b) && (bare(a) || bare(b)) {
                     let ((mut lo, mut hi), (l, h)) = (node_box(a as usize), node_box(b as usize));
                     grow(&mut lo, &mut hi, l);
                     grow(&mut lo, &mut hi, h);
@@ -602,7 +607,8 @@ impl World {
         let (c, q) = self.shape_pose(k);
         let none = (Vec3::ZERO, c);
         let rho = self.water.density;
-        if !self.water.ever || !(rho > 0.0) {
+        // A skin's craft floats by its own hull triangles.
+        if self.shapes[k].mass == 0.0 || !self.water.ever || !(rho > 0.0) {
             return none;
         }
         let (up, level, g) = if let Some(sea) = self.cylinder_sea {
@@ -670,8 +676,10 @@ impl World {
         q.rotate(self.body_inertia[b].mul_vec(q.inv_rotate(self.body_omega[b]))) * -rate
     }
 
-    /// Per shape, after the solve: how long it has been still, by the nodes' rule.
+    /// Per shape, after the solve: how long it has been still, by the nodes' rule. The count is read
+    /// only for a solid of shapes alone, which is a loose piece.
     pub(crate) fn park_after_shapes(&mut self) {
+        let steps = self.solid_settle();
         for k in 0..self.shapes.len() {
             if self.shape_body(k) == NO_BODY {
                 continue;
@@ -683,7 +691,7 @@ impl World {
             if s.parked || moved {
                 (s.anchor, s.anchor_rot) = (p, q);
             }
-            s.still = if s.parked { 0 } else { crate::park::next_still(s.still, moved, crate::park::PARK_STEPS) };
+            s.still = if s.parked { 0 } else { crate::park::next_still(s.still, moved, steps) };
         }
     }
 }
@@ -849,6 +857,7 @@ pub fn solve(
         let first = first / first.length();
         let along = [first, n.cross(first)];
         let mine = &holds[from..];
+        let weight = resists(&movers, mine, n);
         rows.push(Row {
             from: from as u32,
             to: holds.len() as u32,
@@ -857,12 +866,18 @@ pub fn solve(
             slid: along.map(|d| d.dot(now - then)),
             normal: n,
             along,
-            weight: resists(&movers, mine, n),
+            weight,
             gives: along.map(|d| resists(&movers, mine, d)),
             soil: if c.soil == NO_SOIL {
                 Soil::HARD
             } else {
-                Soil { stiffness: soils.stiffness[c.soil as usize], damping: soils.damping[c.soil as usize] }
+                // The material's damper is set for a node's load. Under a heavy solid it is a
+                // few hundredths of what stops the spring, and the solid rocks for seconds, so a
+                // corner has at least the critical damping of the mass it carries (plan 038, 38.9).
+                let stiffness = soils.stiffness[c.soil as usize];
+                let area = PI * MIN_FOOTPRINT_RADIUS * MIN_FOOTPRINT_RADIUS;
+                let critical = if weight > 0.0 { 2.0 * (stiffness / (area * weight)).sqrt() } else { 0.0 };
+                Soil { stiffness, damping: soils.damping[c.soil as usize].max(critical) }
             },
             mu: c.mu,
             // Forces to this substep's units: a push of `F h²` moves an end by `w F h²`.

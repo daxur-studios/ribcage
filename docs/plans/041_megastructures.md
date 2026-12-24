@@ -26,6 +26,8 @@ tags: [scale, fracture, performance]
 
 - [x] **41.8 Arcology.** A stepped city in one building, 960 m wide and 640 m high, on the shared crash module: it stands, and a cut storey, a falling block and charges bring storeys down onto each other. Page: Arcology. Accepted 2026-12-23.
 - [x] **41.9 Sky crane walker.** A walking crane 300 m high on beam legs with powered hinges: it walks over a street of houses, and comes down from a cut leg, a charge at a knee or an overloaded hook. Page: Walker.
+- [x] **41.10 Spin launcher.** A 150 m arm on a driven hinge inside a braced casing: it throws 100 t out through a gap, and wrecks itself when let go early, cut, blasted or driven too fast. Page: Spin. Built, tested and accepted.
+- [x] **41.11 Mass driver.** 2 km of box-girder track on trestle pylons, curving up at the tip; magnetic coils (the one part not made of beams) hold and drive a 200 t sled. Overspeed, a span cut ahead or a charge at a pylon wreck it. Page: Driver. Built, tested and accepted.
 
 ## Rules
 

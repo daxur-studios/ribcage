@@ -11,6 +11,7 @@ use beam_core::{
     segment::NO_SEGMENT,
     sim::{state_hash, step},
     solid::{ShapeSpec, SHAPE_BOX, SHAPE_CAPSULE, SHAPE_HULL, SHAPE_SPHERE},
+    terrain::Terrain,
     world::{BeamSpec, World},
 };
 use parts::{apply, cmd, collide_flags, place, rock, Counts, ROVER, UPRIGHT};
@@ -419,4 +420,113 @@ fn a_falling_heap_ends_on_the_web_builds_hash() {
     }
     run(&mut w, 240);
     assert_eq!(format!("{:016x}", state_hash(&w)), "b84c09036599e64d");
+}
+
+/// Soft ground damps a solid by the mass on each corner (plan 038, 38.9). With the material's own
+/// damper alone the heavy rock took 602 steps to park, and left the sand at 2 m/s.
+#[test]
+fn a_rock_dropped_on_sand_soon_rests_and_does_not_bounce() {
+    for (size, mass, within) in [(0.4, 8.0, 130), (1.0, 130.0, 130), (2.4, 1800.0, 180)] {
+        let mut w = World::new();
+        let mut t = Terrain::flat(2, 2, -100.0, -100.0, 200.0, 0.8);
+        t.set_material(1, 5.0e6, 2.0e4, 0.55, 50e3, 0.5); // SAND in src/surface.ts
+        t.cell_material.fill(1);
+        w.terrain = Some(t);
+        parking(&mut w);
+        let lump = [
+            v(-0.25, -0.2, -0.22), v(0.24, -0.2, -0.25), v(0.27, -0.2, 0.2), v(-0.2, -0.2, 0.26),
+            v(-0.12, 0.18, -0.2), v(0.2, 0.1, -0.1), v(0.12, 0.22, 0.14), v(-0.24, 0.05, 0.1),
+        ];
+        let s = ShapeSpec { amount: mass, by_mass: true, ..hull(v(0.0, 0.2 * size + 1.0, 0.0), lump.map(|p| p * size).to_vec()) };
+        let b = w.add_solid(false, v(0.3, 0.0, 0.0), v(0.4, 0.0, 0.7), &[s]).unwrap() as usize;
+        let mut up: Real = 0.0;
+        let rested = (0..1000).find(|_| {
+            step(&mut w);
+            up = up.max(w.body_vel[b].y);
+            w.shapes[0].parked
+        });
+        assert!(up < 0.4, "{mass} kg left the sand at {up} m/s");
+        assert!(rested.is_some_and(|n| n < within), "{mass} kg took {rested:?} steps to park");
+    }
+}
+
+/// Eight nodes at the corners of a box, all their mass, on a never-live segment, every node and
+/// `beams` edges flagged as surface; with `skin`, their hull rides them.
+fn case(w: &mut World, at: Vec3, half: Vec3, skin: bool) -> u32 {
+    let s = w.add_segment(u32::MAX, beam_core::segment::SEG_NEVER_LIVE, 0., 0.).unwrap();
+    let first = w.node_count();
+    let points: Vec<Vec3> = (0..8)
+        .map(|k| v(if k & 1 == 0 { -half.x } else { half.x }, if k & 2 == 0 { -half.y } else { half.y }, if k & 4 == 0 { -half.z } else { half.z }))
+        .collect();
+    for &p in &points {
+        let i = w.add_node(at + p, 0.05, 0.05).index;
+        assert!(w.assign_node_segment(i, s));
+    }
+    for a in 0..8u32 {
+        for b in a + 1..8 {
+            if (a ^ b).count_ones() == 1 {
+                let rest = (points[a as usize] - points[b as usize]).length();
+                w.add_beam(first + a, first + b, BeamSpec { rest, compliance: 1e-6, damping: 0., yield_strain: 1., break_strain: 2. });
+            }
+        }
+    }
+    collides(w, 0, 0);
+    if skin {
+        assert!(w.add_shapes(s, &[ShapeSpec { amount: 0.0, ..hull(at, points) }]));
+    } else {
+        w.make_rigid(&[s]).unwrap();
+    }
+    s
+}
+
+#[test]
+fn a_skin_weighs_nothing_and_closes_the_net() {
+    for skin in [false, true] {
+        let mut w = World::new();
+        floor(&mut w, 0.0);
+        let s = case(&mut w, v(0., 0.56, 0.), v(1., 0.5, 1.), skin);
+        let b = w.segment_body(s) as usize;
+        assert!((w.body_mass[b] - 160.0).abs() < 1e-9);
+        // A ball smaller than the opening between the corners.
+        let ball = loose(&mut w, ShapeSpec { amount: 5.0, by_mass: true, ..spec(SHAPE_SPHERE, v(0.1, 2., 0.2), v(0.15, 0., 0.)) });
+        run(&mut w, 240);
+        let y = w.body_centre[ball].y;
+        if skin {
+            // The skin runs through the node centres: 1 m of case, then the ball.
+            assert!((y - 1.15).abs() < 1e-3, "the ball lies on the lid, at {y}");
+            assert!(w.solids.contacts.iter().all(|c| c.key[1] == 0), "only shapes meet: the skin stands for its nodes");
+        } else {
+            assert!(y < 0.3, "the ball fell through the net, to {y}");
+        }
+    }
+}
+
+#[test]
+fn a_skin_leaves_the_water_to_the_hull() {
+    let mut w = World::new();
+    apply(&mut w, &[cmd(CMD_SET_WATER, 0, 0, &[0.0, 1000.0, 0.0, 0.0, 0.0, 0.0])]);
+    let s = case(&mut w, v(0., -5., 0.), v(1., 0.5, 1.), true);
+    run(&mut w, 30);
+    // Nothing but its weight moves it: a solid of its size and mass would shoot up.
+    let b = w.segment_body(s) as usize;
+    assert!(w.body_vel[b].y < -4.0, "{}", w.body_vel[b].y);
+}
+
+#[test]
+fn a_skin_leaves_the_blast_to_the_frame() {
+    let thrown = [false, true].map(|skin| {
+        let mut w = World::new();
+        let s = case(&mut w, v(0., 5., 0.), v(1., 0.5, 1.), skin);
+        w.blast(v(-6., 5., 0.), 20.0, 100.0, u32::MAX).unwrap();
+        run(&mut w, 60);
+        w.body_vel[w.segment_body(s) as usize]
+    });
+    assert!(thrown[0].x > 0.1, "{:?}", thrown[0]);
+    assert!((thrown[1] - thrown[0]).length() < 1e-9 * thrown[0].length(), "{thrown:?}");
+}
+
+#[test]
+fn a_solid_of_shapes_alone_needs_a_mass() {
+    let mut w = World::new();
+    assert!(w.add_solid(false, Vec3::ZERO, Vec3::ZERO, &[ShapeSpec { amount: 0.0, ..boxed(Vec3::ZERO, v(1., 1., 1.)) }]).is_none());
 }

@@ -147,6 +147,15 @@ Append-only. Newest section last.
 - **[finding]** One of the 8 hits also woke a part 5 times in 10 s after the impact (once in the awake run).
 - **[finding]** Little gain for some craft: the hopper rests for 12% of a gusty fall. The plane (after its first second) and the rover do not rest at all.
 - **[finding]** What held: landings at 12 to 30 m/s (hopper, two-stage, raft) match on broken beams within the awake spread, a parachute landing, a parachute torn open at speed (3 yielded awake, 4 resting), blasts of 5 and 50 kg (no beam broken), and a save and reload while resting (same hash).
-- **[finding]** Separate from this plan: the tall rocket landing at 20 m/s breaks 21 to 38 beams in mode 2 but none with sleeping off, or in the trial. At 12 m/s it yields 72 against 27. Mode 2 is the outlier. Diagnosed in ER 006 (2026-12-23): parts fall asleep on the touchdown step.
+- **[finding]** Separate from this plan: the tall rocket landing at 20 m/s breaks 21 to 38 beams in mode 2 but none with sleeping off, or in the trial. At 12 m/s it yields 72 against 27. Mode 2 is the outlier. Parts fell asleep on the touchdown step; fixed in ER 006 (2026-12-24).
 - **[verification]** Modes 0, 1 and 2 end on the same hashes as master's build in 7 cases. 70 TypeScript tests in 12 files pass (recording replays, landings, parachute, weather, saves, threads). Rust: `sleep`, `flight_g6`, `parked`, `park_wakes`, `world_save` and `weather` pass. `flight_rest` fails 2 of 11, `entering_air_wakes_it_and_leaving_lets_it_rest` and `thin_air_met_very_fast_wakes_it`: both assert the ban the trial removes. Not a full-suite run.
 - **[decision]** Recommendation to the owner: stop. Air keeps today's rule.
+
+## 2026-12-24: 40.2 closed, resting in air stops
+
+- **[decision]** The owner agreed to stop. Air keeps today's rule and resting in vacuum stays as it is. The trial code and its scripts stay on the branch `ae/claude/rest-in-air`; only these findings are on master.
+- **[finding]** A second model (GPT-6.3 Astra) reviewed the numbers, without the code or new runs, and also said stop. Its main reason is the mid-air hit: 23% fewer broken beams after resting, with ranges that barely overlap.
+- **[finding]** Correction: lost flex is not shown to be the cause of that difference. A resting craft also takes fewer, longer substeps, which could change the air's push, the spin and how the two craft meet. Neither was isolated. The early wakes show only that the mean recovers when woken 3 s before.
+- **[finding]** Correction: the tall rocket's touchdown speed (148.3 against 146.1 m/s, 1.5%) is within the 2% limit. It misses on position only: 107 m in 5.2 km, against 1%.
+- **[finding]** Narrower versions were not pursued. Resting only at high warp could make breakage depend on the warp chosen. Waking 3 s before a predicted hit rests on one pair of craft, and a blast cannot be predicted.
+- **[finding]** To reopen this, first repeat the 8 mid-air hits with resting on but the awake craft's substep count kept. If breakage then matches, substeps are the cause, and a version that only skips the beam solve may be worth timing. Not run.

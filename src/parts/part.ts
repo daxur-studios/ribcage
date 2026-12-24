@@ -176,8 +176,19 @@ export interface Part {
   decoupler?: PartDecoupler;
   /** Hinge ports (plan 014, phase 14.0): where another part may be hinged on, not welded. None when absent. */
   axles?: AxlePort[];
+  /**
+   * Convex skins of a part made solid (plan 031, phase 31.7; `makeSolid`): the nodes whose hull
+   * stands for a segment against everything outside the craft. None when absent.
+   */
+  skins?: PartSkin[];
   /** Wheels (plan 014, phase 14.3): a hub node pair and a rolling radius; the core makes each meet the ground as a true circle. None when absent. */
   wheels?: WheelPort[];
+}
+
+/** The convex hull of `nodes`, riding never-live segment `segment`. */
+export interface PartSkin {
+  segment: number;
+  nodes: number[];
 }
 
 /** A wheel (plan 014, phase 14.3): hub nodes `a` and `b` and the rolling radius, rim nodes included, in metres. */

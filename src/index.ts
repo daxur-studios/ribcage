@@ -15,6 +15,10 @@ export * from './events.ts';
 export { Wreckage, WreckageFeed, fadeAfter, capPieces, trimWhenBusy, type WreckPiece, type WreckageView, type WreckagePolicy, type WreckageState, type WreckageOptions, type WreckageInput, type WreckageReads, type WreckageEvents } from './wreckage.ts';
 export { STEP_SECONDS, GRAVITY } from './design.ts';
 
+// Planetary background air and opt-in single-host weather. No camera, assets or graphics API.
+export { planetAir, RegionalAir, type AirColumn, type AirForecast, type AirRegion, type ClimateWind, type PlanetAir } from './planet-air.ts';
+export { giantWind, stormEyes, stormTimeline, type Storm, type StormEye, type StormFrame, type StormRevision, type StormSite, type StormTimeline } from './giant-wind.ts';
+
 // The render origin for a far scene: pass it to `World.snapshot` (Plan 015).
 export { renderOriginFor, sameOrigin, relativeTo, RenderOrigin, RENDER_ORIGIN_SNAP, WORLD_ORIGIN, type Vec3 } from './render-origin.ts';
 
@@ -72,6 +76,7 @@ export {
   type CraftFeed,
   type CraftStageAction,
 } from './parts/craft-file.ts';
+export { makeSolid, SOLID_TYPES } from './parts/solid.ts';
 // Part contract, custom parts and the CAD conformance check (plan 018): what each part promises, a part given as data, and the check a consuming game runs against its CAD export.
 export { generatePart, partParams, paramProblem, centreOfMass, partDatums, partContacts, type PartContract, type ParamDecl, type ParamKind, type Datum, type DatumKind, type PartContacts } from './parts/contract.ts';
 export { customPart, CUSTOM_SHAPE_TOLERANCE, type CustomParams, type CustomPoint, type CustomMember, type CustomRing, type CustomPatch, type CustomAero, type CustomAeroKind, type CustomControl, type CustomThruster } from './parts/custom.ts';

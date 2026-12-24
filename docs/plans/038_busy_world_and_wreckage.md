@@ -61,6 +61,14 @@ Standing rules: honest numbers through the queue, misses written as misses; live
   - [x] Narrated side-by-side video, kept local (`node scripts/explainers/run.mjs rubble-slowmo`).
   - [ ] Bruno's word on how it feels to play.
   - [ ] Export it from the package once the feel is settled.
+- [ ] **38.8 Solid rocks.** A rock that need not break can be one rigid solid of the same shape (Plan 031) instead of a node-beam body. ABI 71, package 0.36.0.
+  - [x] Blasts push solids by the faces that look at them (`core/src/blast_solid.rs`), and the loose pieces' rest rules reach solids of shapes alone.
+  - [x] The Rubble page has a rock switch, breakable or solid (`?rocks=solid`), with a page test that ends on Node's hash.
+  - [x] Narrated side-by-side video, kept local (`node scripts/explainers/run.mjs rubble-solid`).
+  - [ ] Bruno's word on which rocks the page should start with.
+- [ ] **38.9 Solids rest on soft ground.** A solid's corner on soft ground has at least the critical damping of the mass it carries (`core/src/solid_contact.rs`). Part of package 0.36.0, which was not yet released; same ABI.
+  - [x] Heavy rocks dropped on sand rest soon and do not bounce (`core/tests/solid_contact.rs`), and the Rubble page's solid rocks sleep within a second of a blast but for a few.
+  - [ ] Narrated before-and-after video, kept local, and Bruno's word on it.
 
 ### Checks (become the milestone's checks once placed)
 

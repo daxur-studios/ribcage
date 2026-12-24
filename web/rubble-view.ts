@@ -8,6 +8,7 @@
 import * as T from 'three/webgpu';
 import { beamIsLive, NODE_ALIVE, NODE_PARKED } from '../src/core.ts';
 import { RUBBLE_SAND, type RubbleScene } from '../src/rubble-scene.ts';
+import type { BodyView } from '../src/core.ts';
 import type { Snapshot } from '../src/world.ts';
 
 const SLEEP = { awake: new T.Color(0xff8a14), rigid: new T.Color(0x3f97ff) };
@@ -15,6 +16,28 @@ const SLEEP = { awake: new T.Color(0xff8a14), rigid: new T.Color(0x3f97ff) };
 const SHRINK = 0.6;
 /** The deform grid's vertices a side. */
 const GRID = 65;
+
+/** The hull of eight corners as triangles, one for every three corners with all the rest on one side. */
+function hullFaces(c: readonly (readonly number[])[]): number[] {
+  const out: number[] = [];
+  const at = c.map((p) => new T.Vector3(p[0], p[1], p[2]));
+  for (let i = 0; i < 8; i++) for (let j = i + 1; j < 8; j++) for (let k = j + 1; k < 8; k++) {
+    const n = at[j]!.clone().sub(at[i]!).cross(at[k]!.clone().sub(at[i]!)).normalize();
+    const side = at.map((p) => n.dot(p.clone().sub(at[i]!)));
+    if (side.every((d) => d < 1e-6)) out.push(i, j, k);
+    else if (side.every((d) => d > -1e-6)) out.push(i, k, j);
+  }
+  return out;
+}
+
+/** Whether a body lies still: a resting solid's speeds are exactly zero. */
+export function bodyRests(b: BodyView, k: number): boolean {
+  for (let a = 3 * k; a < 3 * k + 3; a++) if (b.vel[a] !== 0 || b.omega[a] !== 0) return false;
+  return true;
+}
+
+/** A solid rock: its body's slot, and its corners about the body's centre once that is known. */
+interface Stone { body: number; corners: T.Vector3[]; first: number }
 
 interface Going { nodes: number[]; at: number; from: Float32Array; x: number; y: number; z: number }
 
@@ -32,6 +55,9 @@ export class RubbleView {
   readonly #index: Uint32Array;
   /** Three nodes and three beams for every face there could be. */
   readonly #faces: number[] = [];
+  /** The solid rocks, their corners drawn after the last node, and their triangles, which never change. */
+  readonly #stones: Stone[] = [];
+  readonly #hulls: number[] = [];
   readonly #struts: T.InstancedMesh;
   /** The player's rover keeps its own colour: these first nodes are never tinted. */
   readonly #plain: number;
@@ -47,11 +73,12 @@ export class RubbleView {
   constructor(scene: RubbleScene, ends: Uint32Array) {
     const n = (this.#n = scene.nodes);
     this.#plain = scene.player.span.node0 + scene.player.span.nodes;
-    this.#pos = new Float32Array(n * 3);
-    this.#from = new Float32Array(n * 3);
-    this.#to = new Float32Array(n * 3);
-    this.#col = new Float32Array(n * 3);
-    this.#own = new Float32Array(n * 3);
+    const all = 3 * (n + 8 * scene.pieces.filter((p) => p.solid !== undefined).length);
+    this.#pos = new Float32Array(all);
+    this.#from = new Float32Array(all);
+    this.#to = new Float32Array(all);
+    this.#col = new Float32Array(all);
+    this.#own = new Float32Array(all);
     this.#ends = ends.slice();
     this.#live = new Uint8Array(scene.beams).fill(1);
     this.#radius = new Float32Array(scene.beams).fill(0.022);
@@ -85,6 +112,13 @@ export class RubbleView {
       const tone = ((k * 7919) % 101) / 101;
       if (p.rock) c.setHSL(0.07 + 0.04 * tone, 0.1, 0.36 + 0.16 * tone);
       else c.setHSL(0.09, 0.42, 0.42 + 0.12 * tone);
+      if (p.solid !== undefined) {
+        const first = n + 8 * this.#stones.length;
+        this.#stones.push({ body: p.solid.body, corners: p.solid.corners.map((q) => new T.Vector3(...q)), first });
+        for (const i of hullFaces(p.solid.corners)) this.#hulls.push(first + i);
+        paint(first, 8);
+        return;
+      }
       paint(p.node0, p.nodes);
       box(beamsOf(p.beam0, p.beams), p.node0);
     });
@@ -110,7 +144,8 @@ export class RubbleView {
       }
     });
 
-    this.#index = new Uint32Array((this.#faces.length / 6) * 3);
+    this.#index = new Uint32Array((this.#faces.length / 6) * 3 + this.#hulls.length);
+    this.#index.set(this.#hulls);
     this.#geometry.setAttribute('position', new T.BufferAttribute(this.#pos, 3).setUsage(T.DynamicDrawUsage));
     this.#geometry.setAttribute('color', new T.BufferAttribute(this.#col, 3).setUsage(T.DynamicDrawUsage));
     this.#geometry.setIndex(new T.BufferAttribute(this.#index, 1).setUsage(T.DynamicDrawUsage));
@@ -162,7 +197,7 @@ export class RubbleView {
   /** Lists the faces that hold and the struts no face covers. */
   #list(): void {
     const f = this.#faces, covered = new Uint8Array(this.#live.length);
-    let n = 0;
+    let n = this.#hulls.length;
     for (let k = 0; k < f.length; k += 6) {
       const [a, b, d] = [f[k + 3]!, f[k + 4]!, f[k + 5]!];
       if (!this.#live[a] || !this.#live[b] || !this.#live[d]) continue;
@@ -191,9 +226,10 @@ export class RubbleView {
     [scene.player.span, ...scene.crash.map((r) => r.span), ...scene.pieces].forEach((s, k) => this.#owner.fill(k, s.node0, s.node0 + s.nodes));
   }
 
-  /** The newest state from the simulation; `heights` is the deform grid's. */
-  take(snap: Snapshot, asleep: ArrayLike<number>, nodeSegment: ArrayLike<number>, heights: Float64Array | null, first: boolean): void {
-    this.#from.set(first ? snap.positions.subarray(0, this.#n * 3) : this.#to);
+  /** The newest state from the simulation; `heights` is the deform grid's, `bodies` only for solid rocks. */
+  take(snap: Snapshot, asleep: ArrayLike<number>, nodeSegment: ArrayLike<number>, heights: Float64Array | null, first: boolean, bodies?: BodyView): void {
+    if (bodies !== undefined) this.#turn(bodies, first);
+    this.#from.set(first ? snap.positions.subarray(0, this.#n * 3) : this.#to.subarray(0, this.#n * 3));
     this.#flags = snap.nodeFlags;
     const going = new Set(this.#going.flatMap((g) => g.nodes));
     for (let i = 0; i < this.#n; i++) {
@@ -214,13 +250,37 @@ export class RubbleView {
       const parked = (snap.nodeFlags[i]! & NODE_PARKED) !== 0;
       const s = nodeSegment[i]!;
       const tint = !this.colours || i < this.#plain || parked || going.has(i) ? null : asleep[s] === 1 ? SLEEP.rigid : SLEEP.awake;
-      for (let a = 0; a < 3; a++) {
-        const own = this.#own[i * 3 + a]!;
-        this.#col[i * 3 + a] = tint === null ? own : own * 0.25 + tint.toArray()[a]! * 0.75;
-      }
+      this.#tint(i, tint);
     }
     this.#geometry.attributes['color']!.needsUpdate = true;
     if (heights !== null) this.#dig(heights);
+  }
+
+  /** Moves the solid rocks' corners to where their bodies are. */
+  #turn(b: BodyView, first: boolean): void {
+    const [c, q, p] = [new T.Vector3(), new T.Quaternion(), new T.Vector3()];
+    this.#from.set(this.#to.subarray(this.#n * 3), this.#n * 3);
+    for (const s of this.#stones) {
+      c.fromArray(b.centre, s.body * 3);
+      const o = s.body * 4;
+      q.set(b.rot[o + 1]!, b.rot[o + 2]!, b.rot[o + 3]!, b.rot[o]!);
+      // Placed one step ago: what it has fallen since is under 3 mm.
+      if (first) for (const v of s.corners) v.sub(c).applyQuaternion(q.clone().invert());
+      const tint = !this.colours || bodyRests(b, s.body) ? null : SLEEP.awake;
+      s.corners.forEach((v, k) => {
+        const i = s.first + k;
+        p.copy(v).applyQuaternion(q).add(c).toArray(this.#to, i * 3);
+        this.#tint(i, tint);
+      });
+    }
+    if (first) this.#from.set(this.#to.subarray(this.#n * 3), this.#n * 3);
+  }
+  #tint(i: number, tint: T.Color | null): void {
+    const t = tint?.toArray();
+    for (let a = 0; a < 3; a++) {
+      const own = this.#own[i * 3 + a]!;
+      this.#col[i * 3 + a] = t === undefined ? own : own * 0.25 + t[a]! * 0.75;
+    }
   }
 
   #dig(h: Float64Array): void {

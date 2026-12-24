@@ -48,9 +48,9 @@ export interface Recorded {
 
 /** The recordings of the four replayed scenes: the hash is the one the plan's tests and the native replays check. */
 export const RECORDED: Readonly<Record<'flightrun' | 'gearup' | 'hardland' | 'wingfold', Recorded>> = {
-  flightrun: { file: 'flight.rcrd', label: 'runway flight', steps: 16625, hash: 0x669fb210c820d0e9n },
+  flightrun: { file: 'flight.rcrd', label: 'runway flight', steps: 16686, hash: 0x95bf077bc1e7862en },
   gearup: { file: 'plane-belly-landing.rcrd', label: 'gear-up landing', steps: 4274, hash: 0x1e657d7cfafcb2edn },
-  hardland: { file: 'plane-hard-landing.rcrd', label: 'hard landing', steps: 5361, hash: 0x5cc1d5c432e872e9n },
+  hardland: { file: 'plane-hard-landing.rcrd', label: 'hard landing', steps: 5361, hash: 0x7bcd36590c085958n },
   wingfold: { file: 'self-wing.rcrd', label: 'wing fold', steps: 300, hash: 0x2c54ed0bc1690bfan },
 };
 

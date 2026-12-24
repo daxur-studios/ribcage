@@ -2,6 +2,7 @@
 // volume. Distances there are kilometres, except for the probe close-up.
 import { approach, focal, release } from './giant-camera.ts';
 import { decks, radiusM, storms, type FlightPoint } from '../src/giant-descent.ts';
+import { stormEyes } from '../src/giant-wind.ts';
 
 const vertex = `#version 300 es
 void main(){
@@ -409,10 +410,8 @@ export function giantSky(canvas: HTMLCanvasElement){
     gl.uniform3fv(loc('camera'),point.km);
     gl.uniform2fv(loc('drift'),point.cloudKm.flat());
     if(point.km[1]>34){
-      gl.uniform4fv(loc('eye'),storms.flatMap(s=>{
-        const lon=s.longitude+s.drift*view.date, c=Math.cos(s.latitude);
-        return [c*Math.sin(lon),Math.sin(s.latitude),c*Math.cos(lon),2*Math.sin(s.radius/2)];
-      }));
+      const eyes=stormEyes(view.date,storms);
+      gl.uniform4fv(loc('eye'),eyes.flatMap(e=>[e.x,e.y,e.z,e.chord]));
       gl.uniform1fv(loc('spin'),storms.map(s=>-s.swirlMS*view.date/(radiusM*s.radius)));
     }
     gl.drawArrays(gl.TRIANGLES,0,3);
