@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Core } from '../src/core.ts';
 import { WALKER_DT, WalkerCrash } from '../src/walker-crash.ts';
 import { WalkerView } from './walker-view.ts';
+import { Skies } from './weather-view.ts';
 
 const el = (id: string): HTMLElement => document.getElementById(id)!;
 const button = (id: string): HTMLButtonElement => el(id) as HTMLButtonElement;
@@ -40,6 +41,7 @@ async function start(): Promise<void> {
 
   let sim: WalkerCrash, view: WalkerView, name: ViewName = 'whole';
   let paused = false, rate = 4, carry = 0, previous = 0, cost = 0, seen = 0, shownAt = 0;
+  let skies: Skies | null = null;
   /** Where the camera's aim is along the way, scene units. */
   let along = 0;
 
@@ -53,6 +55,7 @@ async function start(): Promise<void> {
   }
   function pause(value: boolean): void { paused = value; button('pause').textContent = value ? 'Resume' : 'Pause'; }
   function reset(): void {
+    skies?.reset();
     sim?.dispose();
     view?.dispose();
     sim = new WalkerCrash(core);
@@ -74,6 +77,7 @@ async function start(): Promise<void> {
   window.addEventListener('resize', resize);
   resize();
   reset();
+  skies = new Skies(scene, button('structure'), () => { pause(false); return sim; });
 
   button('walk').onclick = () => {
     sim.walking = !sim.walking;
@@ -118,6 +122,7 @@ async function start(): Promise<void> {
     sun.target.position.x += step;
     controls.update();
     view.update(sim, passed);
+    skies?.update(sim, carry / WALKER_DT, passed);
     renderer.render(scene, camera);
 
     if (now - seen > 150) {
@@ -125,10 +130,10 @@ async function start(): Promise<void> {
       el('load').textContent = (sim.load * 100).toFixed(0) + '%';
       el('walked').textContent = sim.walked.toFixed(0) + ' m';
       el('cost').textContent = (cost / (60 * WALKER_DT)).toFixed(1) + ' ms per frame';
-      el('hint').textContent = paused ? 'Paused. Drag to look around.' :
+      el('hint').textContent = (skies?.said ?? '') + (paused ? 'Paused. Drag to look around.' :
         sim.brokenCount ? `Coming down: ${sim.brokenCount} beams broken. Start again to rebuild.` :
         sim.overloading ? `Loading the hook: ${(sim.extra / 9.81 / 1e6).toFixed(0)} thousand tonnes extra.` :
-        sim.walking ? `Walking, ${sim.clock.toFixed(0)} s so far. One foot at a time.` : 'Standing. Press Walk.';
+        sim.walking ? `Walking, ${sim.clock.toFixed(0)} s so far. One foot at a time.` : 'Standing. Press Walk.');
     }
     if (!stepped) requestAnimationFrame(draw);
   }

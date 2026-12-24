@@ -33,6 +33,8 @@ export const SPIN_RUBBLE: Rubble = { points: 257, cell: 8, bulk: 300, mound: 20,
 
 export type Part = 'arm' | 'hub' | 'support' | 'casing' | 'payload' | 'hold';
 const WIDTH: Record<Part, number> = { arm: 6, hub: 8, support: 14, casing: 5, payload: 6, hold: 2 };
+/** Width each part shows wind and water, m, drag coefficient included: about its outline from the side, shared among its beams. */
+const SAIL: Record<Part, number> = { arm: 1.5, hub: 8, support: 8, casing: 1.5, payload: 3, hold: 0 };
 
 export interface Launcher extends Structure {
   part: Part[];
@@ -185,7 +187,7 @@ export class SpinCrash extends MegaCrash {
 
   constructor(core: Core) {
     const shape = launcher();
-    super(core, shape, { model: MODEL, rest: () => 3, armOn: 'break', standing: true, rubble: SPIN_RUBBLE, collide: true, settle: true, width: k => WIDTH[shape.part[k]!] });
+    super(core, shape, { model: MODEL, rest: () => 3, armOn: 'break', standing: true, rubble: SPIN_RUBBLE, collide: true, settle: true, width: k => WIDTH[shape.part[k]!], sail: k => SAIL[shape.part[k]!] });
     const b = new CommandBatch(), h = shape.axle;
     b.addJoint(h[0]!, h[1]!, h[2]!, h[3]!, h[4]!, h[5]!);
     const { rejected } = this.world.apply(b);
