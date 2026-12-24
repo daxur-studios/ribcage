@@ -35,6 +35,8 @@
 //! **Knock-down.** A term at its cap for every substep of twelve steps in a row, or a tilt past
 //! the character's limit, makes the character fall: `state` becomes 1, the terms stop and one
 //! [`crate::event::EVENT_CHARACTER_FELL`] is raised (`index` the character, `value` the tilt).
+//! The push counts only while the body moves faster than it was told to: that is a shove. At its cap
+//! to get up to speed or to turn back on itself, it is walking (ER 014, 2026-12-24).
 //!
 //! **Get-up (28.1).** A down character waits `DOWN_STEPS`, then `state` 2 (rising) ramps the hover
 //! then the twist with raised caps and no push. Upright within 5° and nearly still it stands again
@@ -697,7 +699,8 @@ pub fn assist_substep(
                 cap *= ch.dial;
                 if f > cap {
                     f = cap;
-                    capped[c] = true;
+                    // Only a shove knocks down (see the module notes).
+                    capped[c] |= flat.length() > ch.speed;
                 }
                 if f > 0.0 {
                     let w_s = end.weight(m, s.rot, dir);
