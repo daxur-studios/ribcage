@@ -1,0 +1,210 @@
+{
+  "format": "ribcage-craft",
+  "version": 6,
+  "root": "fuselage",
+  "place": {
+    "x": 0,
+    "y": 20,
+    "z": 0,
+    "yaw": 0,
+    "pitch": -1
+  },
+  "parts": [
+    {
+      "id": "fuselage",
+      "type": "truss",
+      "solid": true,
+      "params": {
+        "section": "square",
+        "length": 4.5,
+        "width": 0.5,
+        "bays": 3,
+        "material": "aluminium",
+        "memberArea": 0.0014,
+        "mass": 500
+      }
+    },
+    {
+      "id": "nose",
+      "type": "pod",
+      "solid": true,
+      "params": {
+        "ringNodes": 4,
+        "bottomRadius": 0.35355339059327373,
+        "topRadius": 0.2,
+        "height": 1,
+        "material": "aluminium",
+        "memberArea": 0.0002,
+        "mass": 410
+      }
+    },
+    {
+      "id": "tail",
+      "type": "truss",
+      "solid": true,
+      "params": {
+        "section": "square",
+        "length": 2.4,
+        "width": 0.5,
+        "bays": 3,
+        "material": "aluminium",
+        "memberArea": 0.0006,
+        "mass": 200
+      }
+    },
+    {
+      "id": "engine",
+      "type": "engine",
+      "solid": true,
+      "params": {
+        "ringNodes": 4,
+        "topRadius": 0.35355339059327373,
+        "nozzleRadius": 0.3,
+        "height": 0.8,
+        "material": "aluminium",
+        "memberArea": 0.0006,
+        "mass": 290,
+        "maxThrust": 8000
+      }
+    },
+    {
+      "id": "wingR",
+      "type": "wing",
+      "params": {
+        "span": 5,
+        "chord": 1.5,
+        "taper": 0.7,
+        "thickness": 0.5,
+        "bays": 5,
+        "material": "carbon",
+        "sparArea": 0.00024,
+        "skinArea": 0.00035,
+        "mass": 300,
+        "control": 1,
+        "controlBays": 2
+      }
+    },
+    {
+      "id": "wingL",
+      "type": "wing",
+      "params": {
+        "span": 5,
+        "chord": 1.5,
+        "taper": 0.7,
+        "thickness": 0.5,
+        "bays": 5,
+        "material": "carbon",
+        "sparArea": 0.00024,
+        "skinArea": 0.00035,
+        "mass": 300,
+        "control": 1,
+        "controlBays": 2,
+        "mirror": 1
+      }
+    },
+    {
+      "id": "tailplaneR",
+      "type": "wing",
+      "params": {
+        "span": 1.6,
+        "chord": 0.8,
+        "taper": 0.8,
+        "thickness": 0.5,
+        "bays": 2,
+        "material": "aluminium",
+        "mass": 100,
+        "control": 2,
+        "controlBays": 2
+      }
+    },
+    {
+      "id": "tailplaneL",
+      "type": "wing",
+      "params": {
+        "span": 1.6,
+        "chord": 0.8,
+        "taper": 0.8,
+        "thickness": 0.5,
+        "bays": 2,
+        "material": "aluminium",
+        "mass": 100,
+        "control": 2,
+        "controlBays": 2,
+        "mirror": 1
+      }
+    },
+    {
+      "id": "fin",
+      "type": "wing",
+      "params": {
+        "span": 1.2,
+        "chord": 0.8,
+        "taper": 0.7,
+        "thickness": 0.5,
+        "bays": 2,
+        "material": "aluminium",
+        "mass": 100,
+        "control": 3,
+        "controlBays": 1
+      }
+    }
+  ],
+  "joins": [
+    {
+      "child": "nose",
+      "childPort": "bottom",
+      "parent": "fuselage",
+      "parentPort": "bottom",
+      "clock": 0
+    },
+    {
+      "child": "tail",
+      "childPort": "bottom",
+      "parent": "fuselage",
+      "parentPort": "top",
+      "clock": 0
+    },
+    {
+      "child": "engine",
+      "childPort": "top",
+      "parent": "tail",
+      "parentPort": "top",
+      "clock": 0
+    },
+    {
+      "child": "wingR",
+      "childPort": "mount",
+      "parent": "fuselage",
+      "parentPort": "side-2-3",
+      "clock": 0
+    },
+    {
+      "child": "wingL",
+      "childPort": "mount",
+      "parent": "fuselage",
+      "parentPort": "side-2-1",
+      "clock": 0
+    },
+    {
+      "child": "tailplaneR",
+      "childPort": "mount",
+      "parent": "tail",
+      "parentPort": "side-0-3",
+      "clock": 0
+    },
+    {
+      "child": "tailplaneL",
+      "childPort": "mount",
+      "parent": "tail",
+      "parentPort": "side-0-1",
+      "clock": 0
+    },
+    {
+      "child": "fin",
+      "childPort": "mount",
+      "parent": "tail",
+      "parentPort": "side-2-0",
+      "clock": 0
+    }
+  ]
+}

@@ -12,7 +12,7 @@
 //! The front meets a solid when it would meet its nearest lit face, and freezes the push and the
 //! turn there; both are given over the positive phase, and act on the body the shape rides then.
 //! The speed change is clipped as a node's is, by the body's mass. A static solid takes nothing,
-//! nor does a packed craft's.
+//! nor does a packed craft's, nor a skin: the nodes, beams and surfaces it stands for take the blast.
 //!
 //! A parked body is judged whole, by the sum of its shapes' pushes over its mass and the rule a
 //! parked node has (`World::front_wakes`); one of shapes alone is a loose piece, so the longer
@@ -113,7 +113,7 @@ impl World {
         let mut c = 0;
         for k in 0..self.shapes.len() {
             let body = self.shape_body(k);
-            let takes = body != NO_BODY && !stuck[body as usize];
+            let takes = body != NO_BODY && !stuck[body as usize] && self.shapes[k].mass > 0.0;
             let mut h = if c < old.len() && old[c].id as usize == k {
                 c += 1;
                 old[c - 1]

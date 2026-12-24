@@ -1106,7 +1106,9 @@ export class CommandBatch {
 
   /**
    * Adds shapes to a segment made with `SEG_NEVER_LIVE`, which goes rigid with them and moves with its
-   * nodes, or to a static solid. Their mass adds to the nodes'.
+   * nodes, or to a static solid. Their mass adds to the nodes'. One with no density and no mass is a
+   * skin: the nodes keep the weight and the buoyancy, and it stands for them and the beams between
+   * them against everything outside their own craft.
    */
   addShapes(segment: number, shapes: readonly SolidShape[]): number {
     return this.#shapes(CMD_ADD_SHAPES, segment, [], shapes, false);
@@ -1185,8 +1187,9 @@ export class CommandBatch {
   /**
    * Writes material row `row` (1 to 7; row 0 is rock and fixed) of the ground table (plan 007,
    * phase 7.1): pressure stiffness `kp` (Pa/m, above zero), pressure damping `cp` (Pa·s/m),
-   * friction, bearing strength (Pa) and greatest sink depth (m), none negative. Needs a terrain;
-   * a new terrain resets the table to rock.
+   * friction, bearing strength (Pa) and greatest sink depth (m), none negative. Under a rigid
+   * solid `cp` is raised to what stops the mass on each corner from rocking. Needs a terrain; a new
+   * terrain resets the table to rock.
    */
   setSurface(row: number, kp: number, cp: number, friction: number, bearing: number, maxDepth: number): number {
     return this.#push(CMD_SET_SURFACE, row, 0, [kp, cp, friction, bearing, maxDepth]);

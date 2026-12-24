@@ -846,6 +846,11 @@ impl World {
             if fly && self.sleep.flight_rest {
                 fly = q[v] > FLIGHT_Q || rho[v] > if latched[v] { AIR_DENSITY_LEAVE } else { AIR_DENSITY };
             }
+            // Quiet time in flight does not count, or a part the landing shock has not reached yet
+            // falls asleep on the touchdown step and meets the shock rigid (ER 006).
+            if self.sleep.flying[s] != 0 && !fly {
+                self.sleep.quiet_steps[s] = 0;
+            }
             self.sleep.flying[s] = fly as u32;
             if fly {
                 self.sleep.flight_ever = true;
