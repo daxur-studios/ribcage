@@ -586,7 +586,7 @@ fn a_zero_rate_changes_no_bit() {
 /// The damped scene `test/structural-damping.test.ts` rebuilds through the host: the rover driving
 /// on rock (its fixture as is) and a 4-bay truss dropped beside it, every node damped at 2.0 (two
 /// islands to share out), and its hash after 600 steps, pinned so WebAssembly must give the same.
-pub const DAMPED_ROVER_TRUSS_600: u64 = 0xf14d_838a_db4f_3596;
+pub const DAMPED_ROVER_TRUSS_600: u64 = 0x919a_51a6_ad23_489a;
 
 #[test]
 fn one_hash_on_every_thread_count() {

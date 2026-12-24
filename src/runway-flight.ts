@@ -106,7 +106,7 @@ export const FLIGHT: FlightPlan = {
   deployZ: 600,
   turn2Z: -1300,
   glide: 2,
-  aimZ: 150,
+  aimZ: 165,
   lineX: 0,
   approachSpeed: 36,
   flareHeight: 8,
@@ -118,22 +118,24 @@ export const FLIGHT: FlightPlan = {
 
 /**
  * Crash scene 1 (17.3): a gear-up belly landing. The gear folds on the final at z 1900 and the plane
- * flares on its lowest point. Measured: touchdown at 37.3 m/s, sink 1.89 m/s, z 2108; slides 164 m and
- * stops at x 74.9; no break, one vessel, 4274 steps, hash 1e657d7cfafcb2ed, 23 substeps at most.
+ * flares on its lowest point. Measured: touchdown at 37.2 m/s, sink 1.62 m/s, z 2113; slides 160 m;
+ * no break, one vessel, 4244 steps, hash e75b1b499ea10eff, 23 substeps at most.
  */
 export const BELLY_LANDING: FlightPlan = { ...FLIGHT, straight: true, height: 60, aimZ: 2500, glide: 2, foldZ: 1900, bodyClear: true, flareHeight: 8 };
 
 /**
- * Crash scene 2 (17.3): a hard landing, a steep glide with no flare. Measured: touchdown at 43.1 m/s,
- * sink 6.21 m/s; the main gear's carbon fuse bracket breaks first (step 4827) and the leg leaves as
- * its own vessel; the plane stops 147 m later at x 10.4; 13 bad events, 5361 steps, hash
- * 7bcd36590c085958.
+ * Crash scene 2 (17.3): a hard landing, a steep glide with no flare. Measured: touchdown at 43.2 m/s,
+ * sink 6.31 m/s; the main gear's carbon fuse bracket breaks first (step 4804) and the leg leaves as
+ * its own vessel; the plane stops 156 m later; 13 bad events, 5348 steps, hash
+ * 78d924f9c2f9805d.
  */
 export const HARD_LANDING: FlightPlan = { ...FLIGHT, straight: true, height: 60, aimZ: 2500, glide: 9, flareHeight: 0.01 };
 
 /** The long flat field the crash scenes fly over (a runway-sized apron 4 km long). */
 /** Heading error (degrees) under which the rudder trim integrates; larger errors (a turn's entry) leave it alone. */
 const RUDDER_TRIM_BAND = 10;
+/** Gain on the nose's turn rate while steering on the wheels. */
+const NOSE_DAMPING = 3;
 /** Largest rudder trim, degrees. */
 const RUDDER_TRIM_CAP = 20;
 
@@ -190,6 +192,7 @@ export class FlightPilot {
   #target = 0;
   #startZ = Number.NaN;
   #last = { pitch: 0, heading: 0, roll: 0 };
+  #lastNose: number | undefined;
   #trim = { elevator: 0, throttle: 0.3, pitch: 0, rudder: 0 };
   #still = 0;
   #flare = { pitch: 0, sink: 0 };
@@ -377,16 +380,26 @@ export class FlightPilot {
       }
     }
 
-    // Heading target: the runway's, the turns' (moved in `commands`), or a lean toward the line.
+    // Heading target: the runway's, the turns' (moved in `commands`), or a lean toward the line. The final
+    // leans on the distance alone: adding the sideways speed made the plane weave 10 m across the line,
+    // because the heading is the track, so that speed is already in the heading error (ER 014, 2026-12-24).
     let target = this.#target;
     const base = plan.straight ? 0 : 360;
-    if (phase === 'final' || phase === 'flare') target = base - limit(0.08 * (st.centre[0] - plan.lineX) + st.velocity[0], 20);
+    if (phase === 'final' || phase === 'flare') target = base - limit(0.05 * (st.centre[0] - plan.lineX), 20);
     if (phase === 'rollout' || phase === 'stopped') target = base - limit(0.05 * (st.centre[0] - plan.lineX) + 0.3 * st.velocity[0], 8);
-    const error = target - this.heading;
+    // On the wheels steer the nose, not the track: the track trails it by the slip, and steering by it
+    // swung the plane into a ground loop.
+    const wheels = phase === 'rollout' || phase === 'stopped';
+    let slip = wheels && st.speed >= 3 ? st.yaw - st.heading : 0;
+    slip -= 360 * Math.round(slip / 360);
+    const nose = this.heading + slip;
+    const noseRate = wheels ? (NOSE_DAMPING * (nose - (this.#lastNose ?? nose))) / period : headingRate;
+    this.#lastNose = wheels ? nose : undefined;
+    const error = target - nose;
     const gain = plan.rudderTrim ?? 0;
     if (!air) this.#trim.rudder = 0;
     else if (gain > 0 && Math.abs(error) < RUDDER_TRIM_BAND) this.#trim.rudder = limit(this.#trim.rudder + gain * error * period, RUDDER_TRIM_CAP);
-    const rudder = st.speed > 3 ? round(limit(this.#trim.rudder + error - headingRate, 25), 0.5) : 0;
+    const rudder = st.speed > 3 ? round(limit(this.#trim.rudder + error - noseRate, 25), 0.5) : 0;
 
     // Throttle: full for the take-off, a speed hold in the circuit and on the final, shut from the flare.
     let throttle = 1;
@@ -404,7 +417,7 @@ export class FlightPilot {
     let brakeL = 0;
     let brakeR = 0;
     if (phase === 'roll' || phase === 'rollout' || phase === 'stopped') {
-      const e = phase === 'roll' ? this.heading + headingStep : headingStep - error;
+      const e = phase === 'roll' ? this.heading + headingStep : noseRate * period - error;
       const steer = round(Math.min(phase === 'roll' ? 4000 : 3000, 1500 * Math.abs(e)), 50);
       const base = phase === 'roll' ? 0 : round(plan.brake * Math.min(1, st.speed / 10), 50);
       brakeL = Math.max(0, Math.min(plan.brakeCap, base + (e > 0 ? steer : -steer)));

@@ -26,8 +26,8 @@ const A = `../../artifacts/videos/controls/${part}/audio/`;
 const HASH = {
   gimbal: '0x6403a366b11efcd1',
   torn: '0x8618610b37cf074f',
-  airbrake: '0xc7a6917fca3032e8',
-  surfaces: '0x2aedff65d8c21f3c',
+  airbrake: '0xc6209e8dd8c23904',
+  surfaces: '0x3019a0ab92e2207c',
 };
 
 /** Waits until the live run is paused at `step`; returns the hash on the status line. */

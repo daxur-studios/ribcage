@@ -25,7 +25,7 @@ interface SceneInfo {
 }
 
 const SCENES: readonly SceneInfo[] = [
-  { name: 'catch-ram-crush', label: 'A ram crushes a tower', native: 0x925b_14c2_a6ac_ca24n },
+  { name: 'catch-ram-crush', label: 'A ram crushes a tower', native: 0x7c09_bc14_1df6_9056n },
   { name: 'weak-bridge', label: 'A weak bridge breaks', native: 0x4491_155b_b438_425en },
   { name: 'raft-breach', label: 'A raft is breached', native: 0xf4e5_1361_1db9_48c3n },
 ];

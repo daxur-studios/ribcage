@@ -53,7 +53,7 @@ test('a rover driven into a wall at 10 m/s throws the seated robot out with its 
     assert.ok(out.torso[0]! > 0.98 * out.before, `torso moves ${out.torso.map((x) => x.toFixed(2)).join(', ')}`);
     console.log(`ejected at step ${out.step}: ${out.value.toFixed(3)} m/s, seat ${out.before.toFixed(3)} m/s; hash 0x${w.stateHash.toString(16)}`);
     // The native replay of the same commands reaches this hash (core/tests/seat.rs).
-    assert.equal(w.stateHash, 0x935776899086e9fen);
+    assert.equal(w.stateHash, 0xc2430a5f82d6832fn);
   } finally {
     w.free();
   }

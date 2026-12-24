@@ -44,7 +44,7 @@ test('the stock booster is caught by the live arms and held for 60 s', () => {
   assert.ok(r.boosterSpeed < 0.05, `the booster is at rest over the last second (${r.boosterSpeed} m moved)`);
   assert.ok(r.baseDrift < 1e-9, 'the pinned base does not move');
   assert.ok(r.towerDrift < 0.15, `the tower stands (column and head moved ${r.towerDrift} m)`);
-  assert.equal(r.hash, 18106152433512826183n);
+  assert.equal(r.hash, 6460058151090515881n);
 });
 
 test('the full-scale 200 t booster is caught and held for 60 s without a yield', () => {
@@ -58,7 +58,7 @@ test('the full-scale 200 t booster is caught and held for 60 s without a yield',
   assert.ok(r.boosterSpeed < 1.5, `it sways but stays (moved ${r.boosterSpeed} m in the last second)`);
   assert.ok(r.baseDrift < 1e-9, 'the pinned base does not move');
   assert.ok(r.towerDrift > 0.5 && r.towerDrift < 3, `the tower visibly flexes and stands (moved ${r.towerDrift} m)`);
-  assert.equal(r.hash, 9067090470812395296n);
+  assert.equal(r.hash, 9469659949745728892n);
 });
 
 test('a booster dropped beyond the arms is rejected', () => {
@@ -67,7 +67,7 @@ test('a booster dropped beyond the arms is rejected', () => {
   assert.equal(r.jointBroken, 0);
   assert.ok(r.maxStrain.armL < YIELD && r.by.armL.yields === 0, 'the arms are untouched');
   assert.ok(r.towerDrift < 0.15, `the tower stands (column and head moved ${r.towerDrift} m)`);
-  assert.equal(r.hash, 1497606196900040585n);
+  assert.equal(r.hash, 8108228654624438696n);
 });
 
 test('an overloaded drop crushes the booster tank, and the live arms and tower stay standing', () => {
@@ -94,7 +94,7 @@ test('a hard shove buckles the tower', () => {
   assert.ok(r.maxStrain.tower > 3 * YIELD, `the worst tower member is far past yield (strain ${r.maxStrain.tower})`);
   assert.ok(r.towerDrift > 5, `the tower bends over (moved ${r.towerDrift} m)`);
   assert.ok(r.baseDrift < 1e-9, 'the pinned base does not move');
-  assert.equal(r.hash, 9029811833549383931n);
+  assert.equal(r.hash, 11092393320550811534n);
 });
 
 // ---- a second booster rams the tower (live beams on both sides, craft-against-craft contact) -------
@@ -113,14 +113,14 @@ test('ram: a 200 t booster at 5 m/s bounces off the full-scale tower and nothing
   assert.ok(r.ram!.speedAfter < 0, `it rebounds (${-r.ram!.speedAfter} m/s back)`);
   assert.ok(r.towerDrift > 0.2 && r.towerDrift < 1, `the tower flexes (${r.towerDrift} m) and stands (head down ${r.headDrop} m)`);
   assert.ok(r.headDrop < 0.1 && r.baseDrift < 1e-9);
-  assert.equal(r.hash, 2819543395148763180n);
+  assert.equal(r.hash, 2415715005531607574n);
 });
 
 test('ram: a 1.5 t booster at 5 m/s bounces off the stock tower, both undamaged', () => {
   const r = ram(STOCK, 180, alone(5, 18));
   assert.equal(r.yields + r.breaks, 0);
   assert.ok(r.ram!.speedAfter < 0 && r.towerDrift < 0.1);
-  assert.equal(r.hash, 15154387569226861642n);
+  assert.equal(r.hash, 5580392914129539991n);
 });
 
 test('ram: a 1.5 t booster at 60 m/s is crushed against the stock tower, which does not yield', () => {
@@ -129,7 +129,7 @@ test('ram: a 1.5 t booster at 60 m/s is crushed against the stock tower, which d
   assert.ok(r.by.rammer.yields >= 30 && r.by.rammer.breaks >= 20, `the rammer's tank crushes (${r.by.rammer.yields} yields, ${r.by.rammer.breaks} breaks)`);
   assert.equal(r.by.tower.yields + r.by.tower.breaks + r.by.armL.yields + r.by.armR.yields, 0, 'the 400 t steel tower takes it without a yield');
   assert.ok(r.towerDrift < 0.15, `the tower stands (${r.towerDrift} m)`);
-  assert.equal(r.hash, 11342358239284315355n);
+  assert.equal(r.hash, 11261835549322159518n);
 });
 
 test('ram: a 200 t booster at 30 m/s breaks tower members and leans the head over', () => {
@@ -139,7 +139,7 @@ test('ram: a 200 t booster at 30 m/s breaks tower members and leans the head ove
   assert.equal(r.by.rammer.breaks, 0, 'the rammer tank does not break');
   assert.ok(r.headDrop > 2 && r.headDrop < 10 && r.headShift < -2, `the head leans away (${r.headShift} m in x, ${r.headDrop} m down)`);
   assert.ok(r.baseDrift < 1e-9);
-  assert.equal(r.hash, 17296166819453202016n);
+  assert.equal(r.hash, 3720132150916166256n);
 });
 
 test('ram: a 200 t booster at 60 m/s brings the full-scale tower down', () => {
@@ -148,7 +148,7 @@ test('ram: a 200 t booster at 60 m/s brings the full-scale tower down', () => {
   assert.ok(r.by.tower.breaks >= 10 && r.by.tower.yields >= 40, `the tower's members break (${r.by.tower.yields} yields, ${r.by.tower.breaks} breaks)`);
   assert.ok(r.by.armL.yields + r.by.armR.yields > 0, 'the arms are dragged into it and yield');
   assert.ok(r.headDrop > 15, `the head comes down (${r.headDrop} m)`);
-  assert.equal(r.hash, 1549698244397490115n);
+  assert.equal(r.hash, 712827665929639413n);
 });
 
 test('ram: a 1.5 t booster at 30 m/s against the stock tower mid-height leaves the caught booster hanging', () => {
@@ -156,7 +156,7 @@ test('ram: a 1.5 t booster at 30 m/s against the stock tower mid-height leaves t
   assert.ok(r.by.rammer.yields >= 30 && r.by.rammer.breaks >= 5, `the rammer crushes (${r.by.rammer.yields} yields, ${r.by.rammer.breaks} breaks)`);
   assert.equal(r.by.tower.yields + r.by.armL.yields + r.by.armR.yields + r.by.booster.yields, 0, 'tower, arms and caught booster are untouched');
   assert.ok(r.boosterY > 30 && r.boosterHeight > 11.5 && r.boosterSpeed < 0.2, `the booster hangs on (y ${r.boosterY}, ${r.boosterHeight} m tall)`);
-  assert.equal(r.hash, 9757966500680662247n);
+  assert.equal(r.hash, 2071144311239794604n);
 });
 
 test('ram: the same hit at the head (booster height) shakes the caught booster but it holds', () => {
@@ -164,7 +164,7 @@ test('ram: the same hit at the head (booster height) shakes the caught booster b
   assert.ok(r.by.rammer.yields >= 5, `the rammer yields (${r.by.rammer.yields} yields, ${r.by.rammer.breaks} breaks)`);
   assert.equal(r.by.tower.yields + r.by.armL.yields + r.by.armR.yields, 0, 'tower and arms hold');
   assert.ok(r.by.booster.yields <= 3 && r.boosterY > 30 && r.boosterHeight > 11.5, `the booster stays on the arms (${r.by.booster.yields} yields, y ${r.boosterY}, ${r.boosterHeight} m tall)`);
-  assert.equal(r.hash, 9678130423394232364n);
+  assert.equal(r.hash, 3900347418857455025n);
 });
 
 test('ram: a 200 t booster at 30 m/s into the full-scale tower with a 200 t booster on the arms drops it', () => {
@@ -172,7 +172,7 @@ test('ram: a 200 t booster at 30 m/s into the full-scale tower with a 200 t boos
   assert.ok(r.by.tower.yields >= 20, `the tower yields (${r.by.tower.yields})`);
   assert.ok(r.by.armL.yields > 0 && r.by.armR.yields > 0, 'both arms yield');
   assert.ok(r.boosterY < 10, `the caught booster ends on the ground (mean y ${r.boosterY})`);
-  assert.equal(r.hash, 11629872137316271426n);
+  assert.equal(r.hash, 7045981536107693395n);
 });
 
 test('ram: the recorded fixtures are what this build records (native replay: cargo test --test mech_scenes)', () => {

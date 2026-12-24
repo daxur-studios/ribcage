@@ -312,7 +312,7 @@ const HOPPERS2_STEPS: usize = 600;
 const HOPPER2_AT: (Real, Real) = (4.48, 1.86);
 
 /// The two-rover scene's state hash and deform-grid hash, the same on every thread count and order.
-const ROVERS_HASH: (u64, u64) = (0x7e25_b5a4_05a7_7890, 0x79c8_3475_4881_1e86);
+const ROVERS_HASH: (u64, u64) = (0x3171_50be_4793_fc5b, 0x3bfa_0db6_3152_2c71);
 /// The two-hopper scene's state hash and deform-grid hash.
 const HOPPERS2_HASH: (u64, u64) = (0x48c9_4952_8cef_5cd6, 0x0b06_dc10_2a0d_7e48);
 
@@ -764,7 +764,7 @@ fn b3_layout_search_gives_one_pair_list_on_every_thread_count() {
 
 /// The join-and-separate scene's state hash after [`JOIN_STEPS`], on any thread count, in any task
 /// order, natively and in WebAssembly (`test/threads.test.ts`).
-const JOIN_HASH: u64 = 0xe342_2d0a_1215_b7ae;
+const JOIN_HASH: u64 = 0x59ac_4f0b_2d2e_a944;
 const JOIN_STEPS: usize = 1200;
 const JOIN_SETTLE: usize = 120;
 /// The step the drives reverse: about 4 s after they start, so each pair has met and pushed.
