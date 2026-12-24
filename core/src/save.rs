@@ -262,7 +262,7 @@ codec!(Estimate {
 codec!(Sleep {
     on, ever, primed, asleep, live_steps, quiet_steps, damp_left, ratio, ref_measured,
     ref_estimate, settle_left, throttle, near, pushed, flying, flight_ever, flight_rest, air_rest, wet, afloat, checks,
-} skip { planes = crate::sleep::PlaneMemo::default(), air = Vec::new() });
+} skip { planes = crate::sleep::PlaneMemo::default(), air = Vec::new(), coasting = Vec::new() });
 codec!(Whole { on, kept, speed, force, load } skip { closing = Vec::new() });
 codec!(Park { on, ever, still, last, loose_settle, loose_nudge, pending, wake_all } skip { rest = Vec::new(), loose = Vec::new(), crossings = None, air_index = None, groups = Vec::new(), active = Vec::new(), left_out = Vec::new() });
 codec!(Pack { ever, list });
@@ -382,6 +382,8 @@ codec!(World {
     hull, aero_el, collide, aero_force, aero_flow, water_wet, teleport, hooks, fuel, chutes, loads, blast, explode, fire,
     debug_keep_forces, debug_force, debug_env_force,
 } skip {
+    // Empty between command batches.
+    changes = Default::default(),
     // Engine telemetry is a local subscription, empty after loading.
     engine_burns = None,
     // A test's command tape: a loaded world starts with none, as a new one does.

@@ -626,7 +626,12 @@ pub fn apply_commands(world: &mut World, cmds: &[Command], results: &mut Vec<u32
     results.clear();
     let mut rejected = 0;
     let mut rest = cmds;
+    let mut kind = 0;
     while let Some(c) = rest.first() {
+        if c.kind != kind {
+            world.wake_near_changes();
+            kind = c.kind;
+        }
         // Payload records have no independent meaning. Validate a whole group before publishing
         // anything. A malformed length must never consume an unrelated command.
         let (n, r) = match c.kind {
@@ -679,6 +684,7 @@ pub fn apply_commands(world: &mut World, cmds: &[Command], results: &mut Vec<u32
         results.resize(results.len() + n, r);
         rest = &rest[n..];
     }
+    world.wake_near_changes();
     rejected
 }
 
@@ -840,6 +846,7 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             if !node_ok(w, c.a) {
                 return REJECTED;
             }
+            w.note_node_going(c.a);
             w.delete_node(c.a);
             1
         }
@@ -874,7 +881,7 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             1
         }
         CMD_TERRAIN_HEIGHTS => {
-            let Some(t) = w.terrain.as_mut() else {
+            let Some(t) = w.terrain.as_ref() else {
                 return REJECTED;
             };
             let count = c.b as usize;
@@ -885,7 +892,10 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             {
                 return REJECTED;
             }
-            t.heights[start..start + count].copy_from_slice(&c.f[0..count]);
+            w.note_heights(start, &c.f[0..count]);
+            if let Some(t) = w.terrain.as_mut() {
+                t.heights[start..start + count].copy_from_slice(&c.f[0..count]);
+            }
             1
         }
         CMD_ADD_THRUSTER => {

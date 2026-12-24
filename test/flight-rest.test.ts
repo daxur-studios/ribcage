@@ -10,6 +10,7 @@ import test from 'node:test';
 import { CMD_SET_SLEEPING, CommandBatch, GAME_FAST_LOOSE } from '../src/commands.ts';
 import { Core, EVENT_BREAK, EVENT_WAKE, EVENT_YIELD } from '../src/core.ts';
 import { clearance, PAD, prepareDrop } from '../src/landing.ts';
+import { compactHopperText, HOPPER_LOCK_BREAK, legMech } from '../src/mech-scenes.ts';
 import { World } from '../src/world.ts';
 
 const core = await Core.load(new Uint8Array(readFileSync(new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url))));
@@ -66,7 +67,7 @@ const show = (d: Drop): string => `touch ${d.touch}, first yield ${d.firstYield}
 // after resting and 144 live, every time, as a craft resting on the way down over flat ground does
 // today (scripts/rest-landing-spread.ts, ER 040). The tall rocket at 20 m/s is left out: hairline
 // changes in speed alone move the live craft between 0 and 28 broken beams.
-for (const [name, speed, allowed] of [['hopper', 12, 0], ['hopper', 20, 0], ['hopper', 30, 8], ['tall-rocket', 12, 0], ['two-stage', 20, 0]] as const) {
+for (const [name, speed, allowed] of [['hopper', 12, 0], ['hopper', 20, 0], ['hopper', 30, 8], ['tall-rocket', 12, 0], ['two-stage', 20, 0], ['rover', 15, 0]] as const) {
   test(`${name} resting on the way down lands at ${speed} m/s as the live one does`, () => {
     const live = drop(name, speed, 'park');
     const rest = drop(name, speed, 'coast');
@@ -79,6 +80,30 @@ for (const [name, speed, allowed] of [['hopper', 12, 0], ['hopper', 20, 0], ['ho
     assert.ok(Math.abs(rest.broken.size - live.broken.size) <= allowed, `${rest.broken.size} broken after resting, ${live.broken.size} live`);
   });
 }
+
+test('the hopper on compact legs coasts at the floor with its hinges, sliders and locks at rest (40.3)', () => {
+  const f = prepareDrop(compactHopperText(fixture('hopper')), PAD, 200, undefined, { aero: false });
+  f.setup.setPlanet({ centre: [0, -600_000, 0], radius: 600_000, g0: 9.81 });
+  f.setup.setSleeping('coast');
+  const mech = legMech(f.loaded.craft, HOPPER_LOCK_BREAK);
+  const world = new World(core);
+  assert.equal(world.apply(f.setup).rejected, 0);
+  const start = [...world.joints().angle];
+  let floor = 0;
+  let wakes = 0;
+  for (let s = 0; s < 300; s++) {
+    const b = new CommandBatch();
+    mech.script(b, s);
+    world.apply(b);
+    if (world.step() === 4) floor++;
+    wakes += world.events().filter((e) => e.kind === EVENT_WAKE).length;
+  }
+  const moved = Math.max(...[...world.joints().angle].map((x, i) => Math.abs(x - (start[i] ?? 0))));
+  console.log(`legs: ${floor} of 300 steps at 4 substeps, ${wakes} wakes, joints moved ${moved.toExponential(1)}`);
+  world.free();
+  assert.ok(floor > 200 && wakes === 0, 'rests and never wakes');
+  assert.ok(moved < 1e-4, 'the joints hold still');
+});
 
 test("setSleeping('air') rests in steady air with awake substeps while 'coast' stays awake in air", () => {
   const flyAir = (mode: 'park' | 'coast' | 'air') => {

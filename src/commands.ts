@@ -962,15 +962,17 @@ export class CommandBatch {
    * under load or on a trigger. On also switches the stress estimate on. Off wakes every sleeping
    * segment at the start of the next step. Off by default. `'park'` is on with parking (ABI 37,
    * plan 020, phase 20.3): a grounded island at rest is frozen whole and skipped until a force, a
-   * throttle, a touch, soft ground sinking beside it or a command that names it wakes it. Commands
-   * that change the world (terrain, water, air, contact settings), a moved vessel or a deleted node
-   * wake everything.
+   * throttle, a touch, soft ground sinking beside it, a terrain height changed under it, a deleted
+   * node it was joined to or leaned on, or a command that names it wakes it. Commands that change the
+   * world (a new terrain, water, air, contact settings) or move a vessel wake everything.
    * `'coast'` is `'park'` plus rest in flight (ABI 67, plan 040): a craft coasting in vacuum,
-   * around a planet too, may go rigid until something loads it. In air the flight rule of the
-   * other modes holds.
+   * around a planet too, may go rigid until something loads it. A craft with joints rests there
+   * while they hold still, one body a side; a joint that moves wakes it (plan 040, phase 40.3).
+   * In air the flight rule of the other modes holds.
    * `'air'` is `'coast'` plus opt-in whole-vessel resting during steady air flight (ABI 73,
    * plan 040, phase 40.2): a vessel in air rests all eligible segments at once while keeping its
-   * awake substep count so air integration stays on the same step size.
+   * awake substep count so air integration stays on the same step size. A craft with joints
+   * stays awake in air.
    *
    * `loose` (ABI 70, plan 038) is for a world covered in loose things, with `'park'`, `'coast'`
    * or `'air'` only. It applies to rocks, crates and wreckage: pieces of at most 64 nodes with no
