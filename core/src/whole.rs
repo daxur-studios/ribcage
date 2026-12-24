@@ -228,35 +228,6 @@ impl World {
         self.whole_release(&hurt, step);
     }
 
-    /// Wakes the parked loose pieces that something awake touches, and those they touch, before the
-    /// touch wakes. The islands' own touch rule wakes them this step too, but after the bodies are
-    /// settled, so a piece asleep where it is parked would meet its first hit rigid, however hard.
-    /// No-op while the setting is off.
-    pub(crate) fn whole_touched(&mut self, step: u64) {
-        if !self.whole.on {
-            return;
-        }
-        let none = crate::island::NO_NODE;
-        let mut groups: Option<Vec<u32>> = None;
-        loop {
-            let mut woke = false;
-            for p in 0..self.collide.pairs.len() {
-                let pair = self.collide.pairs[p];
-                let ns = crate::island::pair_nodes(self, pair.kind, pair.a, pair.b);
-                let parked = ns.into_iter().find(|&i| i != none && self.node_parked(i) && self.is_loose(self.node_vessel(i)));
-                let awake = ns.into_iter().any(|i| i != none && !self.node_parked(i) && !self.node_pinned(i) && !self.node_packed(i));
-                if let (Some(i), true) = (parked, awake) {
-                    let groups = groups.get_or_insert_with(|| self.park_groups());
-                    self.wake_group(groups, i, step);
-                    woke = true;
-                }
-            }
-            if !woke {
-                return;
-            }
-        }
-    }
-
     /// The craft pairs of this step's search: a kept piece one of them closes on faster than its
     /// safe speed goes live. The speed is the pair's own, as in [`World::sleep_wake_crafts`].
     pub(crate) fn whole_crafts(&mut self, step: u64) {

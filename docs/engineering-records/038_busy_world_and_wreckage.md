@@ -199,3 +199,20 @@ tags: [performance, sleep, parking, wreckage, debris, budget]
 - **[limit]** The same late wake is in the usual rules: a test crate put to rest parked and asleep takes 3, 5 and 8 m/s hits with nothing bent. The code path is every craft's. Not changed here; the fix moves hashes.
 - **[finding]** The Rubble page's blast, exclusive, one thread, mean ms over the first 30 steps, off then on. Native, solid rocks: 19.5, 18.5, 17.0 against 13.8, 12.7, 13.4 (28% less). Wasm, last two of three rounds: solid rocks 18.7, 18.5 against 13.5, 12.9; breakable rocks 18.5, 20.9 against 14.0, 14.3. The first wasm round was disturbed and is left out: there solid rocks read 21.6 against 24.2 with a 50 ms step, breakable 24.5 against 14.6. Worst step about 26 against 20 ms. Nothing bent either way; fastest node 1.31 against 1.23 m/s.
 - Affected checks, 2026-12-24: TypeScript recordings, sleep, flight, scenes, rubble, wreckage, package (222 pass); Rust sleep, parking, blasts, solids, saves, contact, threads (all pass; two strengths in the new file were mistuned, corrected and rerun).
+
+## 2026-12-24: the first hit bends what is asleep (38.11)
+
+- **[finding]** A parked craft that also slept met its first hit as one rigid body, because the touch wakes skip parked craft and the islands unpark them after the bodies are settled. A 160 kg crate thrown at a tank, its beams made five times weaker once at rest, beams bent or broken (of them broken):
+
+  | Craft, speed | Live | Asleep, before | Asleep, now |
+  |---|---|---|---|
+  | tank, 10 m/s | 9 (0) | 5 (0) | 9 (0) |
+  | tank, 20 m/s | 25 (15) | 11 (3) | 25 (15) |
+  | stack, 8 m/s | 2 (0) | 0 (0) | 2 (0) |
+  | stack, 15 m/s | 12 (4) | 12 (0) | 12 (4) |
+
+  At 25 m/s the two still differ slightly (stack 52 against 48).
+- **[finding]** The legged hopper and the wheel-unit rover never fell asleep once parked: they rest live, so their first hit was always right.
+- **[decision]** A pair closing faster than `CONTACT_WAKE_SPEED` (0.25 m/s) on a sleeping, parked craft unparks it before the touch wakes. Gentler touches keep the old path, so a nudge changes no hash. This replaces 38.10's rule for loose pieces alone, which it keeps for any touch while that setting is on.
+- **[decision]** It can move the hash of a scene with such a hit, so it joins 0.37.0, which is not pushed. No committed recording moved.
+- Affected checks, 2026-12-24: Rust sleep, parking, blasts, solids, saves, contact, threads, `whole` (215 pass); TypeScript recordings, sleep, flight, scenes, craft contact, planets, weather, rubble, wreckage, package (274 pass).
