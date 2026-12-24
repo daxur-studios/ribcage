@@ -77,7 +77,7 @@ test('an overloaded drop crushes the booster tank, and the live arms and tower s
   // The largest piece topples or stays balanced on end, up to 7.5 m tall (ER 014, 2026-12-24).
   assert.ok(r.boosterHeight < 9, `the crushed booster is short (${r.boosterHeight} m tall)`);
   assert.equal(r.by.tower.yields + r.by.armL.yields + r.by.armR.yields, 0, 'the steel structure holds');
-  assert.equal(r.hash, 7764176348288050057n); // moved in 15.13: the per-end ground drain under the crushed tank
+  assert.equal(r.hash, 14533236779969583402n); // moved by the hinge fix (ER 014, 2026-12-24)
 });
 
 test('a booster heavier than the full-scale arms yields them', () => {
@@ -86,7 +86,7 @@ test('a booster heavier than the full-scale arms yields them', () => {
   // The arms give within a step of each other, so either may be first (ER 014, 2026-12-24).
   assert.ok(r.first?.part === 'armL' || r.first?.part === 'armR', `an arm member is the first to give (${r.first?.part})`);
   assert.ok(r.boosterY < 10, `the booster ends on the ground (mean y ${r.boosterY})`);
-  assert.equal(r.hash, 3742529197260590183n);
+  assert.equal(r.hash, 11756702219344171037n);
 });
 
 test('a hard shove buckles the tower', () => {
