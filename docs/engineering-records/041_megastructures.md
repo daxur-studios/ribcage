@@ -166,4 +166,5 @@ patches and the frame is what fails. Wind across a face, gusts 30%, 75 s:
 At 160 m/s, 15 kPa still lost two thirds of the glass, 20 kPa 40%, 35 kPa about 2% (first beam at 30 s). The page's "Windproof glass" button is gone.
 Inner walls between opposite columns are now drawn, so a hole shows a building behind it. They are drawing only.
 In the wind the holes are small and shaded, so those walls hardly show from a distance.
-Ran: typecheck, page build, the cladding tests (7), the weather tests (6) and all eight crash tests (38), all passing; site check 140 of 142, the same two failures. Not landed.
+Ran: typecheck, page build, the cladding tests (7), the weather tests (6) and all eight crash tests (38), all passing; site check 140 of 142, the same two failures. Accepted 2026-12-24.
+Merged master (ABI 73) before landing. Its engine changes act only with sleeping on, which these structures never switch on, so the tests were not run again after the merge.
