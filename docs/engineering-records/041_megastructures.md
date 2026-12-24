@@ -168,3 +168,23 @@ Inner walls between opposite columns are now drawn, so a hole shows a building b
 In the wind the holes are small and shaded, so those walls hardly show from a distance.
 Ran: typecheck, page build, the cladding tests (7), the weather tests (6) and all eight crash tests (38), all passing; site check 140 of 142, the same two failures. Accepted 2026-12-24.
 Merged master (ABI 73) before landing. Its engine changes act only with sleeping on, which these structures never switch on, so the tests were not run again after the merge.
+
+## 2026-12-24, a city (41.14)
+
+- **Question.** How many buildings run in real time? One step covers 33 ms.
+- **Everything live.** N of the 1.6 km towers (252 joints, 1,320 beams each) in one world, WebAssembly, one thread, alone on the machine, median ms a step:
+
+| Towers | Standing | One cut | All cut |
+|---|---|---|---|
+| 1 | 2.0 | 2.4 | 1.8 |
+| 4 | 8.2 | 10.0 | 7.5 |
+| 9 | 17.0 | 22.6 | 23.2 |
+| 16 | 29.6 | 35.5 | 42.9 |
+| 25 | 49.7 | 71.1 | 55.6 |
+
+  From 9 up the cut runs hit a 15 s time limit and cover only the first 7 to 22 s of the fall. A tower nothing touches costs as much as a falling one.
+- **The engine's parking, tried and not used.** With parking on, 16 standing towers fell from 39 to 2 ms, on a shared machine. Once one falls, each change to the rubble ground and each deleted joint wakes every parked tower, and steps went to 50 ms and more.
+- **Decision: leave untouched buildings out.** `MegaCrash` takes `blocks`, runs of joints and beams that are one building each. One is put into the engine, in the pose it takes under its own weight, when a cut names it, a blast can reach it, or a joint or the middle of a colliding beam comes within 30 m, now or three steps ahead. One with no yield, no break and nothing near for 8 s is taken out again. Rubble does not rise inside a building that is out. The engine is unchanged; it uses freed slots again, so the host now maps joints and beams to slots.
+- **Cost of the city.** 100 buildings, 9,840 joints, 47,520 beams, shared machine, median ms a step over 5 s stretches: standing 0.0; one felled at most 7; five felled at most 22 with 12 buildings in; a street of ten felled at most 39 with 27 in, slower than real time. Worst single steps 45 ms (five) and 118 ms (street, as ten go in at once).
+- **Limits.** Damaged buildings that still stand stay in and keep costing about 1 to 2 ms a step each. No wind or water, which would reach every building at once. Panels are drawing only. One thread.
+- **Ran.** Typecheck, page build, the city tests (3), all eight crash suites (38), weather (6), cladding (7), all passing; site check 140 of 142, the same two failures as on master. Look accepted 2026-12-24.

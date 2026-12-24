@@ -29,9 +29,9 @@ export const TOWER_RUBBLE: Rubble = { points: 257, cell: 20, bulk: 300, mound: 1
 export const at = (level: number, around: number): number => level * ROUND + ((around % ROUND) + ROUND) % ROUND;
 
 /** Around the square, anticlockwise from the corner at (-x, -z). */
-function plan(k: number): [number, number] {
-  const side = Math.floor(k / 3), t = (k % 3) / 3, h = SIDE / 2;
-  return side === 0 ? [-h + SIDE * t, -h] : side === 1 ? [h, -h + SIDE * t] : side === 2 ? [h - SIDE * t, h] : [-h, h - SIDE * t];
+function plan(k: number, wide: number): [number, number] {
+  const side = Math.floor(k / 3), t = (k % 3) / 3, h = wide / 2;
+  return side === 0 ? [-h + wide * t, -h] : side === 1 ? [h, -h + wide * t] : side === 2 ? [h - wide * t, h] : [-h, h - wide * t];
 }
 
 /** Panels per bay and storey, each way: each is a block of windows about 17 m by 20 m. */
@@ -67,28 +67,30 @@ const skin = (strength: number): Skin => ({
   corners: FACES.map((_, c) => c >= STOREYS * ROUND || c % 3 === 1 ? 0 : c % 3 ? 1 : -1),
 });
 
-export function tower(): Structure {
-  const count = (STOREYS + 1) * ROUND;
+/** `storeys` high and `wide` m square. Steel goes with the weight it carries, so every size stands equally hard on its feet. */
+export function tower(storeys = STOREYS, wide = SIDE): Structure {
+  const floors = (wide / SIDE) ** 2, column = COLUMN * floors * storeys / STOREYS;
+  const count = (storeys + 1) * ROUND;
   const nodes = new Float64Array(count * 3), mass = new Float64Array(count);
-  for (let i = 0; i <= STOREYS; i++) for (let k = 0; k < ROUND; k++) {
-    const [x, z] = plan(k);
+  for (let i = 0; i <= storeys; i++) for (let k = 0; k < ROUND; k++) {
+    const [x, z] = plan(k, wide);
     nodes.set([x, FOOT + i * STOREY, z], at(i, k) * 3);
-    mass[at(i, k)] = MASS / (STOREYS * ROUND);
+    mass[at(i, k)] = MASS * floors / (STOREYS * ROUND);
   }
   const beams: Beam[] = [];
   const beam = (a: number, b: number, area: number, skin = false): void => {
     beams.push(strut(nodes, mass, a, b, area, MODEL, { ...STEEL, weak: 0.8 + 0.4 * scatter(beams.length) }, skin));
   };
-  for (let i = 0; i <= STOREYS; i++) {
+  for (let i = 0; i <= storeys; i++) {
     /** Lighter steel higher up, where there is less to carry. */
-    const steel = COLUMN * (0.3 + 0.7 * (1 - i / STOREYS));
+    const steel = column * (0.3 + 0.7 * (1 - i / storeys));
     for (let k = 0; k < ROUND; k++) {
       if (i > 0) {
         beam(at(i, k), at(i, k + 1), steel * 0.4, true);
         if (k < ROUND / 2) beam(at(i, k), at(i, k + ROUND / 2), steel * 0.25);
         beam(at(i, k), at(i, k + 4), steel * 0.2);
       }
-      if (i === STOREYS) continue;
+      if (i === storeys) continue;
       beam(at(i, k), at(i + 1, k), steel, true);
       beam(at(i, k), at(i + 1, k + 1), steel * 0.3);
       beam(at(i, k + 1), at(i + 1, k), steel * 0.3);

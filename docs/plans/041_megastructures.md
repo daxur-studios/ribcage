@@ -30,6 +30,7 @@ tags: [scale, fracture, performance]
 - [x] **41.11 Mass driver.** 2 km of box-girder track on trestle pylons, curving up at the tip; magnetic coils (the one part not made of beams) hold and drive a 200 t sled. Overspeed, a span cut ahead or a charge at a pylon wreck it. Page: Driver. Built, tested and accepted.
 - [x] **41.12 Wind and water.** Every megastructure but the falling colony takes a steady, gusting wind and a flood with waves, on drag surfaces added in the shared crash code. Buttons on each page: Hurricane (80 m/s), Extreme wind (220 m/s), Flood (60 m, 40 m waves). No buoyancy, shelter or single travelling surge. Built, tested and accepted.
 - [x] **41.13 Cladding.** Walls and roof as panels that hold the wind out, let it in once one fails, and tear off. On the tower first. New button on every page: Violent wind (160 m/s). Glass strengthened after review so it goes in patches and the frame fails. Loose panels hit nothing. Accepted 2026-12-24.
+- [x] **41.14 City.** A hundred towers, 320 m to 1.4 km tall, on one ground. A building is left out of the simulation, at no cost, until a cut, a blast or something moving reaches it, and is left out again if it came to no harm. No wind or water, and no glass strength. Page: City fall. Accepted 2026-12-24.
 
 ## Rules
 

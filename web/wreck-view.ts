@@ -164,13 +164,13 @@ export class Panels {
   readonly #speed: Float32Array;
   readonly #spin: Float32Array;
   readonly #gone: Uint8Array;
-  readonly #cellsOf: number[][];
+  readonly #cellsOf = new Map<number, number[]>();
   #seed = 1;
 
   readonly #clad: Cladding | null;
 
-  /** `chance`: how likely each piece is to let go when a beam of its cell breaks. With `clad`, pieces go when the simulation's own panels do, and blow away. */
-  constructor(sim: MegaCrash, cells: readonly (readonly [number, number, number, number])[], fine: number, scale: number, material: T.Material, chance: number, clad: Cladding | null = null) {
+  /** `chance`: how likely each piece is to let go when a beam of its cell breaks. With `clad`, pieces go when the simulation's own panels do, and blow away. `part`: the run of beams the cells hang on, all of them by default. */
+  constructor(sim: MegaCrash, cells: readonly (readonly [number, number, number, number])[], fine: number, scale: number, material: T.Material, chance: number, clad: Cladding | null = null, part = { beam: 0, beams: sim.hull.beams.length }) {
     this.#clad = clad;
     this.#cells = cells;
     this.#fine = fine;
@@ -193,14 +193,15 @@ export class Panels {
     this.mesh = new T.Mesh(this.#geometry, material);
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = this.mesh.receiveShadow = true;
-    this.#cellsOf = sim.hull.beams.map(() => []);
     const byPair = new Map<string, number>();
     const key = (a: number, b: number): string => a < b ? `${a},${b}` : `${b},${a}`;
-    sim.hull.beams.forEach((b, n) => byPair.set(key(b.a, b.b), n));
+    for (let n = part.beam; n < part.beam + part.beams; n++) byPair.set(key(sim.hull.beams[n]!.a, sim.hull.beams[n]!.b), n);
     cells.forEach(([a, b, d, e], c) => {
       for (const [p, q] of [[a, b], [b, d], [d, e], [e, a], [a, d], [b, e]] as const) {
         const n = byPair.get(key(p, q));
-        if (n !== undefined) this.#cellsOf[n]!.push(c);
+        if (n === undefined) continue;
+        const there = this.#cellsOf.get(n);
+        if (there) there.push(c); else this.#cellsOf.set(n, [c]);
       }
     });
   }
@@ -213,7 +214,7 @@ export class Panels {
       for (const pane of this.#clad.fresh) this.#free(sim, pane);
       return;
     }
-    for (const n of sim.fresh) for (const c of this.#cellsOf[n]!) this.#release(sim, c, this.#chance);
+    for (const n of sim.fresh) for (const c of this.#cellsOf.get(n) ?? []) this.#release(sim, c, this.#chance);
     const far = (at: Float64Array, a: number, b: number): number => Math.hypot(at[a * 3]! - at[b * 3]!, at[a * 3 + 1]! - at[b * 3 + 1]!, at[a * 3 + 2]! - at[b * 3 + 2]!);
     this.#cells.forEach(([a, b, d, e], c) => {
       // Glass and tarmac are not rubber.
@@ -225,7 +226,7 @@ export class Panels {
   }
 
   /** Whether beam `n` has cladding beside it. */
-  beside(n: number): boolean { return this.#cellsOf[n]!.length > 0; }
+  beside(n: number): boolean { return this.#cellsOf.has(n); }
 
   #release(sim: MegaCrash, c: number, chance: number): void {
     const each = this.#fine * this.#fine;
@@ -341,7 +342,8 @@ export function updateGirders(
   const { ratio } = sim.world.snapshot().beams;
   const p = sim.shown;
   let n = 0;
-  for (let k = 0; k < sim.hull.beams.length; k++) {
+  for (const k of sim.bars) {
+    if (n >= mesh.instanceMatrix.count) break;
     const s = sim.hull.beams[k]!;
     if (sim.broken[k] || sim.settled[s.a] || sim.settled[s.b]) continue;
     const style = styleOf(k);
@@ -354,7 +356,7 @@ export function updateGirders(
     const [width, paint] = style;
     GIRDER_MATRIX.makeBasis(GIRDER_X.multiplyScalar(width), GIRDER_Y.multiplyScalar(width), GIRDER_Z).setPosition(GIRDER_A);
     if (structure) {
-      const load = Math.min(1, Math.abs(ratio[k]!));
+      const load = Math.min(1, Math.abs(ratio[sim.slotOf(k)]!));
       GIRDER_COLOR.setHSL(0.55 - 0.55 * load, 0.85, 0.45 + 0.1 * load);
     } else {
       GIRDER_COLOR.set(paint);
