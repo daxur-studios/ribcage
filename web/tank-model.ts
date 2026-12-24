@@ -1,0 +1,100 @@
+import * as T from 'three/webgpu';
+import { BEAM_BROKEN, BEAM_YIELDED } from '../src/core.ts';
+import type { Frame, Trial } from './tank-trial.ts';
+
+// Paint stays in material coordinates. All corners come directly from the solver.
+function paint() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 512;
+  const c = canvas.getContext('2d')!;
+  c.fillStyle = '#ccd6de';
+  c.fillRect(0, 0, 512, 512);
+  for (const y of [46, 439]) {
+    c.fillStyle = '#244366';
+    c.fillRect(0, y, 512, 26);
+    c.fillStyle = '#5396b0';
+    c.fillRect(0, y + 10, 512, 4);
+  }
+  for (let y = 0; y < 512; y += 2) {
+    c.fillStyle = 'rgba(0,20,36,0.04)';
+    c.fillRect(0, y, 512, 1);
+  }
+  const map = new T.CanvasTexture(canvas);
+  map.colorSpace = T.SRGBColorSpace;
+  map.anisotropy = 4;
+  return map;
+}
+
+export function tankModel(scene: T.Scene, trial: Trial) {
+  const group = new T.Group();
+  scene.add(group);
+  const { hull, beams } = trial.craft;
+  // Only outline the perimeter of a hole. A line through two missing
+  // triangles could otherwise look like the very beam that just broke.
+  const neighbour = hull.map(({ nodes }) => nodes.map((a, k) =>
+    hull.findIndex(t => t.nodes.some((b, j) => b === nodes[(k + 1) % 3] && t.nodes[(j + 1) % 3] === a))));
+  const rest = trial.frames[0].points;
+  const geometry = new T.BufferGeometry();
+  const coords = new T.BufferAttribute(new Float32Array(hull.length * 9), 3);
+  geometry.setAttribute('position', coords);
+  const uv = hull.flatMap(t => {
+    const flat = t.nodes.every(i => rest[i * 3 + 1] === rest[t.nodes[0] * 3 + 1]);
+    return t.nodes.flatMap(i => [0.5 + rest[i * 3], flat ? 0.5 : rest[i * 3 + 1] / 1.4]);
+  });
+  geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+  const shell = new T.Mesh(geometry, new T.MeshPhongMaterial({
+    map: paint(), specular: 0x839aad, shininess: 16, side: T.DoubleSide,
+  }));
+  shell.frustumCulled = false;
+  const struts = new T.InstancedMesh(new T.CylinderGeometry(1, 1, 1, 8), new T.MeshPhongMaterial(), beams.length);
+  // Each missing face can expose up to three edges. The outline is diagnostic.
+  const borders = new T.InstancedMesh(new T.CylinderGeometry(1, 1, 1, 8),
+    new T.MeshBasicMaterial({ color: 0xff603e }), hull.length * 3);
+  struts.frustumCulled = borders.frustumCulled = false;
+  group.add(shell, struts, borders);
+  const points = trial.craft.nodes.map(() => new T.Vector3());
+  const ref = new T.Vector3(0, 1, 0), delta = new T.Vector3(), centre = new T.Vector3();
+  const pose = new T.Object3D();
+  function member(mesh: T.InstancedMesh, a: number, b: number, radius: number) {
+    delta.subVectors(points[b], points[a]);
+    pose.position.lerpVectors(points[a], points[b], 0.5);
+    pose.scale.set(radius, delta.length(), radius);
+    pose.quaternion.setFromUnitVectors(ref, delta.normalize());
+    pose.updateMatrix();
+    mesh.setMatrixAt(mesh.count++, pose.matrix);
+  }
+  const yellow = new T.Color(0xffb516), steel = new T.Color(0x40566b);
+  return (frame: Frame, x: number, yaw: number, pitch: number, skeleton: boolean) => {
+    centre.set(0, 0, 0);
+    points.forEach((v, i) => centre.add(v.fromArray(frame.points, i * 3)));
+    centre.divideScalar(points.length);
+    for (const v of points) v.sub(centre);
+    group.position.x = x;
+    group.rotation.set(pitch, yaw, 0, 'XYZ');
+    shell.visible = !skeleton;
+    struts.count = borders.count = 0;
+    hull.forEach(({ nodes }, i) => {
+      // Keep every triangle in its original UV slots. Collapse only the
+      // missing triangles to zero area so paint cannot move to another bay.
+      nodes.forEach((j, k) => {
+        const v = points[frame.torn[i] ? nodes[0] : j];
+        coords.setXYZ(3 * i + k, v.x, v.y, v.z);
+      });
+      if (frame.torn[i]) {
+        for (let k = 0; k < 3; k++) {
+          if (!frame.torn[neighbour[i][k]]) member(borders, nodes[k], nodes[(k + 1) % 3], 0.012);
+        }
+      }
+    });
+    coords.needsUpdate = true;
+    geometry.computeVertexNormals();
+    beams.forEach(({ a, b }, i) => {
+      if (frame.flags[i] & BEAM_BROKEN) return;
+      const yielded = frame.flags[i] & BEAM_YIELDED;
+      struts.setColorAt(struts.count, yielded ? yellow : steel);
+      member(struts, a, b, yielded ? 0.012 : 0.006);
+    });
+    struts.instanceMatrix.needsUpdate = borders.instanceMatrix.needsUpdate = true;
+    struts.instanceColor!.needsUpdate = true;
+  };
+}
