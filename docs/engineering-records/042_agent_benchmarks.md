@@ -17,3 +17,12 @@ Plan: [042](/docs/plans/042_agent_benchmarks.md).
 - **Core untouched.** No changes to `core/`; every readout is host-side TypeScript and never modifies simulation state or hashes.
 - **Built & verified (42.1 and 42.2).** Added `src/agent-report.ts`, `src/benchmarks/lander-drop.ts`, `scripts/bench-lander.ts`, and `test/agent-benchmark.test.ts`.
 - **Checks.** `test/agent-benchmark.test.ts` (4/4 passing): structured pre-flight errors and stance on `hopper.craft.json`, exact hash identity with `CraftObserver` on vs off, 3 m/s Lander Drop pass with bit-identical `.rcrd` replay (`0xbd338c2c5f1e33cd`), and 7 m/s rough-terrain failure attributed to leg parts. CLI output on `hopper.craft.json` at 3 m/s is ~180 tokens and reports per-part peak yield margins (89% on legs, 8% on tank).
+
+## 2026-12-24 · Live trial & telemetry refinements
+
+- **Live trial.** A fresh agent (no access to ribcage source) iterated on `hopper.craft.json` against `scripts/bench-lander.ts` at 5 m/s over 5 runs, moving from the failing 4,600 kg baseline (37 broken beams, 95.5° tilt on rough terrain) to a passing 775 kg lander (0 broken beams, max 0.8° tilt across all three spots, hash `0x3448e462b5f0e602`).
+- **Four gaps fixed from the trial:**
+  1. **Payload floor:** `LanderDropOptions.requiredParts` now defaults to `{ type: 'pod', minMassKg: 1200 }` (`--min-pod-mass` on the CLI) so agents cannot game mass by shrinking the payload.
+  2. **Break margin alongside yield:** `formatReportMarkdown` now reports `peak X% yield / Y% break`, which matters for ductile crush bays that yield intentionally.
+  3. **Multi-part pre-flight & schema discovery:** `inspectCraft` now evaluates every part independently on failure (returning all `partErrors` plus `validParts` and `substepBottleneck`), shows `substeps N/24` on passing runs, and `describePartTypes()` / `--describe-parts` exposes `PartContract` limits directly.
+  4. **Per-spot hashes:** Every spot line in `formatLanderBenchmarkMarkdown` now prints its state hash.

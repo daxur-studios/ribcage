@@ -22,6 +22,19 @@ import { Recorder, encodeRecording } from '../recording.ts';
 import { landingField, type Terrain } from '../terrain.ts';
 import { World } from '../world.ts';
 
+/** A required payload or part-mass constraint to prevent trivial mass gaming. */
+export interface RequiredPartConstraint {
+  type: string;
+  /** Minimum combined mass across parts of this type, in kg. */
+  minMassKg?: number;
+  /** Minimum number of parts of this type (default 1). */
+  minCount?: number;
+}
+
+export const DEFAULT_REQUIRED_PARTS: readonly RequiredPartConstraint[] = [
+  { type: 'pod', minMassKg: 1200, minCount: 1 },
+];
+
 export interface LanderDropOptions {
   /** Touchdown speed in m/s (default 5). */
   speed?: number;
@@ -33,6 +46,8 @@ export interface LanderDropOptions {
   untilAsleep?: boolean;
   /** Maximum allowed craft mass in kg (default 6000). */
   maxMassKg?: number;
+  /** Required payload/part constraints (default: at least one `pod` >= 1200 kg). Pass `[]` to disable. */
+  requiredParts?: readonly RequiredPartConstraint[];
   /** Maximum allowed final tilt in degrees (default 20). */
   maxTiltDeg?: number;
   /** Maximum allowed node speed in m/s during the final rest check (default 0.25). */
@@ -64,6 +79,7 @@ export interface LanderDropResult {
   config: {
     speed: number;
     maxMassKg: number;
+    requiredParts: readonly RequiredPartConstraint[];
     maxTiltDeg: number;
     maxRestSpeed: number;
     spots: string[];
@@ -118,6 +134,7 @@ export function runLanderDrop(core: Core, craftText: string, options: LanderDrop
   const maxSteps = options.maxSteps ?? 900;
   const untilAsleep = options.untilAsleep ?? true;
   const maxMassKg = options.maxMassKg ?? 6000;
+  const requiredParts = options.requiredParts ?? DEFAULT_REQUIRED_PARTS;
   const maxTiltDeg = options.maxTiltDeg ?? 20;
   const maxRestSpeed = options.maxRestSpeed ?? 0.25;
   const field = options.field ?? landingField();
@@ -126,6 +143,7 @@ export function runLanderDrop(core: Core, craftText: string, options: LanderDrop
   const config = {
     speed,
     maxMassKg,
+    requiredParts,
     maxTiltDeg,
     maxRestSpeed,
     spots: spots.map((s) => s.name),
@@ -150,6 +168,18 @@ export function runLanderDrop(core: Core, craftText: string, options: LanderDrop
   }
   if (preflight.massKg > maxMassKg) {
     globalFailures.push(`mass-budget (${preflight.massKg.toFixed(1)} kg > ${maxMassKg} kg)`);
+  }
+  for (const req of requiredParts) {
+    const matching = preflight.parts.filter((p) => p.type === req.type);
+    const minCount = req.minCount ?? 1;
+    if (matching.length < minCount) {
+      globalFailures.push(`payload-required (need >= ${minCount} \`${req.type}\` part, found ${matching.length})`);
+    } else if (req.minMassKg !== undefined) {
+      const total = matching.reduce((acc, p) => acc + p.massKg, 0);
+      if (total < req.minMassKg - 1e-6) {
+        globalFailures.push(`payload-mass (\`${req.type}\` mass ${total.toFixed(1)} kg < required ${req.minMassKg} kg)`);
+      }
+    }
   }
 
   // If the craft cannot even stand on flat ground at spawn, fail fast with preflight diagnostics.
@@ -279,6 +309,17 @@ export function formatLanderBenchmarkMarkdown(result: LanderDropResult): string 
 
   if (!result.preflight.ok) {
     lines.push(`- **Craft error (\`${result.preflight.code}\`):** ${result.preflight.message}`);
+    if (result.preflight.partErrors.length > 0) {
+      lines.push('- **All part validation errors:**');
+      for (const e of result.preflight.partErrors) {
+        lines.push(`  - \`${e.id}\` (${e.type}): ${e.message}`);
+      }
+    }
+    if (result.preflight.validParts.length > 0) {
+      const ranked = [...result.preflight.validParts].sort((a, b) => b.substeps - a.substeps);
+      const top = ranked.slice(0, 5).map((p) => `\`${p.id}\` ${p.massKg.toFixed(0)} kg / ${p.substeps} substeps`);
+      lines.push(`- **Valid parts (highest substeps first):** ${top.join(', ')}`);
+    }
     return lines.join('\n');
   }
 
@@ -295,7 +336,7 @@ export function formatLanderBenchmarkMarkdown(result: LanderDropResult): string 
       lines.push(
         `  - \`${s.spot}\`: ${state} · tilt ${s.tiltDeg.toFixed(1)}° · ${settle} · ` +
         `broken ${s.report.totals.brokenBeams} · yielded ${s.report.totals.yieldedBeams} · ` +
-        `peak part \`${s.report.mostStressedPart ?? 'none'}\``,
+        `peak \`${s.report.mostStressedPart ?? 'none'}\` · hash \`${s.report.stateHash}\``,
       );
     }
 

@@ -19,17 +19,47 @@ import {
 import { STEP_SECONDS } from './design.ts';
 import { EventStream, type GameEvent } from './events.ts';
 import { AssemblyError, type Craft } from './parts/assemble.ts';
-import { CraftFileError, loadCraft, type LoadedCraft } from './parts/craft-file.ts';
-import { partMass, resolveBeam, type PartBudget } from './parts/part.ts';
+import { partParams } from './parts/contract.ts';
+import {
+  buildPart,
+  CraftFileError,
+  loadCraft,
+  parseCraft,
+  type CraftPartType,
+  type LoadedCraft,
+} from './parts/craft-file.ts';
+import { MATERIALS } from './parts/material.ts';
+import { partBudget, partMass, resolveBeam, SUBSTEP_BUDGET, type PartBudget } from './parts/part.ts';
 import { MIN_TIP_DEGREES, poseOf, type Pose } from './pose.ts';
 import type { Terrain } from './terrain.ts';
 import type { World } from './world.ts';
+
+/** Per-part summary collected during pre-flight inspection. */
+export interface PartPreflightSummary {
+  id: string;
+  type: string;
+  massKg: number;
+  substeps: number;
+}
+
+/** One per-part validation error collected during pre-flight inspection. */
+export interface PartPreflightError {
+  id: string;
+  type: string;
+  message: string;
+}
 
 /** Structured pre-flight refusal when a craft file fails validation or assembly. */
 export interface CraftPreflightError {
   ok: false;
   code: string;
   message: string;
+  /** All per-part errors found across the craft (so one bad part does not hide others). */
+  partErrors: PartPreflightError[];
+  /** Parts that built cleanly, with their individual mass and substep cost (for bottleneck attribution). */
+  validParts: PartPreflightSummary[];
+  /** Highest-substep valid part when the failure is a substep budget overrun, or `null`. */
+  substepBottleneck: PartPreflightSummary | null;
 }
 
 /** Structured pre-flight summary when a craft file parses and assembles cleanly. */
@@ -41,6 +71,11 @@ export interface CraftPreflightOk {
   nodeCount: number;
   beamCount: number;
   budget: PartBudget;
+  substepBudget: number;
+  /** Per-part mass and substep count, in craft-file order. */
+  parts: PartPreflightSummary[];
+  /** Part with the highest individual substep count, or `null`. */
+  substepBottleneck: PartPreflightSummary | null;
   pose: Pose;
   /** True when the craft can stand upright on flat ground (`pose.tipDegrees >= MIN_TIP_DEGREES`). */
   stanceOk: boolean;
@@ -60,22 +95,70 @@ function builtPositions(craft: Craft): Float64Array {
   return out;
 }
 
+/** Evaluates every part spec independently to collect all part errors and per-part substep/mass summaries. */
+function diagnoseParts(craftText: string): { partErrors: PartPreflightError[]; validParts: PartPreflightSummary[] } {
+  const partErrors: PartPreflightError[] = [];
+  const validParts: PartPreflightSummary[] = [];
+  let parsed;
+  try {
+    parsed = parseCraft(craftText);
+  } catch {
+    return { partErrors, validParts };
+  }
+  for (const spec of parsed.parts) {
+    try {
+      const part = buildPart(spec);
+      const b = partBudget(part);
+      validParts.push({
+        id: spec.id,
+        type: spec.type,
+        massKg: partMass(part),
+        substeps: b.substeps,
+      });
+    } catch (err) {
+      partErrors.push({
+        id: spec.id,
+        type: spec.type,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+  return { partErrors, validParts };
+}
+
+function highestSubstepPart(parts: readonly PartPreflightSummary[]): PartPreflightSummary | null {
+  let best: PartPreflightSummary | null = null;
+  for (const p of parts) {
+    if (!best || p.substeps > best.substeps) best = p;
+  }
+  return best;
+}
+
 /**
  * Parses, assembles and checks the stance of `craftText` without stepping a world.
- * Validation and assembly errors are returned as structured data rather than thrown.
+ * Validation and assembly errors are returned as structured data rather than thrown, including
+ * all per-part errors and substep bottlenecks found in one pass.
  */
 export function inspectCraft(craftText: string, field: Terrain | null = null): CraftPreflight {
   let loaded: LoadedCraft;
   try {
     loaded = loadCraft(craftText);
   } catch (err) {
-    if (err instanceof CraftFileError || err instanceof AssemblyError) {
-      return { ok: false, code: err.code, message: err.message };
-    }
-    return { ok: false, code: 'error', message: err instanceof Error ? err.message : String(err) };
+    const code = (err instanceof CraftFileError || err instanceof AssemblyError) ? err.code : 'error';
+    const message = err instanceof Error ? err.message : String(err);
+    const { partErrors, validParts } = diagnoseParts(craftText);
+    return {
+      ok: false,
+      code,
+      message,
+      partErrors,
+      validParts,
+      substepBottleneck: highestSubstepPart(validParts),
+    };
   }
   const craft = loaded.craft;
   const pose = poseOf(craft, builtPositions(craft), field);
+  const { validParts } = diagnoseParts(craftText);
   return {
     ok: true,
     loaded,
@@ -84,9 +167,38 @@ export function inspectCraft(craftText: string, field: Terrain | null = null): C
     nodeCount: craft.nodes.length,
     beamCount: craft.beams.length,
     budget: craft.budget,
+    substepBudget: SUBSTEP_BUDGET,
+    parts: validParts,
+    substepBottleneck: highestSubstepPart(validParts),
     pose,
     stanceOk: pose.tipDegrees >= MIN_TIP_DEGREES,
   };
+}
+
+/**
+ * Returns a compact Markdown parameter guide for the requested part types (from `PartContract`),
+ * so an AI agent can discover valid materials, units, and parameter limits without guessing.
+ */
+export function describePartTypes(types: readonly CraftPartType[] = ['pod', 'tank', 'engine', 'leg', 'truss']): string {
+  const lines: string[] = [];
+  lines.push('## RibCage Part Schemas');
+  lines.push(`- **Materials:** ${Object.keys(MATERIALS).join(', ')} (substep budget: ${SUBSTEP_BUDGET} max per craft)`);
+  for (const type of types) {
+    const decls = partParams(type);
+    lines.push(`### \`${type}\``);
+    for (const d of decls) {
+      const bounds: string[] = [];
+      if (d.choices) bounds.push(`choices: ${d.choices.join('|')}`);
+      if (d.min !== undefined) bounds.push(`${d.minOpen ? '>' : '>='} ${d.min}`);
+      if (d.max !== undefined) bounds.push(`${d.maxOpen ? '<' : '<='} ${d.max}`);
+      if (d.integer) bounds.push('int');
+      if (d.optional) bounds.push('optional');
+      const unit = d.unit ? ` (${d.unit})` : '';
+      const range = bounds.length > 0 ? ` [${bounds.join(', ')}]` : '';
+      lines.push(`- \`${d.key}\`${unit}${range}: ${d.meaning}`);
+    }
+  }
+  return lines.join('\n');
 }
 
 /** Per-part structural summary accumulated across a run. */
@@ -459,9 +571,10 @@ export function formatReportMarkdown(report: RunReport, options: FormatReportOpt
 
   if (options.preflight) {
     const p = options.preflight;
+    const bottleneck = p.substepBottleneck ? ` (max part: \`${p.substepBottleneck.id}\` ${p.substepBottleneck.substeps})` : '';
     lines.push(
       `- **Pre-flight:** ${p.partCount} parts (${p.nodeCount} nodes, ${p.beamCount} beams), ` +
-      `substeps ${p.budget.substeps}, mass ratio ${p.budget.massRatio.toFixed(1)}, ` +
+      `substeps ${p.budget.substeps}/${p.substepBudget}${bottleneck}, mass ratio ${p.budget.massRatio.toFixed(1)}, ` +
       `tip margin ${p.pose.tipDegrees.toFixed(1)}° (${p.stanceOk ? 'upright' : 'UNSTABLE'}), ` +
       `lowest: ${p.pose.lowestParts.join(', ') || 'none'}`,
     );
@@ -477,9 +590,10 @@ export function formatReportMarkdown(report: RunReport, options: FormatReportOpt
         : p.yieldedBeams > 0
           ? `YIELDED ${p.yieldedBeams}/${p.beamCount} (seam ${p.yieldedSeamBeams})`
           : 'intact';
-      const pct = Math.round(p.peakYieldRatio * 100);
+      const yieldPct = Math.round(p.peakYieldRatio * 100);
+      const breakPct = Math.round(p.peakBreakRatio * 100);
       const where = p.peakOnSeam ? 'seam' : 'body';
-      lines.push(`  - \`${p.id}\` (${p.type}): ${status}, peak ${pct}% of yield (${p.peakMode}, ${where})`);
+      lines.push(`  - \`${p.id}\` (${p.type}): ${status}, peak ${yieldPct}% yield / ${breakPct}% break (${p.peakMode}, ${where})`);
     }
   }
 

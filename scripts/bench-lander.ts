@@ -5,23 +5,27 @@
  *   node --experimental-strip-types scripts/bench-lander.ts <craft.json> [options]
  *
  * Options:
- *   --speed <m/s>       Touchdown speed (default 5)
- *   --max-mass <kg>     Mass budget in kg (default 6000)
- *   --max-tilt <deg>    Maximum allowed final tilt (default 20)
- *   --spots <set>       pad | default | all (default: pad + 2 rough spots)
- *   --json              Output JSON instead of Markdown
- *   --save-rcrd <dir>   Write one `.rcrd` replay per spot into <dir>
- *   --wasm <path>       Explicit path to beam_core.wasm
+ *   --speed <m/s>           Touchdown speed (default 5)
+ *   --max-mass <kg>         Mass budget in kg (default 6000)
+ *   --min-pod-mass <kg>     Required pod payload mass in kg (default 1200; 0 disables)
+ *   --max-tilt <deg>        Maximum allowed final tilt (default 20)
+ *   --spots <set>           pad | default | all (default: pad + 2 rough spots)
+ *   --describe-parts [list] Print compact part parameter schemas (default: pod,tank,engine,leg,truss) and exit
+ *   --json                  Output JSON instead of Markdown
+ *   --save-rcrd <dir>       Write one `.rcrd` replay per spot into <dir>
+ *   --wasm <path>           Explicit path to beam_core.wasm
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { describePartTypes } from '../src/agent-report.ts';
 import { Core } from '../src/core.ts';
 import { PAD, ROUGH_SPOTS, type Spot } from '../src/landing.ts';
+import type { CraftPartType } from '../src/parts/craft-file.ts';
 import { formatLanderBenchmarkMarkdown, runLanderDrop } from '../src/benchmarks/lander-drop.ts';
 
 function usage(): never {
-  console.error('Usage: node --experimental-strip-types scripts/bench-lander.ts <craft.json> [--speed 5] [--max-mass 6000] [--spots pad|default|all] [--json] [--save-rcrd <dir>] [--wasm <path>]');
+  console.error('Usage: node --experimental-strip-types scripts/bench-lander.ts <craft.json> [--speed 5] [--max-mass 6000] [--min-pod-mass 1200] [--spots pad|default|all] [--describe-parts [types]] [--json] [--save-rcrd <dir>] [--wasm <path>]');
   process.exit(2);
 }
 
@@ -43,23 +47,42 @@ if (args.length === 0 || args.includes('--help') || args.includes('-h')) usage()
 let craftPath = '';
 let speed = 5;
 let maxMassKg = 6000;
+let minPodMassKg = 1200;
 let maxTiltDeg = 20;
 let spotSet = 'default';
 let asJson = false;
 let saveRcrdDir: string | undefined;
 let wasmArg: string | undefined;
+let describeList: string | null = null;
 
 for (let i = 0; i < args.length; i++) {
   const a = args[i]!;
   if (a === '--speed') speed = Number(args[++i]);
   else if (a === '--max-mass') maxMassKg = Number(args[++i]);
+  else if (a === '--min-pod-mass') minPodMassKg = Number(args[++i]);
   else if (a === '--max-tilt') maxTiltDeg = Number(args[++i]);
   else if (a === '--spots') spotSet = args[++i] ?? 'default';
+  else if (a === '--describe-parts') {
+    const next = args[i + 1];
+    if (next && !next.startsWith('-')) {
+      describeList = args[++i]!;
+    } else {
+      describeList = '';
+    }
+  }
   else if (a === '--json') asJson = true;
   else if (a === '--save-rcrd') saveRcrdDir = args[++i];
   else if (a === '--wasm') wasmArg = args[++i];
   else if (!a.startsWith('-') && !craftPath) craftPath = a;
   else usage();
+}
+
+if (describeList !== null) {
+  const types = describeList
+    ? (describeList.split(',').map((s) => s.trim()).filter(Boolean) as CraftPartType[])
+    : undefined;
+  console.log(describePartTypes(types));
+  process.exit(0);
 }
 
 if (!craftPath) usage();
@@ -76,6 +99,7 @@ const craftText = readFileSync(resolve(craftPath), 'utf8');
 const result = runLanderDrop(core, craftText, {
   speed,
   maxMassKg,
+  requiredParts: minPodMassKg > 0 ? [{ type: 'pod', minMassKg: minPodMassKg, minCount: 1 }] : [],
   maxTiltDeg,
   spots,
   record: Boolean(saveRcrdDir),

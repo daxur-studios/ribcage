@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
-import { CraftObserver, formatReportMarkdown, inspectCraft } from '../src/agent-report.ts';
+import { CraftObserver, describePartTypes, formatReportMarkdown, inspectCraft } from '../src/agent-report.ts';
 import { formatLanderBenchmarkMarkdown, runLanderDrop } from '../src/benchmarks/lander-drop.ts';
 import { Core } from '../src/core.ts';
 import { PAD, ROUGH_SPOTS, prepareDrop } from '../src/landing.ts';
@@ -92,7 +92,40 @@ test('Lander Drop passes for stock hopper at 3 m/s and replays bit-identically',
 
   const md = formatLanderBenchmarkMarkdown(res);
   assert.ok(md.includes('PASS'));
+  assert.ok(md.includes('/24'), 'expected substep ceiling in pre-flight');
+  assert.ok(md.includes('% yield /'), 'expected break margin alongside yield');
+  assert.ok(md.includes(padSpot.report.stateHash), 'expected per-spot hash in summary');
   assert.ok(md.length < 2500, `expected token-efficient report, got ${md.length} chars`);
+});
+
+test('multi-part preflight collects all bad parts, payload floor blocks shrunken pods, and describePartTypes works', async () => {
+  const raw = JSON.parse(HOPPER) as { parts: Array<{ id: string; type: string; params: Record<string, unknown> }> };
+  // Break two parts at once: engine mass too low AND leg0 stroke impossible.
+  const brokenTwo = structuredClone(raw);
+  brokenTwo.parts.find((p) => p.id === 'engine')!.params.mass = 10;
+  brokenTwo.parts.find((p) => p.id === 'leg0')!.params.crushStroke = 0.9;
+  const diag = inspectCraft(JSON.stringify(brokenTwo));
+  if (diag.ok) assert.fail('expected multi-part error');
+  assert.ok(diag.partErrors.some((e) => e.id === 'engine'), 'expected engine error');
+  assert.ok(diag.partErrors.some((e) => e.id === 'leg0'), 'expected leg0 error');
+  assert.ok(diag.validParts.length > 0, 'expected valid parts summary');
+
+  // Payload floor rejects a craft whose pod was shrunk below 1200 kg.
+  const core = await loadCore();
+  const shrunkPod = structuredClone(raw);
+  shrunkPod.parts.find((p) => p.id === 'pod')!.params.mass = 400;
+  const payloadRes = runLanderDrop(core, JSON.stringify(shrunkPod), {
+    speed: 3,
+    spots: [PAD],
+    requiredParts: [{ type: 'pod', minMassKg: 1200 }],
+  });
+  assert.equal(payloadRes.passed, false);
+  assert.ok(payloadRes.failedChecks.some((f) => f.startsWith('payload-mass')));
+
+  const schema = describePartTypes(['pod', 'leg']);
+  assert.ok(schema.includes('### `pod`'));
+  assert.ok(schema.includes('### `leg`'));
+  assert.ok(schema.includes('aluminium'));
 });
 
 test('Lander Drop fails at 7 m/s on rough terrain and attributes breaks to leg parts', async () => {
