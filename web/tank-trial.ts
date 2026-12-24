@@ -2,6 +2,7 @@
 import { BEAM_BROKEN, BEAM_YIELDED, CommandBatch, Core, PressureHull, World, assemble, compileCraft, tank } from '../src/index.ts';
 import { hullEdges } from '../src/parts/hull.ts';
 import { Room } from '../src/gas.ts';
+import { seamedTank } from '../src/parts/seamed-panel.ts';
 
 export const specimens = [
   { name: 'Sealed', area: 100, vent: 0 },
@@ -9,9 +10,10 @@ export const specimens = [
   { name: 'Weakened', area: 45, vent: 0 },
 ];
 
-export function recordTank(core: Core, specimen: typeof specimens[number], rise = 30, peakBar = 3.8, ringNodes = 8) {
-  const part = tank({ radius: 0.5, length: 1.4, ringNodes, rings: 4, material: 'aluminium',
-    wallArea: specimen.area * 1e-6, mass: 120 });
+export function recordTank(core: Core, specimen: typeof specimens[number], rise = 30, peakBar = 3.8, ringNodes = 8, seamed = false) {
+  const params = { radius: 0.5, length: 1.4, rings: 4, wallArea: specimen.area * 1e-6, mass: 120 };
+  const panel = seamed ? seamedTank(params) : null;
+  const part = panel?.part ?? tank({ ...params, ringNodes, material: 'aluminium' });
   const craft = assemble({ root: 'body', parts: [{ id: 'body', part }], joins: [] });
   const edges = craft.hull.map(hullEdges(craft));
   const batch = new CommandBatch();
@@ -32,8 +34,15 @@ export function recordTank(core: Core, specimen: typeof specimens[number], rise 
       gauge.kg = gas.kg;
       const { flags } = world.snapshot().beams;
       const torn = edges.map(ids => ids.some(id => (flags[id] & BEAM_BROKEN) !== 0));
+      const points = world.positions();
+      // Displacement of seam midpoint from rim centroid, invariant under free spin.
+      const dent = panel ? Math.hypot(...[0, 1, 2].map(k => {
+        const at = (n: number) => points[3 * n + k];
+        return (at(panel.left[1]) + at(panel.right[1])) / 2 -
+          panel.rim.reduce((sum, i) => sum + at(i), 0) / panel.rim.length;
+      })) : 0;
       return { bar, inside: gauge.pressure / 1e5, kg: gas.kg, volume, opening, torn, flags,
-        points: world.positions(), yielded: flags.filter(f => f & BEAM_YIELDED).length,
+        points, dent, yielded: flags.filter(f => f & BEAM_YIELDED).length,
         broken: flags.filter(f => f & BEAM_BROKEN).length };
     }
     const frames = [sample(1)];
@@ -43,7 +52,7 @@ export function recordTank(core: Core, specimen: typeof specimens[number], rise 
       world.step();
       frames.push(sample(bar));
     }
-    return { specimen, craft, frames, rise, breach: frames.findIndex(f => f.opening > 0) };
+    return { specimen, craft, panel, frames, rise, breach: frames.findIndex(f => f.opening > 0) };
   } finally {
     world.free();
   }

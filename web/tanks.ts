@@ -9,6 +9,7 @@ const rise = el('rise') as HTMLSelectElement;
 const speed = el('speed') as HTMLSelectElement;
 const canvas = el('view') as HTMLCanvasElement;
 const stepped = new URLSearchParams(location.search).has('stepped');
+const seamed = !new URLSearchParams(location.search).has('stock');
 
 function chart(canvas: HTMLCanvasElement, trial: Trial, tick: number) {
   const { frames } = trial;
@@ -41,7 +42,7 @@ function panel(trial: Trial) {
   const { specimen, frames, breach } = trial;
   const name = document.createElement('article');
   name.innerHTML = `<div class="title"><h2>${specimen.name}</h2><span class="status"></span></div>
-    <div class="note">${specimen.area} mm² members · ${specimen.vent ? '0.1 m² vent' : 'no vent'}</div>`;
+    <div class="note">${specimen.area} mm² ${seamed ? 'wall' : 'members'} · ${specimen.vent ? '0.1 m² vent' : 'no vent'}</div>`;
   el('names').append(name);
   const status = name.querySelector('.status')!;
   const metrics = document.createElement('article');
@@ -49,6 +50,7 @@ function panel(trial: Trial) {
       <span><small class="mint">Inside</small><b class="mint"></b></span>
       <span><small class="blue">Volume</small><b class="blue"></b></span>
       <span><small>Gas mass</small><b></b></span></div>
+    ${seamed ? '<div class="row note"><span class="dent"></span><span class="gap"></span></div>' : ''}
     <canvas class="chart" aria-label="Inside and outside pressure, volume and damage over time"></canvas>
     <div class="legend"><span>Outside</span><span class="gold"></span><span class="red"></span></div>`;
   el('metrics').append(metrics);
@@ -62,6 +64,10 @@ function panel(trial: Trial) {
     inside.textContent = f.inside.toFixed(2) + ' bar';
     volume.textContent = (f.opening ? '≈' : '') + (100 * f.volume / frames[0].volume).toFixed(1) + '%';
     gas.textContent = f.kg.toFixed(2) + ' kg';
+    if (seamed) {
+      metrics.querySelector('.dent')!.textContent = 'Dent ' + Math.round(f.dent * 1000) + ' mm';
+      metrics.querySelector('.gap')!.textContent = 'Leak ' + Math.round(f.opening * 1e4) + ' cm²';
+    }
     yielded.textContent = f.yielded + ' yielded';
     broken.textContent = f.broken + ' broken';
     chart(metrics.querySelector('canvas')!, trial, tick);
@@ -82,17 +88,24 @@ async function start() {
   const rim = new T.DirectionalLight(0x90cfff, 2.6);
   rim.position.set(4, 2, -2);
   scene.add(key, rim, new T.HemisphereLight(0xc9e5ff, 0x526574, 1.45));
-  const compare = () => specimens.map(s => recordTank(core, s, +rise.value));
+  const compare = () => specimens.map(s => recordTank(core, s, +rise.value, 3.8, 8, seamed));
+  if (!seamed) {
+    el('focus').hidden = true;
+    const link = el('variant') as HTMLAnchorElement;
+    link.href = './tanks.html';
+    link.textContent = 'Seamed tanks';
+  }
   let trials = compare();
   // All settings keep the same topology. Reuse GPU resources when rerunning.
   const models = trials.map(t => tankModel(scene, t));
   let panels = trials.map(panel);
-  let yaw = -1.03, pitch = 0.33, beams = false, playing = false, cursor = 0;
+  let focus = seamed, yaw = focus ? 0.12 : -1.03, pitch = focus ? 1.29 : 0.33;
+  let beams = false, playing = false, cursor = 0;
   let end = trials[0].frames.length - 1;
   let width = 0;
   const render = () => {
     const i = Math.floor(cursor);
-    models.forEach((update, j) => update(trials[j].frames[i], (j - 1) * width / 3, yaw, pitch, beams));
+    models.forEach((update, j) => update(trials[j].frames[i], (j - 1) * width / 3, yaw, pitch, beams, focus));
     renderer.render(scene, camera);
   };
   function show(t: number) {
@@ -108,7 +121,7 @@ async function start() {
   }
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight;
-    const scale = Math.min(h / 2.04, w / 6.3);
+    const scale = focus ? Math.min(h / 1.22, w / 3.9) : Math.min(h / 2.04, w / 6.3);
     width = w / scale;
     camera.left = -width / 2;
     camera.right = width / 2;
@@ -123,6 +136,12 @@ async function start() {
     el('play').textContent = on ? 'Pause' : cursor === end ? 'Replay' : 'Play';
   }
   function seek(t: number) { show(t); play(false); }
+  el('focus').onclick = () => {
+    focus = !focus;
+    el('focus').setAttribute('aria-pressed', String(focus));
+    pitch = focus ? 1.29 : 0.45;
+    resize();
+  };
   el('play').onclick = () => { if (cursor === end) show(0); play(!playing); };
   el('beams').onclick = () => {
     beams = !beams;
@@ -151,7 +170,9 @@ async function start() {
     pitch = Math.max(-1.5, Math.min(1.5, pitch + e.movementY / 130));
     render();
   };
-  el('help').textContent = '120 kg aluminium  ·  Drag to turn  ·  Red outlines mark lost faces  ·  ≈ volume assumes closed gaps';
+  el('help').textContent = '120 kg aluminium  ·  Drag to turn  ·  ' +
+    (seamed ? 'Ribbed cap with three identical ties  ·  Red marks the opening' : 'Red outlines mark lost faces') +
+    '  ·  ≈ volume assumes closed gaps';
   resize();
   new ResizeObserver(resize).observe(canvas);
   if (stepped) {

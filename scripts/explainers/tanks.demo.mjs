@@ -14,7 +14,7 @@ export default defineVideo({
     id, audio: '../../artifacts/videos/tanks/audio/' + id + '.wav', narration: id, caption: id,
   })),
   async ready(page) {
-    await page.goto('/web/tanks.html?stepped=1');
+    await page.goto('/web/tanks.html?stepped=1&stock=1');
     await page.waitForFunction(() => document.documentElement.dataset.ready === '1');
   },
   stepFrame(page, ms) {

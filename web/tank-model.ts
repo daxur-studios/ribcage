@@ -43,8 +43,13 @@ export function tankModel(scene: T.Scene, trial: Trial) {
   });
   geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
   const shell = new T.Mesh(geometry, new T.MeshPhongMaterial({
-    map: paint(), specular: 0x839aad, shininess: 16, side: T.DoubleSide,
+    map: paint(), specular: 0x839aad, shininess: 16, side: trial.panel ? T.FrontSide : T.DoubleSide,
   }));
+  if (trial.panel) {
+    const inner = new T.Mesh(geometry, new T.MeshPhongMaterial({ color: 0x263442, side: T.BackSide }));
+    inner.frustumCulled = false;
+    shell.add(inner);
+  }
   shell.frustumCulled = false;
   const struts = new T.InstancedMesh(new T.CylinderGeometry(1, 1, 1, 8), new T.MeshPhongMaterial(), beams.length);
   // Each missing face can expose up to three edges. The outline is diagnostic.
@@ -64,15 +69,42 @@ export function tankModel(scene: T.Scene, trial: Trial) {
     mesh.setMatrixAt(mesh.count++, pose.matrix);
   }
   const yellow = new T.Color(0xffb516), steel = new T.Color(0x40566b);
-  return (frame: Frame, x: number, yaw: number, pitch: number, skeleton: boolean) => {
+  const rails = [trial.panel?.left, trial.panel?.right].flatMap(bank => {
+    if (!bank || !trial.panel) return [];
+    const path = [trial.panel.rim[0], ...bank, trial.panel.rim[4]];
+    return path.slice(1).map((b, i) => {
+      const a = path[i];
+      const id = beams.findIndex(m => (m.a === a && m.b === b) || (m.a === b && m.b === a));
+      if (id < 0) throw Error('Missing panel edge');
+      return { a, b, id };
+    });
+  });
+  const seam = new T.InstancedMesh(new T.CylinderGeometry(1, 1, 1, 8),
+    new T.MeshBasicMaterial({ color: 0x40566b }), Math.max(1, rails.length));
+  seam.frustumCulled = false;
+  group.add(seam);
+  return (frame: Frame, x: number, yaw: number, pitch: number, skeleton: boolean, focus: boolean) => {
     centre.set(0, 0, 0);
     points.forEach((v, i) => centre.add(v.fromArray(frame.points, i * 3)));
     centre.divideScalar(points.length);
+    const panel = trial.panel;
+    if (panel && focus) {
+      centre.set(0, 0, 0);
+      for (const i of panel.rim) centre.add(points[i]);
+      centre.divideScalar(panel.rim.length);
+    }
     for (const v of points) v.sub(centre);
     group.position.x = x;
     group.rotation.set(pitch, yaw, 0, 'XYZ');
     shell.visible = !skeleton;
-    struts.count = borders.count = 0;
+    struts.visible = skeleton || !panel;
+    struts.count = borders.count = seam.count = 0;
+    if (panel && !skeleton) {
+      for (const { a, b, id } of rails) {
+        if (!(frame.flags[id] & BEAM_BROKEN)) member(seam, a, b, 0.003);
+      }
+    }
+    seam.instanceMatrix.needsUpdate = true;
     hull.forEach(({ nodes }, i) => {
       // Keep every triangle in its original UV slots. Collapse only the
       // missing triangles to zero area so paint cannot move to another bay.
@@ -82,7 +114,7 @@ export function tankModel(scene: T.Scene, trial: Trial) {
       });
       if (frame.torn[i]) {
         for (let k = 0; k < 3; k++) {
-          if (!frame.torn[neighbour[i][k]]) member(borders, nodes[k], nodes[(k + 1) % 3], 0.012);
+          if (!frame.torn[neighbour[i][k]]) member(borders, nodes[k], nodes[(k + 1) % 3], panel ? 0.005 : 0.012);
         }
       }
     });
