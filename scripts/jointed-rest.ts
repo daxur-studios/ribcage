@@ -7,8 +7,8 @@
 //   node --experimental-strip-types scripts/jointed-rest.ts list       the case names
 //   node --experimental-strip-types scripts/jointed-rest.ts spread <landing case>
 //     the same landing from 8 starts a hair apart, awake and resting: how much of a gap is chance
-//   node --experimental-strip-types scripts/jointed-rest.ts hit [air]  a raft hits the legged hopper at
-//     15 m/s in mid-coast, from 25 offsets, awake and resting (or in mode 'air')
+//   node --experimental-strip-types scripts/jointed-rest.ts hit [coast|air] [speed]  a raft hits the legged
+//     hopper at 15 m/s in mid-coast, from 25 offsets, awake and resting (or in mode 'air')
 //   node --experimental-strip-types scripts/jointed-rest.ts wheels     the rover coasting, wheels turning
 //   ae queue run --exclusive --label "ribcage jointed coast cost" -- node --experimental-strip-types scripts/jointed-rest.ts time
 import { readFileSync } from 'node:fs';
@@ -108,10 +108,10 @@ function play(c: Case, mode: Mode, keep: boolean): Out {
   return o;
 }
 
-/** The raft pushed down at the legged hopper: 1 s of push to 15 m/s, then about 4 s of coasting. */
-function hit(dx: number, dz: number, mode: Mode): { broken: number; yielded: number; rested: boolean; at: number; wakes: number } {
+/** The raft pushed down at the legged hopper: 1 s of push to `speed`, about 4 s of coasting, 4 s after the hit. */
+function hit(dx: number, dz: number, mode: Mode, speed: number): { broken: number; yielded: number; rested: boolean; at: number; wakes: number } {
   const f = prepareDrop(compact(), PAD, 200, undefined, { aero: false, collide: true });
-  const raftText = placeCraft(craft('raft'), { x: dx, y: f.loaded.file.place.y + 72, z: dz, yaw: 1 });
+  const raftText = placeCraft(craft('raft'), { x: dx, y: f.loaded.file.place.y + 4.5 + 4.5 * speed, z: dz, yaw: 1 });
   const raft = loadCraft(raftText).craft.nodes;
   const first = f.loaded.craft.nodes.length;
   const records: Uint8Array[] = [];
@@ -126,10 +126,10 @@ function hit(dx: number, dz: number, mode: Mode): { broken: number; yielded: num
   if (w.apply(setup).rejected) throw new Error('setup rejected');
   const [broken, yielded] = [new Set<number>(), new Set<number>()];
   let [before, rested, at, wakes] = [false, false, -1, 0];
-  for (let s = 0; s < 900; s++) {
+  for (let s = 0; s < 900 && (at < 0 || s < at + 240); s++) {
     const b = new CommandBatch();
     mech.script(b, s);
-    if (s < 60) raft.forEach((q, i) => b.addForce(first + i, 0, -15 * q.mass, 0));
+    if (s < 60) raft.forEach((q, i) => b.addForce(first + i, 0, -speed * q.mass, 0));
     w.apply(b);
     if (at < 0) before = w.sleep().asleep.some((x) => x !== 0);
     w.step();
@@ -164,14 +164,15 @@ else if (what === 'time') {
   }
 } else if (what === 'hit') {
   const rest: Mode = runsArg === 'air' ? 'air' : 'coast';
+  const speed = Number(process.argv[4] ?? 15);
   const row: Record<string, ReturnType<typeof hit>[]> = { park: [], [rest]: [] };
-  for (const dx of [-0.1, 0.1, 0.3, 0.5, 0.7]) for (const dz of [-0.2, 0, 0.2, 0.4, 0.6]) for (const m of ['park', rest] as Mode[]) row[m]!.push(hit(dx, dz, m));
+  for (const dx of [-0.1, 0.1, 0.3, 0.5, 0.7]) for (const dz of [-0.2, 0, 0.2, 0.4, 0.6]) for (const m of ['park', rest] as Mode[]) row[m]!.push(hit(dx, dz, m, speed));
   const show = (x: number[]): string => {
     const m = x.reduce((p, q) => p + q, 0) / x.length;
     const sd = Math.sqrt(x.reduce((p, q) => p + (q - m) ** 2, 0) / x.length);
     return `${m.toFixed(1)} sd ${sd.toFixed(1)} (${Math.min(...x)} to ${Math.max(...x)})`;
   };
-  for (const [m, o] of Object.entries(row)) console.log(`hit ${m}: broken ${show(o.map((x) => x.broken))}, yielded ${show(o.map((x) => x.yielded))}, first harm at step ${show(o.map((x) => x.at))}, rested before ${o.filter((x) => x.rested).length}/25, wakes after ${show(o.map((x) => x.wakes))}`);
+  for (const [m, o] of Object.entries(row)) console.log(`hit at ${speed} m/s, ${m}: broken ${show(o.map((x) => x.broken))}, yielded ${show(o.map((x) => x.yielded))}, first harm at step ${show(o.map((x) => x.at))}, rested before ${o.filter((x) => x.rested).length}/25, wakes after ${show(o.map((x) => x.wakes))}`);
 } else if (what === 'wheels') {
   for (const m of ['park', 'coast'] as Mode[]) {
     const f = prepareDrop(craft('rover'), PAD, HIGH, undefined, { aero: false });

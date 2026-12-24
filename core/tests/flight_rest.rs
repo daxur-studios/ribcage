@@ -728,6 +728,39 @@ fn a_drive_wakes_both_sides_and_folds_as_on_a_live_craft() {
 }
 
 #[test]
+fn a_touch_or_an_engine_on_one_side_of_a_hinge_wakes_both_on_that_step() {
+    let mut w = hinged_aloft(3);
+    until_both_asleep(&mut w);
+    // Cube 1's thrusters only.
+    apply(&mut w, &(4..8).map(|t| cmd(CMD_SET_THROTTLE, t, 0, &[1.0])).collect::<Vec<_>>());
+    step(&mut w);
+    assert!(both_awake(&w), "the engine wakes both sides");
+
+    // A third cube comes at cube 1 from the side away from cube 0, which rests out of its reach.
+    let at = Vec3::new(0.0, 100_000.0, 0.0);
+    let mut cmds = vec![planet(600_000.0)];
+    cmds.extend(hinged(at));
+    let other = at + Vec3::new(20.0, 0.0, 0.0);
+    cmds.extend(cube(2, other));
+    cmds.extend(collide_flags(false, 0, 3 * NODES));
+    cmds.extend(collide_flags(true, 0, 3 * BEAMS));
+    cmds.push(sleeping(3));
+    let mut w = parts::world_of(&cmds);
+    launch(&mut w, 2, other, Vec3::new(-8.0, 0.0, 0.0), Vec3::ZERO);
+    let mut rested = false;
+    for _ in 0..200 {
+        let before = both_asleep(&w);
+        rested |= before && asleep(&w, 2);
+        step(&mut w);
+        if rested && before && !both_asleep(&w) {
+            assert!(both_awake(&w), "the touch wakes both sides");
+            return;
+        }
+    }
+    panic!("never touched (rested: {rested})");
+}
+
+#[test]
 fn a_hinged_craft_is_awake_before_it_lands_and_stays_so_on_the_ground() {
     let run = |mode: u32| {
         let mut w = hinged_drop(mode);
