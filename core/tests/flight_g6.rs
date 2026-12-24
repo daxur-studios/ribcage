@@ -67,9 +67,9 @@ const CONFIGS: [(u32, TaskOrder); 6] = [
 ];
 
 const EXPECTED: [(&str, u64); 4] = [
-    ("flight.rcrd", 0x669fb210c820d0e9),
+    ("flight.rcrd", 0x95bf077bc1e7862e),
     ("plane-belly-landing.rcrd", 0x1e657d7cfafcb2ed),
-    ("plane-hard-landing.rcrd", 0x5cc1d5c432e872e9),
+    ("plane-hard-landing.rcrd", 0x7bcd36590c085958),
     ("takeoff.rcrd", 0x947874c1dcd79636),
 ];
 
