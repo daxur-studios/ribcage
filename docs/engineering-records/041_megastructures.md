@@ -125,3 +125,66 @@ Peak load (1 = yield) or beams broken in 40 s, wind across the long side, gusts 
 The spin launcher's thin casing folds broadside, starting beside the exit gap. Waves carry little speed this deep, so floods do little.
 Limits: joints catch the wind, not walls; nothing shelters anything; nothing floats; the sea has no current, so there is no tsunami.
 Ran: typecheck, page build, the weather tests (6 passing) and all eight crash tests (38 passing). Clip accepted 2026-12-24; run again after merging master, before landing.
+
+## 2026-12-24, cladding on the tower (41.13)
+
+`src/cladding.ts` holds the tower's 3,888 panels (about 17 m by 20 m each) and takes over the push of the air on it. Each face cell
+feels the wind pressure times +0.8 facing it to -0.5 behind and -0.7 along the sides and roof, half as much again in suction at corners.
+A panel goes when the pressure across it passes its strength: 7 kPa on average, 30% either way. Each 80 m storey is one closed room: a hole lets
+the outside pressure in over 1.5 s (assumed), and that pushes the other sides out. Where panels have gone, the frame drags with 0.7 of the
+face it fills (assumed), but only as far as the storey has both a way in and a way out. Deep water breaks panels by its weight.
+The engine's own drag elements now feel only water on a clad structure (air density 0). With no weather, results are bit for bit as before.
+
+Wind across a face, gusts 30%, 45 s (peak load, 1 = yield):
+
+| | Panels that tear | Panels that cannot |
+|---|---|---|
+| 80 m/s | 7% gone, load 0.84 | load 0.88 |
+| 130 m/s | 85% gone, load 1.15 | load 5.00, none broken |
+| 160 m/s | 97% gone, load 2.10, none broken | breaks at 27 s and topples |
+| 220 m/s | all gone by 20 s, breaks at 42 s | breaks at 12 s (measured before the through-flow rule below) |
+
+So shedding the glass saves the frame at 160 m/s. First version let the wind drag on the frame through any hole; at 80 m/s that gave torn
+glass a higher load (0.99) than whole glass, so the through-flow rule was added.
+Limits: loose panels fall and drift with the wind but hit nothing, and their weight stays on the frame; panels do not stiffen the frame;
+no blast pressure on panels; the water's push on them is not passed to the frame. Physics cost on the page 1 to 2 ms a frame.
+Ran: typecheck, page build, the cladding tests (6), the weather tests (6) and all eight crash tests (38), all passing; site check 140 of 142, the same two failures as on master. Not landed.
+
+### Same day: stronger glass, after review
+
+The look was not accepted: at 160 m/s nearly the whole skin came off in one cloud and left an empty cage, like a tree losing its leaves.
+Panels now hold 30 kPa on average, not 7. That is several times what real towers are glazed for, chosen for how it looks: the glass goes in
+patches and the frame is what fails. Wind across a face, gusts 30%, 75 s:
+
+| | Glass gone when the first beam broke | Frame |
+|---|---|---|
+| 80 m/s | none in 75 s | none broken, load 1.40 |
+| 130 m/s | none by 50 s | first beam at 56 s, leaning at 75 s |
+| 160 m/s | about 5% | first beam at 38 s, down by 70 s with 52% of the glass on |
+| 220 m/s | about a quarter | first beam at 12 s, down by 40 s |
+
+At 160 m/s, 15 kPa still lost two thirds of the glass, 20 kPa 40%, 35 kPa about 2% (first beam at 30 s). The page's "Windproof glass" button is gone.
+Inner walls between opposite columns are now drawn, so a hole shows a building behind it. They are drawing only.
+In the wind the holes are small and shaded, so those walls hardly show from a distance.
+Ran: typecheck, page build, the cladding tests (7), the weather tests (6) and all eight crash tests (38), all passing; site check 140 of 142, the same two failures. Accepted 2026-12-24.
+Merged master (ABI 73) before landing. Its engine changes act only with sleeping on, which these structures never switch on, so the tests were not run again after the merge.
+
+## 2026-12-24, a city (41.14)
+
+- **Question.** How many buildings run in real time? One step covers 33 ms.
+- **Everything live.** N of the 1.6 km towers (252 joints, 1,320 beams each) in one world, WebAssembly, one thread, alone on the machine, median ms a step:
+
+| Towers | Standing | One cut | All cut |
+|---|---|---|---|
+| 1 | 2.0 | 2.4 | 1.8 |
+| 4 | 8.2 | 10.0 | 7.5 |
+| 9 | 17.0 | 22.6 | 23.2 |
+| 16 | 29.6 | 35.5 | 42.9 |
+| 25 | 49.7 | 71.1 | 55.6 |
+
+  From 9 up the cut runs hit a 15 s time limit and cover only the first 7 to 22 s of the fall. A tower nothing touches costs as much as a falling one.
+- **The engine's parking, tried and not used.** With parking on, 16 standing towers fell from 39 to 2 ms, on a shared machine. Once one falls, each change to the rubble ground and each deleted joint wakes every parked tower, and steps went to 50 ms and more.
+- **Decision: leave untouched buildings out.** `MegaCrash` takes `blocks`, runs of joints and beams that are one building each. One is put into the engine, in the pose it takes under its own weight, when a cut names it, a blast can reach it, or a joint or the middle of a colliding beam comes within 30 m, now or three steps ahead. One with no yield, no break and nothing near for 8 s is taken out again. Rubble does not rise inside a building that is out. The engine is unchanged; it uses freed slots again, so the host now maps joints and beams to slots.
+- **Cost of the city.** 100 buildings, 9,840 joints, 47,520 beams, shared machine, median ms a step over 5 s stretches: standing 0.0; one felled at most 7; five felled at most 22 with 12 buildings in; a street of ten felled at most 39 with 27 in, slower than real time. Worst single steps 45 ms (five) and 118 ms (street, as ten go in at once).
+- **Limits.** Damaged buildings that still stand stay in and keep costing about 1 to 2 ms a step each. No wind or water, which would reach every building at once. Panels are drawing only. One thread.
+- **Ran.** Typecheck, page build, the city tests (3), all eight crash suites (38), weather (6), cladding (7), all passing; site check 140 of 142, the same two failures as on master. Look accepted 2026-12-24.
