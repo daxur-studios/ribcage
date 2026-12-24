@@ -628,6 +628,10 @@ pub fn state_hash(world: &World) -> u64 {
                 mix(&mut h, x as u64);
             }
         }
+        // Rest in air (plan 040, phase 40.2), only while on: modes 0 to 3 hash as before.
+        if sl.air_rest {
+            mix(&mut h, 1);
+        }
     }
     // Pieces kept whole (phase 38.10), only while the setting is on or keeps something.
     if world.whole.on || world.whole.any() {

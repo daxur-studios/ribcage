@@ -8,10 +8,12 @@
  * at full size. Wreckage that has become ground cannot be dug up or knocked loose again.
  */
 
+import { Cladding, type Around, type Skin } from './cladding.ts';
 import { CommandBatch, SELF_FORCED } from './commands.ts';
 import { BEAM_BROKEN, EVENT_BREAK, type Core } from './core.ts';
 import { hypot3 } from './det-math.ts';
 import { AERO_DRAG } from './parts/aero.ts';
+import { Water } from './water.ts';
 import { World } from './world.ts';
 
 export const G = 9.81;
@@ -63,6 +65,8 @@ export interface MegaOptions {
   width?: (beam: number) => number;
   /** How wide beam `k` is to wind and water, m, drag coefficient included; `width` by default. Leave out what others shelter. */
   sail?: (beam: number) => number;
+  /** Panels that hold the wind out and tear off. `sail` is then the bare frame, which catches wind only where they have gone. */
+  cladding?: Skin;
   /** Structure stops structure. */
   collide?: boolean;
   /** Wreckage that has come to rest leaves the simulation and raises the ground instead. */
@@ -134,6 +138,8 @@ export class MegaCrash {
   readonly #anchors = new Set<number>();
   readonly #beamsOf: number[][];
   readonly #sail: ((beam: number) => number) | undefined;
+  /** The panels, for a structure that has any. */
+  readonly clad: Cladding | null = null;
   #caught = false;
   /** Wind along x and z, m/s, and its gusts as a share of it. */
   #wind: Ramp | null = null;
@@ -170,6 +176,7 @@ export class MegaCrash {
     this.#calm = new Float64Array(mass.length);
     this.#beamsOf = Array.from(mass, () => []);
     beams.forEach((s, k) => { this.#beamsOf[s.a]!.push(k); this.#beamsOf[s.b]!.push(k); });
+    if (options.cladding) this.clad = new Cladding(options.cladding, structure, this.#areas());
     for (let n = 0; n < mass.length; n++) b.addNode(nodes[n * 3]! / model, nodes[n * 3 + 1]! / model, nodes[n * 3 + 2]! / model, this.#fixed.has(n) ? 0 : 1 / mass[n]!, this.rest[n]! / model);
     for (const s of beams) b.addBeam(s.a, s.b, s);
     // The engine's blast is scaled down with the model (yield by model cubed), which leaves each impulse model^1.5 short.
@@ -259,21 +266,28 @@ export class MegaCrash {
   /** Wind now, without its gusts, m/s along x and z. */
   get windNow(): [number, number] { const [x, z] = this.#wind ? along(this.#wind, this.tick) : [0, 0]; return [x!, z!]; }
 
+  /** Drag area at each joint, m²: half of every beam that meets there. */
+  #areas(): Float64Array {
+    const { beams, mass } = this.hull, area = new Float64Array(mass.length);
+    beams.forEach((s, k) => { if (!this.broken?.[k]) for (const n of [s.a, s.b]) area[n]! += this.#sail!(k) * s.rest * this.#model / 2; });
+    return area;
+  }
+
   /** Gives each joint the drag of half of every beam that meets there. Only once asked, so a calm structure costs and does what it always did. */
   #catch(): void {
     if (this.#caught) return;
     this.#caught = true;
     if (!this.#sail) throw new Error('this structure has no surfaces for wind or water');
-    const { beams, mass } = this.hull, area = new Float64Array(mass.length);
-    // Force is as at full size and speeds are sqrt(model) lower, so areas are only `model` times larger, over the engine's own lengths.
-    beams.forEach((s, k) => { if (!this.broken[k]) for (const n of [s.a, s.b]) area[n]! += this.#sail!(k) * s.rest * this.#model / 2; });
+    // Force is as at full size and speeds are sqrt(model) lower, so areas are `model` times larger than at full size.
+    const { mass } = this.hull, area = this.#areas();
     const b = new CommandBatch();
     let element = 0;
     for (let n = 0; n < mass.length; n++) if (area[n]! > 0 && !this.settled[n] && !this.#fixed.has(n)) {
       b.addAeroElement(AERO_DRAG, [area[n]! * this.#model]);
       b.addAeroNode(element++, n, 1);
     }
-    b.setAir(1.225, 8500 / this.#model, [0, 0, 0], 340 / Math.sqrt(this.#model));
+    // With cladding, the engine's elements feel only water: the air's push is worked out panel by panel.
+    b.setAir(this.clad ? 0 : 1.225, 8500 / this.#model, [0, 0, 0], 340 / Math.sqrt(this.#model));
     if (this.world.apply(b).rejected) throw new Error('the drag surfaces were refused');
   }
 
@@ -293,6 +307,21 @@ export class MegaCrash {
       sent = true;
     }
     if (sent && this.world.apply(b).rejected) throw new Error('the weather was refused');
+  }
+
+  /** Presses this step's weather on the cladding, and on the frame where that has gone. */
+  #press(clad: Cladding): void {
+    const m = this.#model, slow = Math.sqrt(m), b = new CommandBatch(), level = this.seaLevel;
+    const water = new Water(), step = Number(this.world.stepCount);
+    water.set((level ?? 0) / m);
+    for (const s of this.swells) water.addWave(s.x, s.z, s.length / m, s.height * this.swelling / 2 / m, s.steepness);
+    const around: Around = {
+      wind: (x, y, z) => { const [u, v, w] = this.world.windAt(x / m, y / m, z / m); return [u * slow, v * slow, w * slow]; },
+      sea: (x, z) => level === null ? -Infinity : water.height(x / m, z / m, step) * m,
+      push: (n, x, y, z) => { if (!this.settled[n] && !this.#fixed.has(n)) b.addForce(n, x, y, z); },
+    };
+    clad.press(this.pos, this.was, this.dt, around);
+    this.world.apply(b);
   }
 
   /** Weight piled on by `pile` so far, N. */
@@ -345,6 +374,10 @@ export class MegaCrash {
   step(): void {
     this.drive();
     this.#weather();
+    if (this.clad) {
+      this.clad.fresh.length = 0;
+      if (this.#caught) this.#press(this.clad);
+    }
     if (this.falling) this.world.step();
     else this.world.stepInFrame({ pivot: [0, 0, 0], residual: [0, 0, 0], omega: [0, 0, 0], alpha: [0, 0, 0] });
     this.tick++;
@@ -358,6 +391,7 @@ export class MegaCrash {
       this.brokenCount++;
       this.fresh.push(e.index);
     }
+    this.clad?.shake(this.pos, this.fresh);
     if (this.falling && !this.impact) {
       let hit = this.#armOn === 'break' && this.brokenCount > 0;
       if (this.#armOn === 'touch') for (let n = 0; n < this.hull.mass.length; n++) hit ||= this.pos[n * 3 + 1]! - this.rest[n]! < 1;
