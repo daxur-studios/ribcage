@@ -154,3 +154,23 @@ tags: [performance, sleep, parking, wreckage, debris, budget]
 - **[correction]** The comparison above threw both kinds at the same speeds and had no crates in it. Its savings hold for tumbling and driving, not for this blast.
 - **[limit]** On sand, some solid rocks rock by a millimetre or two for seconds before they rest: the field settles in 231 steps against 57, and 50 of 234 are still awake a second after the blast. The soil's damping is set for a node's load. Not changed here: it is every solid's ground contact.
 - 2026-12-23: 38.8 affected suites passed (TypeScript groups; Rust modules 262, air and solids 81, recordings 116, lib 33; explosion timing 9, exclusive); only the two known C4 site checks fail, as on master. Narrated side-by-side video recorded locally (49 s, sound and sampled frames checked). Landing and the page default wait for review.
+
+## 2026-12-24: solids rest on soft ground (38.9)
+
+- **[finding]** The wobble was the soil's damper: `cp` times one node's footprint, 157 N·s/m on sand, against the 1,500 and more that stops a 130 kg rock on its corners. It gave a twentieth to a tenth of critical damping, less for heavier rocks.
+- **[decision]** A solid's corner takes the larger of the material's damper and the critical one for the mass it carries, `2·sqrt(k/w)`. Real soil carries a footing's rocking away as waves in proportion to its size, so a damper that grows with the load is nearer the truth than a fixed one. Light solids on mud, already past critical, are unchanged. Nodes are not touched.
+- **[finding]** One rock dropped 1 m (15 still steps to park), before and after:
+
+  | Ground, mass | Steps to rest | Rebound, m/s | Peak, m/s² |
+  |---|---|---|---|
+  | sand, 8 kg | 53, 44 | 0.56, 0.00 | 177, 132 |
+  | sand, 130 kg | 145, 54 | 1.98, 0.19 | 99, 72 |
+  | sand, 1,800 kg | 602, 91 | 2.00, 0.29 | 38, 36 |
+  | mud, 1,800 kg | 371, 214 | 1.86, 0.10 | 18, 17 |
+  | snow, 130 kg | 277, 88 | 2.00, 0.30 | 43, 51 |
+  | snow, 1,800 kg | 1,392, 245 | 2.00, 0.00 | 20, 12 |
+
+  Half the critical damping still let the rocks bounce at up to 1 m/s and rest later.
+- **[finding]** Rubble page field, solid rocks: 17 of 611 awake after 110 steps of settling before, none after 50 now; a second after the blast 53 before, 4 now.
+- **[decision]** The fix moves hashes of solids on soft ground, which a patch version may not do, so it joins 0.36.0 (not yet pushed) instead of a 0.36.1.
+- Affected checks, 2026-12-24: Rust `solid`, `solid_contact`, `solid_blast`, `park_wakes`, `planet_ground`, `stream`, `afloat` (61 pass); TypeScript `solid`, `air-regions` (16), the Rubble, wreckage, host, busy-scene and package group (59, and the version rule after the change above); site checks as on master, two known C4 failures.

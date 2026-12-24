@@ -11,6 +11,7 @@ use beam_core::{
     segment::NO_SEGMENT,
     sim::{state_hash, step},
     solid::{ShapeSpec, SHAPE_BOX, SHAPE_CAPSULE, SHAPE_HULL, SHAPE_SPHERE},
+    terrain::Terrain,
     world::{BeamSpec, World},
 };
 use parts::{apply, cmd, collide_flags, place, rock, Counts, ROVER, UPRIGHT};
@@ -419,6 +420,34 @@ fn a_falling_heap_ends_on_the_web_builds_hash() {
     }
     run(&mut w, 240);
     assert_eq!(format!("{:016x}", state_hash(&w)), "b84c09036599e64d");
+}
+
+/// Soft ground damps a solid by the mass on each corner (plan 038, 38.9). With the material's own
+/// damper alone the heavy rock took 602 steps to park, and left the sand at 2 m/s.
+#[test]
+fn a_rock_dropped_on_sand_soon_rests_and_does_not_bounce() {
+    for (size, mass, within) in [(0.4, 8.0, 130), (1.0, 130.0, 130), (2.4, 1800.0, 180)] {
+        let mut w = World::new();
+        let mut t = Terrain::flat(2, 2, -100.0, -100.0, 200.0, 0.8);
+        t.set_material(1, 5.0e6, 2.0e4, 0.55, 50e3, 0.5); // SAND in src/surface.ts
+        t.cell_material.fill(1);
+        w.terrain = Some(t);
+        parking(&mut w);
+        let lump = [
+            v(-0.25, -0.2, -0.22), v(0.24, -0.2, -0.25), v(0.27, -0.2, 0.2), v(-0.2, -0.2, 0.26),
+            v(-0.12, 0.18, -0.2), v(0.2, 0.1, -0.1), v(0.12, 0.22, 0.14), v(-0.24, 0.05, 0.1),
+        ];
+        let s = ShapeSpec { amount: mass, by_mass: true, ..hull(v(0.0, 0.2 * size + 1.0, 0.0), lump.map(|p| p * size).to_vec()) };
+        let b = w.add_solid(false, v(0.3, 0.0, 0.0), v(0.4, 0.0, 0.7), &[s]).unwrap() as usize;
+        let mut up: Real = 0.0;
+        let rested = (0..1000).find(|_| {
+            step(&mut w);
+            up = up.max(w.body_vel[b].y);
+            w.shapes[0].parked
+        });
+        assert!(up < 0.4, "{mass} kg left the sand at {up} m/s");
+        assert!(rested.is_some_and(|n| n < within), "{mass} kg took {rested:?} steps to park");
+    }
 }
 
 /// Eight nodes at the corners of a box, all their mass, on a never-live segment, every node and
