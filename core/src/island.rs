@@ -18,6 +18,15 @@ use crate::world::{World, NODE_ALIVE};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
+#[derive(Debug, PartialEq)]
+pub struct Pressure {
+    pub faces: Vec<[u32; 3]>,
+    pub inside: Real,
+    pub outside: Real,
+    /// Zero for an open compartment where the host integrates the blowdown.
+    pub volume: Real,
+}
+
 #[derive(Default, Debug, PartialEq)]
 pub struct Island {
     /// Lowest movable or riding node's world index (`u32::MAX` for the island of pinned-only
@@ -31,6 +40,8 @@ pub struct Island {
     pub vel: Vec<Vec3>,
     pub inv_mass: Vec<Real>,
     pub force: Vec<Vec3>,
+    /// Loaded faces whose corners move together in this solve.
+    pub pressure: Vec<Pressure>,
     /// Contact sphere radius (ground contact, plan 003).
     pub radius: Vec<Real>,
     /// Packed body the node rides, or [`NO_BODY`]. A rider's `inv_mass` here is zero: the
@@ -708,6 +719,32 @@ struct SolidIsland {
 /// not there.
 fn local(nodes: &[u32], i: u32) -> u32 {
     nodes.binary_search(&i).map_or(u32::MAX, |p| p as u32)
+}
+
+/// Attach a moving pressure boundary only to a single deformable solve. A
+/// rigid or disconnected assembly retains the tick-start force and torque.
+pub(crate) fn pack_pressure(world: &World, islands: &mut [Island]) {
+    let h = &world.hull;
+    'chamber: for &(index, inside, outside) in &world.pressure {
+        if inside == outside { continue; }
+        let Some(first) = h.compartment.iter().position(|&c| c == index) else { continue };
+        let Some(isl) = islands.iter_mut().find(|i| i.node_world.binary_search(&h.a[first]).is_ok()) else { continue };
+        let mut faces = Vec::new();
+        let mut sealed = true;
+        for t in first..h.a.len() {
+            if h.compartment[t] != index { continue; }
+            if !world.hull_tri_live(t) { continue 'chamber; }
+            if world.hull_tri_breached(t) {
+                sealed = false;
+                continue;
+            }
+            let ids = [h.a[t], h.b[t], h.c[t]].map(|n| local(&isl.node_world, n));
+            if ids.iter().any(|&n| n == u32::MAX || isl.rides(n as usize)) { continue 'chamber; }
+            faces.push(ids);
+        }
+        let volume = if sealed { world.compartment_volume(index) } else { 0.0 };
+        isl.pressure.push(Pressure { faces, inside, outside, volume });
+    }
 }
 
 // Loose fragments generally arrive as one contiguous run of riders per body.

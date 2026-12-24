@@ -6,7 +6,7 @@ description: Append-only decisions, findings, and verification evidence.
 
 # Engineering Records
 
-<!-- ae-managed:start id="records-index" sha256="7d8fc0876f9a5c2a88bf4a482154fac805f2eabef3fda5d629d6a9ffb29d825c" -->
+<!-- ae-managed:start id="records-index" sha256="87d76179ea146126f51cbe26a88fcd98bab30e86ba6c41749ddb0b8eeaa06463" -->
 | Record | Plans | Description |
 | --- | --- | --- |
 | [Bootstrap ribcage](/docs/engineering-records/001_bootstrap.md) | [Plan 001](/docs/plans/001_bootstrap.md) | Initial scaffold provenance and verification log for ribcage. |
@@ -45,8 +45,9 @@ description: Append-only decisions, findings, and verification evidence.
 | [Shared air and pressure](/docs/engineering-records/034_shared_air.md) | [Plan 034](/docs/plans/034_shared_air.md) | Exploration of wind, soaring, weather damage, exhaust and venting. Proposes comparable valley, village and coastal trials and a small pressure test. The wind part became Plan 034. |
 | [Heat and fire](/docs/engineering-records/035_heat_and_fire.md) | [Plan 035](/docs/plans/035_heat_and_fire.md) | Evidence and decisions for Plan 035 - node temperatures, hot strength, re-entry heating, heat shields, cook-off and fire, and how each uses a system that already exists. |
 | [Flowing lava](/docs/engineering-records/036_flowing_lava.md) | [Plan 036](/docs/plans/036_flowing_lava.md) | Evidence and decisions for Plan 036 - lava as a second liquid on the flowing water solver, volcanoes, sleeping lava rivers, and how cooling and craft damage join Plan 035. |
-| [Busy world and wreckage](/docs/engineering-records/038_busy_world_and_wreckage.md) | [Plan 038](/docs/plans/038_busy_world_and_wreckage.md) | Measurements and decisions for the busy scene, parked pieces and wreckage policies. |
+| [Busy world and wreckage](/docs/engineering-records/038_busy_world_and_wreckage.md) | [Plan 038](/docs/plans/038_busy_world_and_wreckage.md) | Measurements and decisions for the shared busy scene, resting pieces that park, and the wreckage policies a game chooses. |
 | [Helicopters](/docs/engineering-records/039_helicopters.md) | [Plan 039](/docs/plans/039_helicopters.md) | Evidence and decisions for Plan 039 - rotors as actuator discs on core thrusters and gimbals, the drive torque as a host couple, the hover controller, and how losing the tail or a rotor takes control away. |
 | [Rest in flight](/docs/engineering-records/040_rest_in_flight.md) | [Plan 040](/docs/plans/040_rest_in_flight.md) | Evidence and decisions for Plan 040 - what a coasting craft costs today, why flight bans sleep, and which craft would gain from resting. |
 | [Megastructures](/docs/engineering-records/041_megastructures.md) | [Plan 041](/docs/plans/041_megastructures.md) | Measurements and decisions for coarse structures kilometres long. |
+| [Pressure in deformable hulls](/docs/engineering-records/042_pressure_hulls.md) | [Plan 042](/docs/plans/042_pressure_hulls.md) | Experiments with gas transfer, momentum, structural pressure loads and real breaches. |
 <!-- ae-managed:end -->

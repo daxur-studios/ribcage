@@ -1,0 +1,22 @@
+---
+type: EngineeringRecord
+title: Pressure in deformable hulls
+description: Experiments with gas transfer, momentum, structural pressure loads and real breaches.
+timestamp: 2026-12-24T00:00:00Z
+plans: [/docs/plans/042_pressure_hulls.md]
+tags: [air, structures, damage]
+---
+
+# ER 042 — Pressure in deformable hulls
+
+## 2026-12-24 — From fixed cabins to moving walls
+
+- **[finding]** [Plan 022](../plans/022_explosions.md) distinguishes a pressure-supported tank from blast damage. [ER 034](034_shared_air.md) already tested choked transfer through several holes, finite rooms, a blocked window, a restrained character and a one-mode oval tank. The character's wall was fixed. The tank stopped at a chosen distortion. Neither experiment loaded live hull faces.
+- **[decision]** Keep the existing gas law and flow limiter in [one source](../../src/gas.ts), used by the earlier stands and the [pressure driver](../../src/pressure-hull.ts). Use [existing hulls](../../core/src/hull.rs), closure checks at assembly, live volume and the same edge generations, missing triangles and opening measurement as flooding. Fuel quantity, explosive yield, airspeed and static pressure are different inputs. No automatic blast, explosion damage or prescribed collapse shape.
+- **[rejected]** Ordinary force commands computed once per tick balance initially but cause artificial spin as a compressed wall moves. In a free 120 kg tank at 90 kPa inside and 100 kPa outside, angular momentum reached about 2,350 kg m²/s after 121 ticks. Updating normals alone reduced that to 7.8, still a failure.
+- **[decision]** Feed initial forces through the regular force path for wakes and stress. Within a deformable island, follow face normals and update trapped pressure from volume each substep. The beam solve uses the start separation for projections between loaded skin nodes while measuring extension at the predicted length. Opposing impulses then conserve angular momentum with velocities derived from displacement. No angular velocity reset. Other islands keep the original projection. Keep old worker packets byte compatible by appending an optional section only when loaded.
+- **[finding]** A violent burst can leave a meaningless volume spanning fragments. Stop loading across vessel ids, recycled nodes, inverted volume or a missing area at least as large as the intact area. The area rule is a gameplay cutoff. Faces remain virtual caps for volume while the chamber survives. Do not read this as a model of the gap between crack lips.
+- **[verification]** [Stock tank](../../test/pressure-hull.test.ts), aluminium, radius 0.5 m, length 1.4 m, four octagonal rings, member area 100 mm². Free at 1 bar inside and 2 outside, after 121 ticks volume settled from 0.98995 to 0.97042 m³ with angular momentum below 1e-8 kg m²/s. In a separate accelerated atmospheric ramp from the reference level down 200 m per tick, the sealed specimen first breached at 316,233 Pa outside with 0.943 m³ immediately before the failed solve. A 0.1 m² vent prevented breach through 48 km. A 5 bar fill against 1 bar burst outward. These are properties of this test mesh and rate, not engineering limits.
+- **[verification]** Release Rust library, ffi, hull, flood, water_drag, afloat, round_sea, stack, game_hooks, commands and failure passed (110 passed, 14 ignored). [Four spinning tanks](../../core/tests/hull.rs) retained momentum and matched final hashes across 1, 2 and 8 threads and worker copies.
+- **[question]** Can different ring counts, bracing and wall section preserve the order of failures without elastic rebound dominating the visible fold? Compare local yielding, residual deformation and broken faces before judging visually. A ten-bar abrupt burst still shows momentum error at extreme extension. Do not infer a validated rupture impulse from this test.
+- **[verification]** Release WebAssembly, typecheck, web and package builds passed. Pressure hull, cabin pressure, decompression, hull, planet air, giant descent, recording, world save, index and offline package tests passed (51). All 55 committed recordings replayed to every checkpoint and final hash through WebAssembly. A 3 bar external step opened a real inlet at 1 bar initial fill, then admitted gas to within 1 Pa of ambient. These checks cover the opt-in driver and existing unpressurised recordings. Record outside pressure and vent settings separately for new runs, and save gas mass alongside the world. No full suites, cost comparison or visual acceptance yet.

@@ -6,7 +6,7 @@ description: Forward-looking plans for this repository.
 
 # Plans
 
-<!-- ae-managed:start id="plans-index" sha256="d2c73883071fd316999bf8b6857a3bde84742fa67bafb464ce9a495f78d61c38" -->
+<!-- ae-managed:start id="plans-index" sha256="a148e4104812d588a83b15c67af0ef77678dbf98ff73fef1e47f514bfb77991c" -->
 | Plan | Status | Description |
 | --- | --- | --- |
 | [Bootstrap ribcage](/docs/plans/001_bootstrap.md) | done | [ER](/docs/engineering-records/001_bootstrap.md) — Repository setup and the milestone order from the design spec. |
@@ -44,8 +44,9 @@ description: Forward-looking plans for this repository.
 | [Shared air](/docs/plans/034_shared_air.md) | active | [ER](/docs/engineering-records/034_shared_air.md) — Optional wind, gusts, thermals and a moving vortex drive wings, parachutes and sails. Harbour winds tests damage to a street, drifting vehicles and a floating airship. |
 | [Heat and fire](/docs/plans/035_heat_and_fire.md) | active | [ER](/docs/engineering-records/035_heat_and_fire.md) — Every node can carry a temperature. Re-entry, hot worlds, lava, sunlight, lasers, exhaust, explosions and fire put heat in, conduction, radiation, air and water take it out, and a hot beam is a weaker beam, so things sag, melt and break through the failure path that already exists. Heat shields burn away, tanks cook off, parachutes burn, fire spreads by touch and wind. |
 | [Flowing lava](/docs/plans/036_flowing_lava.md) | active | [ER](/docs/engineering-records/036_flowing_lava.md) — Compare water, runny lava and thick lava on one solver in the valley lab. Test permanent rivers, long eruptions, shutoff and sleep across a large world. Add water contact, rock and craft damage with Plan 035. |
-| [Busy world and wreckage](/docs/plans/038_busy_world_and_wreckage.md) | active | [ER](/docs/engineering-records/038_busy_world_and_wreckage.md) — One busy scene with a frame budget, a field of loose pieces that wake when touched and park when left, and a wreckage policy each game chooses. |
+| [Busy world and wreckage](/docs/plans/038_busy_world_and_wreckage.md) | active | [ER](/docs/engineering-records/038_busy_world_and_wreckage.md) — One shared busy scene with a frame budget, a field covered in loose breakable pieces that wake when touched and park when left, and a wreckage policy each game chooses (keep and save forever, fade over time, or trim when busy), on a Rubble page with a narrated video. |
 | [Helicopters](/docs/plans/039_helicopters.md) | done | [ER](/docs/engineering-records/039_helicopters.md) — A helicopter proof of concept on live beams. A single-rotor helicopter with a tail rotor and a tandem with two counter-rotating rotors hover under one host controller; losing the tail, the tail rotor's drive or the rear rotor takes control away. |
 | [Rest in flight](/docs/plans/040_rest_in_flight.md) | active | [ER](/docs/engineering-records/040_rest_in_flight.md) — Let a craft that is coasting or flying steadily under little load go rigid until something loads it, starting with airless coasts around a planet, so long flights and physics warp cost less, with every old recording unchanged. |
 | [Megastructures](/docs/plans/041_megastructures.md) | active | [ER](/docs/engineering-records/041_megastructures.md) — Structures kilometres long that spin, bend, tear and crash in real time, built from a few hundred joints and very long beams. |
+| [Pressure in deformable hulls](/docs/plans/042_pressure_hulls.md) | active | [ER](/docs/engineering-records/042_pressure_hulls.md) — Couple gas in dry compartments to deformable walls, damage and decompression. |
 <!-- ae-managed:end -->

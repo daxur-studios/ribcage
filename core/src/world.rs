@@ -327,6 +327,8 @@ pub struct World {
     pub(crate) weather_skip: u64,
     /// Hull triangles and compartments (plan 007, phase 7.5). In the state hash once one exists.
     pub hull: crate::hull::Hull,
+    /// External gas input for one step (compartment, inside and outside Pa).
+    pub(crate) pressure: Vec<(u32, Real, Real)>,
     /// The aero elements (phase 6.2). In the state hash once one exists.
     pub aero_el: crate::aero::Elements,
     /// Collision surface flags and coarse shapes (plan 008, phase 8.3). In the state hash once a
@@ -524,6 +526,7 @@ impl Default for World {
             cylinder_sea: None,
             cylinder_air: None,
             regions: Vec::new(),
+            pressure: Vec::new(),
             weather_skip: 0,
             hull: crate::hull::Hull::default(),
             aero_el: crate::aero::Elements::default(),

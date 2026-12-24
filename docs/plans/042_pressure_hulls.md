@@ -1,0 +1,21 @@
+---
+type: Plan
+title: Pressure in deformable hulls
+description: Couple gas in dry compartments to deformable walls, damage and decompression.
+timestamp: 2026-12-24T00:00:00Z
+status: active
+record: /docs/engineering-records/042_pressure_hulls.md
+tags: [air, structures, damage]
+---
+
+# Plan 042 — Pressure in deformable hulls
+
+**TL;DR.** Supply ambient pressure once per occupied compartment. Let trapped gas push back on its moving walls and let the structure open the leak. Keep the same model for cabins and tanks. [ER 042](../engineering-records/042_pressure_hulls.md) records the experiments.
+
+- [x] **42.0 Inventory.** Reuse the [fixed cabin and two-room tests](../engineering-records/034_shared_air.md), the native hull and the [pressure proposal](022_explosions.md). Identify the difference between pressure-driven collapse, loss of axial support and blast rupture.
+- [x] **42.1 Dry gas and deformable walls.** Supply static pressure from a planetary column. Check both signs, vented and sealed tanks, genuine beam failure, common breach area, gas exchange and a saved gas mass resumed with the world. Preserve rest and real spin. Compare native threads and copied tasks. [Consumer notes](../research/consumer-api.md#pressure-in-a-deformable-hull).
+- [ ] **42.2 Visible material trial.** Show the same stock tank sealed, vented and weakened under a pressure ramp. Plot pressure, volume, beam yield and breakage, then unload. Compare resolution, rate, elastic recovery and permanent creases. Measure cost and extreme-load stability. Show a narrated comparison before accepting the appearance of implosion.
+- [ ] **42.3 Moving cabin.** Let a broken pane or hatch drive a bounded stream at the real opening. Compare occupant, restraint, blockage, two rooms, retained mass and vessel recoil. Account for momentum once. Check a saved mid-breach run.
+- [ ] **42.4 Production integration.** Resolve gas mass and temperature, fuel displacement, wet compartments, mixed rigid and flexible walls, sleep, warp, replay and host save ownership. Compare pressure support under axial load. Decide whether to move the gas inventory into native saves before changing their format.
+
+The first phase is opt-in for a dry, connected, deformable hull. No change to the scored roadmap. A successful pressure ramp alone does not establish realistic metal buckling.
