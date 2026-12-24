@@ -59,6 +59,7 @@ copyFileSync(join(root, 'web', 'spin.html'), join(dist, 'web', 'spin.html'));
 copyFileSync(join(root, 'web', 'driver.html'), join(dist, 'web', 'driver.html'));
 copyFileSync(join(root, 'web', 'decompression.html'), join(dist, 'web', 'decompression.html'));
 copyFileSync(join(root, 'web', 'tanks.html'), join(dist, 'web', 'tanks.html'));
+copyFileSync(join(root, 'web', 'max-q.html'), join(dist, 'web', 'max-q.html'));
 // The Rubble field page (plan 038, phase 38.5).
 copyFileSync(join(root, 'web', 'rubble.html'), join(dist, 'web', 'rubble.html'));
 // The home page, where `/` lands (plan 011, phase 11.3).
