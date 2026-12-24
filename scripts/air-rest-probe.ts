@@ -1,6 +1,6 @@
 // Purpose: Plan 040, phase 40.2: why a resting flight ends differently or wakes often. Flies one flight
 // in one mode and writes a row per step and every sleep and wake to artifacts/rest-in-air/.
-// Usage (release WebAssembly build): node --experimental-strip-types scripts/air-rest-probe.ts <chute|reentry|climb|gusty> <off|park|coast> [nudge] [label]
+// Usage (release WebAssembly build): node --experimental-strip-types scripts/air-rest-probe.ts <chute|reentry|climb|gusty> <off|park|coast|air> [nudge] [label]
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { CommandBatch } from '../src/commands.ts';
 import { BEAM_BROKEN, EVENT_BREAK, EVENT_SLEEP, EVENT_WAKE } from '../src/core.ts';
@@ -12,7 +12,7 @@ const nudge = Number(nudgeArg);
 const flight = name === 'chute' ? chute(nudge) : name === 'reentry' ? reentry(nudge) : climb(name === 'gusty');
 const world = new World(core);
 const setup = CommandBatch.fromBytes(flight.setup.bytes.slice());
-setup.setSleeping(mode === 'off' ? false : (mode as 'park' | 'coast'));
+setup.setSleeping(mode === 'off' ? false : (mode as 'park' | 'coast' | 'air'));
 if (world.apply(setup).rejected > 0) throw new Error('setup rejected');
 const craftNodes = flight.craft?.nodes.length ?? world.nodeCount;
 const mean = (p: Float64Array, from: number, to: number): number[] => {

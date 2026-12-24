@@ -264,7 +264,12 @@ use crate::world::{BeamSpec, World};
 /// 72 can keep loose pieces whole until something could hurt them (plan 038, phase 38.10;
 /// [`crate::whole`]): `CMD_SET_SLEEPING`'s third value. Saves carry the setting and the pieces kept,
 /// and they are hashed only while in use, so a world that leaves it at zero steps and hashes as before.
-pub const ABI_VERSION: u32 = 72;
+///
+/// 73 adds opt-in resting in steady air flight (plan 040, phase 40.2; [`crate::sleep`]):
+/// `CMD_SET_SLEEPING` mode 4 is mode 3 plus whole-vessel resting in steady air while keeping the
+/// awake substep count. Saves carry the switch, and it is hashed only while on, so modes 0 to 3
+/// step and hash as before.
+pub const ABI_VERSION: u32 = 73;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

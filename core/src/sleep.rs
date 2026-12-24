@@ -41,10 +41,13 @@
 //! 20.2, brief D4) a vessel not grounded is in flight whatever the dynamic pressure, so an
 //! airless coast cannot fall asleep in mid-air; with none the old rule stands, bit for bit.
 //!
-//! **Rest in flight (plan 040, phase 40.1).** In `CMD_SET_SLEEPING` mode 3 the flight rule holds only
-//! in air ([`AIR_DENSITY`], or a dynamic pressure over [`FLIGHT_Q`]), so a coast in vacuum may sleep
-//! under the usual rule, around a planet too. Two sleeping craft that begin to touch wake each other
-//! at any speed, and a sleeping craft that enters water wakes before the water acts on it.
+//! **Rest in flight (plan 040, phases 40.1 and 40.2).** In `CMD_SET_SLEEPING` mode 3 the flight
+//! rule holds only in air ([`AIR_DENSITY`], or a dynamic pressure over [`FLIGHT_Q`]), so a coast
+//! in vacuum may sleep under the usual rule, around a planet too. In mode 4 ([`Sleep::air_rest`],
+//! ABI 73) a vessel in steady air flight may also rest whole (all eligible segments at once, or
+//! none) while keeping its awake substep count so air integration keeps the same step size. Two
+//! sleeping craft that begin to touch wake each other at any speed, and a sleeping craft that
+//! enters water wakes before the water acts on it.
 //!
 //! **Afloat (plan 007, phase 7.7).** A vessel with a hull node under the local water surface at
 //! the step's start is *afloat*, and afloat counts as grounded: entering water clears the flight
@@ -209,16 +212,19 @@ pub struct Sleep {
     /// Some vessel has been in flight: from then the flight latch is in the state hash, so a
     /// world that never flew hashes as before.
     pub flight_ever: bool,
-    /// Rest in flight (`CMD_SET_SLEEPING` mode 3, plan 040): the flight rule holds only in air
-    /// ([`AIR_DENSITY`]), so a coast in vacuum may sleep. Hashed while on.
+    /// Rest in flight (`CMD_SET_SLEEPING` modes 3 and 4, plan 040): the flight rule holds only in
+    /// air ([`AIR_DENSITY`]), so a coast in vacuum may sleep. Hashed while on.
     pub flight_rest: bool,
+    /// Rest in air (`CMD_SET_SLEEPING` mode 4, plan 040, phase 40.2, ABI 73): mode 3 plus resting
+    /// whole in steady air flight while preserving the awake substep count. Hashed while on.
+    pub air_rest: bool,
     /// Per segment, with [`Sleep::flight_rest`] only: 1 when water acted on its vessel at the start
     /// of the last step. Going from 0 to 1 wakes the vessel. Empty until the mode's first step.
     /// Hashed with the mode.
     pub wet: Vec<u32>,
-    /// TRIAL, plan 040 phase 40.2. Per segment, with [`Sleep::flight_rest`] only: 1 while its vessel
-    /// is in flight in air, where it rests whole or not at all. Worked out before every solve from
-    /// hashed state, so neither hashed nor saved.
+    /// Per segment, with [`Sleep::air_rest`] only (plan 040, phase 40.2): 1 while its vessel is in
+    /// flight in air, where it rests whole or not at all and keeps its awake substep count. Worked
+    /// out before every solve from hashed state, so neither hashed nor saved.
     pub air: Vec<u32>,
     /// Per segment: 1 when its vessel had a hull node under the local water surface at the start
     /// of the last step (phase 7.7). Derived each step from hashed state, so not hashed itself.
@@ -371,7 +377,9 @@ impl World {
         sl.settle_left.resize(segs, 0);
         sl.flying.resize(segs, 0);
         sl.afloat.resize(segs, 0);
-        sl.air.resize(segs, 0);
+        if sl.air_rest {
+            sl.air.resize(segs, 0);
+        }
         sl.throttle.resize(self.thr_throttle.len(), 0.0);
         sl.near.resize(self.pos.len(), false);
         sl.pushed.resize(self.pos.len(), Vec3::ZERO);
@@ -864,12 +872,15 @@ impl World {
             // Phase 20.2 (D4): with a planet, a vessel not grounded is in flight whatever the
             // dynamic pressure, so an airless coast cannot fall asleep in mid-air.
             let mut fly = v < nv && !grounded[v] && (self.planet.is_some() || latched[v] || q[v] > FLIGHT_Q);
-            // Plan 040: with rest in flight, only in air. TRIAL, phase 40.2: and there the vessel may
-            // rest too, whole or not at all (below).
-            if self.sleep.flight_rest {
+            // Plan 040: with rest in flight (mode 3), only in air (with leaving hysteresis).
+            // With rest in air (mode 4), a vessel in air may also rest whole (while keeping its
+            // awake substep count).
+            if self.sleep.air_rest {
                 let in_air = fly && (q[v] > FLIGHT_Q || rho[v] > AIR_DENSITY);
                 self.sleep.air[s] = in_air as u32;
                 fly = false;
+            } else if fly && self.sleep.flight_rest {
+                fly = q[v] > FLIGHT_Q || rho[v] > if latched[v] { AIR_DENSITY_LEAVE } else { AIR_DENSITY };
             }
             // Quiet time in flight does not count, or a part the landing shock has not reached yet
             // falls asleep on the touchdown step and meets the shock rigid (ER 006).
@@ -886,12 +897,12 @@ impl World {
         }
     }
 
-    /// TRIAL, plan 040 phase 40.2: in air a vessel rests whole or not at all. One that is only partly
-    /// asleep, or has a segment waking now, wakes whole here, before the solve. Resting some parts of
-    /// it saves next to nothing (the substep count is the stiffest live part's), and the resting ones
-    /// were woken over and over by a loaded neighbour.
+    /// Plan 040, phase 40.2: with [`Sleep::air_rest`], in air a vessel rests whole or not at all.
+    /// One that is only partly asleep, or has a segment waking now, wakes whole here, before the
+    /// solve. Resting some parts of it saves next to nothing (the substep count is the stiffest
+    /// live part's), and the resting ones were woken over and over by a loaded neighbour.
     fn sleep_air_whole(&mut self, wake: &mut [u32]) {
-        if !self.sleep.flight_rest || !self.sleep.air.iter().any(|&a| a != 0) {
+        if !self.sleep.air_rest || !self.sleep.air.iter().any(|&a| a != 0) {
             return;
         }
         let nv = self.vessel_ids() as usize;
@@ -1253,7 +1264,6 @@ impl World {
             return;
         }
         let ok = self.sleep_eligible();
-<<<<<<< HEAD
         let mut sleepers: Vec<bool> = (0..segs).map(|s| ok[s] && (could(s) || rests.get(s) == Some(&true))).collect();
         // A parked segment's reading is the last it had awake.
         for s in 0..segs {
@@ -1261,8 +1271,9 @@ impl World {
                 reading[s] = self.sleep.ratio[s];
             }
         }
-        // TRIAL, plan 040 phase 40.2: in air, all of the vessel at once or none of it.
-        if self.sleep.flight_rest && self.sleep.air.iter().any(|&a| a != 0) {
+        // Plan 040, phase 40.2: with `air_rest` (mode 4), in air all of the vessel rests at once
+        // or none of it.
+        if self.sleep.air_rest && self.sleep.air.iter().any(|&a| a != 0) {
             let nv = self.vessel_ids() as usize;
             let mut held = vec![false; nv];
             for s in 0..segs {

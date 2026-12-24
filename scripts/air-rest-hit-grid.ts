@@ -1,6 +1,6 @@
 // Purpose: Plan 040, phase 40.2 follow-up: 5x5 2D grid of (dx, dz) offsets around (0.3, 0.2) for
-// the mid-air raft-vs-hopper collision, comparing awake (`park`), old resting (CORE_WASM_OLD), and
-// current resting (`coast`).
+// the mid-air raft-vs-hopper collision, comparing awake (`park`), old resting (OLD_WASM), and
+// current opt-in air resting (`air`).
 // Value: distinguishes systematic breakage shifts from single-offset sensitivity.
 // Usage:
 //   node --experimental-strip-types scripts/air-rest-hit-grid.ts
@@ -42,7 +42,7 @@ interface CellOut {
 const worst = (list: number[][]): number =>
   Math.max(0, ...list.filter(Boolean).map((at) => Math.max(...at.map((from) => at.filter((x) => x >= from && x < from + 600).length))));
 
-function runCell(core: Core, dx: number, dz: number, mode: 'park' | 'coast'): CellOut {
+function runCell(core: Core, dx: number, dz: number, mode: 'park' | 'coast' | 'air'): CellOut {
   const f = prepareDrop(hopperText, PAD, 200, undefined, { collide: true });
   const y = f.loaded.file.place.y;
   const records: Uint8Array[] = [];
@@ -96,7 +96,7 @@ for (const dx of dxs) {
     console.log(JSON.stringify({ type: 'progress', done, total, unit: 'steps', message: `steps: dx=${dx.toFixed(1)} dz=${dz.toFixed(1)}` }));
     awake.push(runCell(curCore, dx, dz, 'park'));
     if (oldCore) oldRest.push(runCell(oldCore, dx, dz, 'coast'));
-    curRest.push(runCell(curCore, dx, dz, 'coast'));
+    curRest.push(runCell(curCore, dx, dz, 'air'));
     done++;
   }
 }

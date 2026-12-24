@@ -1,6 +1,6 @@
 // Purpose: Plan 040, phase 40.2: may a craft rest during steady flight in air? Four flights, each
-// flown under today's rule (`park`: awake while flying) and under the trial (`coast` on this
-// branch: the ordinary load rule), from the same start with the same commands.
+// flown under today's rule (`park`: awake while flying) and under opt-in air rest (`air`: mode 4,
+// whole-vessel air rest with awake substeps preserved), from the same start with the same commands.
 // Value: a go or stop for resting in air, decided against limits written here before the first run.
 // Limits (all must hold on every flight):
 //   - no chatter: no segment wakes, or falls asleep, more than once in any 10 s;
@@ -46,7 +46,7 @@ const dist = (a: readonly number[], b: readonly number[]): number => Math.hypot(
 /** The most switches one segment made within any 10 s. */
 const worst = (list: number[][]): number => Math.max(0, ...list.filter(Boolean).map((at) => Math.max(...at.map((from) => at.filter((x) => x >= from && x < from + 600).length))));
 
-function fly(flight: Flight, mode: 'park' | 'coast', watch: boolean): Result {
+function fly(flight: Flight, mode: 'park' | 'air', watch: boolean): Result {
   const world = new World(core);
   const setup = CommandBatch.fromBytes(flight.setup.bytes.slice());
   setup.setSleeping(mode);
@@ -108,7 +108,7 @@ let done = 0;
 for (const flight of flights) {
   console.log(JSON.stringify({ type: 'progress', done: done++, total: flights.length, unit: 'steps', message: `steps: ${flight.name}` }));
   const live = fly(flight, 'park', true);
-  const rest = fly(flight, 'coast', true);
+  const rest = fly(flight, 'air', true);
   const chatter = rest.worstWakes > 1 || rest.worstSleeps > 1;
   const breakage = live.broken === 0 ? rest.broken > 0 : Math.abs(rest.broken - live.broken) > Math.max(2, 0.05 * live.broken);
   const apart = dist(live.centre, rest.centre);
@@ -118,15 +118,15 @@ for (const flight of flights) {
   console.log(`  switches: ${rest.sleeps} sleeps, ${rest.wakes} wakes; most on one segment in 10 s: ${rest.worstSleeps} sleeps, ${rest.worstWakes} wakes`);
   console.log(`  broken beams ${rest.broken} against ${live.broken}; ends ${apart.toFixed(2)} m apart over ${live.travelled.toFixed(0)} m; speed ${rest.speed.toFixed(2)} against ${live.speed.toFixed(2)} m/s`);
   if (runs > 0) {
-    const times: Record<'park' | 'coast', number[]> = { park: [], coast: [] };
+    const times: Record<'park' | 'air', number[]> = { park: [], air: [] };
     for (let r = 0; r < runs; r++) {
-      for (const mode of r % 2 ? (['coast', 'park'] as const) : (['park', 'coast'] as const)) {
+      for (const mode of r % 2 ? (['air', 'park'] as const) : (['park', 'air'] as const)) {
         const again = fly(flight, mode, false);
         if (again.hash !== (mode === 'park' ? live : rest).hash) throw new Error(`${flight.name}: not repeatable`);
         times[mode].push(again.ms);
       }
     }
     const median = (a: number[]): number => a.sort((x, y) => x - y)[a.length >> 1]!;
-    console.log(`  time: ${median(times.coast).toFixed(3)} against ${median(times.park).toFixed(3)} ms a step, median of ${runs}`);
+    console.log(`  time: ${median(times.air).toFixed(3)} against ${median(times.park).toFixed(3)} ms a step, median of ${runs}`);
   }
 }

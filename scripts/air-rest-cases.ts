@@ -1,11 +1,11 @@
 // Purpose: Plan 040, phase 40.2: what resting in air does to other craft and to what ends a flight: landings,
 // a hit from another craft, a blast, a parachute that opens too fast, gusts, storms, an engine cut.
-// Value: each case is flown awake (`park`) and resting (`coast`) from the same few starts, a hairline
+// Value: each case is flown awake (`park`) and resting (`air`) from the same few starts, a hairline
 // apart, so a change made by resting can be told from the spread the awake craft shows by itself.
 // Usage (release WebAssembly build; CORE_WASM picks another): node --experimental-strip-types scripts/air-rest-cases.ts <case> [starts]
 //   Start k also gets k * WIND m/s of steady side wind (default 0), a nudge that can tip a craft; TRACE=1 prints
 //   speed and tilt once a second. EARLY=<step> wakes the resting craft for good at that step, to tell what resting
-//   changed before it from what it changed at the hit. HASHES=1 only prints the end hash of modes 0, 1 and 2.
+//   changed before it from what it changed at the hit. HASHES=1 only prints the end hash of modes 0, 1, 2 and 3.
 //   Cases: land:<craft>:<m/s>  gust:<craft>  storm:<seed>  torn  chute-land  blast:<kg>  hit  save  (list with no argument)
 import { readFileSync } from 'node:fs';
 import { CHUTE_LANDING, CHUTE_TORN, chuteCraftFile } from '../src/chute-scene.ts';
@@ -124,7 +124,7 @@ interface Out {
 
 const worst = (list: number[][]): number => Math.max(0, ...list.filter(Boolean).map((at) => Math.max(...at.map((from) => at.filter((x) => x >= from && x < from + 600).length))));
 
-function run(k: number, mode: boolean | 'park' | 'coast', reload = false): Out {
+function run(k: number, mode: boolean | 'park' | 'coast' | 'air', reload = false): Out {
   const c = build(k);
   c.setup.setSleeping(mode);
   let world = new World(core);
@@ -154,7 +154,7 @@ function run(k: number, mode: boolean | 'park' | 'coast', reload = false): Out {
     }
     const list = c.list?.(s, world);
     if (list) world.apply(list);
-    if (mode === 'coast' && s === EARLY) {
+    if (mode === 'air' && s === EARLY) {
       const stay = new CommandBatch();
       stay.setSleeping('park');
       world.apply(stay);
@@ -209,7 +209,7 @@ const show = (o: Out[]): string =>
   `broken ${o.map((x) => x.broken.size).join(' ')}; yielded ${o.map((x) => x.yielded.size).join(' ')}; touch step ${o.map((x) => x.touch).join(' ')} at ${o.map((x) => x.touchSpeed.toFixed(2)).join(' ')}; end speed ${o.map((x) => x.speed.toFixed(2)).join(' ')}; passes ${o.map((x) => x.substeps.toFixed(1)).join(' ')}`;
 
 if (process.env.HASHES === '1') {
-  console.log(`${id} ${([false, true, 'park'] as const).map((m) => `${m}:${run(0, m).hash.toString(16)}`).join(' ')}`);
+  console.log(`${id} ${([false, true, 'park', 'coast'] as const).map((m) => `${m}:${run(0, m).hash.toString(16)}`).join(' ')}`);
   process.exit(0);
 }
 const starts = kind === 'save' ? 1 : Number(startsArg);
@@ -219,7 +219,7 @@ const rest: Out[] = [];
 const off: Out[] = [];
 for (let k = 0; k < starts; k++) {
   live.push(run(k, 'park'));
-  rest.push(run(k, 'coast'));
+  rest.push(run(k, 'air'));
   if (process.env.OFF === '1') off.push(run(k, false));
 }
 const apart = live.map((l, k) => {
@@ -227,6 +227,6 @@ const apart = live.map((l, k) => {
   return Math.hypot(...x.map((v, i) => v - y[i]!)).toFixed(2);
 });
 console.log(
-  `${id}\n  awake   ${show(live)}\n  resting ${show(rest)}\n${off.length > 0 ? `  off     ${show(off)}\n` : ''}  rested ${rest.map((r) => `${(100 * r.rested).toFixed(0)}%`).join(' ')} of the flight; most on one part in 10 s: wakes ${rest.map((r) => r.worstWakes).join(' ')}, sleeps ${rest.map((r) => r.worstSleeps).join(' ')}; (awake run: ${live.map((l) => `${l.worstWakes}/${l.worstSleeps}`).join(' ')}); ends apart ${apart.join(' ')} m; asleep at touchdown ${rest.map((r) => (r.asleepAtTouch ? 'yes' : 'no')).join(' ')}\n  wakes in flight, step(reasons): ${rest[0]!.wakes.slice(0, 14).join(' ')}${rest[0]!.wakes.length > 14 ? ` and ${rest[0]!.wakes.length - 14} more` : ''}${kind === 'save' ? `\n  save and reload: ${run(0, 'coast', true).hash === rest[0]!.hash ? 'same hash' : 'DIFFERENT HASH'}` : ''}`,
+  `${id}\n  awake   ${show(live)}\n  resting ${show(rest)}\n${off.length > 0 ? `  off     ${show(off)}\n` : ''}  rested ${rest.map((r) => `${(100 * r.rested).toFixed(0)}%`).join(' ')} of the flight; most on one part in 10 s: wakes ${rest.map((r) => r.worstWakes).join(' ')}, sleeps ${rest.map((r) => r.worstSleeps).join(' ')}; (awake run: ${live.map((l) => `${l.worstWakes}/${l.worstSleeps}`).join(' ')}); ends apart ${apart.join(' ')} m; asleep at touchdown ${rest.map((r) => (r.asleepAtTouch ? 'yes' : 'no')).join(' ')}\n  wakes in flight, step(reasons): ${rest[0]!.wakes.slice(0, 14).join(' ')}${rest[0]!.wakes.length > 14 ? ` and ${rest[0]!.wakes.length - 14} more` : ''}${kind === 'save' ? `\n  save and reload: ${run(0, 'air', true).hash === rest[0]!.hash ? 'same hash' : 'DIFFERENT HASH'}` : ''}`,
 );
 if (TRACE) live.forEach((l, k) => console.log(`  start ${k}, step:speed/tilt (z resting)\n    awake   ${l.trace.join(' ')}\n    resting ${rest[k]!.trace.join(' ')}`));

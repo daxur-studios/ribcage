@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { CMD_SET_SLEEPING, CommandBatch, GAME_FAST_LOOSE } from '../src/commands.ts';
 import { Core, EVENT_BREAK, EVENT_WAKE, EVENT_YIELD } from '../src/core.ts';
 import { clearance, PAD, prepareDrop } from '../src/landing.ts';
 import { World } from '../src/world.ts';
@@ -78,3 +79,67 @@ for (const [name, speed, allowed] of [['hopper', 12, 0], ['hopper', 20, 0], ['ho
     assert.ok(Math.abs(rest.broken.size - live.broken.size) <= allowed, `${rest.broken.size} broken after resting, ${live.broken.size} live`);
   });
 }
+
+test("setSleeping('air') rests in steady air with awake substeps while 'coast' stays awake in air", () => {
+  const flyAir = (mode: 'park' | 'coast' | 'air') => {
+    const f = prepareDrop(fixture('tall-rocket'), PAD, 150);
+    f.setup.setSleeping(mode);
+    const w = new World(core);
+    assert.equal(w.apply(f.setup).rejected, 0);
+    let restedInFlight = 0;
+    let lastSub = 0;
+    for (let s = 0; s < 180; s++) {
+      lastSub = w.step();
+      // Above step 70 the falling rocket has passed FLIGHT_Q (50 Pa) and is in air flight.
+      if (s >= 70 && w.sleep().asleep.some((a) => a !== 0)) restedInFlight++;
+    }
+    const hash = w.stateHash;
+    w.free();
+    return { restedInFlight, lastSub, hash };
+  };
+  const park = flyAir('park');
+  const coast = flyAir('coast');
+  const air = flyAir('air');
+  assert.equal(park.restedInFlight, 0, "'park' stays awake in air flight");
+  assert.equal(coast.restedInFlight, 0, "'coast' stays vacuum-only in air flight");
+  assert.ok(air.restedInFlight > 90, `'air' rests in steady air flight (got ${air.restedInFlight} steps)`);
+  assert.ok(park.lastSub > 4, `tall rocket needs >4 substeps awake (got ${park.lastSub})`);
+  assert.equal(air.lastSub, park.lastSub, "'air' preserves the awake substep count");
+});
+
+test('setFastGameMode emits one mode-4 record with GAME_FAST_LOOSE, supports overrides, and saves cleanly', () => {
+  const b = new CommandBatch();
+  assert.equal(b.setFastGameMode(), 0);
+  assert.equal(b.count, 1);
+  const v = new DataView(b.bytes.buffer, b.bytes.byteOffset, b.bytes.byteLength);
+  assert.equal(v.getUint32(0, true), CMD_SET_SLEEPING);
+  assert.equal(v.getUint32(4, true), 4);
+  assert.equal(v.getFloat64(16, true), GAME_FAST_LOOSE.settleSteps);
+  assert.equal(v.getFloat64(24, true), GAME_FAST_LOOSE.nudge);
+  assert.equal(v.getFloat64(32, true), 1);
+
+  const custom = new CommandBatch();
+  custom.setFastGameMode({ settleSteps: 20, whole: false });
+  const cv = new DataView(custom.bytes.buffer, custom.bytes.byteOffset, custom.bytes.byteLength);
+  assert.equal(cv.getUint32(4, true), 4);
+  assert.equal(cv.getFloat64(16, true), 20);
+  assert.equal(cv.getFloat64(24, true), GAME_FAST_LOOSE.nudge);
+  assert.equal(cv.getFloat64(32, true), 0);
+
+  const f = prepareDrop(fixture('tall-rocket'), PAD, 150);
+  f.setup.setFastGameMode();
+  const w = new World(core);
+  assert.equal(w.apply(f.setup).rejected, 0);
+  for (let s = 0; s < 120; s++) w.step();
+  assert.ok(w.sleep().asleep.some((a) => a !== 0), 'rests in air under setFastGameMode()');
+  const saved = w.save();
+  const back = new World(core);
+  back.load(saved);
+  for (let s = 0; s < 60; s++) {
+    w.step();
+    back.step();
+  }
+  assert.equal(back.stateHash, w.stateHash);
+  w.free();
+  back.free();
+});

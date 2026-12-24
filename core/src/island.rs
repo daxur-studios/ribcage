@@ -183,9 +183,9 @@ pub struct Island {
     pub body_piece: Vec<u32>,
     pub piece_rate: Vec<Real>,
     pub piece_anchored: Vec<bool>,
-    /// TRIAL, plan 040 phase 40.2: largest `w / compliance` of internal beams inside bodies
-    /// resting in air, so [`crate::solver::substep_count_with`] keeps the awake substep count
-    /// while skipping the beam solve. Zero in modes 0..=2 and in vacuum.
+    /// Plan 040, phase 40.2: largest `w / compliance` of internal beams inside bodies resting in
+    /// air (`CMD_SET_SLEEPING` mode 4), so [`crate::solver::substep_count_with`] keeps the awake
+    /// substep count while skipping the beam solve. Zero in modes 0..=3 and in vacuum.
     pub min_omega2: Real,
 }
 
@@ -456,9 +456,9 @@ pub fn build_islands_on(world: &World, pool: &Pool, workers: usize) -> Vec<Islan
                 let r = find(&mut parent, a);
                 inner[island_of_root[r as usize] as usize].push(b);
             }
-            // TRIAL, plan 040 phase 40.2: when resting in air, preserve the awake substep floor
+            // Plan 040, phase 40.2: when resting in air (mode 4), preserve the awake substep floor
             // from the body's internal beams so air integration keeps the same substep size.
-            if world.sleep.on && world.sleep.flight_rest && movable(a as usize) {
+            if world.sleep.on && world.sleep.air_rest && movable(a as usize) {
                 let sa = world.node_segment[a as usize];
                 let sb = world.node_segment[c as usize];
                 let air_rest = |s: u32| {

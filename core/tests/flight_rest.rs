@@ -1,11 +1,14 @@
-//! Rest in flight (plan 040, phase 40.1): `CMD_SET_SLEEPING` mode 3 lets a craft coasting in vacuum
-//! around a planet go rigid until something loads it.
+//! Rest in flight (plan 040, phases 40.1 and 40.2): `CMD_SET_SLEEPING` mode 3 lets a craft
+//! coasting in vacuum around a planet go rigid until something loads it; mode 4 (`'air'`, ABI 73)
+//! also lets a vessel rest whole during steady air flight while preserving the awake substep count.
 //!
 //! - A tumbling 10 minute orbit falls asleep once and never wakes, and keeps its orbit and spin.
 //! - What ends a coast wakes it on the right step: landing, engine restart, another craft, a blast,
-//!   the air, water, a slow docking, and a switch back to mode 2. A save taken in mid-coast goes on to the same hash.
-//! - Modes 1 and 2 still never rest in flight around a planet.
-//! - One hash on 1, 2 and 8 threads.
+//!   the air (mode 3), water, a slow docking, and a switch back to mode 2 (or mode 3 in air). A
+//!   save taken in mid-coast or mid-air goes on to the same hash.
+//! - Modes 1 and 2 still never rest in flight around a planet; mode 3 stays vacuum-only.
+//! - Mode 4 rests whole in air, preserves awake substeps, and composes with loose-piece `whole`.
+//! - One hash on 1, 2 and 8 threads (vacuum and air).
 
 #[path = "support/parts.rs"]
 mod parts;
@@ -154,7 +157,7 @@ fn a_ten_minute_tumbling_orbit_sleeps_once_and_never_wakes() {
 }
 
 #[test]
-fn modes_1_and_2_still_never_rest_in_flight_and_mode_4_is_refused() {
+fn modes_1_and_2_still_never_rest_in_flight_and_mode_5_is_refused() {
     for mode in [1, 2] {
         let (mut w, _) = aloft(mode);
         for _ in 0..300 {
@@ -164,7 +167,7 @@ fn modes_1_and_2_still_never_rest_in_flight_and_mode_4_is_refused() {
     }
     let (mut w, _) = aloft(3);
     let mut res = Vec::new();
-    apply_commands(&mut w, &[sleeping(4)], &mut res);
+    apply_commands(&mut w, &[sleeping(5)], &mut res);
     assert_eq!(res, vec![REJECTED]);
     until_asleep(&mut w);
     // Back to mode 2 in mid-coast: the flight rule wakes it on the next step and holds it.
@@ -490,29 +493,115 @@ fn air_rest_preserves_substeps_while_vacuum_stays_at_four() {
             *c = 1e-7;
         }
     };
-    // Vacuum coast around a planet still drops to 4 substeps once asleep, even on a stiff craft.
-    let (mut vac, _) = aloft(3);
-    stiff(&mut vac);
-    until_asleep(&mut vac);
-    assert_eq!(step(&mut vac), 4, "vacuum coast stays at 4 substeps");
+    // Vacuum coast around a planet still drops to 4 substeps once asleep (both mode 3 and mode 4).
+    for mode in [3, 4] {
+        let (mut vac, _) = aloft(mode);
+        stiff(&mut vac);
+        until_asleep(&mut vac);
+        assert_eq!(step(&mut vac), 4, "mode {mode} vacuum coast stays at 4 substeps");
+    }
 
-    // In air, a resting stiff cube keeps the awake substep count instead of dropping to 4.
+    // Mode 3 ('coast') stays awake in air; mode 4 ('air') rests and keeps the awake substep count.
     let mut live = in_air(2000.0, -30.0);
     stiff(&mut live);
     apply(&mut live, &[sleeping(2)]);
+    let mut coast = in_air(2000.0, -30.0);
+    stiff(&mut coast);
     let mut rest = in_air(2000.0, -30.0);
     stiff(&mut rest);
+    apply(&mut rest, &[sleeping(4)]);
     let mut live_sub = 0;
     let mut rest_sub = 0;
-    let mut slept = false;
+    let mut coast_slept = false;
+    let mut rest_slept = false;
     for _ in 0..120 {
         live_sub = step(&mut live);
+        step(&mut coast);
         rest_sub = step(&mut rest);
-        slept |= asleep(&rest, 0);
+        coast_slept |= asleep(&coast, 0);
+        rest_slept |= asleep(&rest, 0);
     }
-    assert!(slept, "cube rests in steady air");
+    assert!(!coast_slept, "mode 3 stays vacuum-only and never rests in air");
+    assert!(rest_slept, "mode 4 rests in steady air");
     assert!(live_sub > 4, "cube needs more than 4 substeps awake: {live_sub}");
     assert_eq!(rest_sub, live_sub, "air rest preserves awake substep count");
+
+    // Switching from mode 4 back to mode 3 in mid-air wakes the vessel on the next step.
+    apply(&mut rest, &[sleeping(3)]);
+    step(&mut rest);
+    assert_eq!(switches(&rest).0, vec![WAKE_FLIGHT]);
+    assert!(!asleep(&rest, 0));
+}
+
+#[test]
+fn mode_4_save_in_air_and_fast_game_loose_settings_compose() {
+    // Save and reload mid-air in mode 4 goes on to the exact same hash.
+    let mut w = in_air(2000.0, -30.0);
+    apply(&mut w, &[sleeping(4)]);
+    until_asleep(&mut w);
+    for _ in 0..30 {
+        step(&mut w);
+    }
+    let mut back = World::load(&w.save()).expect("loads mode 4 world");
+    assert!(back.sleep.flight_rest && back.sleep.air_rest && asleep(&back, 0));
+    for _ in 0..120 {
+        step(&mut w);
+        step(&mut back);
+        assert!(asleep(&back, 0), "reloaded vessel keeps resting in air");
+    }
+    assert_eq!(state_hash(&w), state_hash(&back));
+
+    // Mode 4 accepts the fast-game loose settings (settle=15, nudge=0.01, whole=1) and a loose
+    // crate (no thrusters) rests in air after 15 quiet steps, wakes on impact, and saves cleanly.
+    let at = Vec3::new(0.0, 25.0, 0.0);
+    let mut cmds = vec![
+        cmd(CMD_SET_TERRAIN, 2, 2, &[-100.0, -100.0, 200.0, 0.8]),
+        cmd(CMD_SET_AIR, 0, 0, &[1.2, 8500.0, 0.0, 0.0, 0.0, 340.0]),
+    ];
+    for i in 0..NODES {
+        let side = |bit: u32| if i & bit != 0 { 0.5 } else { -0.5 };
+        cmds.push(cmd(CMD_ADD_NODE, 0, 0, &[at.x + side(1), at.y + side(2), at.z + side(4), 0.1, 0.1]));
+    }
+    let beam = |a: u32, b: u32, rest: Real| cmd(CMD_ADD_BEAM, a, b, &[rest, 1e-6, 20.0, 0.05, 0.5]);
+    for i in 0..NODES {
+        for bit in [1u32, 2, 4] {
+            if i & bit == 0 {
+                cmds.push(beam(i, i | bit, 1.0));
+            }
+        }
+    }
+    for (a, b) in [(0, 7), (1, 6), (2, 5), (3, 4)] {
+        cmds.push(beam(a, b, Real::sqrt(3.0)));
+    }
+    cmds.push(cmd(CMD_ADD_SEGMENT, u32::MAX, 0, &[]));
+    for i in 0..NODES {
+        cmds.push(cmd(CMD_SET_NODE_SEGMENT, i, 0, &[]));
+    }
+    cmds.push(cmd(CMD_ADD_AERO_ELEMENT, 1, 0, &[1.0, 1.0, 0.0, 1.0, 1.0]));
+    cmds.extend((0..NODES).map(|n| cmd(CMD_ADD_AERO_NODE, 0, n, &[1.0])));
+    cmds.push(cmd(CMD_SET_AERO_FRAME, 0, 0, &[2.0, 1.0, u32::MAX as Real]));
+    cmds.push(cmd(CMD_SET_SLEEPING, 4, 0, &[15.0, 0.01, 1.0]));
+    let mut fast = parts::world_of(&cmds);
+    assert!(fast.sleep.air_rest && fast.sleep.flight_rest && fast.park.on && fast.whole.on);
+    assert_eq!(fast.park.loose_settle, 15);
+    assert_eq!(fast.park.loose_nudge, 0.01);
+    let mut slept_step = None;
+    let mut hit_live = false;
+    for s in 1..240 {
+        let sub = step(&mut fast);
+        if slept_step.is_none() && asleep(&fast, 0) {
+            slept_step = Some((s, sub));
+        }
+        if fast.sleep.near.iter().any(|&n| n) && fast.node_body[0] == NO_BODY {
+            hit_live = true;
+        }
+    }
+    let (step_asleep, sub_asleep) = slept_step.expect("loose crate rests in air quickly");
+    assert!(step_asleep <= 25, "loose settleSteps=15 sleeps quickly in air (got step {step_asleep})");
+    assert!(sub_asleep >= 4);
+    assert!(hit_live, "hard landing still releases whole crate to live beams");
+    let reloaded = World::load(&fast.save()).expect("loads fast-game world");
+    assert_eq!(state_hash(&reloaded), state_hash(&fast));
 }
 
 #[test]
@@ -532,7 +621,7 @@ fn one_hash_on_every_thread_count_in_air() {
                 cmds.extend((0..NODES).map(|n| cmd(CMD_ADD_AERO_NODE, k, n0 + n, &[1.0])));
                 cmds.push(cmd(CMD_SET_AERO_FRAME, k, n0, &[(n0 + 2) as Real, (n0 + 1) as Real, u32::MAX as Real]));
             }
-            cmds.push(sleeping(3));
+            cmds.push(sleeping(4));
             let mut w = parts::world_of(&cmds);
             for k in 0..6 {
                 let at = Vec3::new(4.0 * k as Real, 2000.0 + 5.0 * k as Real, 0.0);
