@@ -124,4 +124,4 @@ Peak load (1 = yield) or beams broken in 40 s, wind across the long side, gusts 
 
 The spin launcher's thin casing folds broadside, starting beside the exit gap. Waves carry little speed this deep, so floods do little.
 Limits: joints catch the wind, not walls; nothing shelters anything; nothing floats; the sea has no current, so there is no tsunami.
-Ran: typecheck, page build, the weather tests (6 passing) and all eight crash tests (38 passing). Not landed.
+Ran: typecheck, page build, the weather tests (6 passing) and all eight crash tests (38 passing). Clip accepted 2026-12-24; run again after merging master, before landing.
