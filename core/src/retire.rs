@@ -173,6 +173,7 @@ impl World {
         segments.sort_unstable();
         segments.dedup();
         // A craft's shapes go with it (plan 031).
+        self.blast_forget_shapes(|s| segments.binary_search(&s).is_ok());
         self.shapes.retain(|s| segments.binary_search(&s.segment).is_err());
         self.release(&segments);
         for i in 0..n {

@@ -110,6 +110,9 @@ pub struct Solids {
     pub contacts: Vec<SolidContact>,
     /// Per shape: the outside force on it this step (a moving frame's), at its centre.
     pub(crate) force: Vec<Vec3>,
+    /// Per shape: the force at its centre and the torque a blast gives it this step, or empty
+    /// ([`crate::blast_solid`]).
+    pub(crate) blast: Vec<(Vec3, Vec3)>,
 }
 
 /// A shape's geometry in the world, for one step.
@@ -670,8 +673,10 @@ impl World {
         q.rotate(self.body_inertia[b].mul_vec(q.inv_rotate(self.body_omega[b]))) * -rate
     }
 
-    /// Per shape, after the solve: how long it has been still, by the nodes' rule.
+    /// Per shape, after the solve: how long it has been still, by the nodes' rule. The count is read
+    /// only for a solid of shapes alone, which is a loose piece.
     pub(crate) fn park_after_shapes(&mut self) {
+        let steps = self.solid_settle();
         for k in 0..self.shapes.len() {
             if self.shape_body(k) == NO_BODY {
                 continue;
@@ -683,7 +688,7 @@ impl World {
             if s.parked || moved {
                 (s.anchor, s.anchor_rot) = (p, q);
             }
-            s.still = if s.parked { 0 } else { crate::park::next_still(s.still, moved, crate::park::PARK_STEPS) };
+            s.still = if s.parked { 0 } else { crate::park::next_still(s.still, moved, steps) };
         }
     }
 }

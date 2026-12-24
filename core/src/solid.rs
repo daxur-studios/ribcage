@@ -517,6 +517,7 @@ impl World {
         if !self.segment_shaped(segment) {
             return false;
         }
+        self.blast_forget_shapes(|s| s == segment);
         self.shapes.retain(|s| s.segment != segment);
         self.recompute_segment_mass(segment);
         let b = self.seg_body[segment as usize];

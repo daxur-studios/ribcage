@@ -275,7 +275,7 @@ codec!(SolidHull { points, normals, planes, start, corners, edges });
 codec!(Shape { segment, kind, size, hull, mass, inertia, offset, rot, vel, omega, reach, parked, still, anchor, anchor_rot });
 codec!(Side { n0, n1, at });
 codec!(SolidContact { high, low, normal, off, soil, mu, key, push, rub });
-codec!(Solids { contacts } skip { force = Vec::new() });
+codec!(Solids { contacts } skip { force = Vec::new(), blast = Vec::new() });
 codec!(HeatMaterial { conductivity, flags, strength });
 codec!(Heat {
     ever, on, air, sky, exchange, emissivity, water, materials, temp, capacity, soak, area, power, material,
@@ -321,7 +321,7 @@ codec!(Terrain {
     surf_friction, surf_bearing, surf_max_depth, surface_ever, grid,
 });
 codec!(Hit { id, arrive, duration, taken, first, count });
-codec!(Front { centre, yield_kg, radius, reach, vessel, start, nodes, surfaces, beams, gives, reached, clipped, total, size });
+codec!(Front { centre, yield_kg, radius, reach, vessel, start, nodes, surfaces, beams, gives, shapes, shape_gives, reached, clipped, total, size });
 codec!(Blast { fronts, last, wake } skip {
     // The fronts starting this step, for the ground pass: empty between steps.
     craters = Vec::new(),
