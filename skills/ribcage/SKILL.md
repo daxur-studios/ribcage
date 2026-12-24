@@ -27,6 +27,16 @@ function frame(dt) {                       // dt: real seconds since the last fr
 
 The step is fixed at `STEP_SECONDS` (1/60 s); never pass frame time to the engine. The same commands in the same order give the same state hash, sleep and parking included, which is what `Recorder` and `Player` rely on. In a browser, run it on a worker with `SimClient` (same `apply`, `step`, `frame` calls, as promises).
 
+## Fast game physics
+
+For real-time game worlds, turn on all opt-in speedups in one setup call:
+
+```js
+batch.setFastGameMode(); // mode 'air' + GAME_FAST_LOOSE ({ settleSteps: 15, nudge: 0.01, whole: true })
+```
+
+This enables grounded parking, vacuum coasting (4 substeps), whole-vessel resting during steady air flight (with full awake substeps preserved, 6–9× cheaper steps on rockets and chutes), and fast whole-body resting for loose rocks, crates and wreckage. Pass an options object (`batch.setFastGameMode({ whole: false })`) to override any loose-piece field, or use `batch.setSleeping('coast')` to keep resting vacuum-only.
+
 ## Trap 1: building parts without `nodeRadius`
 
 Every part generator takes an optional `nodeRadius`. Left out, the generator fits the smallest surface radius that closes every opening in the part's skin to a 0.1 m probe. That fit searches every face, so each new shape costs tens to a few hundred milliseconds to build (several times more before 0.14.1). It is cached per identical geometry for the life of the process, so a thousand identical towers pay once, but a thousand different ones pay a thousand times. On an open lattice it also inflates the spheres: a 60 m truss with 20 m bays gets 2.8 m node spheres, which makes collision expensive.

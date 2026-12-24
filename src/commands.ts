@@ -375,6 +375,12 @@ export function planetPhysicsOrigin(point: readonly [number, number, number]): [
   return [snap(point[0]), snap(point[1]), snap(point[2])];
 }
 
+/** Sleeping modes accepted by {@link CommandBatch.setSleeping}. */
+export type SleepMode = boolean | 'park' | 'coast' | 'air';
+
+/** Recommended loose-piece settings for real-time game worlds (used by `setFastGameMode`). */
+export const GAME_FAST_LOOSE: Readonly<LooseRest> = { settleSteps: 15, nudge: 0.01, whole: true };
+
 /** How loose pieces rest, solids made by `addSolid` included: see {@link CommandBatch.setSleeping}. */
 export interface LooseRest {
   /** Still steps before one rests: 10 to 60. Default 60, one second. */
@@ -962,14 +968,28 @@ export class CommandBatch {
    * `'coast'` is `'park'` plus rest in flight (ABI 67, plan 040): a craft coasting in vacuum,
    * around a planet too, may go rigid until something loads it. In air the flight rule of the
    * other modes holds.
+   * `'air'` is `'coast'` plus opt-in whole-vessel resting during steady air flight (ABI 73,
+   * plan 040, phase 40.2): a vessel in air rests all eligible segments at once while keeping its
+   * awake substep count so air integration stays on the same step size.
    *
-   * `loose` (ABI 70, plan 038) is for a world covered in loose things, with `'park'` or `'coast'`
-   * only. It applies to rocks, crates and wreckage: pieces of at most 64 nodes with no engine,
-   * wheel, character, hull or working joint. Craft keep the usual rules, and so does everything
-   * when it is left out. Each call sets it anew.
+   * `loose` (ABI 70, plan 038) is for a world covered in loose things, with `'park'`, `'coast'`
+   * or `'air'` only. It applies to rocks, crates and wreckage: pieces of at most 64 nodes with no
+   * engine, wheel, character, hull or working joint. Craft keep the usual rules, and so does
+   * everything when it is left out. Each call sets it anew.
    */
-  setSleeping(on: boolean | 'park' | 'coast', loose: LooseRest = {}): number {
-    return this.#push(CMD_SET_SLEEPING, on === 'coast' ? 3 : on === 'park' ? 2 : on ? 1 : 0, 0, [loose.settleSteps ?? 0, loose.nudge ?? 0, loose.whole ? 1 : 0]);
+  setSleeping(on: SleepMode, loose: LooseRest = {}): number {
+    const mode = on === 'air' ? 4 : on === 'coast' ? 3 : on === 'park' ? 2 : on ? 1 : 0;
+    return this.#push(CMD_SET_SLEEPING, mode, 0, [loose.settleSteps ?? 0, loose.nudge ?? 0, loose.whole ? 1 : 0]);
+  }
+
+  /**
+   * Turns on every opt-in real-time game speedup in one call: grounded parking, vacuum coasting,
+   * resting in steady air flight (with full substeps preserved), and fast whole-body resting for
+   * loose rocks, crates and wreckage (`GAME_FAST_LOOSE`). Pass `loose` to override any loose-piece
+   * field. Emits a single `CMD_SET_SLEEPING` command (mode 4, ABI 73).
+   */
+  setFastGameMode(loose: LooseRest = {}): number {
+    return this.setSleeping('air', { ...GAME_FAST_LOOSE, ...loose });
   }
 
   /**

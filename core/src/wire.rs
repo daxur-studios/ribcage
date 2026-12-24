@@ -514,7 +514,7 @@ macro_rules! island_fields {
             wheel_spec, wheel_contact, wheel_normal, wheel_offset, wheel_material, wheel_jn,
             contact_impulse, damp_dv, mean_lambda, craft_a, craft_b,
             craft_radius, craft_normal, craft_self, craft_jn, craft_mu, craft_recovery, solid, solid_world, node_piece, body_piece, piece_rate,
-            piece_anchored, char_world, chars, char_work
+            piece_anchored, min_omega2, char_world, chars, char_work
         )
     };
 }

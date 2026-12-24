@@ -1764,7 +1764,7 @@ impl World {
             Some(kept) => wake.iter().zip(&kept).filter(|(_, &k)| k).map(|(&f, _)| f).collect(),
             None => wake,
         };
-        self.whole_touched(step);
+        self.park_touched(step);
         self.sleep_wake_crafts(&wake, step);
         self.whole_crafts(step);
         // Pairs that stopped touching (plan 024, phase 24.1), ascending, before the new ones.
