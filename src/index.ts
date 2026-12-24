@@ -27,6 +27,12 @@ export { EROSION_PRESETS, setErosionRow, type ErosionMaterial } from './surface.
 // Ground crater rows (plan 022, phase 22.3b): starting presets and their writer.
 export { CRATER_PRESETS, setCraterRow, type CraterMaterial } from './surface.ts';
 
+// Rivers and floods on one square of ground (ER 033), in their own wasm; the host applies their push.
+export { FlowWater, FLOW_CELLS, FLOW_HZ, type FlowOptions, type FlowSample } from './flow-water.ts';
+
+// Several craft in one world: compile each alone, then append its records renumbered after the rest.
+export { append as appendCraft, counts as craftCounts, type Counts as CraftCounts, type Span as CraftSpan } from './collision-scenes.ts';
+
 // Record and replay (the same bytes replay to the same hash).
 export * from './recording.ts';
 

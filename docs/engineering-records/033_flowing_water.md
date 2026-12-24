@@ -134,3 +134,9 @@ Proof-of-concept builds, in order. Each ends in a page scene and a short narrate
 - **[verification]** Typecheck and all 16 valley, river and village tests passed. Each mode repeated its own final hash and damage counts across three timed trials.
 - **[measurement]** Alternating trials after warm-up, 2,700 updates per mode, 71% mean system CPU use, excluding drawing. Full vs adaptive mean / p95 simulation cost was 21.849 / 40.171 vs 23.367 / 45.385 ms per update. The final ten seconds averaged 33.635 vs 36.878 ms. Both released 1,166 bodies and lost 208 houses and 378 trees. Cars moving over a metre rose from 163 to 164 and mean car displacement fell from 17.89 to 17.05 m.
 - **[decision]** Keep full sampling as default. Halving samples on 51.6% of body steps produced no measured speedup and changed trajectories. The busy machine limits timing conclusions. Visual feel remains unchecked. Prioritise flood transfer between independently sleeping river sections before further debris experiments.
+## 2026-12-24 — Packaged for games
+
+- **[decision]** The river ships in the package as `FlowWater` with its own `flow_water.wasm` (0.38.1), built from the same `valley.rs` as the valley page, so there is no second solver to keep in step. The host supplies the bed, springs and a sea level. The core is untouched and every hash stays.
+- **[action]** `appendCraft` and `craftCounts` are exported, and air elements are now renumbered too, so several craft compiled with `aero: 'world'` can share one world.
+- **[finding]** A dry 128 m channel falling 2% takes about two minutes to carry water to the sea. A host should start it part full.
+- **[verification]** Typecheck, `flow-water`, `package-version`, `package`, `collision-scenes` and `rubble-page` pass. Other suites that use the composer were not run; the change only adds command kinds it used to refuse.
