@@ -38,6 +38,13 @@ export type Part = 'column' | 'floor' | 'brace' | 'block';
 /** Width each part shows a blast, m. The beams stand for the walls and floors beside them. */
 const WIDTH: Record<Part, number> = { column: 40, floor: 60, brace: 20, block: 10 };
 
+/** Width beam `k` shows wind and water, m: the walls hang on the outer columns, which shelter the rest. */
+function sail({ nodes, beams, part }: Arcology, k: number): number {
+  if (part[k] === 'block') return 10;
+  const n = beams[k]!.b * 3, half = HALF[Math.round((nodes[n + 1]! - FOOT) / STOREY)]!;
+  return part[k] === 'column' && Math.max(Math.abs(nodes[n]!), Math.abs(nodes[n + 2]!)) > (half - 0.5) * BAY ? 0.3 * BAY : 0;
+}
+
 export interface Arcology extends Structure {
   part: Part[];
   /** Cells the outer walls and the floor slabs hang in, each four joints round. */
@@ -133,7 +140,7 @@ export class ArcologyCrash extends MegaCrash {
     const held = new Set(shape.fixed);
     super(core, shape, {
       model: MODEL, rest: n => held.has(n) ? FOOT : FOOT + 1 + 9 * scatter(n + 9000) ** 2,
-      armOn: 'break', standing: true, rubble: ARCOLOGY_RUBBLE, collide, settle: rubble, width: k => WIDTH[shape.part[k]!],
+      armOn: 'break', standing: true, rubble: ARCOLOGY_RUBBLE, collide, settle: rubble, width: k => WIDTH[shape.part[k]!], sail: k => sail(shape, k),
     });
     this.trial = 'stand';
     this.standUp(shape.block);

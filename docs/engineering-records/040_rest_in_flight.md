@@ -160,6 +160,30 @@ Append-only. Newest section last.
 - **[finding]** Narrower versions were not pursued. Resting only at high warp could make breakage depend on the warp chosen. Waking 3 s before a predicted hit rests on one pair of craft, and a blast cannot be predicted.
 - **[finding]** To reopen this, first repeat the 8 mid-air hits with resting on but the awake craft's substep count kept. If breakage then matches, substeps are the cause, and a version that only skips the beam solve may be worth timing. Not run.
 
+## 2026-12-24: 40.2 reopened and shipped as opt-in `'air'` mode (ABI 73, 0.38.0)
+
+- **[finding]** Preserving the awake substep count while resting in air (`Island.min_omega2` from the internal beams of bodies resting in air; vacuum stays at 4 substeps) eliminates the substep drop during air flight while still skipping the internal beam solve.
+- **[verification]** 5×5 (25-point) 2D hit grid around `(0.3, 0.2)` (`dx ∈ [-0.1, 0.1, 0.3, 0.5, 0.7]`, `dz ∈ [-0.2, 0.0, 0.2, 0.4, 0.6]`, `scripts/air-rest-hit-grid.ts`) for the mid-air raft-vs-hopper collision (25/25 hits):
+  - Awake (`park`): broken mean 15.92, median 15.0, sd 4.74, range 7..26; yielded mean 30.60, median 31.0, sd 7.43, range 17..44.
+  - Prior 4-substep air rest: broken mean 17.20, median 18.0, sd 3.36, range 10..26 (diff vs awake mean +1.28, median +2.0, sd 5.90, range −11..+11).
+  - Substep-preserving air rest (`air`): broken mean 17.08, median 17.0, sd 2.61, range 10..22 (diff vs awake mean +1.16, median +1.0, sd 5.41, range −12..+13); yielded mean 27.60, median 26.0, sd 6.03, range 19..41.
+  - The earlier 8-start gap (22.5 awake vs 17.3 resting at `(0.3, 0.2)`) was single-offset sensitivity inside the collision's natural spread (7..26 beams), not a systematic reduction in breakage.
+- **[verification]** Substep-preserving timings in WebAssembly in Node, one thread, exclusive slot, median of 5 runs (repeat hashes equal):
+
+| Flight | Substeps (awake / air rest) | ms a step (awake / air rest) | Gain |
+|---|--:|--:|--:|
+| Rocket climb | 15.2 / 15.2 | 2.879 / 0.463 | 6.2× |
+| Gusty climb | 15.3 / 15.3 | 2.988 / 0.480 | 6.2× |
+| Parachute descent | 20.0 / 20.0 | 3.227 / 0.380 | 8.5× |
+| Re-entry fall | 17.0 / 17.0 | 2.492 / 1.295 | 1.9× |
+| Gusty tall-rocket drop (1500 steps) | 11.0 / 11.0 | 2.234 / 0.258 | 8.7× |
+| Gusty two-stage drop (1500 steps) | 15.0 / 14.9 | 1.513 / 0.162 | 9.3× |
+| Vacuum planet coast: tall rocket | 11.0 / 4.0 | 2.245 / 0.231 | 9.7× |
+| Vacuum planet coast: hopper | 19.0 / 4.0 | 3.026 / 0.177 | 17.1× |
+
+- **[decision]** Keep `CMD_SET_SLEEPING` mode 3 (`'coast'`) vacuum-only bit for bit, and ship substep-preserving whole-vessel air rest as opt-in mode 4 (`setSleeping('air')`, ABI 73, package `0.38.0`), plus `CommandBatch.setFastGameMode(loose?)` and `GAME_FAST_LOOSE` (`{ settleSteps: 15, nudge: 0.01, whole: true }`) so a consuming game can enable parking, vacuum coasting, steady air resting and whole-body loose pieces in one call. Modes 0 to 3 keep their exact state hashes and behaviour.
+- **[verification]** On merged ABI 73 build (`0.38.0`): `pnpm build:wasm`, `pnpm build:web`, `pnpm build:package`, `pnpm typecheck` all clean; 111 Rust tests passed across 11 binaries (`ffi`, `flight_rest` including mode-3 vacuum air-ban and mode-4 air-rest + `whole` composition, `park_wakes`, `parked`, `sleep`, `teleport`, `teleport_matrix`, `weather`, `whole`, `threads`, `world_save`); 60 TypeScript tests passed across 13 files (`flight-rest`, `touchdown-sleep`, `package`, `package-version`, `world-save`, `recording`, `ground-shift`, `self-collision-l6`, `teleport`, `plane-flight`, `index`, `sleep`, `skill`); and both gzipped mode-3 planet coast recordings (`planet-coast-hit.rcrd.gz`, `planet-coast-land.rcrd.gz`) replayed bit for bit to their recorded hashes after patching the 52 ABI-72 recordings to ABI 73. Not a full-suite run.
+
 ## 2026-12-24: 40.3, resting craft with joints, measured
 
 - **[finding]** Two rules keep a jointed craft awake in a vacuum coast: a segment holding a joint node never sleeps, and with parking on no segment of a craft with a working joint does. The second was made for craft standing on sprung legs. Parked on the ground such craft already cost nothing.

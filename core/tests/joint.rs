@@ -521,6 +521,52 @@ fn drive_keeps_free_momentum() {
     assert!(err < 1e-9, "momentum error {err}");
 }
 
+/// A drive cannot turn a free assembly, wherever the reference nodes sit along the axis. Two boxes
+/// hinged on the z axis, both reference nodes halfway along it, fold by 2.5 rad in free fall. Their
+/// total angular momentum stays within 0.5% of the moving box's own (measured: 0.04% to 0.12%, the
+/// substep's first-order error). Pushing on `a0` and `b0` in place of the feet gave 119% to 153%:
+/// a craft that folded its legs in space spun itself up (ER 014, 2026-12-24).
+#[test]
+fn a_folding_drive_does_not_turn_a_free_craft() {
+    let mut seen = Vec::new();
+    for (a, b) in [(Kind::Body, Kind::Body), (Kind::Body, Kind::Live), (Kind::Live, Kind::Live)] {
+        let mut w = World::new();
+        let side = |x: Real| {
+            let mut ns: Vec<(Vec3, Real)> = [(0.0, 0.0, -0.5), (0.0, 0.0, 0.5), (x, 0.0, 0.0)]
+                .map(|(px, py, pz)| (Vec3::new(px, py, pz), 1.0))
+                .to_vec();
+            ns.extend(corners(Vec3::new(0.5 * x, 0.2, 0.0), 0.4, 0.1, 0.5, 1.0));
+            ns
+        };
+        let ia = part(&mut w, a, &side(-1.0));
+        let ib = part(&mut w, b, &side(1.0));
+        let j = joint(&mut w, &ia, &ib, -PI, PI);
+        assert!(w.set_joint_target(j, JOINT_SERVO, 2.5, 1.5, 50.0));
+        let spin = |w: &World, ids: &[u32]| {
+            let m = mass_of(w, ids);
+            let mean = |f: &dyn Fn(usize) -> Vec3| ids.iter().fold(Vec3::ZERO, |t, &i| t + f(i as usize) * (1.0 / w.inv_mass[i as usize])) / m;
+            let (c, v) = (mean(&|i| w.pos[i]), mean(&|i| w.vel[i]));
+            ids.iter().fold(Vec3::ZERO, |t, &i| {
+                let u = i as usize;
+                t + (w.pos[u] - c).cross(w.vel[u] - v) * (1.0 / w.inv_mass[u])
+            })
+        };
+        let all: Vec<u32> = ia.iter().chain(ib.iter()).copied().collect();
+        let (mut worst, mut own): (Real, Real) = (0.0, 0.0);
+        for _ in 0..180 {
+            step(&mut w);
+            worst = worst.max(spin(&w, &all).length());
+            own = own.max(spin(&w, &ib).length());
+        }
+        println!("{a:?}-{b:?}: folded to {:.3} rad, total spin {:.3e} of the moving side's {own:.3}", w.joint_angle[0], worst / own);
+        seen.push((w.joint_angle[0], worst / own));
+    }
+    for (angle, share) in seen {
+        assert!((angle - 2.5).abs() < 3e-2, "folded to {angle}");
+        assert!(share < 5e-3, "total spin {share} of the moving side's");
+    }
+}
+
 /// Same commands, same hash: two runs of the body–live pair hash alike.
 #[test]
 fn joints_are_deterministic() {

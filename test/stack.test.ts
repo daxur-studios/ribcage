@@ -8,7 +8,7 @@ import { Core } from "../src/core.ts";
 // tank resting on a tank on rock; the rover parked on the raft's deck in still water) and pins
 // their hashes after 300 steps on 1 and 8 threads; WebAssembly must give the same.
 const STACK_HASH = 0xda090d81add5f151n;
-const RAFT_HASH = 0x82868d493a852bd4n;
+const RAFT_HASH = 0xd86e2c8f3dbd435fn;
 // The raft's lift to the draft of raft and rover together, then the rover's place (x, y, z), as
 // f64 bits: stack.rs finds the draft natively and asserts these same bits.
 const RAFT_PLACING = [0xbfa0bf775724885cn, 0x3ffa8c71326221afn, 0x3feaeb118d6ade05n, 0x3fefa01b8e8a3da1n];

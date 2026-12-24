@@ -20,10 +20,10 @@ const HEADER_BYTES: usize = 40;
 /// recordings freezes a beam, breaks a joint or parks a vessel.
 const SCENES: [(&str, &[u8], u64); 5] = [
     ("weak-bridge", include_bytes!("../../test/fixtures/weak-bridge.rcrd"), 0x4491_155b_b438_425e),
-    ("catch-ram-crush", include_bytes!("../../test/fixtures/catch-ram-crush.rcrd"), 0x925b_14c2_a6ac_ca24),
+    ("catch-ram-crush", include_bytes!("../../test/fixtures/catch-ram-crush.rcrd"), 0x7c09_bc14_1df6_9056),
     ("raft-breach", include_bytes!("../../test/fixtures/raft-breach.rcrd"), 0xf4e5_1361_1db9_48c3),
     ("teleport-k8-landing-split", include_bytes!("../../test/fixtures/teleport-k8-landing-split.rcrd"), 0xad24_5a6d_9062_a57c),
-    ("mech-catch", include_bytes!("../../test/fixtures/mech-catch.rcrd"), 0xf443_bcde_96ff_e6bb),
+    ("mech-catch", include_bytes!("../../test/fixtures/mech-catch.rcrd"), 0xb600_136f_6a38_aeb0),
 ];
 
 fn u32_at(b: &[u8], o: usize) -> u32 {

@@ -41,6 +41,8 @@ export type Trial = 'stand' | 'overload' | 'drop' | 'blast' | 'wall';
 export type Part = 'rib' | 'ring' | 'frame' | 'block';
 /** Width each part shows a blast, m. A dome beam carries the glass beside it. */
 const WIDTH: Record<Part, number> = { rib: 12, ring: 12, frame: 6, block: 8 };
+/** Width each part shows wind and water, m, drag coefficient included: about its outline from the side, shared among its beams. */
+const SAIL: Record<Part, number> = { rib: 3, ring: 3, frame: 3, block: 8 };
 
 export interface Dome extends Structure {
   part: Part[];
@@ -165,7 +167,7 @@ export class DomeCrash extends MegaCrash {
     const held = new Set(shape.fixed);
     super(core, shape, {
       model: MODEL, rest: n => held.has(n) ? FOOT : FOOT + 1 + 5 * scatter(n + 9000) ** 2,
-      armOn: 'break', standing: true, rubble: DOME_RUBBLE, collide, settle: rubble, width: k => WIDTH[shape.part[k]!],
+      armOn: 'break', standing: true, rubble: DOME_RUBBLE, collide, settle: rubble, width: k => WIDTH[shape.part[k]!], sail: k => SAIL[shape.part[k]!],
     });
     this.trial = 'stand';
     this.standUp(shape.block);

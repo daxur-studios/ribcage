@@ -628,6 +628,23 @@ pub fn state_hash(world: &World) -> u64 {
                 mix(&mut h, x as u64);
             }
         }
+        // Rest in air (plan 040, phase 40.2), only while on: modes 0 to 3 hash as before.
+        if sl.air_rest {
+            mix(&mut h, 1);
+        }
+    }
+    // Pieces kept whole (phase 38.10), only while the setting is on or keeps something.
+    if world.whole.on || world.whole.any() {
+        let k = &world.whole;
+        mix(&mut h, k.on as u64);
+        for s in 0..k.kept.len() {
+            mix(&mut h, k.kept[s] as u64);
+            if k.kept[s] != 0 {
+                mix_real(&mut h, k.speed[s]);
+                mix_real(&mut h, k.force[s]);
+                mix_real(&mut h, k.load[s]);
+            }
+        }
     }
     // Vessels (phase 5.10), only once a split has happened: before it every node is in vessel 0 and
     // the world hashes as before. Every node slot's vessel, in index order, and the next id.

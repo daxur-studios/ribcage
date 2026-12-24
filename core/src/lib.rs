@@ -64,6 +64,7 @@ pub mod stream;
 pub mod weather;
 mod regions;
 pub mod wheel;
+pub mod whole;
 pub mod wire;
 pub mod world;
 

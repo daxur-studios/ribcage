@@ -8,9 +8,12 @@
  * at full size. Wreckage that has become ground cannot be dug up or knocked loose again.
  */
 
+import { Cladding, type Around, type Skin } from './cladding.ts';
 import { CommandBatch, SELF_FORCED } from './commands.ts';
-import { BEAM_BROKEN, EVENT_BREAK, type Core } from './core.ts';
+import { BEAM_BROKEN, EVENT_BREAK, EVENT_YIELD, type Core } from './core.ts';
 import { hypot3 } from './det-math.ts';
+import { AERO_DRAG } from './parts/aero.ts';
+import { Water } from './water.ts';
 import { World } from './world.ts';
 
 export const G = 9.81;
@@ -29,6 +32,16 @@ export interface Structure {
 
 /** The steepest rubble lies, as a rise over a run: about 35 degrees. */
 const REPOSE = 0.7;
+
+/** A run of joints and beams that is one building, tied to no other. */
+export interface Block { joint: number; joints: number; beam: number; beams: number }
+
+/** How close a moving piece comes to a building left out before it is put in, m. More than a street of standing buildings sway by, and than half the gap between the points looked at along a beam. */
+const REACH = 30;
+/** Squares the ground is divided into to find the buildings near a point, m. */
+const LOT = 50;
+/** Seconds a building stands unharmed, with nothing near it, before it is left out again, and how far from its place it may then be, m. */
+const QUIET = 8, PLACE = 0.5;
 
 /** How wreckage turns into ground. Lengths in m, speeds in m/s. */
 export interface Rubble {
@@ -60,11 +73,29 @@ export interface MegaOptions {
   standing?: boolean;
   /** How wide beam `k` is to a blast, m; without it only the joints' own small footprints catch one. */
   width?: (beam: number) => number;
+  /** How wide beam `k` is to wind and water, m, drag coefficient included; `width` by default. Leave out what others shelter. */
+  sail?: (beam: number) => number;
+  /** Panels that hold the wind out and tear off. `sail` is then the bare frame, which catches wind only where they have gone. */
+  cladding?: Skin;
+  /** Buildings left out of the simulation, standing in `pose`, until something comes near them. They must hold every joint and beam. */
+  blocks?: readonly Block[];
+  /** Where each joint stands, m, when that is not where it was built. */
+  pose?: Float64Array;
   /** Structure stops structure. */
   collide?: boolean;
   /** Wreckage that has come to rest leaves the simulation and raises the ground instead. */
   settle?: boolean;
 }
+
+/** A swell: the way it travels, its length and its height from trough to crest, m, and how peaked it is (0 to 1). */
+export interface Swell { x: number; z: number; length: number; height: number; steepness: number }
+
+/** Moving from one setting to another, over so many steps. */
+interface Ramp { from: number[]; to: number[]; start: number; steps: number }
+const along = (r: Ramp, tick: number): number[] => {
+  const t = Math.min(1, (tick - r.start) / r.steps);
+  return r.to.map((v, i) => r.from[i]! + (v - r.from[i]!) * t);
+};
 
 /** Fixed scatter in 0..1: no two welds are equally good, so tears do not run in perfect rings. */
 export function scatter(n: number): number {
@@ -119,7 +150,38 @@ export class MegaCrash {
   readonly #calm: Float64Array;
   /** Settled joints still holding a live one: fixed in place, not yet deleted. */
   readonly #anchors = new Set<number>();
+  /** Joints in the simulation that are not ground yet, and beams in it that hold. */
+  live: number[] = [];
+  bars: number[] = [];
+  /** The engine's slot for each joint and beam, -1 when it is not in there, and the beam in each of its beam slots. */
+  readonly #slot: Int32Array;
+  readonly #bar: Int32Array;
+  readonly #beamIn: number[] = [];
+  readonly blocks: readonly Block[];
+  /** 1 for each building left out for now. */
+  readonly out: Uint8Array;
+  readonly #blockOf: Int32Array;
+  /** Per building: steps since something was near, 0 once it is hurt for good. */
+  readonly #left: Float64Array;
+  readonly #hurt: Uint8Array;
+  readonly #lots = new Map<number, number[]>();
+  readonly #tops: Float64Array;
+  /** Ground points under buildings left out: rubble does not rise there. */
+  readonly #kept: Uint8Array | null;
+  readonly #home: Float64Array;
+  readonly #width: ((beam: number) => number) | undefined;
+  #damping = 0;
   readonly #beamsOf: number[][];
+  readonly #sail: ((beam: number) => number) | undefined;
+  /** The panels, for a structure that has any. */
+  readonly clad: Cladding | null = null;
+  #caught = false;
+  /** Wind along x and z, m/s, and its gusts as a share of it. */
+  #wind: Ramp | null = null;
+  /** Water level, m, and how much of the swell's height has built up. */
+  #sea: Ramp | null = null;
+  /** The swells the sea carries. */
+  swells: readonly Swell[] = [];
   /** Beams that broke during the last step. */
   readonly fresh: number[] = [];
   /** Beams cut since the last step. */
@@ -136,6 +198,7 @@ export class MegaCrash {
     this.falling = options.standing ?? false;
     this.#fixed = new Set(structure.fixed);
     this.world = new World(core);
+    this.#width = options.width;
     const b = new CommandBatch();
     if (settle) b.setTerrain(heap.points, heap.points, -this.#half / model, -this.#half / model, heap.cell / model, 0.7);
     else b.setTerrain(65, 65, -256_000 / model, -256_000 / model, 8000 / model, 0.7);
@@ -145,31 +208,156 @@ export class MegaCrash {
     this.rest = Float64Array.from(mass, (_, n) => options.rest(n));
     this.settled = new Uint8Array(mass.length);
     this.#collide = collide;
+    this.#sail = options.sail ?? options.width;
     this.#calm = new Float64Array(mass.length);
     this.#beamsOf = Array.from(mass, () => []);
     beams.forEach((s, k) => { this.#beamsOf[s.a]!.push(k); this.#beamsOf[s.b]!.push(k); });
-    for (let n = 0; n < mass.length; n++) b.addNode(nodes[n * 3]! / model, nodes[n * 3 + 1]! / model, nodes[n * 3 + 2]! / model, this.#fixed.has(n) ? 0 : 1 / mass[n]!, this.rest[n]! / model);
-    for (const s of beams) b.addBeam(s.a, s.b, s);
-    // The engine's blast is scaled down with the model (yield by model cubed), which leaves each impulse model^1.5 short.
-    if (options.width) for (let k = 0; k < beams.length; k++) b.setBeamBlastWidth(k, options.width(k) * model ** 1.5);
-    if (collide) {
-      b.allCollide('beams', beams.map(s => s.skin));
-      for (let n = 0; n < mass.length; n++) b.setPartTags(n, 1, n);
-      b.setContact(0.6, 40 / Math.sqrt(model));
-    }
-    const { rejected } = this.world.apply(b);
-    if (rejected) throw new Error(`the structure was refused: ${rejected} commands`);
-    this.totalMass = mass.reduce((a, m) => a + m, 0);
-    this.pos = nodes.slice();
-    this.was = nodes.slice();
+    if (options.cladding) this.clad = new Cladding(options.cladding, structure, this.#areas());
+    if (collide) b.setContact(0.6, 40 / Math.sqrt(model));
+    this.#apply(b);
     this.broken = new Uint8Array(beams.length);
-    this.shown = nodes.slice();
+    this.#slot = new Int32Array(mass.length).fill(-1);
+    this.#bar = new Int32Array(beams.length).fill(-1);
+    const all: Block = { joint: 0, joints: mass.length, beam: 0, beams: beams.length }, blocks = options.blocks ?? [];
+    this.blocks = blocks;
+    this.out = new Uint8Array(blocks.length);
+    this.#left = new Float64Array(blocks.length);
+    this.#hurt = new Uint8Array(blocks.length);
+    this.#tops = new Float64Array(blocks.length);
+    this.#blockOf = new Int32Array(mass.length).fill(-1);
+    this.#home = options.pose ?? nodes;
+    this.#kept = settle && blocks.length ? new Uint8Array(heap.points * heap.points) : null;
+    this.pos = this.#home.slice();
+    this.was = this.#home.slice();
+    this.shown = this.#home.slice();
+    if (!blocks.length) this.#insert(all);
+    blocks.forEach((_, i) => { this.#survey(i); this.#leave(i); });
+    this.totalMass = mass.reduce((a, m) => a + m, 0);
   }
+
+  #apply(b: CommandBatch): Uint32Array {
+    const { rejected, results } = this.world.apply(b);
+    if (rejected) throw new Error(`the structure was refused: ${rejected} commands`);
+    return results;
+  }
+
+  /** Puts joints and beams into the engine, where they stand now. */
+  #insert(part: Block): void {
+    const m = this.#model, { mass, beams } = this.hull, p = this.pos, a = new CommandBatch(), b = new CommandBatch(), c = new CommandBatch();
+    const joints = Array.from({ length: part.joints }, (_, i) => part.joint + i), bars = Array.from({ length: part.beams }, (_, i) => part.beam + i);
+    for (const n of joints) a.addNode(p[n * 3]! / m, p[n * 3 + 1]! / m, p[n * 3 + 2]! / m, this.#fixed.has(n) ? 0 : 1 / mass[n]!, this.rest[n]! / m);
+    // The engine uses the slots of what has gone again.
+    this.#apply(a).forEach((slot, i) => { this.#slot[joints[i]!] = slot; });
+    for (const k of bars) b.addBeam(this.#slot[beams[k]!.a]!, this.#slot[beams[k]!.b]!, beams[k]!);
+    this.#apply(b).forEach((slot, i) => { this.#bar[bars[i]!] = slot; this.#beamIn[slot] = bars[i]!; });
+    this.live.push(...joints);
+    this.bars.push(...bars);
+    // The engine's blast is scaled down with the model (yield by model cubed), which leaves each impulse model^1.5 short.
+    if (this.#width) for (const k of bars) c.setBeamBlastWidth(this.#bar[k]!, this.#width(k) * m ** 1.5);
+    if (this.#collide) {
+      c.allCollide('beams', this.#beamIn.map((k, slot) => this.#bar[k] === slot && !this.broken[k] && beams[k]!.skin));
+      for (const n of joints) c.setPartTags(this.#slot[n]!, 1, n);
+    }
+    if (this.#damping) for (const n of joints) c.setStructDamp(this.#slot[n]!, 1, this.#damping);
+    this.#apply(c);
+  }
+
+  /** Finds the ground a building takes up, once. */
+  #survey(i: number): void {
+    const { joint, joints } = this.blocks[i]!, p = this.#home;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, top = 0;
+    for (let n = joint; n < joint + joints; n++) {
+      this.#blockOf[n] = i;
+      x0 = Math.min(x0, p[n * 3]!); x1 = Math.max(x1, p[n * 3]!); top = Math.max(top, p[n * 3 + 1]!);
+      z0 = Math.min(z0, p[n * 3 + 2]!); z1 = Math.max(z1, p[n * 3 + 2]!);
+    }
+    this.#boxes.push([x0, x1, z0, z1]);
+    this.#tops[i] = top + REACH;
+    for (let u = Math.floor((x0 - REACH) / LOT); u * LOT <= x1 + REACH; u++) for (let v = Math.floor((z0 - REACH) / LOT); v * LOT <= z1 + REACH; v++) {
+      const k = lot(u, v), there = this.#lots.get(k);
+      if (there) there.push(i); else this.#lots.set(k, [i]);
+    }
+  }
+  readonly #boxes: [number, number, number, number][] = [];
+
+  /** Marks the ground under a building as taken (1) or free (-1). */
+  #claim(i: number, by: 1 | -1): void {
+    if (!this.#kept) return;
+    const [x0, x1, z0, z1] = this.#boxes[i]!, { cell, points } = this.heap, at = (v: number): number => (v + this.#half) / cell;
+    for (let v = Math.max(0, Math.floor(at(z0))); v <= Math.min(points - 1, Math.ceil(at(z1))); v++) for (let u = Math.max(0, Math.floor(at(x0))); u <= Math.min(points - 1, Math.ceil(at(x1))); u++) this.#kept[u + v * points]! += by;
+  }
+
+  #leave(i: number): void {
+    this.out[i] = 1;
+    this.#claim(i, 1);
+  }
+
+  /** Puts building `i` into the simulation, if it is left out. */
+  wake(i: number): void {
+    if (!this.out[i]) return;
+    this.out[i] = 0;
+    this.#left[i] = 0;
+    this.#claim(i, -1);
+    this.#insert(this.blocks[i]!);
+  }
+
+  /** Wakes the buildings something comes near, and leaves out again those that came to no harm. */
+  #look(): void {
+    if (!this.blocks.length || !this.live.length) return;
+    const p = this.pos, q = this.was, { beams } = this.hull, near = new Uint8Array(this.blocks.length);
+    const point = (from: number, x: number, y: number, z: number): void => {
+      for (const i of this.#lots.get(lot(Math.floor(x / LOT), Math.floor(z / LOT))) ?? []) {
+        if (i === from || near[i] || y > this.#tops[i]!) continue;
+        const [x0, x1, z0, z1] = this.#boxes[i]!;
+        if (x > x0 - REACH && x < x1 + REACH && z > z0 - REACH && z < z1 + REACH) near[i] = 1;
+      }
+    };
+    /** Here, and where it will be in three steps. */
+    const both = (from: number, x: number, y: number, z: number, u: number, v: number, w: number): void => {
+      point(from, x, y, z);
+      if (Math.abs(u) + Math.abs(v) + Math.abs(w) > 1) point(from, x + 3 * u, y + 3 * v, z + 3 * w);
+    };
+    for (const n of this.live) both(this.#blockOf[n]!, p[n * 3]!, p[n * 3 + 1]!, p[n * 3 + 2]!, p[n * 3]! - q[n * 3]!, p[n * 3 + 1]! - q[n * 3 + 1]!, p[n * 3 + 2]! - q[n * 3 + 2]!);
+    for (const k of this.bars) {
+      const { a, b, skin } = beams[k]!;
+      if (!skin || this.broken[k]) continue;
+      const m = (o: Float64Array, d: number): number => (o[a * 3 + d]! + o[b * 3 + d]!) / 2, x = m(p, 0), y = m(p, 1), z = m(p, 2);
+      both(this.#blockOf[a]!, x, y, z, x - m(q, 0), y - m(q, 1), z - m(q, 2));
+    }
+    for (let i = 0; i < near.length; i++) {
+      if (this.out[i]) { if (near[i]) this.wake(i); continue; }
+      this.#left[i] = near[i] ? 0 : this.#left[i]! + 1;
+      if (this.#hurt[i] || this.#left[i]! * this.dt < QUIET) continue;
+      const { joint, joints, beam, beams: count } = this.blocks[i]!;
+      let still = true;
+      for (let k = joint * 3; still && k < (joint + joints) * 3; k++) still = Math.abs(p[k]! - this.#home[k]!) < PLACE;
+      if (!still) continue;
+      const b = new CommandBatch();
+      b.retireVessel(this.#slot[joint]!);
+      this.#apply(b);
+      this.#slot.fill(-1, joint, joint + joints);
+      this.#bar.fill(-1, beam, beam + count);
+      this.live = this.live.filter(n => this.#blockOf[n] !== i);
+      this.bars = this.bars.filter(k => k < beam || k >= beam + count);
+      for (const o of [this.pos, this.was, this.shown]) o.set(this.#home.subarray(joint * 3, (joint + joints) * 3), joint * 3);
+      this.#leave(i);
+    }
+  }
+
+  /** The engine's slot for beam `k`, or -1: where to find it in a snapshot. */
+  slotOf(k: number): number { return this.#bar[k]!; }
+
+  /** How many times smaller the engine's model is. */
+  get scale(): number { return this.#model; }
+  /** Wind and water have something to push on. */
+  get exposed(): boolean { return this.#sail !== undefined; }
 
   /** Flex lost to the structure, 1/s. */
   protected damp(rate: number): void {
     const b = new CommandBatch();
-    b.setStructDamp(0, this.hull.mass.length, rate * Math.sqrt(this.#model));
+    this.#damping = rate * Math.sqrt(this.#model);
+    if (this.blocks.length) for (const n of this.live) b.setStructDamp(this.#slot[n]!, 1, this.#damping);
+    else b.setStructDamp(0, this.hull.mass.length, this.#damping);
     this.world.apply(b);
   }
 
@@ -181,8 +369,10 @@ export class MegaCrash {
   /** Severs these beams, as charges or a blow would. What follows is up to the physics. */
   cut(beams: readonly number[]): void {
     const b = new CommandBatch();
+    if (this.blocks.length) for (const k of beams) this.wake(this.#blockOf[this.hull.beams[k]!.a]!);
     for (const k of beams) if (!this.broken[k]) {
-      b.breakBeam(k);
+      if (this.#bar[k]! >= 0) b.breakBeam(this.#bar[k]!);
+      if (this.blocks.length) this.#hurt[this.#blockOf[this.hull.beams[k]!.a]!] = 1;
       this.broken[k] = 1;
       this.brokenCount++;
       this.#cut.push(k);
@@ -195,6 +385,9 @@ export class MegaCrash {
    * with the momentum they would at full size; the front arrives a little early.
    */
   blast(x: number, y: number, z: number, kg: number, radius: number): void {
+    this.#boxes.forEach(([x0, x1, z0, z1], i) => {
+      if (Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(0, y - this.#tops[i]!), Math.max(z0 - z, 0, z - z1)) < radius) this.wake(i);
+    });
     const m = this.#model, b = new CommandBatch();
     b.blast(x / m, y / m, z / m, kg / m ** 3, radius / m);
     this.world.apply(b);
@@ -203,7 +396,90 @@ export class MegaCrash {
   /** Changes the speed of these joints (all of them by default) by this much, m/s. */
   push(x: number, y: number, z: number, joints?: readonly number[]): void {
     const b = new CommandBatch(), { mass } = this.hull;
-    for (const n of joints ?? mass.keys()) if (!this.settled[n]) b.addForce(n, mass[n]! * x / this.dt, mass[n]! * y / this.dt, mass[n]! * z / this.dt);
+    for (const n of joints ?? this.live) if (!this.settled[n] && this.#slot[n]! >= 0) b.addForce(this.#slot[n]!, mass[n]! * x / this.dt, mass[n]! * y / this.dt, mass[n]! * z / this.dt);
+    this.world.apply(b);
+  }
+
+  /**
+   * A wind along (x, z), m/s, the same at every height, with gusts of this share of it, building up over `over` seconds. It pushes on every joint for the beams that meet there.
+   */
+  wind(x: number, z: number, gust = 0, over = 10): void {
+    this.#catch();
+    this.#wind = { from: this.#wind ? along(this.#wind, this.tick) : [0, 0, 0], to: [x, z, gust], start: this.tick, steps: Math.max(1, over / this.dt) };
+  }
+
+  /**
+   * Water up to `level` m with these swells (four at most) on it, rising over `over` seconds from the ground. It drags
+   * on what is under it. Nothing floats, and nothing holds water back.
+   */
+  flood(level: number, swells: readonly Swell[] = [], over = 20): void {
+    this.#catch();
+    this.swells = swells;
+    this.#sea = { from: this.#sea ? [this.seaLevel!, 0] : [0, 0], to: [level, 1], start: this.tick, steps: Math.max(1, over / this.dt) };
+  }
+
+  /** Still water level now, m, or null without water. */
+  get seaLevel(): number | null { return this.#sea && along(this.#sea, this.tick)[0]!; }
+  /** How much of the swells' height has built up, 0 to 1. */
+  get swelling(): number { return this.#sea ? along(this.#sea, this.tick)[1]! : 0; }
+  /** Wind now, without its gusts, m/s along x and z. */
+  get windNow(): [number, number] { const [x, z] = this.#wind ? along(this.#wind, this.tick) : [0, 0]; return [x!, z!]; }
+
+  /** Drag area at each joint, m²: half of every beam that meets there. */
+  #areas(): Float64Array {
+    const { beams, mass } = this.hull, area = new Float64Array(mass.length);
+    beams.forEach((s, k) => { if (!this.broken?.[k]) for (const n of [s.a, s.b]) area[n]! += this.#sail!(k) * s.rest * this.#model / 2; });
+    return area;
+  }
+
+  /** Gives each joint the drag of half of every beam that meets there. Only once asked, so a calm structure costs and does what it always did. */
+  #catch(): void {
+    if (this.#caught) return;
+    this.#caught = true;
+    if (!this.#sail) throw new Error('this structure has no surfaces for wind or water');
+    // Force is as at full size and speeds are sqrt(model) lower, so areas are `model` times larger than at full size.
+    const { mass } = this.hull, area = this.#areas();
+    const b = new CommandBatch();
+    let element = 0;
+    for (let n = 0; n < mass.length; n++) if (area[n]! > 0 && !this.settled[n] && !this.#fixed.has(n)) {
+      b.addAeroElement(AERO_DRAG, [area[n]! * this.#model]);
+      b.addAeroNode(element++, this.#slot[n]!, 1);
+    }
+    // With cladding, the engine's elements feel only water: the air's push is worked out panel by panel.
+    b.setAir(this.clad ? 0 : 1.225, 8500 / this.#model, [0, 0, 0], 340 / Math.sqrt(this.#model));
+    if (this.world.apply(b).rejected) throw new Error('the drag surfaces were refused');
+  }
+
+  /** Sends the engine this step's wind and water, while they change. */
+  #weather(): void {
+    const m = this.#model, slow = Math.sqrt(m), b = new CommandBatch(), { tick } = this;
+    let sent = false;
+    if (this.#wind && tick <= this.#wind.start + this.#wind.steps + 1) {
+      const [x, z, gust] = along(this.#wind, tick);
+      b.setWeather({ east: x! / slow, north: -z! / slow, gust: gust! });
+      sent = true;
+    }
+    if (this.#sea && tick <= this.#sea.start + this.#sea.steps + 1) {
+      const [level, share] = along(this.#sea, tick);
+      b.setWater(level! / m);
+      for (const s of this.swells) b.addWave(s.x, s.z, s.length / m, s.height * share! / 2 / m, s.steepness);
+      sent = true;
+    }
+    if (sent && this.world.apply(b).rejected) throw new Error('the weather was refused');
+  }
+
+  /** Presses this step's weather on the cladding, and on the frame where that has gone. */
+  #press(clad: Cladding): void {
+    const m = this.#model, slow = Math.sqrt(m), b = new CommandBatch(), level = this.seaLevel;
+    const water = new Water(), step = Number(this.world.stepCount);
+    water.set((level ?? 0) / m);
+    for (const s of this.swells) water.addWave(s.x, s.z, s.length / m, s.height * this.swelling / 2 / m, s.steepness);
+    const around: Around = {
+      wind: (x, y, z) => { const [u, v, w] = this.world.windAt(x / m, y / m, z / m); return [u * slow, v * slow, w * slow]; },
+      sea: (x, z) => level === null ? -Infinity : water.height(x / m, z / m, step) * m,
+      push: (n, x, y, z) => { if (!this.settled[n] && !this.#fixed.has(n)) b.addForce(this.#slot[n]!, x, y, z); },
+    };
+    clad.press(this.pos, this.was, this.dt, around);
     this.world.apply(b);
   }
 
@@ -223,7 +499,7 @@ export class MegaCrash {
       if (!this.carries(n)) continue;
       const force = share * mass[n]! * G;
       this.extra += force;
-      b.addForce(n, 0, -force, 0);
+      b.addForce(this.#slot[n]!, 0, -force, 0);
     }
     this.world.apply(b);
   }
@@ -238,7 +514,7 @@ export class MegaCrash {
   protected standUp(waiting: number): void {
     const hold = (on: boolean): void => {
       const b = new CommandBatch(), { mass } = this.hull;
-      for (let n = waiting; n < mass.length; n++) b.setInvMass(n, on ? 0 : 1 / mass[n]!);
+      for (let n = waiting; n < mass.length; n++) b.setInvMass(this.#slot[n]!, on ? 0 : 1 / mass[n]!);
       this.world.apply(b);
     };
     hold(true);
@@ -255,20 +531,30 @@ export class MegaCrash {
   protected drive(): void {}
 
   step(): void {
+    this.#look();
     this.drive();
+    this.#weather();
+    if (this.clad) {
+      this.clad.fresh.length = 0;
+      if (this.#caught) this.#press(this.clad);
+    }
     if (this.falling) this.world.step();
     else this.world.stepInFrame({ pivot: [0, 0, 0], residual: [0, 0, 0], omega: [0, 0, 0], alpha: [0, 0, 0] });
     this.tick++;
     this.was.set(this.pos);
     const p = this.world.positions();
-    for (let i = 0; i < p.length; i++) if (!this.settled[(i / 3) | 0]) this.pos[i] = p[i]! * this.#model;
+    for (const n of this.live) for (let k = 0, s = this.#slot[n]! * 3; k < 3; k++) this.pos[n * 3 + k] = p[s + k]! * this.#model;
     this.fresh.length = 0;
     this.fresh.push(...this.#cut.splice(0));
-    for (const e of this.world.events()) if (e.kind === EVENT_BREAK && !this.broken[e.index]) {
-      this.broken[e.index] = 1;
+    for (const e of this.world.events()) if (e.kind === EVENT_BREAK || e.kind === EVENT_YIELD) {
+      const k = this.#beamIn[e.index]!;
+      if (this.blocks.length) this.#hurt[this.#blockOf[this.hull.beams[k]!.a]!] = 1;
+      if (e.kind === EVENT_YIELD || this.broken[k]) continue;
+      this.broken[k] = 1;
       this.brokenCount++;
-      this.fresh.push(e.index);
+      this.fresh.push(k);
     }
+    this.clad?.shake(this.pos, this.fresh);
     if (this.falling && !this.impact) {
       let hit = this.#armOn === 'break' && this.brokenCount > 0;
       if (this.#armOn === 'touch') for (let n = 0; n < this.hull.mass.length; n++) hit ||= this.pos[n * 3 + 1]! - this.rest[n]! < 1;
@@ -305,7 +591,7 @@ export class MegaCrash {
    */
   #settle(ground: Float64Array): void {
     const { mass, beams } = this.hull, p = this.pos, q = this.was, slow = this.heap.slow * this.dt, b = new CommandBatch();
-    for (let n = 0; n < mass.length; n++) {
+    for (const n of this.live) {
       if (this.settled[n] || this.#fixed.has(n)) continue;
       const i = n * 3, moved = hypot3(p[i]! - q[i]!, p[i + 1]! - q[i + 1]!, p[i + 2]! - q[i + 2]!);
       // On the ground, or still for so long that it must be lying on other wreckage.
@@ -313,7 +599,7 @@ export class MegaCrash {
       this.#calm[n] = moved >= slow ? 0 : Math.min(this.heap.calm, this.#calm[n]! + (low ? 1 : 0.25));
     }
     let sent = 0;
-    for (let n = 0; n < mass.length; n++) {
+    for (const n of this.live) {
       if (this.settled[n] || this.#calm[n]! < this.heap.calm) continue;
       // What still stands is structure, not rubble, even when it leans.
       const i = n * 3;
@@ -322,14 +608,16 @@ export class MegaCrash {
       this.settled[n] = 1;
       this.settledCount++;
       this.#deposit(p[n * 3]!, p[n * 3 + 2]!, mass[n]! / this.heap.bulk);
-      b.setInvMass(n, 0);
+      b.setInvMass(this.#slot[n]!, 0);
       this.#anchors.add(n);
       sent++;
     }
     for (const n of this.#anchors) {
       if (this.#beamsOf[n]!.some(k => !this.broken[k] && !this.settled[beams[k]!.a === n ? beams[k]!.b : beams[k]!.a])) continue;
       this.#anchors.delete(n);
-      b.deleteNode(n);
+      b.deleteNode(this.#slot[n]!);
+      this.#slot[n] = -1;
+      for (const k of this.#beamsOf[n]!) this.#bar[k] = -1;
       sent++;
     }
     // Ground that rises under a live joint, or under the middle of a live beam (which also rests on it), throws it into the air. So there it waits.
@@ -340,8 +628,8 @@ export class MegaCrash {
       for (const at of [k, k + 1, k + this.heap.points, k + this.heap.points + 1]) under.add(at);
     };
     if (this.#due.size) {
-      for (let n = 0; n < mass.length; n++) if (!this.settled[n]) guard(p[n * 3]!, p[n * 3 + 1]! - this.rest[n]!, p[n * 3 + 2]!, Math.abs(p[n * 3 + 1]! - q[n * 3 + 1]!));
-      for (let k = 0; k < beams.length; k++) {
+      for (const n of this.live) if (!this.settled[n]) guard(p[n * 3]!, p[n * 3 + 1]! - this.rest[n]!, p[n * 3 + 2]!, Math.abs(p[n * 3 + 1]! - q[n * 3 + 1]!));
+      for (const k of this.bars) {
         const { a, b: e } = beams[k]!;
         if (this.broken[k] || (this.settled[a] && this.settled[e])) continue;
         guard((p[a * 3]! + p[e * 3]!) / 2, (p[a * 3 + 1]! + p[e * 3 + 1]!) / 2 - Math.min(this.rest[a]!, this.rest[e]!), (p[a * 3 + 2]! + p[e * 3 + 2]!) / 2,
@@ -351,7 +639,7 @@ export class MegaCrash {
     this.#slump(ground);
     const n = this.heap.points, step = REPOSE * this.heap.cell;
     for (const [k, left] of this.#due) {
-      if (under.has(k)) continue;
+      if (under.has(k) || this.#kept?.[k]) continue;
       // No higher than rubble can lie against its neighbours, some of which may still be held back.
       let low = Infinity;
       for (const at of neighbours(k, n)) low = Math.min(low, ground[at]!);
@@ -363,7 +651,10 @@ export class MegaCrash {
       this.groundTick = this.tick;
       sent++;
     }
-    if (sent) this.world.apply(b);
+    if (!sent) return;
+    this.world.apply(b);
+    this.live = this.live.filter(n => !this.settled[n]);
+    this.bars = this.bars.filter(k => !this.broken[k] && !(this.settled[beams[k]!.a] && this.settled[beams[k]!.b]));
   }
 
   /** Rubble still to come up slides off any pile too steep to hold it, so a heap spreads instead of growing a spike. */
@@ -420,6 +711,9 @@ export class MegaCrash {
 
   dispose(): void { this.world.free(); }
 }
+
+/** One number for a square of ground. */
+function lot(u: number, v: number): number { return (u + 4096) * 8192 + v + 4096; }
 
 /** The grid points beside `k` on an `n` by `n` grid. */
 function neighbours(k: number, n: number): number[] {

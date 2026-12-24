@@ -54,6 +54,7 @@ use crate::planet::Planet;
 use crate::planet_ground::{PlanetGround, PlanetPatch};
 use crate::real::Vec3;
 use crate::sleep::{Sleep, SwitchCheck};
+use crate::whole::Whole;
 use crate::surface_load::{Erosion, ErosionRow, SurfaceLoad, SurfaceLoads};
 use crate::teleport::{Staged, Teleport};
 use crate::terrain::{DeformGrid, Terrain};
@@ -260,8 +261,9 @@ codec!(Estimate {
 });
 codec!(Sleep {
     on, ever, primed, asleep, live_steps, quiet_steps, damp_left, ratio, ref_measured,
-    ref_estimate, settle_left, throttle, near, pushed, flying, flight_ever, flight_rest, wet, afloat, checks,
-} skip { planes = crate::sleep::PlaneMemo::default(), coasting = Vec::new() });
+    ref_estimate, settle_left, throttle, near, pushed, flying, flight_ever, flight_rest, air_rest, wet, afloat, checks,
+} skip { planes = crate::sleep::PlaneMemo::default(), air = Vec::new(), coasting = Vec::new() });
+codec!(Whole { on, kept, speed, force, load } skip { closing = Vec::new() });
 codec!(Park { on, ever, still, last, loose_settle, loose_nudge, pending, wake_all } skip { rest = Vec::new(), loose = Vec::new(), crossings = None, air_index = None, groups = Vec::new(), active = Vec::new(), left_out = Vec::new() });
 codec!(Pack { ever, list });
 codec!(Vessel { ever, of, seg, torn, next, pending, checks });
@@ -376,7 +378,7 @@ codec!(World {
     joint_stiffness, joint_damping, joint_spring_rest, joint_sliders_used, joint_slide_min,
     joint_slide_max, joint_spin_target, joint_spin_cap, joint_unit_break, joint_dead,
     joint_units_used, joint_pin_break, joint_pins_used, joint_hurt_force, joint_hurt_widen, joint_hurt_weak, joint_hurtable, joint_hurt, joint_hurts_used, wheel_nodes, wheel_gen, wheel_spec, chars, characters_used, seats_used, assist_work, seg_triggered,
-    est, sleep, park, pack, vessel, air, weather, streams, shapes, solids, heat, planet, planet_ever, planet_ground, planet_ground_ever, water,
+    est, sleep, whole, park, pack, vessel, air, weather, streams, shapes, solids, heat, planet, planet_ever, planet_ground, planet_ground_ever, water,
     hull, aero_el, collide, aero_force, aero_flow, water_wet, teleport, hooks, fuel, chutes, loads, blast, explode, fire,
     debug_keep_forces, debug_force, debug_env_force,
 } skip {

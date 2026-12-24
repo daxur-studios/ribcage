@@ -67,10 +67,10 @@ const CONFIGS: [(u32, TaskOrder); 6] = [
 ];
 
 const EXPECTED: [(&str, u64); 4] = [
-    ("flight.rcrd", 0x95bf077bc1e7862e),
-    ("plane-belly-landing.rcrd", 0x1e657d7cfafcb2ed),
-    ("plane-hard-landing.rcrd", 0x7bcd36590c085958),
-    ("takeoff.rcrd", 0x947874c1dcd79636),
+    ("flight.rcrd", 0x8342bccc05bf298c),
+    ("plane-belly-landing.rcrd", 0xe75b1b499ea10eff),
+    ("plane-hard-landing.rcrd", 0x78d924f9c2f9805d),
+    ("takeoff.rcrd", 0xed0ae610012224d2),
 ];
 
 fn replay_config(name: &str, rec: &Recording, expected: u64, threads: u32, order: TaskOrder) {

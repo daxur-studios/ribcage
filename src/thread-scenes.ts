@@ -29,7 +29,7 @@ export const HOPPERS_HASH = 0xd41584c1b2b2ab2fn;
 export const HOPPER_STEPS = 600;
 
 /** The join-and-separate scene's hash after 1,200 steps. */
-export const JOIN_HASH = 0xe3422d0a1215b7aen;
+export const JOIN_HASH = 0x59ac4f0b2d2ea944n;
 export const JOIN_STEPS = 1200;
 export const JOIN_SETTLE = 120;
 export const JOIN_BACK = 360;
@@ -38,7 +38,7 @@ const ROVER_DRIVE = 4;
 
 /** The craft pair read folded over every step of `collide-hopper.rcrd` (phase 8.12a), natively
  * (`HOPPER_PAIRS_DIGEST` in `core/tests/collide_scenes.rs`) and in WebAssembly. */
-export const HOPPER_PAIRS_DIGEST = 0x96050b7aa79a52e0n; // moved in 16.3 with the re-recorded hopper (activation and the socket rule)
+export const HOPPER_PAIRS_DIGEST = 0xa07a7ae9662d9cd4n; // moved in 16.3 with the re-recorded hopper (activation and the socket rule)
 
 /**
  * FNV-1a (64 bits) over craft pair reads, one `add` per step: the pair count as a little-endian u64,
