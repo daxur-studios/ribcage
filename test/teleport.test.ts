@@ -182,11 +182,11 @@ function run(
 }
 
 /** The K7 part types, each moved at a step mid-run and judged to a later step. */
-const CASES: { name: string; scene: () => Scene; moveAt: number; checkpoints: number[] }[] = [
+const CASES: { name: string; scene: () => Scene; moveAt: number; checkpoints: number[]; controls?: number }[] = [
   { name: "arm (hinges, lock)", scene: () => fromRecording("mech-arm.rcrd"), moveAt: 300, checkpoints: [301, 360, 479, 481, 600, 699, 701, 900] },
   { name: "slider", scene: sliderScene, moveAt: 200, checkpoints: [201, 300, 450, 600] },
   { name: "unit rover", scene: () => fromRecording("mech-unit.rcrd"), moveAt: 300, checkpoints: [301, 400, 479, 481, 600, 779, 781, 900] },
-  { name: "leg hopper", scene: () => fromRecording("mech-legs.rcrd"), moveAt: 200, checkpoints: [201, 260, 299, 301, 449, 451, 700] },
+  { name: "leg hopper", scene: () => fromRecording("mech-legs.rcrd"), moveAt: 200, checkpoints: [201, 260, 299, 301, 449, 451, 700], controls: 6 },
   { name: "plane on gear", scene: () => fromRecording("mech-gear.rcrd"), moveAt: 100, checkpoints: [101, 160, 199, 201, 300, 400] },
   { name: "rotor rover", scene: rotorScene, moveAt: ROVER_SETTLE_STEPS + 120, checkpoints: [ROVER_SETTLE_STEPS + 121, ROVER_SETTLE_STEPS + 300, ROVER_SETTLE_STEPS + 600] },
   { name: "catch tower", scene: () => fromRecording("mech-catch.rcrd"), moveAt: 300, checkpoints: [301, 450, 599, 601, 900] },
@@ -208,7 +208,8 @@ for (const c of CASES) {
     assert.deepEqual(r0.failures, [], `${c.name} right after the move`);
     // After steps: within ten times the control spread at home and at the destination.
     const nudge = floor.pos;
-    const seeds = [0, 1];
+    // Two controls undersample a leg that falls asleep on a different step (the hopper takes six).
+    const seeds = Array.from({ length: c.controls ?? 2 }, (_, seed) => seed);
     const atHome = seeds.map((seed) => run(c.scene(), null, c.moveAt, c.checkpoints, { jitter: nudge, seed }).states);
     const there = seeds.map((seed) => run(c.scene(), m, c.moveAt, c.checkpoints, { jitter: nudge, seed }).states);
     const spreads: CheckResult[] = [];

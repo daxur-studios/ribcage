@@ -95,12 +95,13 @@ export function k7(part: Part, place: Place): string[] {
   // Controls: nudges of the rounding bound at home; at the destination, the moved run nudged (near)
   // or the scene built there from step 0 with one-ulp nudges at that distance, seed against seed (far).
   const destUlp = ulp(reach(movedState(i0.before, m)));
-  const homeCtrl = [0, 1].map((seed) => {
+  const seeds = Array.from({ length: place === "near" ? (part.controls ?? 2) : 2 }, (_, seed) => seed);
+  const homeCtrl = seeds.map((seed) => {
     heartbeat();
     return close(run(part.scene(), [], cps, { jitter: floor.pos, seed }));
   });
   const thereCtrl = place === "near"
-    ? [0, 1].map((seed) => one(m, MOVE_ROTATE, { jitter: floor.pos, seed }))
+    ? seeds.map((seed) => one(m, MOVE_ROTATE, { jitter: floor.pos, seed }))
     : [0, 1, 2].map((seed) => {
         heartbeat();
         return close(run(part.scene(), [], cps, { buildAt: FAR, jitter: destUlp, seed }));
@@ -129,9 +130,9 @@ export function k7(part: Part, place: Place): string[] {
   const zero = one(m, MOVE_ZERO);
   const z0 = zero.instants[0]!;
   assert.deepEqual(checkMove(z0.before, z0.after, m, floor, { mode: "zero" }).failures, [], `${label} zero, right after the move`);
-  const refCtrl = [0, 1].map((seed) => one(STILL, MOVE_ZERO, { jitter: floor.pos, seed }));
+  const refCtrl = seeds.map((seed) => one(STILL, MOVE_ZERO, { jitter: floor.pos, seed }));
   const zeroCtrl = place === "near"
-    ? [0, 1].map((seed) => one(m, MOVE_ZERO, { jitter: floor.pos, seed }))
+    ? seeds.map((seed) => one(m, MOVE_ZERO, { jitter: floor.pos, seed }))
     : [0, 1, 2].map((seed) => one(STILL, MOVE_ZERO, { buildAt: FAR, jitter: destUlp, seed }));
   const zeroWorst = judge(`${label} zero`, cps, m, floor, ref, zero, refCtrl, zeroCtrl, place === "far", spread);
 
