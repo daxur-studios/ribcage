@@ -261,7 +261,7 @@ codec!(Estimate {
 codec!(Sleep {
     on, ever, primed, asleep, live_steps, quiet_steps, damp_left, ratio, ref_measured,
     ref_estimate, settle_left, throttle, near, pushed, flying, flight_ever, flight_rest, wet, afloat, checks,
-} skip { planes = crate::sleep::PlaneMemo::default() });
+} skip { planes = crate::sleep::PlaneMemo::default(), coasting = Vec::new() });
 codec!(Park { on, ever, still, last, loose_settle, loose_nudge, pending, wake_all } skip { rest = Vec::new(), loose = Vec::new(), crossings = None, air_index = None, groups = Vec::new(), active = Vec::new(), left_out = Vec::new() });
 codec!(Pack { ever, list });
 codec!(Vessel { ever, of, seg, torn, next, pending, checks });

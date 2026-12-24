@@ -159,3 +159,20 @@ Append-only. Newest section last.
 - **[finding]** Correction: the tall rocket's touchdown speed (148.3 against 146.1 m/s, 1.5%) is within the 2% limit. It misses on position only: 107 m in 5.2 km, against 1%.
 - **[finding]** Narrower versions were not pursued. Resting only at high warp could make breakage depend on the warp chosen. Waking 3 s before a predicted hit rests on one pair of craft, and a blast cannot be predicted.
 - **[finding]** To reopen this, first repeat the 8 mid-air hits with resting on but the awake craft's substep count kept. If breakage then matches, substeps are the cause, and a version that only skips the beam solve may be worth timing. Not run.
+
+## 2026-12-24: 40.3, resting craft with joints, measured
+
+- **[finding]** Two rules keep a jointed craft awake in a vacuum coast: a segment holding a joint node never sleeps, and with parking on no segment of a craft with a working joint does. The second was made for craft standing on sprung legs. Parked on the ground such craft already cost nothing.
+- **[progress]** Trial rule, on the branch only: in mode 3, a craft off the ground and out of air and water may rest with its joints still, each side of a joint its own body. A joint that moves over `JOINT_MOVE_EPS`, or reaching the ground, air or water, wakes the whole craft. No threshold changed, and the solver needed no change.
+
+| Coast in vacuum around a planet | Substeps, awake / resting | ms a step, awake / resting |
+|---|--:|--:|
+| Hopper on compact legs (4 hinges, 4 sliders) | 19 / 4 | 5.906 / 1.044 |
+| Rover (4 wheels on hinges) | 16 / 4 | 0.470 / 0.189 |
+
+- **[verification]** `scripts/jointed-rest.ts`, WebAssembly in Node, one thread, exclusive slot, median of 5. Neither craft woke in a 60 s coast.
+- **[verification]** Landings from 8 starts a hair apart at 15, 20 and 25 m/s. Mean broken beams, awake / resting: legs 16.5 / 16.0, 40.0 / 40.0, 55.9 / 54.3; rover 0 / 0, 0.5 / 1.0, 5.4 / 5.1. Every resting mean is inside the awake range.
+- **[finding]** After the legs fold, the frame rings for about 8 s with no air to damp it, and the craft stays awake until it stops. Forming the bodies then nudges a joint by 1.6e-4 to 3.3e-4 rad, over the wake level, so it woke one step later, twice, a second apart, before staying at rest.
+- **[finding]** A bug on master, not from the trial: the hopper on compact legs spins itself up in free fall once its legs have folded. Sleeping off, no air, nothing touching: spin 0.007 rad/s at step 600, 1.0 at 1200, 16 at 1500, and beams reach yield. Its angular momentum should stay near zero. The same without a planet, and locking the struts does not stop it. With the legs out it does not happen. `scripts/fold-spin.ts` repeats it. The cause is not found; the slider at its folded pose is a suspect only.
+- **[verification]** Rust `flight_rest`, `sleep`, `parked`, `park_wakes`, `world_save`, `joint`, `joint_lock`, `slider` and `mechanism` pass on the trial. No TypeScript tests, typecheck or full suite ran. Not measured: moving wheels, docking, a hit from another craft, a save in mid-rest, threads, a browser.
+- **[decision]** Recommendation to the owner: fix the spin first, then build the rule as part of mode 3. No scene flies a jointed craft in that mode yet, so the gain waits for one.
