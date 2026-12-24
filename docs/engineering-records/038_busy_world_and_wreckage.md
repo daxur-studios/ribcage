@@ -216,3 +216,18 @@ tags: [performance, sleep, parking, wreckage, debris, budget]
 - **[decision]** A pair closing faster than `CONTACT_WAKE_SPEED` (0.25 m/s) on a sleeping, parked craft unparks it before the touch wakes. Gentler touches keep the old path, so a nudge changes no hash. This replaces 38.10's rule for loose pieces alone, which it keeps for any touch while that setting is on.
 - **[decision]** It can move the hash of a scene with such a hit, so it joins 0.37.0, which is not pushed. No committed recording moved.
 - Affected checks, 2026-12-24: Rust sleep, parking, blasts, solids, saves, contact, threads, `whole` (215 pass); TypeScript recordings, sleep, flight, scenes, craft contact, planets, weather, rubble, wreckage, package (274 pass).
+
+## 2026-12-24: where the crash's first contact goes
+
+- **[finding]** The busy scene natively, one thread, exclusive: steps 550 and 551 (the head-on rovers meeting) take 42 and 63 ms. In the worst, the search is 10 ms and the island tasks 48, of which one island is 43, so more threads barely help (50 ms on 4).
+- **[finding]** With timers in the solver: that island has 232 nodes and lists 11,892 contact pairs, and only 14 of them push at any of its 16 substeps. The pair loop is 53 of its 55 ms (timed build). The margin is the relative speed times the step, so a fast closing lists nearly every pair of the two craft.
+- **[limit]** Not changed. A skip that keeps every hash would pass over a pair in a substep while its nodes have not moved far enough to close its gap, counting the pushes made earlier in the same substep.
+
+## 2026-12-24: craft pairs out of reach are passed over (38.12)
+
+- **[decision]** Per substep, a pair is skipped when the boxes round its two sides at the substep's start are further apart than the radius and what their nodes have moved since, pushes of the same substep included. Its points are then not worked out. Self pairs are never skipped (their guard can push a far one), nor anything in an island with a character (it reads every pair's points).
+- **[finding]** The first version left out islands with rigid bodies, and so did nothing here: the rovers' island has 8. A push on a riding node now updates every node its body carries.
+- **[verification]** A temporary build worked out every skipped pair as well, with the skip on from the first pair: none would have pushed, over 116 tests of contact, stacks, sleep, parking, blasts, solids and saves. The busy scene keeps hash `9a1cd5330b70233f`, natively and in WebAssembly.
+- **[finding]** The skip passes over 95 to 97% of the pairs in the two first-contact steps.
+- **[finding]** Native, one thread, exclusive, old and new alternating, three rounds: step 550 53, 41, 38 ms against 28, 32, 26; step 551 69, 51, 50 against 44, 40, 29. The machine was uneven, so the worst step of a window in WebAssembly (old 58 to 90 ms, new 43 to 66, four runs each) is only a rough guide.
+- **[limit]** Still over the 16.7 ms budget at first contact. The contact search (about 10 ms of the worst step) is untouched.
