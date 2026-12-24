@@ -29,6 +29,8 @@ export function tankModel(scene: T.Scene, trial: Trial) {
   const group = new T.Group();
   scene.add(group);
   const { hull, beams } = trial.craft;
+  const cylinder = !!trial.specimen.framing;
+  const length = cylinder ? 6 : 1.4;
   // Only outline the perimeter of a hole. A line through two missing
   // triangles could otherwise look like the very beam that just broke.
   const neighbour = hull.map(({ nodes }) => nodes.map((a, k) =>
@@ -39,7 +41,7 @@ export function tankModel(scene: T.Scene, trial: Trial) {
   geometry.setAttribute('position', coords);
   const uv = hull.flatMap(t => {
     const flat = t.nodes.every(i => rest[i * 3 + 1] === rest[t.nodes[0] * 3 + 1]);
-    return t.nodes.flatMap(i => [0.5 + rest[i * 3], flat ? 0.5 : rest[i * 3 + 1] / 1.4]);
+    return t.nodes.flatMap(i => [0.5 + rest[i * 3] / (cylinder ? 3 : 1), flat ? 0.5 : rest[i * 3 + 1] / length]);
   });
   geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
   const shell = new T.Mesh(geometry, new T.MeshPhongMaterial({
@@ -69,6 +71,7 @@ export function tankModel(scene: T.Scene, trial: Trial) {
     mesh.setMatrixAt(mesh.count++, pose.matrix);
   }
   const yellow = new T.Color(0xffb516), steel = new T.Color(0x40566b);
+  const silver = new T.Color(0xabc3d4);
   const rails = [trial.panel?.left, trial.panel?.right].flatMap(bank => {
     if (!bank || !trial.panel) return [];
     const path = [trial.panel.rim[0], ...bank, trial.panel.rim[4]];
@@ -83,10 +86,25 @@ export function tankModel(scene: T.Scene, trial: Trial) {
     new T.MeshBasicMaterial({ color: 0x40566b }), Math.max(1, rails.length));
   seam.frustumCulled = false;
   group.add(seam);
+  // A fixed two-metre scale in the ring view. It is not a collision shape.
+  const guide = cylinder ? new T.Line(new T.BufferGeometry().setFromPoints(
+    Array.from({ length: 129 }, (_, i) => {
+      const a = i * Math.PI / 64;
+      return new T.Vector3(Math.cos(a), 0, Math.sin(a));
+    })), new T.LineDashedMaterial({ color: 0x65eacf, dashSize: 0.08, gapSize: 0.06 })) : null;
+  if (guide) group.add(guide.computeLineDistances());
   return (frame: Frame, x: number, yaw: number, pitch: number, skeleton: boolean, focus: boolean) => {
+    const section = cylinder && focus;
+    const middle = (points.length - trial.ringNodes) / 2;
+    const onRing = (i: number) => i >= middle && i < middle + trial.ringNodes;
     centre.set(0, 0, 0);
     points.forEach((v, i) => centre.add(v.fromArray(frame.points, i * 3)));
     centre.divideScalar(points.length);
+    if (section) {
+      centre.set(0, 0, 0);
+      points.forEach((v, i) => { if (onRing(i)) centre.add(v); });
+      centre.divideScalar(trial.ringNodes);
+    }
     const panel = trial.panel;
     if (panel && focus) {
       centre.set(0, 0, 0);
@@ -95,9 +113,11 @@ export function tankModel(scene: T.Scene, trial: Trial) {
     }
     for (const v of points) v.sub(centre);
     group.position.x = x;
-    group.rotation.set(pitch, yaw, 0, 'XYZ');
-    shell.visible = !skeleton;
-    struts.visible = skeleton || !panel;
+    group.rotation.set(section ? Math.PI / 2 : pitch, yaw, 0, 'XYZ');
+    group.scale.setScalar(cylinder ? (section ? 0.31 : 0.27) : 1);
+    if (guide) guide.visible = section;
+    shell.visible = !skeleton && !section;
+    struts.visible = skeleton || section || (!panel && !cylinder);
     struts.count = borders.count = seam.count = 0;
     if (panel && !skeleton) {
       for (const { a, b, id } of rails) {
@@ -122,9 +142,10 @@ export function tankModel(scene: T.Scene, trial: Trial) {
     geometry.computeVertexNormals();
     beams.forEach(({ a, b }, i) => {
       if (frame.flags[i] & BEAM_BROKEN) return;
+      if (section && !(onRing(a) && onRing(b))) return;
       const yielded = frame.flags[i] & BEAM_YIELDED;
-      struts.setColorAt(struts.count, yielded ? yellow : steel);
-      member(struts, a, b, yielded ? 0.012 : 0.006);
+      struts.setColorAt(struts.count, yielded ? yellow : cylinder ? silver : steel);
+      member(struts, a, b, cylinder ? (section ? 0.025 : 0.014) : yielded ? 0.012 : 0.006);
     });
     struts.instanceMatrix.needsUpdate = borders.instanceMatrix.needsUpdate = true;
     struts.instanceColor!.needsUpdate = true;

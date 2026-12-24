@@ -1,7 +1,7 @@
 import * as T from 'three/webgpu';
 import { Core, STEP_SECONDS } from '../src/index.ts';
 import { tankModel } from './tank-model.ts';
-import { recordTank, specimens, type Frame, type Trial } from './tank-trial.ts';
+import { cylinders, recordTank, specimens, type Frame, type Trial } from './tank-trial.ts';
 
 const el = (id: string) => document.getElementById(id)!;
 const slider = el('time') as HTMLInputElement;
@@ -9,7 +9,8 @@ const rise = el('rise') as HTMLSelectElement;
 const speed = el('speed') as HTMLSelectElement;
 const canvas = el('view') as HTMLCanvasElement;
 const stepped = new URLSearchParams(location.search).has('stepped');
-const seamed = !new URLSearchParams(location.search).has('stock');
+const cabin = new URLSearchParams(location.search).has('cylinders');
+const seamed = !cabin && !new URLSearchParams(location.search).has('stock');
 
 function chart(canvas: HTMLCanvasElement, trial: Trial, tick: number) {
   const { frames } = trial;
@@ -29,10 +30,11 @@ function chart(canvas: HTMLCanvasElement, trial: Trial, tick: number) {
     ctx.stroke();
   }
   // Different units share a time axis. Pressure 0–5 bar, volume 70–130%, counts 0–16.
-  trace('#8499ac', f => 0.63 - f.bar * 0.12, frames.length - 1, 6);
-  trace('#65eacf', f => 0.63 - f.inside * 0.12);
+  const pressure = (bar: number) => cabin ? 0.55 - (bar - 1) : 0.63 - bar * 0.12;
+  trace('#8499ac', f => pressure(f.bar), frames.length - 1, 6);
+  trace('#65eacf', f => pressure(f.inside));
   trace('#7cc2ff', f => 0.34 - (f.volume / frames[0].volume - 1));
-  trace('#ffca53', f => 0.96 - f.yielded * 0.016);
+  trace('#ffca53', f => 0.96 - f.yielded * (cabin ? 0.002 : 0.016));
   trace('#ff876a', f => 0.96 - f.broken * 0.016);
   ctx.fillStyle = '#fff';
   ctx.fillRect(x(tick) - 1, 0, 3, h);
@@ -44,12 +46,15 @@ function panel(trial: Trial) {
   name.innerHTML = `<div class="title"><h2>${specimen.name}</h2><span class="status"></span></div>
     <div class="note">${specimen.area} mm² ${seamed ? 'wall' : 'members'} · ${specimen.vent ? '0.1 m² vent' : 'no vent'}</div>`;
   el('names').append(name);
+  if (cabin) name.querySelector('.note')!.textContent = ({
+    braced: 'Full diameter braces', frames: 'Short braces near the wall', skin: 'No interior braces',
+  })[specimen.framing!];
   const status = name.querySelector('.status')!;
   const metrics = document.createElement('article');
   metrics.innerHTML = `<div class="row stats">
       <span><small class="mint">Inside</small><b class="mint"></b></span>
       <span><small class="blue">Volume</small><b class="blue"></b></span>
-      <span><small>Gas mass</small><b></b></span></div>
+      <span><small>${cabin ? 'Mid span' : 'Gas mass'}</small><b></b></span></div>
     ${seamed ? '<div class="row note"><span class="dent"></span><span class="gap"></span></div>' : ''}
     <canvas class="chart" aria-label="Inside and outside pressure, volume and damage over time"></canvas>
     <div class="legend"><span>Outside</span><span class="gold"></span><span class="red"></span></div>`;
@@ -60,10 +65,10 @@ function panel(trial: Trial) {
     const f = frames[tick];
     status.className = 'status' + (f.opening ? ' red' : f.yielded ? ' gold' : '');
     status.textContent = f.opening ? `Tore at ${frames[breach].bar.toFixed(2)} bar` :
-      f.yielded ? 'Yielding' : specimen.vent ? 'Vent open' : 'Intact';
+      f.yielded ? 'Yielded' : specimen.vent ? 'Vent open' : 'Intact';
     inside.textContent = f.inside.toFixed(2) + ' bar';
     volume.textContent = (f.opening ? '≈' : '') + (100 * f.volume / frames[0].volume).toFixed(1) + '%';
-    gas.textContent = f.kg.toFixed(2) + ' kg';
+    gas.textContent = cabin ? f.span.toFixed(2) + ' m' : f.kg.toFixed(2) + ' kg';
     if (seamed) {
       metrics.querySelector('.dent')!.textContent = 'Dent ' + Math.round(f.dent * 1000) + ' mm';
       metrics.querySelector('.gap')!.textContent = 'Leak ' + Math.round(f.opening * 1e4) + ' cm²';
@@ -88,9 +93,18 @@ async function start() {
   const rim = new T.DirectionalLight(0x90cfff, 2.6);
   rim.position.set(4, 2, -2);
   scene.add(key, rim, new T.HemisphereLight(0xc9e5ff, 0x526574, 1.45));
-  const compare = () => specimens.map(s => recordTank(core, s, +rise.value, 3.8, 8, seamed));
+  const compare = () => cabin ? cylinders.map(s => recordTank(core, s, +rise.value)) :
+    specimens.map(s => recordTank(core, s, +rise.value, 3.8, 8, seamed));
+  if (cabin) {
+    document.querySelector('h1')!.textContent = 'Sidewall collapse';
+    el('cylinders').hidden = true;
+    el('focus').textContent = 'Middle ring';
+    el('weak').textContent = 'Tightest cabin';
+    el('strong').textContent = 'Peak load';
+    canvas.setAttribute('aria-label', 'Three sealed cylindrical hulls. Drag to rotate.');
+  }
   if (!seamed) {
-    el('focus').hidden = true;
+    el('focus').hidden = !cabin;
     const link = el('variant') as HTMLAnchorElement;
     link.href = './tanks.html';
     link.textContent = 'Seamed tanks';
@@ -99,7 +113,7 @@ async function start() {
   // All settings keep the same topology. Reuse GPU resources when rerunning.
   const models = trials.map(t => tankModel(scene, t));
   let panels = trials.map(panel);
-  let focus = seamed, yaw = focus ? 0.12 : -1.03, pitch = focus ? 1.29 : 0.33;
+  let focus = seamed || cabin, yaw = focus ? 0.12 : -1.03, pitch = seamed ? 1.29 : 0.33;
   let beams = false, playing = false, cursor = 0;
   let end = trials[0].frames.length - 1;
   let width = 0;
@@ -136,10 +150,19 @@ async function start() {
     el('play').textContent = on ? 'Pause' : cursor === end ? 'Replay' : 'Play';
   }
   function seek(t: number) { show(t); play(false); }
+  function help() {
+    if (!cabin) return;
+    el('help').textContent = '3 m × 6 m  ·  3,000 kg each  ·  Drag to turn  ·  ' +
+      (focus ? 'Dashed circle = 2 m scale  ·  Gold = yielded' : 'Sealed aluminium hulls  ·  400 mm² wall members') +
+      '  ·  Mid span = shortest opposite pair, not clearance';
+    (el('beams') as HTMLButtonElement).disabled = focus;
+  }
+  help();
   el('focus').onclick = () => {
     focus = !focus;
     el('focus').setAttribute('aria-pressed', String(focus));
-    pitch = focus ? 1.29 : 0.45;
+    if (!cabin) pitch = focus ? 1.29 : 0.45;
+    help();
     resize();
   };
   el('play').onclick = () => { if (cursor === end) show(0); play(!playing); };
@@ -150,8 +173,11 @@ async function start() {
   };
   el('prev').onclick = () => seek(Math.floor(cursor) - 1);
   el('next').onclick = () => seek(Math.floor(cursor) + 1);
-  el('weak').onclick = () => seek(trials[2].breach);
-  el('strong').onclick = () => seek(trials[0].breach);
+  el('weak').onclick = () => {
+    const { frames } = trials[1];
+    seek(cabin ? frames.reduce((best, f, i) => f.span < frames[best].span ? i : best, 0) : trials[2].breach);
+  };
+  el('strong').onclick = () => seek(cabin ? trials[0].rise : trials[0].breach);
   el('end').onclick = () => seek(end);
   slider.oninput = () => seek(+slider.value);
   rise.onchange = () => {
@@ -170,7 +196,7 @@ async function start() {
     pitch = Math.max(-1.5, Math.min(1.5, pitch + e.movementY / 130));
     render();
   };
-  el('help').textContent = '120 kg aluminium  ·  Drag to turn  ·  ' +
+  if (!cabin) el('help').textContent = '120 kg aluminium  ·  Drag to turn  ·  ' +
     (seamed ? 'Ribbed cap with three identical ties  ·  Red marks the opening' : 'Red outlines mark lost faces') +
     '  ·  ≈ volume assumes closed gaps';
   resize();

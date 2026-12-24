@@ -3,6 +3,7 @@ import { BEAM_BROKEN, BEAM_YIELDED, CommandBatch, Core, PressureHull, World, ass
 import { hullEdges } from '../src/parts/hull.ts';
 import { Room } from '../src/gas.ts';
 import { seamedTank } from '../src/parts/seamed-panel.ts';
+import { cylindricalHull, type Framing } from '../src/parts/cylindrical-hull.ts';
 
 export const specimens = [
   { name: 'Sealed', area: 100, vent: 0 },
@@ -10,10 +11,32 @@ export const specimens = [
   { name: 'Weakened', area: 45, vent: 0 },
 ];
 
-export function recordTank(core: Core, specimen: typeof specimens[number], rise = 30, peakBar = 3.8, ringNodes = 8, seamed = false) {
+type Specimen = typeof specimens[number] & { framing?: Framing };
+
+export const cylinders: Specimen[] = [
+  { name: 'Cross-braced', framing: 'braced', area: 400, vent: 0 },
+  { name: 'Cabin frames', framing: 'frames', area: 400, vent: 0 },
+  { name: 'Skin only', framing: 'skin', area: 400, vent: 0 },
+];
+
+// Minimum distance between opposite material points of the middle ring.
+// Independent of the craft pose. This is not a measure of walkable clearance.
+export function middleSpan(points: Float64Array, n: number) {
+  const first = (points.length / 3 - n) / 2;
+  let min = Infinity;
+  for (let i = first; i < first + n / 2; i++) {
+    const a = 3 * i, b = 3 * (i + n / 2);
+    min = Math.min(min, Math.hypot(points[a] - points[b], points[a+1] - points[b+1], points[a+2] - points[b+2]));
+  }
+  return min;
+}
+
+export function recordTank(core: Core, specimen: Specimen, rise = 30, peakBar = specimen.framing ? 1.45 : 3.8,
+  ringNodes = specimen.framing ? 16 : 8, seamed = false) {
   const params = { radius: 0.5, length: 1.4, rings: 4, wallArea: specimen.area * 1e-6, mass: 120 };
-  const panel = seamed ? seamedTank(params) : null;
-  const part = panel?.part ?? tank({ ...params, ringNodes, material: 'aluminium' });
+  const panel = seamed && !specimen.framing ? seamedTank(params) : null;
+  const part = specimen.framing ? cylindricalHull({ ...params, radius: 1.5, length: 6, rings: 7, mass: 3000, ringNodes },
+    specimen.framing) : panel?.part ?? tank({ ...params, ringNodes, material: 'aluminium' });
   const craft = assemble({ root: 'body', parts: [{ id: 'body', part }], joins: [] });
   const edges = craft.hull.map(hullEdges(craft));
   const batch = new CommandBatch();
@@ -42,6 +65,7 @@ export function recordTank(core: Core, specimen: typeof specimens[number], rise 
           panel.rim.reduce((sum, i) => sum + at(i), 0) / panel.rim.length;
       })) : 0;
       return { bar, inside: gauge.pressure / 1e5, kg: gas.kg, volume, opening, torn, flags,
+        span: specimen.framing ? middleSpan(points, ringNodes) : 0,
         points, dent, yielded: flags.filter(f => f & BEAM_YIELDED).length,
         broken: flags.filter(f => f & BEAM_BROKEN).length };
     }
@@ -52,7 +76,7 @@ export function recordTank(core: Core, specimen: typeof specimens[number], rise 
       world.step();
       frames.push(sample(bar));
     }
-    return { specimen, craft, panel, frames, rise, breach: frames.findIndex(f => f.opening > 0) };
+    return { specimen, craft, panel, frames, rise, ringNodes, breach: frames.findIndex(f => f.opening > 0) };
   } finally {
     world.free();
   }
