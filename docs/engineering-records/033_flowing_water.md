@@ -140,3 +140,11 @@ Proof-of-concept builds, in order. Each ends in a page scene and a short narrate
 - **[action]** `appendCraft` and `craftCounts` are exported, and air elements are now renumbered too, so several craft compiled with `aero: 'world'` can share one world.
 - **[finding]** A dry 128 m channel falling 2% takes about two minutes to carry water to the sea. A host should start it part full.
 - **[verification]** Typecheck, `flow-water`, `package-version`, `package`, `collision-scenes` and `rubble-page` pass. Other suites that use the composer were not run; the change only adds command kinds it used to refuse.
+
+## 2026-12-24: things that hold water back, a cable and a charge (0.39.0)
+
+- **[decision]** `FlowObstacles` turns solid things into raised bed cells instead of changing the solver, which already accepts a bed that moves. The bed moves at 2 m/s at most, so a rock arriving makes no wall of water. In a trial channel a full dam, one with a gap and one opened again lost no water.
+- **[decision]** `Cable` is ordinary core ropes made and replaced between steps, so it needs no new command. Reeling deletes a strand and adds a shorter one, which reuses the same beam slot. It is one straight line for each strand: it does not wrap round corners or lie on the ground.
+- **[finding]** The core's blast is an air blast, and its impulse stops growing close in. 150 kg of TNT a metre from a 2 t rock moves it about 1.4 m and breaks nothing. `Charge` therefore also cuts beams within a stated distance, which stands for the shock into what it touches.
+- **[finding]** `appendCraft` refused ropes, blast widths and wheel commands in a second craft. It now renumbers them.
+- **[assumption]** The breach distance, 0.5 m for each cube root of a kilogram, is a rule of thumb and has not been checked against a source.

@@ -132,3 +132,61 @@ export class FlowWater {
     return sum;
   }
 }
+
+/** Something standing in the water: an upright cylinder, in metres from the square's corner. */
+export interface FlowObstacle {
+  x: number;
+  z: number;
+  radius: number;
+  /** Height of its top, in the bed's own metres. */
+  top: number;
+}
+
+/**
+ * Lets solid things hold flowing water back. Each update, say what stands in the water: the bed under
+ * it rises to its top, and sinks back once it has gone. Things narrower than a cell can let water past.
+ * It works one way: the water is held, but this does not push the things holding it.
+ */
+export class FlowObstacles {
+  readonly #flow: FlowWater;
+  readonly #ground: Float32Array;
+  readonly #top = new Float32Array(N * N);
+  readonly #rate: number;
+  #raised = new Set<number>();
+
+  /** `rate` is how fast the bed may move, m/s: slow enough that a thing arriving makes no wall of water. */
+  constructor(flow: FlowWater, rate = 2) {
+    if (!(rate > 0)) throw new RangeError('invalid rate');
+    this.#flow = flow;
+    this.#ground = flow.bed.slice();
+    this.#rate = rate;
+  }
+
+  /** Call before each `FlowWater.tick`, or less often with the `seconds` since the last call. */
+  update(things: Iterable<FlowObstacle>, seconds = 1 / FLOW_HZ): void {
+    const { bed } = this.#flow;
+    const covered = new Set<number>();
+    for (const { x, z, radius, top } of things) {
+      const first = (v: number): number => Math.max(0, Math.ceil(v - radius - 0.5));
+      const last = (v: number): number => Math.min(N - 1, Math.floor(v + radius - 0.5));
+      for (let j = first(z); j <= last(z); j++) {
+        for (let i = first(x); i <= last(x); i++) {
+          const [dx, dz] = [i + 0.5 - x, j + 0.5 - z];
+          const c = i + j * N;
+          if (dx * dx + dz * dz > radius * radius || !(top > this.#ground[c]!)) continue;
+          this.#top[c] = covered.has(c) ? Math.max(this.#top[c]!, top) : top;
+          covered.add(c);
+        }
+      }
+    }
+    const most = this.#rate * seconds;
+    const raised = new Set(covered);
+    for (const c of new Set([...this.#raised, ...covered])) {
+      const goal = covered.has(c) ? this.#top[c]! : this.#ground[c]!;
+      const gap = goal - bed[c]!;
+      bed[c] = Math.abs(gap) <= most ? goal : bed[c]! + Math.sign(gap) * most;
+      if (bed[c] !== this.#ground[c]) raised.add(c);
+    }
+    this.#raised = raised;
+  }
+}

@@ -28,7 +28,11 @@ export { EROSION_PRESETS, setErosionRow, type ErosionMaterial } from './surface.
 export { CRATER_PRESETS, setCraterRow, type CraterMaterial } from './surface.ts';
 
 // Rivers and floods on one square of ground (ER 033), in their own wasm; the host applies their push.
-export { FlowWater, FLOW_CELLS, FLOW_HZ, type FlowOptions, type FlowSample } from './flow-water.ts';
+export { FlowWater, FlowObstacles, FLOW_CELLS, FLOW_HZ, type FlowObstacle, type FlowOptions, type FlowSample } from './flow-water.ts';
+
+// Tools for while the world runs: a cable to tow or winch with, and a charge with a fuse.
+export { Cable, type CableOptions, type CableState } from './cable.ts';
+export { Charge, type ChargeOptions, type ChargePlace } from './charge.ts';
 
 // Several craft in one world: compile each alone, then append its records renumbered after the rest.
 export { append as appendCraft, counts as craftCounts, type Counts as CraftCounts, type Span as CraftSpan } from './collision-scenes.ts';

@@ -154,8 +154,16 @@ export function append(out: Uint8Array[], part: Uint8Array, n: Counts, name: str
       case 50:
         // The self-collision mode (16.3): no index; every craft the assembler sends carries it.
         break;
+      case 65: // a rope
+      case 86: // a beam's blast width
+        v.setUint32(4, a + c0.beams, true);
+        break;
       case 32:
         v.setUint32(8, b + (a === 0 ? c0.nodes : c0.beams), true);
+        break;
+      case 42: // a wheel's axle
+        v.setUint32(4, node(a), true);
+        v.setUint32(8, node(b), true);
         break;
       case 33:
         v.setUint32(4, node(a), true);
