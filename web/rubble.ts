@@ -147,7 +147,7 @@ async function start(): Promise<void> {
     view?.dispose();
     wreckage?.dispose();
     // `?rest=usual` keeps the rules for craft on every piece, to compare.
-    scene = rubbleScene(count, query.get('rest') === 'usual' ? {} : RUBBLE_LOOSE, rocks);
+    scene = rubbleScene(count, { ...(query.get('rest') === 'usual' ? {} : RUBBLE_LOOSE), whole: query.get('whole') === '1' }, rocks);
     feed = new WreckageFeed();
     feed.on(EVENT_BREAK, (e) => hurt.push(feed.beamEnds()[e.index * 2]!, feed.beamEnds()[e.index * 2 + 1]!));
     feed.on(EVENT_VESSEL_RETIRED, () => gone++);

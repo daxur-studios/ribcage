@@ -384,6 +384,12 @@ export interface LooseRest {
    * Default 1 mm. Something the blast does move still wakes whatever it touches.
    */
   nudge?: number;
+  /**
+   * A sleeping piece made of beams that is pushed stays one rigid body until something could hurt
+   * it, and only then bends or breaks (ABI 72). It costs less while many are pushed at once, and
+   * moves a little differently from a live one. Default false.
+   */
+  whole?: boolean;
 }
 
 export class CommandBatch {
@@ -963,7 +969,7 @@ export class CommandBatch {
    * when it is left out. Each call sets it anew.
    */
   setSleeping(on: boolean | 'park' | 'coast', loose: LooseRest = {}): number {
-    return this.#push(CMD_SET_SLEEPING, on === 'coast' ? 3 : on === 'park' ? 2 : on ? 1 : 0, 0, [loose.settleSteps ?? 0, loose.nudge ?? 0]);
+    return this.#push(CMD_SET_SLEEPING, on === 'coast' ? 3 : on === 'park' ? 2 : on ? 1 : 0, 0, [loose.settleSteps ?? 0, loose.nudge ?? 0, loose.whole ? 1 : 0]);
   }
 
   /**

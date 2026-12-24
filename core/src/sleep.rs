@@ -370,6 +370,7 @@ impl World {
         sl.throttle.resize(self.thr_throttle.len(), 0.0);
         sl.near.resize(self.pos.len(), false);
         sl.pushed.resize(self.pos.len(), Vec3::ZERO);
+        self.whole_begin(segs);
     }
 
     /// Per segment: may this module put it to sleep? Not never-live or never-sleep, not rigid already, with
@@ -380,7 +381,7 @@ impl World {
         let mut ok: Vec<bool> = (0..segs)
             .map(|s| {
                 self.seg_flags[s] & (SEG_NEVER_LIVE | SEG_NEVER_SLEEP) == 0
-                    && self.seg_body[s] == NO_BODY
+                    && (self.seg_body[s] == NO_BODY || self.whole.is_kept(s as u32))
                     && !self.segment_torn(s as u32)
             })
             .collect();
@@ -436,7 +437,7 @@ impl World {
     }
 
     /// A movable node's velocity: a rider's from its body.
-    fn sleep_node_vel(&self, i: usize) -> Vec3 {
+    pub(crate) fn sleep_node_vel(&self, i: usize) -> Vec3 {
         let b = self.node_body[i];
         if b == NO_BODY {
             self.vel[i]
@@ -593,7 +594,14 @@ impl World {
         }
         let checks = self.sleep.checks.len();
         self.sleep_wake_pass(&wake, step);
-        if self.sleep.checks.len() != checks && self.est.on {
+        if self.sleep.checks.len() != checks {
+            self.sleep_estimate_again();
+        }
+    }
+
+    /// Takes the estimate's start velocities again, after a wake later in the step than they were.
+    pub(crate) fn sleep_estimate_again(&mut self) {
+        if self.est.on {
             let mut prev = core::mem::take(&mut self.est.prev_vel);
             prev.clear();
             prev.extend_from_slice(&self.vel);
@@ -614,17 +622,22 @@ impl World {
             return;
         }
         let (p0, l0, e0) = self.sleep_totals();
+        // The loose pieces that stay one body, awake (phase 38.10, `crate::whole`).
+        let keep = self.whole_keep(wake, &list);
         self.release(&list);
         for &s in &list {
             let u = s as usize;
             self.sleep.asleep[u] = 0;
             self.sleep.live_steps[u] = 0;
             self.sleep.quiet_steps[u] = 0;
-            self.sleep.damp_left[u] = WAKE_DAMP_STEPS;
+            if keep.get(u) == Some(&true) {
+                self.whole.kept[u] = 1;
+            } else {
+                self.sleep.damp_left[u] = WAKE_DAMP_STEPS;
+            }
             self.events.push(Event { kind: EVENT_WAKE, index: s, step, value: wake[u] as Real });
         }
-        let none = vec![false; wake.len()];
-        self.sleep_form_bodies(&none);
+        self.sleep_form_bodies(&if keep.is_empty() { vec![false; wake.len()] } else { keep });
         self.sleep_settle_all();
         let (p1, l1, e1) = self.sleep_totals();
         self.sleep.checks.push(SwitchCheck {
@@ -689,6 +702,10 @@ impl World {
             let ns = crate::island::pair_nodes(self, pair.kind, pair.a, pair.b);
             let (sa, sb) = (self.node_segment[ns[0] as usize], self.node_segment[ns[2] as usize]);
             if sa == NO_SEGMENT || sb == NO_SEGMENT || sa == sb || !rigid[sa as usize] || !rigid[sb as usize] {
+                continue;
+            }
+            // An awake piece kept whole moves on its own.
+            if self.whole.is_kept(sa) || self.whole.is_kept(sb) {
                 continue;
             }
             let (ra, rb) = (find(&mut root, sa), find(&mut root, sb));
@@ -953,6 +970,7 @@ impl World {
             }
             self.sleep.primed = false;
             self.sleep_wake_pass(&wake, step);
+            self.whole_before_solve(&[], &[], step);
             return;
         }
         self.est.on = true;
@@ -990,6 +1008,9 @@ impl World {
                 let near = gap < margin;
                 if self.sleep.primed && near {
                     let closing = -v.dot(plane.normal);
+                    if let Some(c) = self.whole.closing.get_mut(s as usize) {
+                        *c = if closing > *c { closing } else { *c };
+                    }
                     let reason = if !self.sleep.near[i] {
                         WAKE_CONTACT
                     } else if closing > CONTACT_WAKE_SPEED {
@@ -1064,17 +1085,18 @@ impl World {
                 wake[s as usize] = crate::blast::WAKE_BLAST;
             }
         }
-        for s in blasted {
+        for &s in &blasted {
             if (s as usize) < segs {
                 self.sleep_spread_craft(s as usize, crate::blast::WAKE_BLAST, &mut wake);
             }
         }
-        for s in heated {
+        for &s in &heated {
             if (s as usize) < segs {
                 self.sleep_spread(s as usize, crate::heat::WAKE_HEAT, &mut wake);
             }
         }
         self.sleep_wake_pass(&wake, step);
+        self.whole_before_solve(&blasted, &heated, step);
     }
 
     /// The sleep cache `near` for node `i` as [`World::sleep_before_solve`] computes it, now: within
@@ -1154,6 +1176,14 @@ impl World {
                 self.sleep_spread(s, WAKE_ESTIMATE, &mut wake);
             }
         }
+        // A kept piece loaded past its safe load goes live (phase 38.10).
+        if self.whole.any() {
+            let hurt: Vec<u32> = (0..segs)
+                .map(|s| if self.whole.kept[s] != 0 && reading[s] > self.whole.load[s] { WAKE_ESTIMATE } else { 0 })
+                .collect();
+            self.whole_release(&hurt, step);
+        }
+        let moving = self.whole_moving();
         // Counters for the step just taken.
         for s in 0..segs {
             if parked[s] {
@@ -1163,10 +1193,11 @@ impl World {
             if sl.damp_left[s] > 0 {
                 sl.damp_left[s] -= 1;
             }
-            if self.seg_body[s] == NO_BODY {
+            if self.seg_body[s] == NO_BODY || self.whole.is_kept(s as u32) {
                 sl.live_steps[s] = sl.live_steps[s].saturating_add(1);
                 let change = reading[s] - sl.ratio[s];
-                let quiet = reading[s] < SLEEP_LEVEL && change <= QUIET_CHANGE && change >= -QUIET_CHANGE;
+                let quiet = moving.get(s) != Some(&true)
+                    && reading[s] < SLEEP_LEVEL && change <= QUIET_CHANGE && change >= -QUIET_CHANGE;
                 sl.quiet_steps[s] = if quiet { sl.quiet_steps[s].saturating_add(1) } else { 0 };
             }
             sl.ratio[s] = reading[s];
@@ -1184,15 +1215,31 @@ impl World {
         };
         // The eligibility pass reads every node; with no segment that could sleep it decides
         // nothing, so it is skipped (phase 38.2: a resting field has none).
-        if !(0..segs).any(could) {
+        let rests = self.whole_rests();
+        if !(0..segs).any(could) && !rests.contains(&true) {
             return;
         }
         let ok = self.sleep_eligible();
-        let sleepers: Vec<bool> = (0..segs).map(|s| ok[s] && could(s)).collect();
+        let sleepers: Vec<bool> = (0..segs).map(|s| ok[s] && (could(s) || rests.get(s) == Some(&true))).collect();
+        // A parked segment's reading is the last it had awake.
+        for s in 0..segs {
+            if rests.get(s) == Some(&true) {
+                reading[s] = self.sleep.ratio[s];
+            }
+        }
         if !sleepers.iter().any(|&x| x) {
             return;
         }
         let (p0, l0, e0) = self.sleep_totals();
+        // Kept pieces fall asleep like live ones, and may join a stack again. The estimate cannot
+        // see locked-in stress, so what was measured before the piece was kept still counts.
+        let mut was_kept = vec![false; segs];
+        for s in 0..segs {
+            if sleepers[s] && self.whole.is_kept(s as u32) {
+                was_kept[s] = true;
+                self.whole.kept[s] = 0;
+            }
+        }
         self.sleep_form_bodies(&sleepers);
         for s in 0..segs {
             if !sleepers[s] {
@@ -1200,7 +1247,9 @@ impl World {
             }
             if self.seg_body[s] != NO_BODY {
                 self.sleep.asleep[s] = 1;
-                self.sleep.ref_measured[s] = reading[s];
+                if !was_kept[s] || reading[s] > self.sleep.ref_measured[s] {
+                    self.sleep.ref_measured[s] = reading[s];
+                }
                 self.events.push(Event { kind: EVENT_SLEEP, index: s as u32, step, value: reading[s] });
             } else {
                 // A degenerate group: try again after another full quiet run.

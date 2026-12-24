@@ -436,11 +436,14 @@ impl World {
             }
         }
         // A craft asleep in one piece wakes when something hits it, or it hits something.
-        let mut hits = Vec::new();
+        let (mut hits, mut speeds) = (Vec::new(), Vec::new());
         for (&(k, other), found) in pairs.iter().zip(&found) {
             let Some((_, closing)) = found else { continue };
             if *closing > crate::sleep::CONTACT_WAKE_SPEED {
-                let mut hit = |s: u32| hits.push((s as usize, *closing > crate::sleep::CRASH_WAKE_SPEED));
+                let mut hit = |s: u32| {
+                    hits.push((s as usize, *closing > crate::sleep::CRASH_WAKE_SPEED));
+                    speeds.push((s, *closing));
+                };
                 hit(self.shapes[k as usize].segment);
                 match other {
                     Other::Shape(j) => hit(self.shapes[j as usize].segment),
@@ -453,6 +456,7 @@ impl World {
             }
         }
         self.sleep_wake_hits(&hits, step);
+        self.whole_hits(&speeds, step);
         // Bodies may have changed hands just now, so the sides are made last.
         let mu = self.collide.contact_settings().0;
         let mut contacts = Vec::new();
@@ -578,7 +582,7 @@ impl World {
         }
     }
 
-    fn node_pinned(&self, i: u32) -> bool {
+    pub(crate) fn node_pinned(&self, i: u32) -> bool {
         self.inv_mass[i as usize] == 0.0 && self.node_body[i as usize] == NO_BODY
     }
 

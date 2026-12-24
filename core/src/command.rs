@@ -82,6 +82,9 @@ pub const CMD_SET_JOINT_TARGET: u32 = 16;
 /// parking and rest in flight for craft coasting in vacuum (ABI 67, plan 040; see
 /// [`crate::sleep::AIR_DENSITY`]); anything else rejects the record. On also switches the
 /// stress estimate on, which it reads. Off wakes every segment it put to sleep at the start of the next step; leaving mode 2 wakes every parked island then too.
+/// In modes 2 and 3 the loose pieces' settings follow ([`crate::park`]): `f[0]` = still steps before
+/// one rests, `f[1]` = the slide a blast must beat to wake one, m, `f[2]` = 1 to keep a woken one
+/// rigid until something could hurt it (ABI 72; [`crate::whole`]); zero for the usual rules.
 /// Result: 1.
 pub const CMD_SET_SLEEPING: u32 = 17;
 /// Breaks a beam as if it had snapped (plan 005, phase 5.10): `a` = beam. It stays in its slot,
@@ -1242,17 +1245,20 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
         CMD_SET_SLEEPING => {
             // The loose pieces' settings (phase 38.6): still steps, and the nudge a blast must beat.
             use crate::park::{LOOSE_NUDGE_MAX, LOOSE_SETTLE_MIN, PARK_STEPS};
-            let (settle, nudge) = (c.f[0], c.f[1]);
+            // The third: a woken one stays whole until it could be hurt (phase 38.10).
+            let (settle, nudge, whole) = (c.f[0], c.f[1], c.f[2]);
             let settle_ok = settle == 0.0
                 || settle >= LOOSE_SETTLE_MIN as Real && settle <= PARK_STEPS as Real && settle == settle as u32 as Real;
             let nudge_ok = nudge >= 0.0 && nudge <= LOOSE_NUDGE_MAX;
-            if c.a > 3 || !settle_ok || !nudge_ok || c.a < 2 && (settle != 0.0 || nudge != 0.0) {
+            let whole_ok = whole == 0.0 || whole == 1.0;
+            if c.a > 3 || !settle_ok || !nudge_ok || !whole_ok || c.a < 2 && (settle != 0.0 || nudge != 0.0 || whole != 0.0) {
                 return REJECTED;
             }
             w.set_sleeping(c.a >= 1);
             w.set_parking(c.a >= 2);
             w.park.loose_settle = settle as u32;
             w.park.loose_nudge = nudge;
+            w.whole.on = whole == 1.0;
             w.sleep.flight_rest = c.a == 3;
             if c.a != 3 {
                 w.sleep.wet.clear();
