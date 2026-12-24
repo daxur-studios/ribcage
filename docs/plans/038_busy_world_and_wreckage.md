@@ -71,6 +71,7 @@ Standing rules: honest numbers through the queue, misses written as misses; live
   - [x] Narrated before-and-after video, kept local, and Bruno's word on it.
 - [x] **38.10 Pieces stay whole until hurt.** With `whole: true` a sleeping loose piece made of beams that is pushed stays one rigid body, awake, and goes live before a hit, push, load or heat that could hurt it (`core/src/whole.rs`). Off by default. ABI 72, package 0.37.0.
 - [x] **38.11 The first hit bends what is asleep.** A craft asleep where it is parked goes live before a hit faster than 0.25 m/s is solved, not a step after, so it is hurt as a live one is (`park_touched` in `core/src/park.rs`).
+- [x] **38.12 The solver passes over craft pairs out of reach.** In an island with 64 or more craft contacts and no character, a pair whose two sides have not moved far enough to close their gap is skipped in that substep. Results are bit-identical.
   - [x] It bends and breaks as a live one does, on the ground, under another craft and in a blast; it rests again; threads and saves change nothing (`core/tests/whole.rs`).
   - [x] The Rubble page's blast costs about 28% less over its first 30 steps, timed alone.
   - [x] Narrated side-by-side video, kept local, and Bruno's word on it. On by default on the Rubble page (`?whole=0` compares).
