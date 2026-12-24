@@ -178,8 +178,8 @@ function crate(size: number): string {
   return onePartCraft('truss', { section: 'square', length: size, width: size, bays: 1, material: 'aluminium', memberArea: 0.000025 * size, mass: Math.max(8, 200 * size * size * size) });
 }
 
-/** How the field's loose pieces rest (38.6), as in the busy scene. */
-export const RUBBLE_LOOSE: LooseRest = { settleSteps: 15, nudge: 0.04 };
+/** How the field's loose pieces rest (38.6), as in the busy scene, and that they stay whole until hurt (38.10). */
+export const RUBBLE_LOOSE: LooseRest = { settleSteps: 15, nudge: 0.04, whole: true };
 
 /** What the field's rocks are: node-beam bodies that can break, or rigid solids that cannot. */
 export type RubbleRocks = 'breakable' | 'solid';

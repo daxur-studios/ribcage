@@ -1,5 +1,5 @@
 // Pieces kept whole until something could hurt them (Plan 038, phase 38.10): the Rubble field twice with the
-// same blast. Left, as usual; right, `?whole=1`. Stepped, and slowed while the blast passes. The step times
+// same blast. Left, as usual (`?whole=0`); right, the page's default. Stepped, and slowed while the blast passes. The step times
 // are hidden: two worlds share the machine here.
 import { fileURLToPath } from 'node:url';
 const { defineVideo } = await import(process.env.STOP_MOTION_LIB ?? '@daxur-studios/stop-motion-ui');
@@ -34,7 +34,7 @@ export default defineVideo({
         body{margin:0;display:grid;grid-template-columns:1fr 1fr;gap:4px;height:100vh;background:#0a1626;overflow:hidden}
         div{position:relative}iframe{width:100%;height:100%;border:0;display:block}
         b{position:absolute;left:14px;top:14px;background:#0a1626d9;color:#f5f8ff;border-radius:10px;padding:10px 16px;font:700 22px system-ui}</style>`;
-      document.body.innerHTML = '<div><iframe src="/web/rubble.html?stepped=1&pool=2"></iframe><b>Today</b></div><div><iframe src="/web/rubble.html?stepped=1&pool=2&whole=1"></iframe><b>Whole until hurt</b></div>';
+      document.body.innerHTML = '<div><iframe src="/web/rubble.html?stepped=1&pool=2&whole=0"></iframe><b>Today</b></div><div><iframe src="/web/rubble.html?stepped=1&pool=2"></iframe><b>Whole until hurt</b></div>';
       window.slower = 1;
     });
     await page.waitForFunction(() => [...document.querySelectorAll('iframe')].every(f => f.contentDocument?.documentElement.dataset.ready === '1'), null, { timeout: 240_000 });
