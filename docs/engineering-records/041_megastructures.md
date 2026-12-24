@@ -100,4 +100,4 @@ The coils are an equal and opposite force between each sled joint and its rail, 
 A clean launch leaves the tip at about 480 m/s with nothing broken. Losing two pylons does not stop it: the girder spans the gap.
 At the usual time step the light, stiff track slowly gathered energy after a launch and broke itself, so it runs at half
 the step (about twice the physics time) and its ringing is damped only until the first break, so wreckage falls undamped.
-Ran: typecheck, page build and the driver tests (5 passing). Not landed.
+Ran: typecheck, page build and the driver tests (5 passing). Bruno accepted the clip and asked to land it.
