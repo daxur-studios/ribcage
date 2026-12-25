@@ -1260,7 +1260,7 @@ fn self_candidate(f: &Feature, g: &Feature) -> bool {
 
 /// The grid cell when none is set: the mean box side, and never under [`DEFAULT_CELL_SIZE`]. Boxes
 /// larger than their cell fill many of them, and past [`MAX_CELLS_PER_FEATURE`] are tried against
-/// everything (plan 041, 41.2; plan 034, 34.8). Any size gives the same pairs.
+/// everything (plan 041, 41.2; plan 034, 34.7). Any size gives the same pairs.
 fn fitting_cell_size(boxes: impl Iterator<Item = (Vec3, Vec3)>) -> Real {
     let (mut sum, mut count) = (0.0, 0u32);
     for (lo, hi) in boxes {
