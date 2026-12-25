@@ -564,3 +564,9 @@ tags: [air, aerodynamics, pressure, weather, exploration]
 - **[limit]** Only the line's joints touch the ground, so a length can cut through a sharp rock. The base is a local test in a thickened atmosphere with a 40 m scale height, not a Venus profile. Ballast, gas loss, tether overload and save are open.
 - **[checks]** Typecheck, web and package builds, and the cable, floating base, harbour, index, skill and package tests.
 - **[landing]** Released as 0.38.5 after merging `master`. The version skips 0.38.4, which other work had already taken. The ABI is unchanged.
+
+## 2026-12-25 — 34.7 Balloon base crash
+
+- **[decision]** A breakable [balloon base](../../src/balloon-base.ts) and a [crash page](../../web/balloon-crash.html): a plane hits a gas cell, a mount or the deck. Fire is a simple rule that eats the torn cell's fabric; it does not spread to other cells or explode. The hangars are only drawn.
+- **[finding]** The contact grid kept 1 m cells until boxes averaged over 8 m, so large parts filled many cells. Cells now match the mean box side, never under 1 m. The physics hashes compared in the cell and mount crashes were equal before and after.
+- **[checks]** Types and all builds passed. Of 600 functional tests, 595 passed, 1 was skipped and 4 failed: the character crash scene, two checks for edited browser tests, and the wheeled cart hash. `master` at 0.38.6 fails the same four with the same messages and cart hash.

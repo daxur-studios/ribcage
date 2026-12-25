@@ -212,7 +212,7 @@ Share the source position, tick, reach and wake checks where physical loads need
 - [ ] **34.7 Airships and floating bases**
   - [x] Compare free ascent and drift with and without wind in a local atmosphere.
   - [ ] Compare drift, zone, hold and anchor on one base in changing wind ([Floating base](../../web/sky-base.html)), with the energy each takes. Built, not yet reviewed by the owner.
-  - [ ] Crash a plane into a gas cell, a mount and the deck of one base ([Balloon base crash](../../web/balloon-crash.html)). Built, not yet reviewed by the owner. On a quiet machine a crash step took 3 to 8 ms at the median and at most 13.2 ms at p95. The contact grid now fits its cells to the parts; the hashes compared before and after were equal.
+  - [x] Crash a plane into a gas cell, a mount and the deck of one base ([Balloon base crash](../../web/balloon-crash.html)). Built and approved by the owner. On a quiet machine a crash step took 3 to 8 ms at the median and at most 13.2 ms at p95. The contact grid now fits its cells to the parts; the hashes compared before and after were equal.
   - [ ] Check neutral buoyancy, ballast, tether overload and gas loss. Compare distant drift on a round planet against continuous stepping through a gust, save and reload.
 
 - [ ] **34.8 Engine streams.** Rotors, propellers and fans blow wind that everything in the shared air feels. Asked for by the owner on 2026-12-22, so that wash needs no code per receiver.
