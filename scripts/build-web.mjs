@@ -34,6 +34,7 @@ copyFileSync(join(root, 'web', 'parafoil.html'), join(dist, 'web', 'parafoil.htm
 copyFileSync(join(root, 'web', 'helicopters.html'), join(dist, 'web', 'helicopters.html'));
 copyFileSync(join(root, 'web', 'harbour.html'), join(dist, 'web', 'harbour.html'));
 copyFileSync(join(root, 'web', 'sky-base.html'), join(dist, 'web', 'sky-base.html'));
+copyFileSync(join(root, 'web', 'balloon-crash.html'), join(dist, 'web', 'balloon-crash.html'));
 copyFileSync(join(root, 'web', 'wash.html'), join(dist, 'web', 'wash.html'));
 copyFileSync(join(root, 'web', 'landing-wash.html'), join(dist, 'web', 'landing-wash.html'));
 copyFileSync(join(root, 'web', 'plume-deflector.html'), join(dist, 'web', 'plume-deflector.html'));
