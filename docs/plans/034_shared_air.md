@@ -221,6 +221,10 @@ Share the source position, tick, reach and wake checks where physical loads need
   - [ ] Move rocket exhaust onto streams. Keep direct hits, shielding and heat, and count each push once.
   - *Observable:* a wing, a canopy and a loose object in the same column read the same wind; a craft does not feel its own; no stream in vacuum or with the engine off; recordings without one keep their hashes.
 
+- [x] **34.9 Cables.** A cable is one piece with weight, stretch, strength and thickness, so every flow pushes it with no code per scene. Asked for by the owner on 2026-12-24.
+  - [x] Build it from rope beams and the drag of a round line, with steel, nylon and HMPE. Let a bare strut take the same drag.
+  - *Observable:* bow matches theory; gusts, a storm, an engine stream, water and a blast each move it; each material snaps at its own strength.
+
 Each trial can be evaluated independently. The harbour comparison leaves 34.4, 34.6 and 34.7 open.
 
 ## Not in this plan
