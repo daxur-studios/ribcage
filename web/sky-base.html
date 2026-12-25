@@ -29,6 +29,8 @@ nav button[aria-pressed=true] span{color:#5a3c1d}
 meter{width:100%;height:14px}
 #map{position:absolute;top:14px;right:3%;width:190px;height:190px;border-radius:10px;background:#2b1d14e6}
 #hint{position:absolute;left:3%;bottom:14px;background:#2b1d14e6;border-radius:10px;padding:10px 16px;max-width:94%}
+#rate{position:absolute;top:14px;left:50%;transform:translateX(-50%);background:#ffc46b;color:#2b1d14;font-weight:700;border-radius:10px;padding:6px 14px}
+#fast[aria-pressed=true]{background:#ffc46b;color:#2b1d14}
 label{display:flex;align-items:center;gap:8px}
 input{accent-color:#ffc46b}
 output{min-width:56px}
@@ -62,6 +64,7 @@ nav{gap:5px;min-width:100%}nav button{padding:7px 8px}nav b{font-size:14px}nav s
 <div>In twice the wind <b id="need2"></b></div>
 </div>
 <canvas id="map" width="380" height="380" aria-label="Map from above"></canvas>
+<div id="rate" hidden>6× speed</div>
 <div id="hint" role="status">Loading…</div>
 </section>
 <footer>
@@ -69,6 +72,7 @@ nav{gap:5px;min-width:100%}nav button{padding:7px 8px}nav b{font-size:14px}nav s
 <label><input id="steady" type="checkbox"> Wind never turns</label>
 <button id="marker">Move marker here</button>
 <button id="play">Pause</button>
+<button id="fast">6× speed</button>
 <button id="reset">Start again</button>
 </footer>
 </main>

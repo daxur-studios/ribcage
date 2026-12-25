@@ -38,13 +38,14 @@ async function start() {
   const pole = new T.Mesh(new T.CylinderGeometry(0.35, 0.35, SKY.floatM), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45 }));
   scene.add(base, marker, pole);
 
-  const ropes = new T.InstancedMesh(new T.CylinderGeometry(0.13, 0.13, 1, 6), new T.MeshStandardMaterial({ color: 0xf6f0df }), 400);
-  const links = new T.InstancedMesh(new T.TorusGeometry(0.42, 0.14, 5, 9).scale(0.65, 1, 1), new T.MeshStandardMaterial({ color: 0x35373d, metalness: 0.4, roughness: 0.5 }), 1200);
-  const anchors = new T.InstancedMesh(new T.ConeGeometry(1.3, 2, 5), new T.MeshStandardMaterial({ color: 0xc7432f }), 8);
+  const ropes = new T.InstancedMesh(new T.CylinderGeometry(0.32, 0.32, 1, 6), new T.MeshBasicMaterial({ color: 0xfffaf0 }), 250);
+  const links = new T.InstancedMesh(new T.TorusGeometry(0.8, 0.28, 5, 9).scale(0.65, 1, 1), new T.MeshStandardMaterial({ color: 0x35373d, metalness: 0.4, roughness: 0.5 }), 1200);
+  const anchors = new T.InstancedMesh(new T.ConeGeometry(2.2, 3.4, 5), new T.MeshStandardMaterial({ color: 0xc7432f }), 8);
   const streaks = new T.InstancedMesh(new T.BoxGeometry(1, 0.06, 0.06), new T.MeshBasicMaterial({ color: 0xfff8e6, transparent: true, opacity: 0.5 }), 160);
+  // Rope and chain are drawn thicker than they are, to be seen from the camera.
   for (const mesh of [ropes, links, anchors, streaks]) { mesh.frustumCulled = false; scene.add(mesh); }
 
-  let s: SkyBase, running = true, debt = 0, ended = false;
+  let s: SkyBase, running = true, rate = 1, debt = 0, ended = false;
   let trail: [number, number][] = [];
   const drift = Array.from({ length: streaks.count }, (_, i) => new V((i * 71) % 180 - 90, (i * 37) % 80 - 50, (i * 113) % 180 - 90));
 
@@ -78,7 +79,7 @@ async function start() {
     // A line let go is not joined to the base any more.
     const lengths = line === s.line ? 2 * half : 2 * half - 1;
     for (let i = 0; i < lengths; i++) {
-      const pieces = i < half ? Math.max(1, Math.round(get(i).distanceTo(get(i + 1)) / 1.05)) : SMOOTH;
+      const pieces = i < half ? Math.max(1, Math.round(get(i).distanceTo(get(i + 1)) / 2)) : SMOOTH;
       curve(i, 0, from);
       for (let k = 1; k <= pieces; k++) {
         curve(i, k / pieces, to);
@@ -123,8 +124,12 @@ async function start() {
     const count = { rope: 0, link: 0, anchor: 0 };
     if (s.line) drawLine(s.line, count);
     for (const line of s.dropped.slice(-3)) drawLine(line, count);
-    ropes.count = count.rope; links.count = count.link; anchors.count = count.anchor;
-    for (const mesh of [ropes, links, anchors]) mesh.instanceMatrix.needsUpdate = true;
+    // Unused pieces are drawn at no size. The renderer sizes its buffer by the count at the first draw,
+    // so a count that starts at 0 and grows later shows nothing.
+    for (const [mesh, used] of [[ropes, count.rope], [links, count.link], [anchors, count.anchor]] as const) {
+      mesh.instanceMatrix.array.fill(0, 16 * used);
+      mesh.instanceMatrix.needsUpdate = true;
+    }
 
     const wind = s.wind, blow = Math.hypot(wind[0], wind[2]);
     q.setFromAxisAngle(UP, Math.atan2(-wind[2], wind[0]));
@@ -132,7 +137,7 @@ async function start() {
     streaks.instanceMatrix.needsUpdate = true;
 
     // Far enough back to see the ground end of an anchor line.
-    const back = Math.max(1, 1.25 / camera.aspect) * (s.line ? 1.15 : 1);
+    const back = Math.max(1, 1.25 / camera.aspect) * (s.line ? 0.92 : 1);
     camera.position.set(base.position.x + 30 * back, 74, base.position.z + 125 * back);
     camera.lookAt(base.position.x + (s.line ? (p[3 * s.line.anchor]! - base.position.x) * 0.4 : 0), 42, base.position.z);
     renderer.render(scene, camera);
@@ -146,6 +151,8 @@ async function start() {
     $('need2').textContent = kW(holdPower(2 * +speed.value));
     $('speedOut').textContent = speed.value + ' m/s';
     $('play').textContent = running ? 'Pause' : 'Play';
+    $('fast').setAttribute('aria-pressed', String(rate > 1));
+    $('rate').hidden = rate === 1;
     for (const b of buttons) {
       const used = s.used[b.dataset.mode as HoldMode];
       b.querySelector('span')!.textContent = used.seconds < 1 ? 'not tried yet' : `average ${kW(used.joules / used.seconds)}`;
@@ -187,7 +194,7 @@ async function start() {
 
   function advance(ms: number) {
     if (running && !ended) {
-      debt += Math.min(100, ms) * 0.06;
+      debt += Math.min(100, ms) * 0.06 * rate;
       while (debt >= 1) {
         debt--;
         s.step();
@@ -221,6 +228,7 @@ async function start() {
   steady.onchange = () => { s.steady = steady.checked; };
   $('marker').onclick = () => { s.targetHere(); draw(); };
   $('play').onclick = () => { running = !running; draw(); };
+  $('fast').onclick = () => { rate = rate > 1 ? 1 : 6; draw(); };
   $('reset').onclick = reset;
   if (stepped) Object.assign(window, { stepSky: advance });
   else {
