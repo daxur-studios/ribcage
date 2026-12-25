@@ -65,7 +65,7 @@ async function start(): Promise<void> {
     controls.maxDistance = 300;
     if (next === 'inside') { controls.target.copy(centre).add(new T.Vector3(-3, 0, 0)); camera.position.copy(centre).add(new T.Vector3(13, 0.4, 0.8)); }
     else if (next === 'close') { controls.target.copy(centre).add(new T.Vector3(4, 0, 0)); camera.position.copy(centre).add(new T.Vector3(13 * wide, 3.5, 11 * wide)); }
-    else if (next === 'above') { controls.target.set(4, 0, 3); camera.position.set(6, 44 * wide, 34 * wide); }
+    else if (next === 'above') { controls.target.set(4, 0, 1); camera.position.set(6, 25 * wide, 22 * wide); }
     else if (next === 'ground') { controls.target.set(centre.x + 4, 1.5, centre.z); camera.position.set(centre.x + 15, 0.5, centre.z + 21 * wide); }
     else {
       const low = place === 'moon' ? centre.y * 0.65 : centre.y;
@@ -130,6 +130,7 @@ async function start(): Promise<void> {
     sim.crash.blend(carry / DT);
     const time = sim.time + carry, passed = Math.max(0, time - shownAt);
     shownAt = time;
+    canvas.dataset['time'] = time.toFixed(2);
     find();
     const follow = centre.clone().sub(last), moon = place === 'moon';
     if (moon) follow.y *= name === 'inside' ? 1 : 0.65;
