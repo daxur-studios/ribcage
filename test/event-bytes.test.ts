@@ -16,10 +16,10 @@ const WASM_PATH = new URL('../target/wasm32-unknown-unknown/release/beam_core.wa
 /** The scenes and their digests; the same table is in core/tests/event_bytes.rs. */
 const SCENES: [string, bigint][] = [
   ['weak-bridge', 0x4491_155b_b438_425en],
-  ['catch-ram-crush', 0x925b_14c2_a6ac_ca24n],
+  ['catch-ram-crush', 0x7c09_bc14_1df6_9056n],
   ['raft-breach', 0xf4e5_1361_1db9_48c3n],
   ['teleport-k8-landing-split', 0xad24_5a6d_9062_a57cn],
-  ['mech-catch', 0xf443_bcde_96ff_e6bbn],
+  ['mech-catch', 0xb600_136f_6a38_aeb0n],
 ];
 
 const PRIME = 0x0000_0100_0000_01b3n;

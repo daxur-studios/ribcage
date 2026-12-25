@@ -183,3 +183,40 @@ Append-only. Newest section last.
 
 - **[decision]** Keep `CMD_SET_SLEEPING` mode 3 (`'coast'`) vacuum-only bit for bit, and ship substep-preserving whole-vessel air rest as opt-in mode 4 (`setSleeping('air')`, ABI 73, package `0.38.0`), plus `CommandBatch.setFastGameMode(loose?)` and `GAME_FAST_LOOSE` (`{ settleSteps: 15, nudge: 0.01, whole: true }`) so a consuming game can enable parking, vacuum coasting, steady air resting and whole-body loose pieces in one call. Modes 0 to 3 keep their exact state hashes and behaviour.
 - **[verification]** On merged ABI 73 build (`0.38.0`): `pnpm build:wasm`, `pnpm build:web`, `pnpm build:package`, `pnpm typecheck` all clean; 111 Rust tests passed across 11 binaries (`ffi`, `flight_rest` including mode-3 vacuum air-ban and mode-4 air-rest + `whole` composition, `park_wakes`, `parked`, `sleep`, `teleport`, `teleport_matrix`, `weather`, `whole`, `threads`, `world_save`); 60 TypeScript tests passed across 13 files (`flight-rest`, `touchdown-sleep`, `package`, `package-version`, `world-save`, `recording`, `ground-shift`, `self-collision-l6`, `teleport`, `plane-flight`, `index`, `sleep`, `skill`); and both gzipped mode-3 planet coast recordings (`planet-coast-hit.rcrd.gz`, `planet-coast-land.rcrd.gz`) replayed bit for bit to their recorded hashes after patching the 52 ABI-72 recordings to ABI 73. Not a full-suite run.
+
+## 2026-12-24: 40.3, resting craft with joints, measured
+
+- **[finding]** Two rules keep a jointed craft awake in a vacuum coast: a segment holding a joint node never sleeps, and with parking on no segment of a craft with a working joint does. The second was made for craft standing on sprung legs. Parked on the ground such craft already cost nothing.
+- **[progress]** Trial rule, on the branch only: in mode 3, a craft off the ground and out of air and water may rest with its joints still, each side of a joint its own body. A joint that moves over `JOINT_MOVE_EPS`, or reaching the ground, air or water, wakes the whole craft. No threshold changed, and the solver needed no change.
+
+| Coast in vacuum around a planet | Substeps, awake / resting | ms a step, awake / resting |
+|---|--:|--:|
+| Hopper on compact legs (4 hinges, 4 sliders) | 19 / 4 | 5.906 / 1.044 |
+| Rover (4 wheels on hinges) | 16 / 4 | 0.470 / 0.189 |
+
+- **[verification]** `scripts/jointed-rest.ts`, WebAssembly in Node, one thread, exclusive slot, median of 5. Neither craft woke in a 60 s coast.
+- **[verification]** Landings from 8 starts a hair apart at 15, 20 and 25 m/s. Mean broken beams, awake / resting: legs 16.5 / 16.0, 40.0 / 40.0, 55.9 / 54.3; rover 0 / 0, 0.5 / 1.0, 5.4 / 5.1. Every resting mean is inside the awake range.
+- **[finding]** After the legs fold, the frame rings for about 8 s with no air to damp it, and the craft stays awake until it stops. Forming the bodies then nudges a joint by 1.6e-4 to 3.3e-4 rad, over the wake level, so it woke one step later, twice, a second apart, before staying at rest.
+- **[finding]** A bug on master, not from the trial: the hopper on compact legs spins itself up in free fall once its legs have folded. Sleeping off, no air, nothing touching: spin 0.007 rad/s at step 600, 1.0 at 1200, 16 at 1500, and beams reach yield. Its angular momentum should stay near zero. The same without a planet, and locking the struts does not stop it. With the legs out it does not happen. `scripts/fold-spin.ts` repeats it. The cause is not found; the slider at its folded pose is a suspect only.
+- **[verification]** Rust `flight_rest`, `sleep`, `parked`, `park_wakes`, `world_save`, `joint`, `joint_lock`, `slider` and `mechanism` pass on the trial. No TypeScript tests, typecheck or full suite ran. Not measured: moving wheels, docking, a hit from another craft, a save in mid-rest, threads, a browser.
+- **[decision]** Recommendation to the owner: fix the spin first, then build the rule as part of mode 3. No scene flies a jointed craft in that mode yet, so the gain waits for one.
+
+## 2026-12-24: 40.3 built, craft with joints rest in a vacuum coast
+
+- **[change]** The trial rule is now part of modes 3 and 4: a craft off the ground and out of air and water may rest with its joints still, one body a side. A joint moving over `JOINT_MOVE_EPS`, or reaching ground, air or water, wakes it whole. No threshold, command or saved format changed. Merged with master's hinge fix (ER 014) and mode 4.
+- **[change]** Two faults of the trial fixed. Mode 4 clears the flight flag in air, so the rule would have let jointed craft rest there; it now reads the air itself, and they stay awake in air. The trial compared a flag with its value a step earlier, which a save does not hold; it is now worked out afresh each step.
+- **[finding]** In a gentle mid-coast hit (raft into the legged hopper at 8 m/s, 25 offsets) the first version yielded 1.9 beams against 0.3 awake. On master, where only the raft rests, 0.4. The touch landed on a part that never sleeps, and wakes spread along seams, which end at a joint. So the hull woke a step late and the raft met it rigid, at 11 substeps instead of 19.
+- **[change]** What wakes any part of a coasting craft with joints (touch, thrust, force, blast) wakes all of it before that step is solved.
+
+| Raft into the legged hopper in mid-coast, mean of 25 | Broken, awake / rested | Yielded, awake / rested |
+|---|--:|--:|
+| 8 m/s | 0 / 0 | 0.3 / 0.3 |
+| 15 m/s | 2.7 / 2.7 | 5.3 / 5.1 |
+| 25 m/s | 8.8 / 8.4 | 16.0 / 16.8 |
+
+- **[verification]** Landings, 8 starts each, mean broken awake / rested: legs at 15, 20 and 25 m/s 16.5 / 16.0, 40.0 / 40.0, 57.9 / 56.8; rover at 20 and 25 m/s 0.5 / 1.0, 5.4 / 5.1.
+- **[verification]** Cost of a coast, WebAssembly in Node, one thread, exclusive slot, median of 5: legs 6.708 ms a step awake, 1.103 resting; rover 0.384 and 0.151.
+- **[verification]** New Rust tests: resting in modes 3 and 4, a drive, a touch and an engine on one side, landing, air, 160 saves from mid-coast to past touchdown, and 1, 2 and 8 threads. Two new TypeScript tests on the real rover and legs. 221 Rust tests in 21 binaries and 129 TypeScript tests in 22 files pass, with every stored hash unchanged, including the planet page in a browser. Typecheck and the web build pass. Not the full suites.
+- **[limit]** A craft whose wheels or other joints keep turning stays awake. After legs fold it stays awake until the frame stops ringing, about 8 s.
+- **[limit]** Not changed: the plain hopper, with no joints, shows a smaller form of the late wake on master when both craft rest (raft yields 23 against 8 over the 25 hits at 8 m/s). Not traced; the same rule for all craft may cure it, and could move the mid-coast hit recording.
+- **[verification]** Landed on the owner's OK, 2026-12-24, after merging master's plan 038 wake changes. On the merged code: 244 Rust tests in 23 binaries (now with `retire` too) and 129 TypeScript tests in 22 files pass, with typecheck and the web build. The timing, landing and hit comparisons above are from before that merge. No package version bump yet.

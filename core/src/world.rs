@@ -288,6 +288,9 @@ pub struct World {
     pub whole: crate::whole::Whole,
     /// The parked tier (plan 020, phase 20.3): sleeping mode 2. Hashed once mode 2 was sent.
     pub park: crate::park::Park,
+    /// What the run of commands being applied took away or moved. Empty between batches, so
+    /// neither hashed nor saved.
+    pub changes: crate::near::Changes,
     /// Packing for rails (plan 025, phase 25.4). Hashed once a vessel was packed.
     pub pack: crate::pack::Pack,
     /// Splitting into vessels (phase 5.10): which vessel each node and segment is in. In the state
@@ -327,6 +330,8 @@ pub struct World {
     pub(crate) weather_skip: u64,
     /// Hull triangles and compartments (plan 007, phase 7.5). In the state hash once one exists.
     pub hull: crate::hull::Hull,
+    /// External gas input for one step (compartment, inside Pa, outside Pa, liquid m³).
+    pub(crate) pressure: Vec<(u32, Real, Real, Real)>,
     /// The aero elements (phase 6.2). In the state hash once one exists.
     pub aero_el: crate::aero::Elements,
     /// Collision surface flags and coarse shapes (plan 008, phase 8.3). In the state hash once a
@@ -519,11 +524,13 @@ impl Default for World {
             planet_ground: None,
             planet_ground_ever: false,
             park: Default::default(),
+            changes: Default::default(),
             pack: Default::default(),
             water: crate::water::Water::default(),
             cylinder_sea: None,
             cylinder_air: None,
             regions: Vec::new(),
+            pressure: Vec::new(),
             weather_skip: 0,
             hull: crate::hull::Hull::default(),
             aero_el: crate::aero::Elements::default(),

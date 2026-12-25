@@ -639,3 +639,227 @@ fn one_hash_on_every_thread_count_in_air() {
         .collect();
     assert!(hashes.iter().all(|&h| h == hashes[0]), "{hashes:x?}");
 }
+
+// ---- craft with joints (phase 40.3) ----------------------------------------------------------------
+
+/// Two cubes hinged along a shared bottom edge, `at` the first one's middle: joint 0, limits ±2 rad.
+fn hinged(at: Vec3) -> Vec<Command> {
+    let mut out = cube(0, at);
+    out.extend(cube(1, at + Vec3::new(1.0, 0.0, 0.0)));
+    let m = NODES as Real;
+    out.push(cmd(CMD_ADD_JOINT, 1, NODES, &[5.0, m + 4.0, 0.0, m + 1.0, -2.0, 2.0]));
+    out
+}
+
+fn hinged_aloft(mode: u32) -> World {
+    let mut cmds = vec![planet(600_000.0)];
+    cmds.extend(hinged(Vec3::new(0.0, 100_000.0, 0.0)));
+    cmds.push(sleeping(mode));
+    parts::world_of(&cmds)
+}
+
+/// The same craft 30 m over flat ground.
+fn hinged_drop(mode: u32) -> World {
+    let mut cmds = vec![planet(600_000.0), cmd(CMD_SET_TERRAIN, 2, 2, &[-100.0, -100.0, 200.0, 0.8])];
+    cmds.extend(hinged(Vec3::new(0.0, 30.6, 0.0)));
+    cmds.push(sleeping(mode));
+    parts::world_of(&cmds)
+}
+
+fn both_asleep(w: &World) -> bool {
+    asleep(w, 0) && asleep(w, 1)
+}
+
+fn both_awake(w: &World) -> bool {
+    !asleep(w, 0) && !asleep(w, 1)
+}
+
+/// Steps until both sides of the hinge rest.
+fn until_both_asleep(w: &mut World) {
+    for _ in 0..400 {
+        step(w);
+        check_switches(w);
+        if both_asleep(w) {
+            return;
+        }
+    }
+    panic!("never fell asleep");
+}
+
+#[test]
+fn a_hinged_craft_rests_in_a_vacuum_coast_as_one_body_a_side() {
+    for mode in [3, 4] {
+        let mut w = hinged_aloft(mode);
+        until_both_asleep(&mut w);
+        assert!(w.node_body[0] != NO_BODY && w.node_body[NODES as usize] != NO_BODY);
+        assert_ne!(w.node_body[0], w.node_body[NODES as usize], "each side its own body");
+        for _ in 0..600 {
+            step(&mut w);
+            assert!(both_asleep(&w), "and never wakes");
+        }
+    }
+    let mut w = hinged_aloft(2);
+    for _ in 0..400 {
+        step(&mut w);
+        assert!(both_awake(&w), "mode 2 keeps it awake");
+    }
+}
+
+#[test]
+fn a_drive_wakes_both_sides_and_folds_as_on_a_live_craft() {
+    let mut w = hinged_aloft(3);
+    let mut live = hinged_aloft(2);
+    until_both_asleep(&mut w);
+    let drive = cmd(CMD_SET_JOINT_TARGET, 0, 1, &[1.0, 1.0, 5000.0]);
+    apply(&mut w, &[drive]);
+    apply(&mut live, &[drive]);
+    for s in 0..652 {
+        step(&mut w);
+        step(&mut live);
+        check_switches(&w);
+        if (1..50).contains(&s) {
+            assert!(both_awake(&w), "both sides wake as it starts to move, and stay awake (step {s})");
+        }
+    }
+    let (a, b) = (w.joint_angle[0], live.joint_angle[0]);
+    println!("angle {a} rested, {b} live");
+    assert!((a - 1.0).abs() < 0.01 && (a - b).abs() < 1e-3);
+    assert!(both_asleep(&w), "rests again, folded");
+}
+
+#[test]
+fn a_touch_or_an_engine_on_one_side_of_a_hinge_wakes_both_on_that_step() {
+    let mut w = hinged_aloft(3);
+    until_both_asleep(&mut w);
+    // Cube 1's thrusters only.
+    apply(&mut w, &(4..8).map(|t| cmd(CMD_SET_THROTTLE, t, 0, &[1.0])).collect::<Vec<_>>());
+    step(&mut w);
+    assert!(both_awake(&w), "the engine wakes both sides");
+
+    // A third cube comes at cube 1 from the side away from cube 0, which rests out of its reach.
+    let at = Vec3::new(0.0, 100_000.0, 0.0);
+    let mut cmds = vec![planet(600_000.0)];
+    cmds.extend(hinged(at));
+    let other = at + Vec3::new(20.0, 0.0, 0.0);
+    cmds.extend(cube(2, other));
+    cmds.extend(collide_flags(false, 0, 3 * NODES));
+    cmds.extend(collide_flags(true, 0, 3 * BEAMS));
+    cmds.push(sleeping(3));
+    let mut w = parts::world_of(&cmds);
+    launch(&mut w, 2, other, Vec3::new(-8.0, 0.0, 0.0), Vec3::ZERO);
+    let mut rested = false;
+    for _ in 0..200 {
+        let before = both_asleep(&w);
+        rested |= before && asleep(&w, 2);
+        step(&mut w);
+        if rested && before && !both_asleep(&w) {
+            assert!(both_awake(&w), "the touch wakes both sides");
+            return;
+        }
+    }
+    panic!("never touched (rested: {rested})");
+}
+
+#[test]
+fn a_hinged_craft_is_awake_before_it_lands_and_stays_so_on_the_ground() {
+    let run = |mode: u32| {
+        let mut w = hinged_drop(mode);
+        let (mut rested, mut landed) = (false, 0);
+        for s in 1..500 {
+            let before = both_asleep(&w);
+            step(&mut w);
+            if landed == 0 && w.sleep.near.iter().any(|&n| n) {
+                (rested, landed) = (before, s);
+            }
+            // A bounce is a short coast, too short to rest in.
+            assert!(landed == 0 || both_awake(&w), "no side sleeps once it is down");
+        }
+        let broken: Vec<u32> = (0..2 * BEAMS).filter(|&k| w.beam_flags[k as usize] & beam_core::world::BEAM_BROKEN != 0).collect();
+        (rested, landed, broken, com(&w, &(0..2 * NODES).collect::<Vec<_>>()).0)
+    };
+    let (live, rest) = (run(2), run(3));
+    println!("live {live:?}\nrested {rest:?}");
+    assert!(rest.0 && !live.0, "only mode 3 rests on the way down");
+    assert_eq!((rest.1, &rest.2), (live.1, &live.2), "same touchdown step and broken beams");
+    assert!((rest.3 - live.3).length() < 0.02);
+}
+
+#[test]
+fn a_hinged_craft_never_rests_in_air_and_wakes_on_entering_it() {
+    for mode in [3, 4] {
+        // Falls from 160 km at 2 km/s; air begins at about 119 km.
+        let at = Vec3::new(0.0, 160_000.0, 0.0);
+        let mut cmds = vec![planet(600_000.0), cmd(CMD_SET_AIR, 0, 0, &[1.2, 8500.0, 0.0, 0.0, 0.0, 340.0])];
+        cmds.extend(hinged(at));
+        cmds.push(cmd(CMD_ADD_AERO_ELEMENT, 1, 0, &[1.0, 1.0, 0.0, 1.0, 1.0]));
+        cmds.extend((0..NODES).map(|n| cmd(CMD_ADD_AERO_NODE, 0, n, &[1.0])));
+        cmds.push(cmd(CMD_SET_AERO_FRAME, 0, 0, &[2.0, 1.0, u32::MAX as Real]));
+        cmds.push(sleeping(mode));
+        let mut w = parts::world_of(&cmds);
+        for k in 0..2 {
+            launch(&mut w, k, at, Vec3::new(0.0, -2000.0, 0.0), Vec3::ZERO);
+        }
+        let (mut above, mut woke_at) = (0, None);
+        for _ in 0..1500 {
+            let before = both_asleep(&w);
+            step(&mut w);
+            let h = com(&w, &(0..NODES).collect::<Vec<_>>()).0.y;
+            above += both_asleep(&w) as u32;
+            if before && !both_asleep(&w) {
+                assert!(both_awake(&w), "wakes whole");
+                woke_at = Some(h);
+            }
+            assert!(h >= 118_000.0 || both_awake(&w), "mode {mode} asleep in air at {h}");
+        }
+        println!("mode {mode}: rested {above} steps, woke at {woke_at:?}");
+        assert!(above > 300 && woke_at.is_some_and(|h| (110_000.0..130_000.0).contains(&h)));
+    }
+}
+
+/// Saved on every step from mid-coast to past the touchdown: the flag that lets a joint rest is
+/// neither saved nor hashed, so a loaded world must work it out again before anything reads it.
+#[test]
+fn a_save_of_a_resting_hinged_craft_goes_on_to_the_same_hash() {
+    let mut w = hinged_drop(3);
+    let (mut saves, mut rested) = (Vec::new(), 0);
+    for s in 0..220 {
+        if s >= 60 {
+            rested += both_asleep(&w) as u32;
+            saves.push((s, w.save()));
+        }
+        step(&mut w);
+    }
+    assert!(rested > 60 && both_awake(&w), "rested {rested} steps");
+    for (s, bytes) in saves {
+        let mut back = World::load(&bytes).expect("loads");
+        for _ in s..220 {
+            step(&mut back);
+        }
+        assert_eq!(state_hash(&back), state_hash(&w), "saved at step {s}");
+    }
+}
+
+#[test]
+fn one_hash_on_every_thread_count_with_a_hinge() {
+    let hashes: Vec<u64> = [1u32, 2, 8]
+        .iter()
+        .map(|&threads| {
+            let mut cmds = vec![planet(600_000.0), cmd(CMD_SET_TERRAIN, 2, 2, &[-100.0, -100.0, 200.0, 0.8])];
+            cmds.extend(hinged(Vec3::new(0.0, 30.6, 0.0)));
+            for k in 2..6 {
+                cmds.extend(cube(k, Vec3::new(4.0 * k as Real, 20.6 + 5.0 * k as Real, 0.0)));
+            }
+            cmds.push(sleeping(3));
+            let mut w = parts::world_of(&cmds);
+            w.threads = threads;
+            let mut rested = 0;
+            for _ in 0..400 {
+                step(&mut w);
+                rested += both_asleep(&w) as u32;
+            }
+            assert!(rested > 0);
+            state_hash(&w)
+        })
+        .collect();
+    assert!(hashes.iter().all(|&h| h == hashes[0]), "{hashes:x?}");
+}

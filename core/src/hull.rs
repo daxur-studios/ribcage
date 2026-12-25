@@ -207,6 +207,70 @@ pub fn pieces(p: [Vec3; 3], d: [Real; 3], rho: Real, g: Real) -> ([Piece; 2], us
 }
 
 impl World {
+    /// Read the moving gas boundary. The same torn faces that admit water
+    /// delimit the opening. Keep them as virtual caps for the volume integral
+    /// only while a single connected shell still defines a chamber.
+    pub fn pressure_surface(&self, index: u32) -> Option<[Real; 2]> {
+        let h = &self.hull;
+        if index >= self.compartment_count() { return None; }
+        let volume = self.compartment_volume(index);
+        if !volume.is_finite() || volume <= 0.0 { return None; }
+        let mut piece = None;
+        let mut total = 0.0;
+        let mut sum = Vec3::ZERO;
+        for t in 0..h.a.len() {
+            if h.compartment[t] != index { continue; }
+            if !self.hull_tri_live(t) { return None; }
+            let (a, b, c) = (h.a[t], h.b[t], h.c[t]);
+            let vessel = *piece.get_or_insert_with(|| self.node_vessel(a));
+            if [a, b, c].iter().any(|&n| self.node_vessel(n) != vessel) { return None; }
+            let p = self.pos[a as usize];
+            let area = (self.pos[b as usize] - p).cross(self.pos[c as usize] - p) * 0.5;
+            sum = sum + area;
+            total += area.length();
+        }
+        let opening = self.opening(index).0;
+        // Stop counting gas between fragments even without vessel tracking.
+        (2.0 * opening < total && sum.length() <= CLOSED_TOLERANCE * total).then_some([volume, opening])
+    }
+
+    /// Supply once, after edits and before stepping. Host saves the gas at
+    /// step boundaries. Duplicate requests cannot double a compartment's load.
+    pub fn pressure_load(&mut self, index: u32, inside: Real, outside: Real) -> bool {
+        self.pressure_load_liquid(index, inside, outside, 0.0)
+    }
+
+    /// Liquid displacement is held fixed through the solve. The host samples
+    /// actual fuel at the same tick boundary as gas transfer and wall volume.
+    pub fn pressure_load_liquid(&mut self, index: u32, inside: Real, outside: Real, liquid: Real) -> bool {
+        if !inside.is_finite() || inside < 0.0 || !outside.is_finite() || outside < 0.0
+            || !liquid.is_finite() || liquid < 0.0
+            || self.pressure.iter().any(|&(c, ..)| c == index)
+            || !self.pressure_surface(index).is_some_and(|s| s[0] > liquid) {
+            return false;
+        }
+        self.pressure.push((index, inside, outside, liquid));
+        true
+    }
+
+    /// Initial forces drive wakes and the stress estimate. Packed islands
+    /// update the face normals throughout the solve.
+    pub(crate) fn pressure_forces(&mut self) {
+        for i in 0..self.pressure.len() {
+            let (index, inside, outside, _) = self.pressure[i];
+            let pa = inside - outside;
+            if pa == 0.0 { continue; }
+            for t in 0..self.hull.a.len() {
+                let h = &self.hull;
+                if h.compartment[t] != index || !self.hull_tri_live(t) || self.hull_tri_breached(t) { continue; }
+                let (a, b, c) = (h.a[t], h.b[t], h.c[t]);
+                let p = self.pos[a as usize];
+                let f = (self.pos[b as usize] - p).cross(self.pos[c as usize] - p) * (pa / 6.0);
+                for n in [a, b, c] { self.add_force(n, f); }
+            }
+        }
+    }
+
     pub fn compartment_count(&self) -> u32 {
         self.hull.volume.len() as u32
     }
@@ -266,6 +330,11 @@ impl World {
         e != NO_BEAM && (e >= self.beam_count() || self.beam_gen[e as usize] != self.hull.edge_gen[t][k] || !self.beam_alive(e))
     }
 
+    /// Gas and water lose exactly the same faces, once per face even at a torn corner.
+    pub(crate) fn hull_tri_breached(&self, t: usize) -> bool {
+        (0..3).any(|k| self.hull_edge_breached(t, k))
+    }
+
     /// The breach test (plan 007, phase 7.8), run once a step after the break pass has copied its
     /// flags back: a compartment opens when any beam along any of its triangles' edges is broken
     /// (or gone). One [`EVENT_COMPARTMENT_BREACHED`] per compartment the step it opens, in
@@ -282,7 +351,7 @@ impl World {
             if c == NO_COMPARTMENT || self.hull.opened[c as usize] != 0 {
                 continue;
             }
-            if (0..3).any(|k| self.hull_edge_breached(t, k)) {
+            if self.hull_tri_breached(t) {
                 hit[c as usize] = true;
             }
         }
@@ -301,7 +370,7 @@ impl World {
         let h = &self.hull;
         let (mut area, mut sum) = (0.0, Vec3::ZERO);
         for t in 0..h.a.len() {
-            if h.compartment[t] != compartment || !self.hull_tri_live(t) || !(0..3).any(|k| self.hull_edge_breached(t, k)) {
+            if h.compartment[t] != compartment || !self.hull_tri_live(t) || !self.hull_tri_breached(t) {
                 continue;
             }
             let (a, b, c) = (self.pos[h.a[t] as usize], self.pos[h.b[t] as usize], self.pos[h.c[t] as usize]);

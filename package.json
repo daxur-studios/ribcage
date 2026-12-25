@@ -1,6 +1,6 @@
 {
   "name": "@daxur-studios/ribcage",
-  "version": "0.38.1",
+  "version": "0.38.5",
   "description": "Real-time node-beam physics engine: Rust core in WebAssembly with a TypeScript host.",
   "license": "MIT",
   "repository": {
@@ -25,6 +25,7 @@
     "./sim-worker.js": "./pkg/sim-worker.js",
     "./pool-worker.js": "./pkg/pool-worker.js",
     "./beam_core.wasm": "./pkg/beam_core.wasm",
+    "./flow_water.wasm": "./pkg/flow_water.wasm",
     "./package.json": "./package.json"
   },
   "files": [

@@ -14,6 +14,7 @@ export * from './events.ts';
 // What the game does with its wreckage: keep, fade, cap or trim (plan 038). Guide: docs/guides/wreckage.md.
 export { Wreckage, WreckageFeed, fadeAfter, capPieces, trimWhenBusy, type WreckPiece, type WreckageView, type WreckagePolicy, type WreckageState, type WreckageOptions, type WreckageInput, type WreckageReads, type WreckageEvents } from './wreckage.ts';
 export { STEP_SECONDS, GRAVITY } from './design.ts';
+export { PressureHull, type PressureReading } from './pressure-hull.ts';
 
 // Planetary background air and opt-in single-host weather. No camera, assets or graphics API.
 export { planetAir, RegionalAir, type AirColumn, type AirForecast, type AirRegion, type ClimateWind, type PlanetAir } from './planet-air.ts';
@@ -27,6 +28,16 @@ export { EROSION_PRESETS, setErosionRow, type ErosionMaterial } from './surface.
 // Ground crater rows (plan 022, phase 22.3b): starting presets and their writer.
 export { CRATER_PRESETS, setCraterRow, type CraterMaterial } from './surface.ts';
 
+// Rivers and floods on one square of ground (ER 033), in their own wasm; the host applies their push.
+export { FlowWater, FlowObstacles, FLOW_CELLS, FLOW_HZ, type FlowObstacle, type FlowOptions, type FlowSample } from './flow-water.ts';
+
+// Tools for while the world runs: a cable to tow or winch with, and a charge with a fuse.
+export { Cable, type CableOptions, type CableState } from './cable.ts';
+export { Charge, type ChargeOptions, type ChargePlace } from './charge.ts';
+
+// Several craft in one world: compile each alone, then append its records renumbered after the rest.
+export { append as appendCraft, counts as craftCounts, type Counts as CraftCounts, type Span as CraftSpan } from './collision-scenes.ts';
+
 // Record and replay (the same bytes replay to the same hash).
 export * from './recording.ts';
 
@@ -38,7 +49,7 @@ export { MATERIALS, type MaterialId, type PartMaterial } from './parts/material.
 // What a part will cost the core (substeps, mass ratio, gap problems): skills/ribcage/SKILL.md, trap 1.
 export { partBudget, type PartBudget } from './parts/part.ts';
 export { wing, WING_CONTROLS, type WingParams } from './parts/wing.ts';
-export { tank, type TankParams } from './parts/tank.ts';
+export { tank, pressureTank, type TankParams } from './parts/tank.ts';
 export { truss, type TrussParams } from './parts/truss.ts';
 export { pod, type PodParams } from './parts/pod.ts';
 export { engine, type EngineParams } from './parts/engine.ts';
@@ -86,7 +97,7 @@ export { toCad, fromCad, contractToCad, checkConformance, exampleExports, DEFAUL
 // Rockets (plan 021): decouplers, tanks and feeds from a craft file, and the staging list.
 export { decoupler, type DecouplerParams } from './parts/decoupler.ts';
 export { addChute, chuteBase, CHUTE_RING, CHUTE_CANOPY_BEAMS, type ChuteSpec, type ChuteBase, type ChuteParts } from './parts/chute.ts';
-export { addAnchorLine, addCable, addLineDrag, cableSpec, chainSpec, CABLE_CD, CABLE_MATERIALS, type AnchorLineOptions, type AnchorLineParts, type CableBase, type CableEnd, type CableMaterial, type CableMaterialId, type CableOptions, type CableParts, type CableSpec } from './parts/cable.ts';
+export { addAnchorLine, addCable, addLineDrag, cableSpec, chainSpec, CABLE_CD, CABLE_MATERIALS, type AnchorLineOptions, type AnchorLineParts, type CableBase, type CableEnd, type CableMaterial, type CableMaterialId, type CableParts, type CableStringing, type CableSpec } from './parts/cable.ts';
 export { addAirbrake, driveAirbrake, type AirbrakeSpec, type AirbrakeBase, type AirbrakeMount, type AirbrakeParts } from './parts/airbrake.ts';
 export { addControlPanel, driveControlPanel, shortenStrip, type ControlPanelSpec, type ControlPanelMount, type ControlPanelParts } from './parts/control-surface.ts';
 export { decouplerGroup, type CraftDecoupler } from './parts/assemble.ts';

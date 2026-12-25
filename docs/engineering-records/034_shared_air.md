@@ -553,6 +553,7 @@ tags: [air, aerodynamics, pressure, weather, exploration]
 - **[finding]** [Tests](../../test/cable.test.ts) at 20 m/s on 50 mm cable: nylon bowed 0.152 m over 100 m against 0.148 in theory and 0.592 over 200 m against 0.592. Steel bowed 0.100 m against 0.092. Wind along the cable gave under 0.1% of the crosswind force. A 100 m steel cable moved 0.67 m in gusts, 0.35 in a storm, 0.05 in an engine stream, 0.12 in waves and 1.02 in a 50 kg blast 30 m away.
 - **[limit]** Stiff, light cables sag and bow too far by the same share: 8% at 10 lengths, 10% at 20, 22% at 40. The two solver passes leave the chain short of its full pull. This predates the wind and is not fixed here. Each length samples the wind at its own middle.
 - **[checks]** Package 0.38.1, ABI 73, core unchanged from 0.38.0. Typecheck, the cable tests and the aero part, chute, index, skill and package tests.
+- **[landing]** Released as 0.38.3 after merging `master`, which had gained `Cable`: a straight, weightless line hooked on, reeled and let go while the world runs. Both stay, for different jobs, and each header names the other. This module's options type became `CableStringing`.
 
 ## 2026-12-25 — 34.7 Anchor line and floating base
 
@@ -562,3 +563,4 @@ tags: [air, aerodynamics, pressure, weather, exploration]
 - **[finding]** Cost of a whole host step, [measured alone on the machine](../../scripts/sky-base-check.mjs), median (p95): 0.111 ms (0.173) without a line, 0.154 (0.239) with 8 lengths, 0.233 (0.347) with 16, the default, and 0.532 (0.820) with 32. With the 16-length line let go and on the ground, a step still took 0.229.
 - **[limit]** Only the line's joints touch the ground, so a length can cut through a sharp rock. The base is a local test in a thickened atmosphere with a 40 m scale height, not a Venus profile. Ballast, gas loss, tether overload and save are open.
 - **[checks]** Typecheck, web and package builds, and the cable, floating base, harbour, index, skill and package tests.
+- **[landing]** Released as 0.38.5 after merging `master`. The version skips 0.38.4, which other work had already taken. The ABI is unchanged.

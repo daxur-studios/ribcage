@@ -30,43 +30,11 @@
 use crate::body::NO_BODY;
 use crate::event::{Event, EVENT_VESSEL_RETIRED};
 use crate::fire::NO_LEAK;
-use crate::park::WAKE_COMMAND;
-use crate::real::{Real, Vec3};
+pub use crate::near::WAKE_REACH;
+use crate::near::Reach;
+use crate::real::Real;
 use crate::segment::NO_SEGMENT;
 use crate::world::{World, BEAM_ALIVE, NODE_ALIVE};
-
-/// How far past touching a parked piece still wakes when its neighbour goes, metres.
-pub const WAKE_REACH: Real = 0.1;
-
-/// A box around points with a radius.
-#[derive(Clone, Copy)]
-struct Reach {
-    lo: Vec3,
-    hi: Vec3,
-}
-
-impl Reach {
-    const EMPTY: Reach = Reach {
-        lo: Vec3 { x: Real::INFINITY, y: Real::INFINITY, z: Real::INFINITY },
-        hi: Vec3 { x: Real::NEG_INFINITY, y: Real::NEG_INFINITY, z: Real::NEG_INFINITY },
-    };
-
-    fn add(self, p: Vec3, r: Real) -> Reach {
-        Reach {
-            lo: Vec3::new(self.lo.x.min(p.x - r), self.lo.y.min(p.y - r), self.lo.z.min(p.z - r)),
-            hi: Vec3::new(self.hi.x.max(p.x + r), self.hi.y.max(p.y + r), self.hi.z.max(p.z + r)),
-        }
-    }
-
-    fn meets(&self, o: &Reach) -> bool {
-        self.lo.x <= o.hi.x
-            && o.lo.x <= self.hi.x
-            && self.lo.y <= o.hi.y
-            && o.lo.y <= self.hi.y
-            && self.lo.z <= o.hi.z
-            && o.lo.z <= self.hi.z
-    }
-}
 
 impl World {
     /// One `CMD_RETIRE_VESSEL` (module docs). `false` and nothing removed when refused.
@@ -219,41 +187,14 @@ impl World {
         if !self.park.ever {
             return;
         }
-        // Worked out from the parked positions, so it is found again.
-        self.park.crossings = None;
         let mut boxes = vec![Reach::EMPTY; count];
-        let mut all = Reach::EMPTY;
         for i in 0..gone.len() {
             if gone[i] {
                 let b = &mut boxes[turn[i] as usize];
                 *b = b.add(self.pos[i], self.radius[i] + WAKE_REACH);
-                all = all.add(self.pos[i], self.radius[i] + WAKE_REACH);
             }
         }
-        let near_one = |r: &Reach| all.meets(r) && boxes.iter().any(|b| b.meets(r));
-        let mut near: Vec<u32> = Vec::new();
-        for i in 0..gone.len() {
-            if !gone[i] && self.node_parked(i as u32) && near_one(&Reach::EMPTY.add(self.pos[i], self.radius[i])) {
-                near.push(i as u32);
-            }
-        }
-        // A long beam can rest on it with both ends far away.
-        for k in 0..self.beam_count() {
-            if !self.beam_alive(k) {
-                continue;
-            }
-            let (a, b) = (self.beam_a[k as usize], self.beam_b[k as usize]);
-            let (i, j) = (a as usize, b as usize);
-            if gone[i] || gone[j] || !(self.node_parked(a) || self.node_parked(b)) {
-                continue;
-            }
-            if near_one(&Reach::EMPTY.add(self.pos[i], self.radius[i]).add(self.pos[j], self.radius[j])) {
-                near.push(if self.node_parked(a) { a } else { b });
-            }
-        }
-        near.sort_unstable();
-        near.dedup();
-        self.park.pending.extend(near.into_iter().map(|i| (i, WAKE_COMMAND)));
+        self.wake_near_boxes(&boxes, gone);
     }
 
     /// Clears what holds a bare index into the vessel, before its slots are free.
