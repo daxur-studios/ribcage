@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Floating base · Ribcage</title>
+<link rel="icon" href="./logo.png">
+<script type="importmap">{"imports":{"three/webgpu":"./vendor/three.webgpu.js"}}</script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#2b1d14;color:#fff4e2;font:15px/1.35 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{height:100dvh;display:flex;flex-direction:column}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:10px 18px;flex-wrap:wrap;padding:12px 3%}
+h1{font-size:20px;margin:0}
+section{position:relative;flex:1;min-height:0;overflow:hidden}
+#view{display:block;width:100%;height:100%}
+button{font:inherit;color:inherit;background:#46301f;border:1px solid #7d5c40;border-radius:8px;padding:9px 14px;cursor:pointer}
+button:hover{border-color:#fff}
+nav{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;flex:1;max-width:760px}
+nav button{text-align:left;display:grid}
+nav b{font-size:16px}
+nav span{font-size:13px;color:#e2c6a5}
+nav button[aria-pressed=true]{background:#ffc46b;color:#2b1d14;border-color:transparent}
+nav button[aria-pressed=true] span{color:#5a3c1d}
+#power{position:absolute;top:14px;left:3%;background:#2b1d14e6;border-radius:10px;padding:12px 16px;width:230px}
+#power div{display:flex;justify-content:space-between;color:#e2c6a5;font-size:14px}
+#power b{color:#fff}
+#power #now{font-size:30px;font-weight:700;color:#fff;display:block}
+meter{width:100%;height:14px}
+#map{position:absolute;top:14px;right:3%;width:190px;height:190px;border-radius:10px;background:#2b1d14e6}
+#hint{position:absolute;left:3%;bottom:14px;background:#2b1d14e6;border-radius:10px;padding:10px 16px;max-width:94%}
+label{display:flex;align-items:center;gap:8px}
+input{accent-color:#ffc46b}
+output{min-width:56px}
+@media(max-width:760px){
+header,footer{padding:8px 3%}h1{font-size:16px}
+nav{gap:5px;min-width:100%}nav button{padding:7px 8px}nav b{font-size:14px}nav span{font-size:11px}
+#power{width:165px;padding:8px 11px}#power #now{font-size:22px}#power div{font-size:12px}
+#map{width:120px;height:120px}#hint{font-size:13px;padding:8px 12px}footer{font-size:13px}button{padding:7px 11px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Floating base</h1>
+<nav id="modes">
+<button data-mode="drift"><b>Drift</b><span></span></button>
+<button data-mode="zone"><b>Zone</b><span></span></button>
+<button data-mode="hold"><b>Hold point</b><span></span></button>
+<button data-mode="anchor"><b>Anchor</b><span></span></button>
+</nav>
+</header>
+<section>
+<canvas id="view"></canvas>
+<div id="power">
+<span id="now">0 kW</span>
+<meter id="bar" min="0" max="600" value="0"></meter>
+<div>Wind <b id="wind"></b></div>
+<div>From marker <b id="far"></b></div>
+<div>Holding here needs <b id="need"></b></div>
+<div>In twice the wind <b id="need2"></b></div>
+</div>
+<canvas id="map" width="380" height="380" aria-label="Map from above"></canvas>
+<div id="hint" role="status">Loading…</div>
+</section>
+<footer>
+<label>Wind <input id="speed" type="range" min="0" max="26" value="8"><output id="speedOut"></output></label>
+<label><input id="steady" type="checkbox"> Wind never turns</label>
+<button id="marker">Move marker here</button>
+<button id="play">Pause</button>
+<button id="reset">Start again</button>
+</footer>
+</main>
+<script type="module" src="./sky-base.js"></script>
+</body>
+</html>
