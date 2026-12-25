@@ -22,6 +22,25 @@ What a game (or any host) may import from the package entry, `src/index.ts`. Thi
 | Workers | `SimClient`, `SimOptions`, `SimStats`, `PoolFailure` | Run the simulation on a worker with an optional pool |
 | Ground loads and erosion | `CommandBatch.surfaceLoad`, `setErosion`, `patchCompaction`, `patchRemoved`; `World.erosion()`, `groundChanged()`, `groundPatch()`, `restorePatch()`; `EROSION_PRESETS`, `setErosionRow`, `ErosionMaterial`, `ErosionRow`, `GroundPatch`, `EVENT_GROUND_CHANGED` | Press and scour the ground under exhaust, read what left as debris, and put a landing site back; see [Surface loads and erosion](#surface-loads-and-erosion) |
 
+## Pressure in a deformable hull
+
+For a round tank, build the part with `pressureTank(params)` before assembly. It takes the same parameters as `tank` and mirrors adjacent wall triangles around each ring. This balances the pressure loads on the rim so that the wall does not twist the engine mounts under uniform pressure. Both diagonal beams remain. The selected diagonal determines which beam opens each pair of faces. Keep using `tank` to reproduce existing craft. Attaching gas to an existing mesh preserves its triangles, including any directional bias.
+
+Experimental, opt in per dry compartment. Use a matching core with the pressure exports. Compile a closed craft with `compileCraft(setup, craft, { hull: true })`, apply setup, then attach one inventory to each pressure boundary. The index is the world compartment number. For example, in a world with one tank as compartment zero,
+
+```ts
+const gas = new PressureHull(world, 0, 100_000) // absolute Pa at the current volume
+// Each fixed tick after applying edits and before stepping
+const reading = gas.apply(sample.pressurePa, ventAreaM2)
+world.step()
+```
+
+Use static pressure from `planetAir` or another atmosphere. Ordinary aerodynamic loads still apply. The optional vent defaults to zero and assumes balanced outlets. A broken edge opens its adjacent triangles. Only remaining faces carry pressure. A breach detected at the end of a solve exchanges gas on the next tick. `PressureReading` reports the pre-solve volume, breach area, post-transfer pressure, mean starting load and signed mass out. Retire the inventory if `apply` returns null. This happens on loss of a corner, a split across vessels, nonpositive volume or loss of at least half the skin area.
+
+Keep the hull deformable on one active island for pressure to follow the skin within each solve. Mixed rigid or disconnected shapes only get the initial face forces. Dry gas assumes 293 K. This version omits gas inertia, heat exchange, liquid displacement and directed vent jets. Never add a second recoil for the missing faces.
+
+Save `gas.kg` alongside `world.save()` between complete steps. After loading the world call `gas.restore(savedKg)` on each corresponding inventory. Reproduce the same outside pressure and vent inputs every tick, including on replay. The ordinary command tape and world hash omit these host inputs and gas mass. Keep pressure vessels stepping during time warp.
+
 ## Joints, actions and the mechanism parts
 
 Added in package 0.3.0 (Plan 014). Structure stays nodes and beams; a mechanism is a joint between two parts, and only a wheel has a contact of its own.

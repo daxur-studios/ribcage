@@ -300,6 +300,8 @@ pub struct Host {
     vessel_ids: Vec<u32>,
     /// One vessel's mass, momentum and angular momentum, filled by [`rc_vessel_props`].
     vessel_props: Vec<Real>,
+    /// Optional pressure reader. The host owns the gas, the world owns the hull.
+    pressure_surface: [Real; 2],
     /// The last water sample, seven `Real`, filled by [`rc_water_sample`].
     water_out: Vec<Real>,
     wind_out: [Real; 3],
@@ -334,6 +336,7 @@ impl Host {
             segment_props: Vec::new(),
             vessel_ids: Vec::new(),
             vessel_props: Vec::new(),
+            pressure_surface: [0.0; 2],
             water_out: Vec::new(),
             wind_out: [0.; 3],
             fire_out: [0.; 4],
@@ -2016,6 +2019,32 @@ pub unsafe extern "C" fn rc_ground_sample(h: *mut Host, x: Real, y: Real, z: Rea
     host.water_out.as_ptr()
 }
 
+/// Dry gas compartment volume and opening, or null if the enclosure is lost.
+/// # Safety
+/// A live host between steps. Copy before the next call.
+#[no_mangle]
+pub unsafe extern "C" fn rc_pressure_surface(h: *mut Host, index: u32) -> *const Real {
+    let host = &mut *h;
+    if host.begun.is_some() { return std::ptr::null(); }
+    match host.world.pressure_surface(index) {
+        None => std::ptr::null(),
+        Some(row) => {
+            host.pressure_surface = row;
+            host.pressure_surface.as_ptr()
+        }
+    }
+}
+
+/// Supply one compartment's gas load for the coming solve. Like regional air,
+/// this is a host input between steps and must be supplied again on replay.
+/// # Safety
+/// A live host between steps.
+#[no_mangle]
+pub unsafe extern "C" fn rc_pressure_load(h: *mut Host, index: u32, inside: Real, outside: Real) -> u32 {
+    let host = &mut *h;
+    (host.begun.is_none() && host.world.pressure_load(index, inside, outside)) as u32
+}
+
 /// The flooded fraction of compartment `index` (plan 007, phase 7.8), 0 to 1; 0 for an index that
 /// does not exist. A reader only: it changes no state and no hash.
 ///
@@ -2156,7 +2185,7 @@ pub unsafe extern "C" fn rc_packet_ptr(h: *mut Host) -> *const u8 {
 #[no_mangle]
 pub unsafe extern "C" fn rc_save(h: *mut Host) -> u32 {
     let h = &mut *h;
-    if h.begun.is_some() {
+    if h.begun.is_some() || !h.world.pressure.is_empty() {
         return 0;
     }
     h.save = h.world.save();

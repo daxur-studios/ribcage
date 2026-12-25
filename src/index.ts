@@ -14,6 +14,7 @@ export * from './events.ts';
 // What the game does with its wreckage: keep, fade, cap or trim (plan 038). Guide: docs/guides/wreckage.md.
 export { Wreckage, WreckageFeed, fadeAfter, capPieces, trimWhenBusy, type WreckPiece, type WreckageView, type WreckagePolicy, type WreckageState, type WreckageOptions, type WreckageInput, type WreckageReads, type WreckageEvents } from './wreckage.ts';
 export { STEP_SECONDS, GRAVITY } from './design.ts';
+export { PressureHull, type PressureReading } from './pressure-hull.ts';
 
 // Planetary background air and opt-in single-host weather. No camera, assets or graphics API.
 export { planetAir, RegionalAir, type AirColumn, type AirForecast, type AirRegion, type ClimateWind, type PlanetAir } from './planet-air.ts';
@@ -48,7 +49,7 @@ export { MATERIALS, type MaterialId, type PartMaterial } from './parts/material.
 // What a part will cost the core (substeps, mass ratio, gap problems): skills/ribcage/SKILL.md, trap 1.
 export { partBudget, type PartBudget } from './parts/part.ts';
 export { wing, WING_CONTROLS, type WingParams } from './parts/wing.ts';
-export { tank, type TankParams } from './parts/tank.ts';
+export { tank, pressureTank, type TankParams } from './parts/tank.ts';
 export { truss, type TrussParams } from './parts/truss.ts';
 export { pod, type PodParams } from './parts/pod.ts';
 export { engine, type EngineParams } from './parts/engine.ts';

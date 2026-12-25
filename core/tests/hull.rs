@@ -306,6 +306,52 @@ fn a_tank_has_a_closed_hull_of_the_stated_volume() {
 }
 
 #[test]
+fn spinning_pressure_tanks_keep_momentum_across_threads_and_worker_copies() {
+    use beam_core::{planet::Planet, sim, solver::SubstepRule, task::Substeps, wire};
+    let run = |threads: u32, copied: bool| {
+        let mut w = World::new();
+        w.threads = threads;
+        w.set_planet(Planet::new(Vec3::new(0.0, -10000.0, 0.0), 1000.0, 0.0, 0.0));
+        for k in 0..4 {
+            let tank = add_tank(&mut w, 8, 0.5, 1.0, 0.0, (k as Real * 3.0, 0.0), 500.0, 0.03);
+            let c = mean(&w, &tank.all);
+            for i in tank.all {
+                w.vel[i as usize] = Vec3::new(0.0, 1.0, 0.0).cross(w.pos[i as usize] - c);
+            }
+        }
+        let (p, l) = w.vessel_momentum(0);
+        assert!(l.y > 1.0);
+        for _ in 0..20 {
+            for k in 0..4 {
+                assert!(w.pressure_load(k, 100000.0, 200000.0));
+                assert!(!w.pressure_load(k, 100000.0, 200000.0));
+            }
+            if copied {
+                let mut b = sim::begin_step(&mut w, Substeps::Rule(SubstepRule::DEFAULT));
+                let mut outs = Vec::new();
+                for island in &mut b.islands {
+                    assert_eq!(island.pressure.len(), 1);
+                    let (mut task, mut reply) = (wire::Out::default(), wire::Out::default());
+                    wire::pack_task(island, w.max_speed, b.substeps, &mut task);
+                    wire::run_task(&task.bytes, &mut reply).unwrap();
+                    outs.push(wire::unpack_reply(&reply.bytes, island).unwrap());
+                }
+                sim::finish_step(&mut w, b, outs);
+            } else {
+                step(&mut w);
+            }
+            let (now, spin) = w.vessel_momentum(0);
+            assert!((now - p).length() < 1e-5 && (spin - l).length() < 1e-5);
+        }
+        state_hash(&w)
+    };
+    let expected = run(1, false);
+    assert_eq!(expected, run(2, false));
+    assert_eq!(expected, run(8, false));
+    assert_eq!(expected, run(1, true));
+}
+
+#[test]
 fn a_free_sealed_tank_floats_at_its_draft_and_upright() {
     let (n, r, h) = (12usize, 2.0, 2.0);
     let a_wp = 0.5 * n as Real * r * r * (TAU / n as Real).sin();
