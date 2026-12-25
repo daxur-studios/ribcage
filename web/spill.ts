@@ -102,7 +102,7 @@ async function start(): Promise<void> {
   reset();
 
   button('go').onclick = () => {
-    if (place === 'moon') sim.crash.drop(Number(hard.value), 150); else sim.crash.target = ONE_G_SPIN * Math.sqrt(8);
+    if (place === 'moon') sim.drop(Number(hard.value), 150); else sim.crash.target = ONE_G_SPIN * Math.sqrt(8);
     button('go').disabled = hard.disabled = true;
     pause(false);
   };
@@ -161,12 +161,12 @@ async function start(): Promise<void> {
       el('air').textContent = Math.round(100 * sim.air / AIR) + '%';
       for (const row of document.querySelectorAll<HTMLElement>('.moon')) row.hidden = !moon;
       el('cost').textContent = (cost / (60 * DT)).toFixed(1) + ' ms per frame';
-      el('hint').textContent = paused ? 'Paused. Drag to look around.' :
+      el('hint').textContent = (rate > 1 && !paused ? `${rate}× speed. ` : '') + (paused ? 'Paused. Drag to look around.' :
         crash.impact ? `Hit the Moon at ${crash.impact.speed.toFixed(0)} m/s, ${((crash.tick - crash.impact.tick) * DT).toFixed(0)} s ago.` :
         crash.falling ? 'Falling.' :
         crash.brokenCount > 20 ? 'Torn open. The water keeps the speed the hull gave it.' :
         crash.target !== null ? 'Spinning up. The water makes the hull heavier.' :
-        `${(whole / 1e12).toFixed(1)} cubic kilometres of water aboard.`;
+        `${(whole / 1e12).toFixed(1)} cubic kilometres of water aboard.`);
     }
     if (!stepped) requestAnimationFrame(draw);
   }

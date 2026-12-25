@@ -12,7 +12,7 @@ const s = new ColonySpill(core, { place, water, spin: ONE_G_SPIN });
 const total = (t: ReturnType<() => ColonySpill['waterTally']>): number => t.aboard + t.flying + t.ground + t.vapour + t.gone;
 const water0 = total(s.waterTally), soil0 = total(s.soilTally), cost: number[] = [], start = performance.now();
 console.log(`${place}: water ${water0.toExponential(2)} kg, soil ${soil0.toExponential(2)} kg, everything ${s.crash.totalMass.toExponential(2)} kg`);
-if (place === 'moon') s.crash.drop(hard, 150); else s.crash.target = ONE_G_SPIN * Math.sqrt(hard);
+if (place === 'moon') s.drop(hard, 150); else s.crash.target = ONE_G_SPIN * Math.sqrt(hard);
 for (let i = 1; i <= seconds / DT; i++) {
   const t = performance.now();
   s.step();

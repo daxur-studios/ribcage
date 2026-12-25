@@ -36,12 +36,12 @@ export default defineVideo({
       return m !== null && Number(m[1]) >= n;
     }, s), { maxFrames: 1500, timeoutMs: 600_000 });
     await video.segment('inside', async () => { await press('Inside'); });
-    await video.segment('spin', async () => { await press('Whole'); await press('Spin it apart'); await until('broken', 40); });
+    await video.segment('spin', async () => { await press('Whole'); await press('4×'); await press('Spin it apart'); await until('broken', 40); });
     await video.segment('torn', async () => { await press('Close'); await until('flying', 45); });
-    await video.segment('cloud', async () => { await press('Whole'); await press('4×'); await until('flying', 84); });
+    await video.segment('cloud', async () => { await press('Whole'); await until('flying', 72); });
     await video.segment('fall', async () => { await press('1×'); await press('Over the Moon'); await press('Drop it'); await since(1); });
     await video.segment('crash', async () => { await press('From the ground'); await since(14); await press('4×'); await since(35); });
-    await video.segment('lake', async () => { await press('Above'); await since(110); });
+    await video.segment('lake', async () => { await press('16×'); await press('Above'); await since(110); });
     await video.segment('end', async () => { await press('1×'); });
   },
 });

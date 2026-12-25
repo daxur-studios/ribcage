@@ -42,12 +42,23 @@ test('spun apart in orbit, the water pours out, and mass and momentum hold', () 
   } finally { s.dispose(); }
 });
 
+test('letting go of the colony does not throw its water off the floor', () => {
+  const s = new ColonySpill(core, { place: 'moon', water: 20, spin: ONE_G_SPIN });
+  try {
+    run(s, 3);
+    s.drop(400, 150);
+    run(s, 4);
+    assert.ok(!s.crash.impact && s.crash.brokenCount === 0, 'still falling, still whole');
+    assert.equal(s.flying, 0);
+  } finally { s.dispose(); }
+});
+
 test('dropped on the Moon, water and soil end up on the ground, the same way twice', () => {
   const crash = (seconds: number): [bigint, number, number] => {
     const s = new ColonySpill(core, { place: 'moon', water: 20, spin: ONE_G_SPIN });
     try {
       const water = total(s.waterTally), soil = total(s.soilTally);
-      s.crash.drop(400, 150);
+      s.drop(400, 150);
       run(s, seconds);
       same(total(s.waterTally), water, 'water');
       same(total(s.soilTally), soil, 'soil');

@@ -171,6 +171,8 @@ export class ColonySpill {
   readonly #push: Float64Array;
   readonly #beside: [number, number][][];
   readonly #boxes = new Map<number, number[]>();
+  /** Steps left in which a change of speed is the drop's own: the engine spreads one push over a step, so it shows in two. */
+  #pushed = 0;
   #seen = 0;
 
   constructor(core: Core, options: SpillOptions) {
@@ -208,6 +210,14 @@ export class ColonySpill {
 
   get time(): number { return this.crash.tick * DT; }
 
+  /** Lets the colony fall, already moving at this speed, m/s. Its contents move with it: nothing aboard feels a jerk. */
+  drop(down = 0, forward = 0): void {
+    if (this.crash.falling) return;
+    this.crash.drop(down, forward);
+    this.#pushed = 2;
+    for (let n = 0; n < this.flying; n++) { this.speed[n * 3]! += forward; this.speed[n * 3 + 1]! -= down; }
+  }
+
   step(): void {
     // Motors on a torn hull would drive its pieces apart for ever.
     if (this.crash.brokenCount > 20) this.crash.target = null;
@@ -225,7 +235,8 @@ export class ColonySpill {
 
   /** What the floor of each cell does, and so what lies on it feels. */
   #feel(first: boolean): void {
-    const { pos: p, was: w, falling, gravity } = this.crash, blend = first ? 1 : DT / FEEL;
+    const { pos: p, was: w, falling, gravity } = this.crash, blend = first ? 1 : DT / FEEL, steady = first || this.#pushed > 0;
+    if (this.#pushed) this.#pushed--;
     for (let c = 0; c < CELLS; c++) {
       const [a, b, d, e] = [0, 1, 2, 3].map(q => CORNERS[c * 4 + q]! * 3) as [number, number, number, number], o = c * 3;
       const g = [0, 0, 0], x = [0, 0, 0], y = [0, 0, 0];
@@ -233,7 +244,7 @@ export class ColonySpill {
         this.#mid[o + k] = (p[a + k]! + p[b + k]! + p[d + k]! + p[e + k]!) / 4;
         this.#mid0[o + k] = (w[a + k]! + w[b + k]! + w[d + k]! + w[e + k]!) / 4;
         const v = (this.#mid[o + k]! - this.#mid0[o + k]!) / DT;
-        this.#a[o + k]! += first ? 0 : ((v - this.#v[o + k]!) / DT - this.#a[o + k]!) * blend;
+        this.#a[o + k]! += steady ? 0 : ((v - this.#v[o + k]!) / DT - this.#a[o + k]!) * blend;
         this.#v[o + k] = v;
         g[k] = (k === 1 && falling ? -gravity : 0) - this.#a[o + k]!;
         x[k] = p[b + k]! + p[d + k]! - p[a + k]! - p[e + k]!;
