@@ -548,7 +548,7 @@ impl Wire for crate::island::Pressure {
         for _ in 0..u32::get(i)? {
             faces.push([u32::get(i)?, u32::get(i)?, u32::get(i)?]);
         }
-        Ok(Self { faces, inside, outside, volume })
+        Ok(Self { faces, inside, outside, volume, liquid: 0.0 })
     }
 }
 
@@ -560,8 +560,13 @@ pub fn pack_island(isl: &Island, o: &mut Out) {
     island_fields!(put_all);
     // Optional tail. Ordinary tasks retain their exact packet layout.
     if !isl.pressure.is_empty() {
-        0x3152_5350u32.put(o); // PSR1
+        let wet = isl.pressure.iter().any(|p| p.liquid > 0.0);
+        (if wet { 0x3252_5350u32 } else { 0x3152_5350u32 }).put(o); // PSR2 / PSR1
         isl.pressure.put(o);
+        // Preserve dry packets byte for byte. One displacement per chamber.
+        if wet {
+            for p in &isl.pressure { p.liquid.put(o); }
+        }
     }
 }
 
@@ -571,14 +576,22 @@ pub fn unpack_island(i: &mut In) -> Result<Island, WireError> {
         ($($f:ident),*) => {{
             $( let $f = Wire::get(i)?; )*
             let pressure = if i.done().is_ok() { Vec::new() } else {
-                if u32::get(i)? != 0x3152_5350 { return Err(WireError::Trailing); }
-                Wire::get(i)?
+                let version = u32::get(i)?;
+                if !matches!(version, 0x3152_5350 | 0x3252_5350) { return Err(WireError::Trailing); }
+                let mut chambers: Vec<crate::island::Pressure> = Wire::get(i)?;
+                if version == 0x3252_5350 {
+                    for p in &mut chambers { p.liquid = Real::get(i)?; }
+                }
+                chambers
             };
             Island { pressure, $( $f ),* }
         }};
     }
     let island = island_fields!(get_all);
     for p in &island.pressure {
+        if !p.liquid.is_finite() || p.liquid < 0.0 || (p.volume > 0.0 && p.liquid >= p.volume) {
+            return Err(WireError::BadValue);
+        }
         if p.faces.is_empty() || p.faces.iter().flatten().any(|&n| n as usize >= island.pos.len()) {
             return Err(WireError::BadValue);
         }

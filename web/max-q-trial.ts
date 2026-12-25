@@ -16,6 +16,14 @@ const cases = [
   { name: 'Wind shear', vent: false, shear: 80, power: 1 },
   { name: 'Valve open · 80%', vent: true, shear: 0, power: 0.8 },
 ];
+// A lightweight liquid for this trial. Keep the same mass distribution and
+// propulsion in every run. Only the gas supply available to the valve varies.
+export const liquidDensity = 175;
+const fuelCases = [
+  { name: 'Regulated', reserve: 40 },
+  { name: 'Sealed', reserve: 0 },
+  { name: 'Small bottle', reserve: 6 },
+].map(m => ({ ...m, vent: false, shear: 0, power: 1 }));
 
 function rocket() {
   const part = cylindricalHull({ radius: 1.25, length: height, rings, ringNodes: n,
@@ -40,8 +48,7 @@ function rocket() {
   }
   part.compartments[0].volume *= 1 + (noseM + baseM) / (3 * height);
 
-  // A separate fuel inventory and engine mass on the aft bay, payload
-  // on the upper rim. The pressurised shell contains dry gas throughout.
+  // Fuel and engine mass carried by the aft bay, payload on the upper rim.
   for (let j = 0; j < n; j++) {
     for (const k of [j, n + j]) part.nodes[k].mass += (1300 + fuel) / (2 * n);
     part.nodes[(rings - 1) * n + j].mass += 6800 / n;
@@ -76,6 +83,10 @@ export interface LaunchFrame {
   outside: number;
   gasKg: number;
   fuelKg: number;
+  tankM3: number;
+  gasM3: number;
+  reserveKg: number;
+  ventedKg: number;
   throttle: number;
   compression: number;
   yielded: number;
@@ -88,8 +99,8 @@ export interface LaunchFrame {
 // Air and pressure are the inputs to this step. Damage and shape are
 // the resulting state. Stop the recording at severe folding or tearing,
 // before continuing would require contact between opposite walls.
-function step(world: World, gas: PressureHull, mode: typeof cases[number], i: number,
-  previousLoad: number, velocity: number[]) {
+function step(world: World, gas: PressureHull, mode: typeof cases[number] & { reserve?: number }, i: number,
+  previousLoad: number, velocity: number[], reserve?: number) {
   const p = world.positions();
   const air = airAt([centre(p, 3, 0), radiusM + centre(p, 3, 1), centre(p, 3, 2)],
     (_, __, h) => ({ x: mode.shear * Math.max(0, 1 - Math.abs(h - 8500) / 400), y: 0, z: 0 }));
@@ -103,7 +114,13 @@ function step(world: World, gas: PressureHull, mode: typeof cases[number], i: nu
   // The fault opens a larger path to ambient. Neither path imposes pressure.
   const venting = mode.vent && air.altitudeM > 7100;
   const relief = Math.min(0.05, Math.max(0, (previousLoad - 46000) * 0.000005));
-  const gasStep = gas.apply(air.pressurePa, venting ? 0.25 : relief);
+  const supply = reserve === undefined ? undefined : {
+    targetPa: Math.min(120000, air.pressurePa + 44000),
+    maxKg: Math.min(reserve, 2 * STEP_SECONDS),
+  };
+  const sealed = mode.reserve === 0;
+  const wetFuelKg = supply ? world.tankFuel()[0] : undefined;
+  const gasStep = gas.apply(air.pressurePa, sealed ? 0 : venting ? 0.25 : relief, supply);
   if (!gasStep) throw Error('Lost enclosure before the end of the launch trial');
   world.step();
   const points = world.positions();
@@ -129,7 +146,9 @@ function step(world: World, gas: PressureHull, mode: typeof cases[number], i: nu
     points, flags: new Uint8Array(flags), altitude: air.altitudeM, q, speed, density,
     g: Math.hypot(...acceleration) / gravityMS2, wind: air.wind[0],
     inside: gasStep.insidePa / 1000, outside: air.pressurePa / 1000, gasKg: gas.kg,
-    fuelKg: world.tankFuel()[0], throttle, compression: -Math.min(0, ...ratio),
+    tankM3: gasStep.volumeM3, gasM3: gasStep.gasVolumeM3,
+    reserveKg: (reserve ?? 0) - gasStep.addedKg, ventedKg: gasStep.outKg,
+    fuelKg: wetFuelKg ?? world.tankFuel()[0], throttle, compression: -Math.min(0, ...ratio),
     yielded: flags.filter(f => f & BEAM_YIELDED).length, broken: flags.filter(f => f & BEAM_BROKEN).length,
     venting, span,
   };
@@ -142,10 +161,9 @@ function flight(name: string, frames: LaunchFrame[]) {
 }
 export type Flight = ReturnType<typeof flight>;
 
-// One launch up to 27 seconds, then four continuations from an identical
-// boundary before the first input difference. Yield to the browser between
-// blocks. Playback speed never affects the fixed steps.
-export function* launches(core: Core) {
+// Dry flights first differ after 27 seconds. Fuel flights diverge at ignition.
+// Save once at the shared boundary. Playback speed never affects fixed steps.
+export function* launches(core: Core, wet = false) {
   const craft = rocket();
   const batch = new CommandBatch();
   batch.setPlanet({ centre: [0, -radiusM, 0], radius: radiusM, g0: gravityMS2 });
@@ -156,25 +174,28 @@ export function* launches(core: Core) {
   const world = new World(core);
   try {
     if (world.apply(batch).rejected) throw Error('Launch assembly rejected');
-    const gas = new PressureHull(world, 0, 102000);
+    const gas = wet ? new PressureHull(world, 0, 120000, { tank: 0, densityKgM3: liquidDensity })
+      : new PressureHull(world, 0, 102000);
     const shared: LaunchFrame[] = [], flights: Flight[] = [];
     const v = [0, 0, 0];
     let load = 0;
-    for (let i = 0; i < 27 / STEP_SECONDS; i++) {
+    for (let i = 0; !wet && i < 27 / STEP_SECONDS; i++) {
       if (i % 60 === 0) yield { name: 'Liftoff', seconds: i * STEP_SECONDS };
       const result = step(world, gas, cases[0], i, load, v);
       shared.push(result.frame);
       load = result.load;
     }
     const bytes = world.save(), kg = gas.kg;
-    for (const mode of cases) {
+    const modes: (typeof cases[number] & { reserve?: number })[] = wet ? fuelCases : cases;
+    for (const mode of modes) {
       world.load(bytes);
       gas.restore(kg);
       const frames = shared.slice(), velocity = v.slice();
-      let previous = load;
+      let previous = load, reserve = mode.reserve;
       for (let i = shared.length; i < steps; i++) {
         if (i % 60 === 0) yield { name: mode.name, seconds: i * STEP_SECONDS };
-        const { frame, load } = step(world, gas, mode, i, previous, velocity);
+        const { frame, load } = step(world, gas, mode, i, previous, velocity, reserve);
+        if (wet) reserve = frame.reserveKg;
         frames.push(frame);
         previous = load;
         // A recording limit only. Never restrain the simulated nodes.

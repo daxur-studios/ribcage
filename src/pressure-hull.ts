@@ -8,7 +8,11 @@ import { Port, Room, SUBSTEPS, transfer } from './gas.ts';
 import type { World } from './world.ts';
 
 export interface PressureReading {
+  /** Full enclosure, including any liquid. */
   volumeM3: number;
+  gasVolumeM3: number;
+  /** Actual regulator draw. Subtract this from the host's supply. */
+  addedKg: number;
   /** Missing faces only, excluding the deliberate vent. */
   breachM2: number;
   /** After this tick's gas transfer, before the structural solve. */
@@ -26,13 +30,14 @@ function check(value: number, label: string) {
 export class PressureHull {
   readonly #world: World;
   readonly #index: number;
+  readonly #fuel?: { tank: number; densityKgM3: number };
   readonly #gas: Room;
   readonly #hole: Port;
   readonly #ports: Port[];
   #next: bigint;
 
-  /** Attach after compileCraft with hull enabled. Use one per dry compartment. */
-  constructor(world: World, compartment: number, insidePa: number) {
+  /** Attach after assembly. Optionally bind one existing liquid fuel tank. */
+  constructor(world: World, compartment: number, insidePa: number, fuel?: { tank: number; densityKgM3: number }) {
     check(insidePa, 'Invalid initial pressure');
     if (!Number.isInteger(compartment) || compartment < 0 || compartment >= 0xffffffff)
       throw new RangeError('Invalid compartment');
@@ -40,10 +45,21 @@ export class PressureHull {
     if (!surface || !(surface[0] > 0)) throw new Error('Expected a live compartment with positive volume');
     this.#index = compartment;
     this.#world = world;
-    this.#gas = new Room(surface[0], insidePa);
+    if (fuel) {
+      if (!Number.isFinite(fuel.densityKgM3) || fuel.densityKgM3 <= 0) throw new RangeError('Invalid fuel density');
+      this.#fuel = { ...fuel };
+    }
+    const volume = surface[0] - this.#liquid();
+    if (!(volume > 0)) throw new RangeError('Fuel leaves no gas space');
+    this.#gas = new Room(volume, insidePa);
     this.#hole = new Port(this.#gas, 0, 0);
     this.#ports = [this.#hole];
     this.#next = world.stepCount;
+  }
+
+  #liquid() {
+    const f = this.#fuel;
+    return f ? this.#world.core.tankFuelKg(this.#world.host, f.tank) / f.densityKgM3 : 0;
   }
 
   /** Save at a step boundary alongside World.save(). Restore after loading that world. */
@@ -60,20 +76,31 @@ export class PressureHull {
    * Supply static pressure at the hull, e.g. planetAir's pressurePa. An optional
    * balanced vent exchanges gas without directing thrust. Null means the volume
    * is lost (split, missing corner, inversion or at least half the skin
-   * gone by area). Retire this inventory then.
+   * gone by area, or no gas space). Retire this inventory then. A supply
+   * can add up to maxKg this step before venting, targeting absolute Pa.
+   * Burn in this step changes gas space at the next boundary.
    */
-  apply(outsidePa: number, ventM2 = 0): PressureReading | null {
+  apply(outsidePa: number, ventM2 = 0, supply?: { targetPa: number; maxKg: number }): PressureReading | null {
     check(outsidePa, 'Invalid ambient pressure');
     check(ventM2, 'Invalid vent area');
+    if (supply) {
+      check(supply.targetPa, 'Invalid supply pressure');
+      check(supply.maxKg, 'Invalid supply mass');
+    }
     const w = this.#world;
     if (w.stepCount !== this.#next) throw new Error('Pressure needs one update per step or a restored gas mass');
     const s = w.core.pressureSurface(w.host, this.#index);
     if (!s || !(s[0] > 0)) return null;
     const gas = this.#gas;
-    gas.volume = s[0];
+    const liquid = this.#liquid();
+    if (s[0] <= liquid) return null;
+    gas.volume = s[0] - liquid;
     this.#hole.to = outsidePa;
     this.#hole.area = s[1] + ventM2;
     const startKg = gas.kg;
+    const addedKg = supply ? Math.min(supply.maxKg, gas.deficitKg(supply.targetPa)) : 0;
+    gas.kg += addedKg;
+    const beforeVent = gas.kg;
     let loadPa = gas.pressure - outsidePa;
     if (this.#hole.area > 0) {
       // Average over the blowdown, so a large tear doesn't carry the initial
@@ -86,11 +113,12 @@ export class PressureHull {
       }
     }
     if (Math.abs(loadPa) < 1e-8) loadPa = 0;
-    if (!w.core.pressureLoad(w.host, this.#index, Math.max(0, outsidePa + loadPa), outsidePa)) {
+    if (!w.core.pressureLoad(w.host, this.#index, Math.max(0, outsidePa + loadPa), outsidePa, liquid)) {
       gas.kg = startKg;
       throw new Error('Compartment load refused or already applied');
     }
     this.#next++;
-    return { volumeM3: gas.volume, breachM2: s[1], insidePa: gas.pressure, loadPa, outKg: startKg - gas.kg };
+    return { volumeM3: s[0], gasVolumeM3: gas.volume, breachM2: s[1], insidePa: gas.pressure,
+      loadPa, addedKg, outKg: beforeVent - gas.kg };
   }
 }

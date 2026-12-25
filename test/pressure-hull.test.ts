@@ -29,15 +29,22 @@ test('pressure tank walls have no tangential load at any rim point', () => {
   }
 });
 
-function rig(insidePa: number) {
+function rig(insidePa: number, liquid = false) {
   const part = tank({ radius: 0.5, length: 1.4, ringNodes: 8, rings: 4, material: 'aluminium', wallArea: 0.0001, mass: 120 });
   const craft = assemble({ root: 'body', parts: [{ id: 'body', part }], joins: [] });
   const batch = new CommandBatch();
   batch.setPlanet({ centre: [0, -10000, 0], radius: 1000, g0: 0 });
   compileCraft(batch, craft, { hull: true });
+  if (liquid) {
+    batch.addTank(1, 1);
+    batch.addTankNodes(0, [[0, 1]]);
+    batch.addThruster(0, 8, 1);
+    batch.addFeed(0, 3, [0]);
+    batch.setThrottle(0, 1);
+  }
   const w = new World(core);
   assert.equal(w.apply(batch).rejected, 0);
-  const gas = new PressureHull(w, 0, insidePa);
+  const gas = new PressureHull(w, 0, insidePa, liquid ? { tank: 0, densityKgM3: 2 } : undefined);
   function tick(outsidePa: number, ventM2 = 0) {
     const r = gas.apply(outsidePa, ventM2);
     assert.ok(r);
@@ -46,6 +53,52 @@ function rig(insidePa: number) {
   }
   return { w, gas, tick };
 }
+
+test('a sealed tank expands its gas space through burnout and replays from a part-full save', () => {
+  const { w, gas, tick } = rig(100000, true);
+  try {
+    for (const [tank, densityKgM3] of [[1, 2], [0, 0], [0, NaN], [0, 0.1]]) {
+      assert.throws(() => new PressureHull(w, 0, 100000, { tank, densityKgM3 }), RangeError);
+    }
+    const start = tick(70000);
+    assert.ok(Math.abs(start.insidePa - 100000) < 1e-7);
+    const bytes = w.save(), kg = gas.kg;
+    function run() {
+      const readings = [];
+      for (let i = 0; i < 24; i++) {
+        const fuel = w.tankFuel()[0];
+        const r = tick(70000);
+        assert.equal(r.volumeM3 - fuel / 2, r.gasVolumeM3);
+        assert.equal(gas.kg, kg);
+        assert.ok(Math.abs(r.insidePa * r.gasVolumeM3 - start.insidePa * start.gasVolumeM3) < 1e-7);
+        readings.push(r);
+      }
+      assert.equal(w.tankFuel()[0], 0);
+      assert.ok(readings.at(-1)!.insidePa < 55000);
+      return { readings, points: w.positions() };
+    }
+    const first = run();
+    w.load(bytes);
+    gas.restore(kg);
+    assert.deepEqual(run(), first);
+  } finally { w.free(); }
+});
+
+test('the regulator respects its mass budget and reports vented gas separately', () => {
+  const { w, gas } = rig(100000, true);
+  try {
+    const kg = gas.kg;
+    assert.throws(() => gas.apply(100000, 0, { targetPa: 120000, maxKg: -1 }), RangeError);
+    const r = gas.apply(100000, 0.005, { targetPa: 120000, maxKg: 0.01 })!;
+    assert.equal(r.addedKg, 0.01);
+    assert.ok(r.outKg > 0 && r.insidePa < 120000);
+    assert.equal(kg + r.addedKg - r.outKg, gas.kg);
+    w.step();
+    const sweep = gas.apply(100000, 0, { targetPa: 120000, maxKg: 5 })!;
+    assert.ok(Math.abs(sweep.insidePa - 120000) < 1e-7 && sweep.addedKg < 5);
+    w.step();
+  } finally { w.free(); }
+});
 
 test('a free stock tank carries static pressure in both directions without net thrust or torque', () => {
   for (const delta of [-100000, -10000, 0, 10000]) {

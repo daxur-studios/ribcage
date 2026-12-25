@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { Core, STEP_SECONDS } from '../src/index.ts';
-import { centre, duration, fuel, launches, n, type Flight } from '../web/max-q-trial.ts';
+import { centre, duration, fuel, launches, liquidDensity, n, type Flight } from '../web/max-q-trial.ts';
 import { Checkpoints, heartbeat } from './progress.ts';
 
 const core = await Core.load(readFileSync(new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url)));
 
-test('Max Q, a stuck valve, shear and a reduced-thrust control on the same hollow rocket', () => {
-  const progress = new Checkpoints(5, 'flight');
-  const trial = launches(core);
+function record(wet: boolean) {
+  const progress = new Checkpoints(wet ? 3 : 5, 'flight');
+  const trial = launches(core, wet);
   let result = trial.next(), label = '';
   while (!result.done) {
     const { name, seconds } = result.value;
@@ -17,7 +17,44 @@ test('Max Q, a stuck valve, shear and a reduced-thrust control on the same hollo
     heartbeat(seconds);
     result = trial.next();
   }
-  const { craft, flights } = result.value;
+  return result.value;
+}
+
+test('fuel burn expands the gas space and a limited supply changes the structural outcome', () => {
+  const { flights } = record(true);
+  const [normal, sealed, small] = flights;
+  const initial = normal.frames[0];
+  assert.equal(initial.fuelKg, fuel);
+  for (const { frames } of flights) {
+    let total = initial.gasKg + frames[0].reserveKg;
+    for (const [i, f] of frames.entries()) {
+      total -= f.ventedKg;
+      assert.ok(Math.abs(total - f.gasKg - f.reserveKg) < 1e-8);
+      assert.ok(f.reserveKg >= 0 && f.gasM3 > 0);
+      assert.ok(Math.abs(f.gasM3 + f.fuelKg / liquidDensity - f.tankM3) < 1e-9);
+      assert.ok(Math.abs(f.inside * 1000 * f.gasM3 - f.gasKg * 287 * 293) < 1e-7);
+      if (!f.yielded) assert.equal(f.fuelKg, normal.frames[i].fuelKg);
+    }
+  }
+  const atYield = sealed.frames[sealed.yieldAt];
+  assert.ok(sealed.yieldAt > 0 && sealed.yieldAt < sealed.breakAt && sealed.breakAt < normal.peak);
+  assert.equal(atYield.gasKg, initial.gasKg);
+  assert.ok(atYield.inside < atYield.outside && atYield.gasM3 > initial.gasM3);
+  assert.ok(sealed.frames[sealed.breakAt].q < normal.frames[normal.peak].q / 2);
+  const empty = small.frames.findIndex(f => f.reserveKg === 0);
+  assert.ok(empty > 0 && empty < sealed.yieldAt);
+  assert.ok(small.frames.some(f => f.inside < f.outside));
+  assert.ok(small.frames[normal.peak].inside > small.frames[normal.peak].outside);
+  assert.ok(normal.frames.at(-1)!.reserveKg > 0);
+  for (const f of [small, normal]) {
+    assert.equal(f.frames.length * STEP_SECONDS, duration);
+    assert.equal(f.yieldAt, -1);
+    assert.equal(f.breakAt, -1);
+  }
+});
+
+test('Max Q, a stuck valve, shear and a reduced-thrust control on the same hollow rocket', () => {
+  const { craft, flights } = record(false);
   const [normal, leak, shear, reduced] = flights;
   // Track a material point every step, relative to its own ring. A final
   // orientation alone could miss whole revolutions. After the gust or

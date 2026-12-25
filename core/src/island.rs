@@ -25,6 +25,8 @@ pub struct Pressure {
     pub outside: Real,
     /// Zero for an open compartment where the host integrates the blowdown.
     pub volume: Real,
+    /// Incompressible liquid inside that volume, in m³.
+    pub liquid: Real,
 }
 
 #[derive(Default, Debug, PartialEq)]
@@ -725,8 +727,8 @@ fn local(nodes: &[u32], i: u32) -> u32 {
 /// rigid or disconnected assembly retains the tick-start force and torque.
 pub(crate) fn pack_pressure(world: &World, islands: &mut [Island]) {
     let h = &world.hull;
-    'chamber: for &(index, inside, outside) in &world.pressure {
-        if inside == outside { continue; }
+    'chamber: for &(index, inside, outside, liquid) in &world.pressure {
+        if inside == outside && liquid == 0.0 { continue; }
         let Some(first) = h.compartment.iter().position(|&c| c == index) else { continue };
         let Some(isl) = islands.iter_mut().find(|i| i.node_world.binary_search(&h.a[first]).is_ok()) else { continue };
         let mut faces = Vec::new();
@@ -743,7 +745,7 @@ pub(crate) fn pack_pressure(world: &World, islands: &mut [Island]) {
             faces.push(ids);
         }
         let volume = if sealed { world.compartment_volume(index) } else { 0.0 };
-        isl.pressure.push(Pressure { faces, inside, outside, volume });
+        isl.pressure.push(Pressure { faces, inside, outside, volume, liquid });
     }
 }
 

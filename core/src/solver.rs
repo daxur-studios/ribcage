@@ -1369,7 +1369,13 @@ fn follow_pressure(isl: &mut Island, start: &[Vec3], h: Real) {
                 let [a, b, c] = face.map(|i| isl.pos[i as usize] - origin);
                 six_v += a.dot(b.cross(c));
             }
-            scale = if six_v > 0.0 {
+            scale = if chamber.liquid > 0.0 && six_v > 0.0 {
+                // Compress only the gas. Bound the singularity during a
+                // catastrophic fold to 100x this step's initial pressure.
+                let gas = chamber.volume - chamber.liquid;
+                let six_gas = (six_v - 6.0 * chamber.liquid).max(0.06 * gas);
+                chamber.inside * gas / six_gas - chamber.outside / 6.0
+            } else if six_v > 0.0 {
                 chamber.inside * chamber.volume / six_v - chamber.outside / 6.0
             } else { 0.0 };
         }

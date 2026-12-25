@@ -26,7 +26,7 @@ What a game (or any host) may import from the package entry, `src/index.ts`. Thi
 
 For a round tank, build the part with `pressureTank(params)` before assembly. It takes the same parameters as `tank` and mirrors adjacent wall triangles around each ring. This balances the pressure loads on the rim so that the wall does not twist the engine mounts under uniform pressure. Both diagonal beams remain. The selected diagonal determines which beam opens each pair of faces. Keep using `tank` to reproduce existing craft. Attaching gas to an existing mesh preserves its triangles, including any directional bias.
 
-Experimental, opt in per dry compartment. Use a matching core with the pressure exports. Compile a closed craft with `compileCraft(setup, craft, { hull: true })`, apply setup, then attach one inventory to each pressure boundary. The index is the world compartment number. For example, in a world with one tank as compartment zero,
+Experimental, opt in per compartment. Use a matching core with the pressure exports. Compile a closed craft with `compileCraft(setup, craft, { hull: true })`, apply setup, then attach one inventory to each pressure boundary. The index is the world compartment number. For example, in a world with one tank as compartment zero,
 
 ```ts
 const gas = new PressureHull(world, 0, 100_000) // absolute Pa at the current volume
@@ -37,7 +37,22 @@ world.step()
 
 Use static pressure from `planetAir` or another atmosphere. Ordinary aerodynamic loads still apply. The optional vent defaults to zero and assumes balanced outlets. A broken edge opens its adjacent triangles. Only remaining faces carry pressure. A breach detected at the end of a solve exchanges gas on the next tick. `PressureReading` reports the pre-solve volume, breach area, post-transfer pressure, mean starting load and signed mass out. Retire the inventory if `apply` returns null. This happens on loss of a corner, a split across vessels, nonpositive volume or loss of at least half the skin area.
 
-Keep the hull deformable on one active island for pressure to follow the skin within each solve. Mixed rigid or disconnected shapes only get the initial face forces. Dry gas assumes 293 K. This version omits gas inertia, heat exchange, liquid displacement and directed vent jets. Never add a second recoil for the missing faces.
+Keep the hull deformable on one active island for pressure to follow the skin within each solve. Mixed rigid or disconnected shapes only get the initial face forces. Dry gas assumes 293 K. This version omits gas inertia, heat exchange and directed vent jets. Never add a second recoil for the missing faces.
+
+To account for fuel displacement, pass the world fuel tank index and constant liquid density at construction. The fuel tank and compartment have separate indices. Bind the inventory only once. For a sealed tank omit the supply. A regulator can add gas before venting, limited by the available supply and flow rate.
+
+```ts
+const gas = new PressureHull(world, compartment, initialPa, { tank, densityKgM3 })
+// Each fixed tick, after edits
+const reading = gas.apply(ambientPa, ventAreaM2, {
+  targetPa, // absolute
+  maxKg: Math.min(reserveKg, flowKgPerSecond * STEP_SECONDS),
+})
+if (reading) reserveKg -= reading.addedKg
+world.step()
+```
+
+`volumeM3` includes the liquid. `gasVolumeM3` excludes it. The current tick's burn appears at the next pressure update. Initial fuel must leave room for gas. Retire the inventory if no space remains and the update returns null. The model approximates uniform wall pressure and exchanges only gas through openings. It omits liquid motion, liquid head and pressure feedback to the engines. Save the reserve, binding and controller state with the gas, and use matching worker builds for liquid loads.
 
 Save `gas.kg` alongside `world.save()` between complete steps. After loading the world call `gas.restore(savedKg)` on each corresponding inventory. Reproduce the same outside pressure and vent inputs every tick, including on replay. The ordinary command tape and world hash omit these host inputs and gas mass. Keep pressure vessels stepping during time warp.
 

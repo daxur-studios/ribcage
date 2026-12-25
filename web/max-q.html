@@ -54,7 +54,7 @@ footer{font-size:13px;margin:12px 0 18px;justify-content:space-between}
 <body>
 <main>
 <header>
-<div><small><a href="./tanks.html?cylinders=1">← Pressure hulls</a> &nbsp; / &nbsp; Launch trial</small>
+<div><small><a href="./tanks.html?cylinders=1">← Pressure hulls</a> &nbsp; / &nbsp; <a id="mode" href="?fuel=1">Fuel &amp; pressure →</a></small>
 <h1>Max Q &nbsp;·&nbsp; What gives first?</h1></div>
 <nav>
 <button id="rescue" aria-pressed="false">Compare 80% thrust</button>
@@ -72,7 +72,7 @@ footer{font-size:13px;margin:12px 0 18px;justify-content:space-between}
 <select id="speed" aria-label="Replay speed"><option>0.1</option><option>0.25</option><option selected>1</option><option>4</option></select>×
 <button id="peak">Max Q</button><button id="fold">First break</button><button id="end">End</button>
 </div>
-<footer><span>Dry shell · separate fuel reservoir · drag to rotate</span>
+<footer><span id="caption">Dry shell · separate fuel reservoir · drag to rotate</span>
 <span><b class="q">Q</b> dynamic pressure &nbsp; / &nbsp; ΔP inside minus outside &nbsp; / &nbsp; compression × yield strain</span>
 <span><b class="yield">Gold</b> yielded &nbsp; <b class="broken">Red</b> broken</span></footer>
 </div>

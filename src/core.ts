@@ -200,6 +200,7 @@ interface Exports {
   rc_compartment_flooded(h: number, index: number): number;
   rc_pressure_surface?(h: number, index: number): number;
   rc_pressure_load?(h: number, index: number, inside: number, outside: number): number;
+  rc_pressure_load_liquid?(h: number, index: number, inside: number, outside: number, liquid: number): number;
   rc_water_drag_capped(h: number): number;
   rc_vessel_check_count(h: number): number;
   rc_vessel_checks_ptr(h: number): number;
@@ -1382,6 +1383,13 @@ export class Core {
     return new Float64Array(x.memory.buffer, x.rc_tank_fuel_ptr(h), x.rc_tank_count(h)).slice();
   }
 
+  /** Read a single inventory without copying every tank for each pressure hull. */
+  tankFuelKg(h: HostPtr, tank: number): number {
+    const x = this.#x;
+    if (!Number.isInteger(tank) || tank < 0 || tank >= x.rc_tank_count(h)) throw new RangeError('Invalid fuel tank');
+    return new Float64Array(x.memory.buffer, x.rc_tank_fuel_ptr(h) + 8 * tank, 1)[0];
+  }
+
   /** Switches the stress estimate on or off. Not a command: recordings do not hold it. */
   setEstimate(h: HostPtr, on: boolean): void {
     this.#x.rc_set_estimate(h, on ? 1 : 0);
@@ -1520,7 +1528,8 @@ export class Core {
     return [v[0], v[1]];
   }
 
-  pressureLoad(h: HostPtr, index: number, inside: number, outside: number): boolean {
+  pressureLoad(h: HostPtr, index: number, inside: number, outside: number, liquid = 0): boolean {
+    if (liquid !== 0) return this.#x.rc_pressure_load_liquid?.(h, index, inside, outside, liquid) === 1;
     return this.#x.rc_pressure_load?.(h, index, inside, outside) === 1;
   }
 

@@ -2045,6 +2045,17 @@ pub unsafe extern "C" fn rc_pressure_load(h: *mut Host, index: u32, inside: Real
     (host.begun.is_none() && host.world.pressure_load(index, inside, outside)) as u32
 }
 
+/// Like rc_pressure_load, with fixed liquid displacement in cubic metres.
+/// # Safety
+/// A live host between steps.
+#[no_mangle]
+pub unsafe extern "C" fn rc_pressure_load_liquid(
+    h: *mut Host, index: u32, inside: Real, outside: Real, liquid: Real,
+) -> u32 {
+    let host = &mut *h;
+    (host.begun.is_none() && host.world.pressure_load_liquid(index, inside, outside, liquid)) as u32
+}
+
 /// The flooded fraction of compartment `index` (plan 007, phase 7.8), 0 to 1; 0 for an index that
 /// does not exist. A reader only: it changes no state and no hash.
 ///

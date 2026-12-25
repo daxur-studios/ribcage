@@ -8,6 +8,17 @@ const slider = el('time') as HTMLInputElement;
 const speed = el('speed') as HTMLSelectElement;
 const colours = ['#65eed0', '#ffca62', '#94bdff', '#c7a8ff'];
 const stepped = new URLSearchParams(location.search).has('stepped');
+const wet = new URLSearchParams(location.search).has('fuel');
+if (wet) {
+  const mode = el('mode') as HTMLAnchorElement;
+  mode.href = './max-q.html';
+  mode.textContent = 'Dry shell & wind →';
+  document.title = 'Fuel & pressure · Ribcage';
+  document.querySelector('h1')!.textContent = 'Fuel burn · Will the tank hold?';
+  el('rescue').hidden = true;
+  el('caption').textContent = 'Blue = liquid volume · pale = gas space';
+  el('plots').setAttribute('aria-label', 'Tank pressure minus ambient in kPa over 45 seconds');
+}
 
 function surface(canvas: HTMLCanvasElement) {
   const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -45,6 +56,20 @@ function projection(craft: Craft) {
     ctx.textAlign = 'right';
     ctx.fillText('Fuel  ' + Math.round(f.fuelKg) + ' kg', w - 12, 21);
     ctx.fillText(Math.round(f.throttle * 100) + '% thrust', w - 12, 39);
+    if (wet) {
+      const x = w - 36, top = h * 0.25, length = h * 0.46;
+      const fill = length * (1 - f.gasM3 / f.tankM3);
+      ctx.fillStyle = '#cee5f7';
+      ctx.fillRect(x, top, 12, length);
+      ctx.fillStyle = '#128fff';
+      ctx.fillRect(x, top + length - fill, 12, fill);
+      ctx.fillStyle = '#eff7ff';
+      ctx.fillText(Math.round(100 * fill / length) + '%', x + 8, top + length + 17);
+      if (w > 270) {
+        ctx.fillText('Liquid', x - 7, top + length - 3);
+        ctx.fillText('Gas', x - 7, top + 10);
+      }
+    }
     ctx.fillStyle = '#c3e5ff50';
     for (let i = 0; i < 9; i++) {
       const y = (i + (f.altitude / 500) % 1) * h / 9;
@@ -121,16 +146,22 @@ function projection(craft: Craft) {
 function graph(flights: Flight[], selected: number[], tick: number) {
   const { ctx, w, h } = surface(el('plots') as HTMLCanvasElement);
   const x = (i: number) => i * w / (flights[0].frames.length - 1);
-  const y = (q: number) => h - 2 - (h - 9) * q / 70;
+  const y = (q: number) => h - 2 - (h - 9) * (wet ? (q + 22) / 72 : q / 70);
   ctx.fillStyle = '#122538'; ctx.fillRect(0, 0, w, h);
   ctx.font = '12px system-ui';
   ctx.fillStyle = colours[0];
-  ctx.fillText('Dynamic pressure · kPa', 10, 17);
+  if (wet) {
+    ctx.fillStyle = '#acc3d7';
+    ctx.fillRect(0, y(0), w, 1);
+    ctx.fillText('ΔP · kPa', 10, 14);
+    ctx.fillText('0', w - 14, y(0) - 4);
+  } else ctx.fillText('Dynamic pressure · kPa', 10, 17);
   const normal = flights[0], peak = normal.peak;
-  ctx.fillText('Peak ' + normal.frames[peak].q.toFixed(1), Math.max(10, x(peak) - 65), h - 9);
+  ctx.fillText(wet ? 'Max Q' : 'Peak ' + normal.frames[peak].q.toFixed(1), Math.max(10, x(peak) - 65), h - 9);
+  if (wet) ctx.fillRect(x(peak), 0, 1, h);
   for (const k of selected.slice().reverse()) {
     ctx.beginPath(); ctx.strokeStyle = colours[k]; ctx.lineWidth = 2;
-    flights[k].frames.forEach((f, i) => ctx.lineTo(x(i), y(f.q)));
+    flights[k].frames.forEach((f, i) => ctx.lineTo(x(i), y(wet ? f.inside - f.outside : f.q)));
     ctx.stroke();
   }
   ctx.fillStyle = 'white';
@@ -146,7 +177,7 @@ function replay(craft: Craft, flights: Flight[]) {
     const node = document.createElement('article');
     node.innerHTML = '<div class="title"><div class="row"><h2></h2><span class="status"></span></div>' +
       '<div class="note"></div></div><canvas class="view"></canvas><div class="stats">' +
-      ['Q', 'G load', 'ΔP', 'Compression', 'Yielded', 'Broken'].map((label, i) =>
+      ['Q', wet ? 'Gas space' : 'G load', 'ΔP', 'Compression', 'Yielded', 'Broken'].map((label, i) =>
         '<div><small>' + label + '</small><b class="' + (['q','','','','yield','broken'][i]) + '"></b></div>').join('') + '</div>';
     el('flights').append(node);
     const canvas = node.querySelector('canvas')!;
@@ -164,11 +195,14 @@ function replay(craft: Craft, flights: Flight[]) {
       title.style.color = colours[k];
       status.textContent = f.broken ? 'Torn' : f.yielded ? 'Yielded' : 'Intact';
       status.style.color = f.broken ? 'var(--red)' : f.yielded ? 'var(--amber)' : 'var(--teal)';
-      node.querySelector('.note')!.textContent = k === 2 ? 'Crosswind ' + f.wind.toFixed(0) + ' m/s  ·  layer at 8.5 km' :
+      node.querySelector('.note')!.textContent = wet ?
+        (k === 1 ? (f.broken ? 'Shell breached' : 'No gas supply') : 'Bottle ' + f.reserveKg.toFixed(1) + ' kg left') +
+        ' · in tank ' + f.gasKg.toFixed(1) + ' kg gas' :
+        k === 2 ? 'Crosswind ' + f.wind.toFixed(0) + ' m/s  ·  layer at 8.5 km' :
         k === 0 ? 'Relief valve · calm air' : f.venting ? 'Venting to ambient · calm air' : 'Valve opens at 7.1 km';
       canvas.dataset.end = (frames.length * STEP_SECONDS).toFixed(2);
       draw(canvas, f, angle, beams, stopped);
-      const values = [f.q.toFixed(1) + ' kPa', f.g.toFixed(2) + ' g', (f.inside - f.outside).toFixed(1) + ' kPa',
+      const values = [f.q.toFixed(1) + ' kPa', wet ? f.gasM3.toFixed(1) + ' m³' : f.g.toFixed(2) + ' g', (f.inside - f.outside).toFixed(1) + ' kPa',
         f.compression.toFixed(2) + ' ×', String(f.yielded), String(f.broken)];
       stats.forEach((s, j) => s.textContent = values[j]);
     };
@@ -178,7 +212,7 @@ function replay(craft: Craft, flights: Flight[]) {
     const i = Math.min(+slider.max, Math.round(tick));
     slider.value = String(i);
     el('clock').textContent = ((i + 1) * STEP_SECONDS).toFixed(2) + ' s';
-    const selected = [0, 1, rescue ? 3 : 2];
+    const selected = [0, 1, !wet && rescue ? 3 : 2];
     panels.forEach((show, j) => show(selected[j], i));
     graph(flights, selected, i);
   }
@@ -229,7 +263,7 @@ function replay(craft: Craft, flights: Flight[]) {
 
 async function prepare() {
   const core = await Core.load(await (await fetch('./beam_core.wasm')).arrayBuffer());
-  const trial = launches(core);
+  const trial = launches(core, wet);
   for (;;) {
     const result = trial.next();
     if (result.done) {
