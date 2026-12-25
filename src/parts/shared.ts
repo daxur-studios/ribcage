@@ -203,8 +203,8 @@ export interface TubeSpec {
   mass: number | null;
   /** True for a round tube: its air section is the circle of `sectionRadius`, not the polygon of the points. */
   round?: true;
-  /** True for a sealed tube (a tank): it gets a closed hull and one compartment. */
-  hull?: true;
+  /** Closed hull and one compartment. Pressure walls need an even ring. */
+  hull?: true | 'pressure';
   /** Share of the bay's width times length that blocks a crossflow (default 1). */
   solidity?: number;
   /** True to raise the surface radii until the gap rule is met (the caller gave no radius; phase 8.3). */
@@ -300,6 +300,7 @@ export function buildTube(s: TubeSpec): Part {
   // Hull (plan 007, phase 7.5): the wall in two triangles a quad, then both end caps as fans from
   // node 0 of the end ring, one closed compartment. Stated volume: the section's polygon times the length.
   if (s.hull) {
+    if (s.hull === 'pressure' && n % 2) throw Error('Balanced pressure walls need an even ring');
     part.compartments.push({ volume: polygonArea(s.section) * s.spacing * (s.rings - 1) });
     for (let k = 0; k < s.rings - 1; k++) {
       for (let j = 0; j < n; j++) {
@@ -307,7 +308,15 @@ export function buildTube(s: TubeSpec): Part {
         const p1 = node(k, j + 1);
         const u0 = node(k + 1, j);
         const u1 = node(k + 1, j + 1);
-        part.hull.push({ nodes: [p0, u0, u1], compartment: 0 }, { nodes: [p0, u1, p1], compartment: 0 });
+        // Each triangle shares its pressure equally between three corners.
+        // Always using p0–u1 gives successive rings opposite tangential
+        // loads at the ends of the tube. Mirror adjacent panels so those
+        // loads cancel at each rim node. Both braces already exist.
+        if (s.hull === 'pressure' && j % 2) {
+          part.hull.push({ nodes: [p0, u0, p1], compartment: 0 }, { nodes: [u0, u1, p1], compartment: 0 });
+        } else {
+          part.hull.push({ nodes: [p0, u0, u1], compartment: 0 }, { nodes: [p0, u1, p1], compartment: 0 });
+        }
       }
     }
     addCap(part, (j) => node(0, j), n, false, 0);

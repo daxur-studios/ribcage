@@ -8,6 +8,9 @@
  * station with only a plan area (plan 006, 6.2): drag square to the line, none along it. The
  * shared air and the water both read that element.
  *
+ * `Cable` (`../cable.ts`) is the other kind: a straight, weightless line hooked on, reeled and let go
+ * while the world runs, which the wind misses.
+ *
  * A strut is an ordinary beam (`member` gives its numbers). `addLineDrag` puts one in the wind too.
  */
 
@@ -70,7 +73,8 @@ export interface CableBase { nodes: number; beams: number; elements: number }
 /** A cable end: a node that exists, and where it is. */
 export interface CableEnd { node: number; at: V3 }
 
-export interface CableOptions {
+/** How a cable is strung. */
+export interface CableStringing {
   segments: number;
   /** Rest length over the straight distance. Below 1 is tight, above 1 hangs slack. Default 1. */
   slack?: number;
@@ -107,7 +111,7 @@ export function addLineDrag(batch: CommandBatch, element: number, a: number, b: 
  * middle, so a jet or gust front narrower than a length can slip between two of them. The host still adds gravity where the
  * world has none of its own.
  */
-export function addCable(batch: CommandBatch, base: CableBase, from: CableEnd, to: CableEnd, spec: CableSpec, options: CableOptions): CableParts {
+export function addCable(batch: CommandBatch, base: CableBase, from: CableEnd, to: CableEnd, spec: CableSpec, options: CableStringing): CableParts {
   const { segments, slack = 1, damping = 0, collide = true } = options;
   if (!Number.isInteger(segments) || segments < 1) throw new Error(`a cable needs a whole number of segments, not ${segments}`);
   const straight = Math.hypot(to.at[0] - from.at[0], to.at[1] - from.at[1], to.at[2] - from.at[2]);

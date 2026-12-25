@@ -16,7 +16,7 @@ test("the entry exports what a host needs", () => {
   for (const name of [
     "Core", "World", "CommandBatch", "Recorder", "Player", "decodeRecording", "replayRecording",
     "RegionalAir", "planetAir", "giantWind", "stormEyes", "stormTimeline",
-    "MATERIALS", "wing", "tank", "truss", "pod", "engine", "leg", "wheel", "rover", "assemble",
+    "MATERIALS", "wing", "tank", "pressureTank", "PressureHull", "truss", "pod", "engine", "leg", "wheel", "rover", "assemble",
     "AssemblyError", "loadCraft", "compileCraft", "parseCraft", "saveCraft", "placeBeam", "newPlacement",
     "lerpPositions", "terrainTriangles", "SimClient", "PoolFailure", "Wreckage", "WreckageFeed", "fadeAfter", "capPieces", "trimWhenBusy", "STEP_SECONDS",
     "sendAction", "lockJoint", "unitRoverCraftFile", "armCraftFile", "withCompactLegs", "withGear", "renderOriginFor", "RenderOrigin", "MOVE_ROTATE", "MOVE_ZERO", "MOVE_KEEP",

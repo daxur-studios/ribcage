@@ -933,6 +933,44 @@ pub fn push_craft_contact(
     (dl_n, dir, rec)
 }
 
+/// Islands with fewer craft contacts than this work every pair out: the skip's own cost is not
+/// worth it.
+const CRAFT_SKIP_FROM: usize = 64;
+
+/// Where packed node `i` is in the start pose, and how far it has moved since, never less than the
+/// true distance. A node riding a body is where its body puts it.
+#[inline(always)]
+fn start_and_moved(m: &Mass, start: &Pose, now: &Pose, i: u32) -> (Vec3, Real) {
+    let end = m.end(i);
+    let from = end.place(m, start.pos, start.centre, start.rot);
+    let d = end.place(m, now.pos, now.centre, now.rot) - from;
+    (from, d.x.abs() + d.y.abs() + d.z.abs())
+}
+
+/// Whether [`push_craft_contact`] cannot push this pair now: the boxes round its two sides at the
+/// substep's start are further apart, on one axis, than the radius and what the sides' nodes have
+/// moved since. The push measures along the line between two points of the sides at the start,
+/// which are no nearer than the boxes, and each side has moved no further than its faster end.
+/// Never for a self pair, whose guard can push one that is far.
+#[inline(always)]
+fn craft_out_of_reach(start: &[Vec3], moved: &[Real], a: CraftSide, b: CraftSide, radius: Real) -> bool {
+    let side = |(n0, n1, _): CraftSide| {
+        let p = start[n0 as usize];
+        if n1 == crate::island::NO_NODE {
+            return (p, p, moved[n0 as usize]);
+        }
+        let q = start[n1 as usize];
+        let low = Vec3::new(p.x.min(q.x), p.y.min(q.y), p.z.min(q.z));
+        let high = Vec3::new(p.x.max(q.x), p.y.max(q.y), p.z.max(q.z));
+        (low, high, moved[n0 as usize].max(moved[n1 as usize]))
+    };
+    let (la, ha, ma) = side(a);
+    let (lb, hb, mb) = side(b);
+    // The micrometre covers rounding.
+    let reach = radius.max(0.0) + ma + mb + 1e-6;
+    lb.x - ha.x > reach || la.x - hb.x > reach || lb.y - ha.y > reach || la.y - hb.y > reach || lb.z - ha.z > reach || la.z - hb.z > reach
+}
+
 /// The friction of [`push_craft_contact`], after its push `dl_n` along `normal` (none without a
 /// push): [`contact_friction`] with `moved` how far `b` moved against `a` since the substep's start
 /// (the start pose after every recovery, so recovery is never slip). The caller passes the push
@@ -1021,13 +1059,27 @@ pub fn solve_distance_carried(
     h: Real,
     lambda: &mut Real,
 ) -> (Real, bool) {
+    project_distance(s, m, a, b, rest, yield_elong, compliance, h, lambda, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn project_distance(
+    s: &mut Pose, m: &Mass, a: Endpoint, b: Endpoint, rest: Real, yield_elong: Real,
+    compliance: Real, h: Real, lambda: &mut Real, start_axis: Option<Vec3>,
+) -> (Real, bool) {
     let d = b.place(m, s.pos, s.centre, s.rot) - a.place(m, s.pos, s.centre, s.rot);
     let len = d.length();
     if len == 0.0 {
         // No direction to push along. Coincident endpoints are a generator bug; 1.6 guards it.
         return (0.0, false);
     }
-    let dir = d / len;
+    // With v' = (x' - x) / h, two opposite projection impulses preserve
+    // angular momentum exactly when parallel to the original separation x_b-x_a.
+    // The predicted length still sets the extension and the material cap.
+    let dir = match start_axis {
+        Some(axis) if axis.dot(d) > 0.0 => axis / axis.length(),
+        _ => d / len,
+    };
     let w = a.weight(m, s.rot, dir) + b.weight(m, s.rot, dir);
     if w == 0.0 {
         return (0.0, false);
@@ -1301,10 +1353,48 @@ pub fn clamp_frame(isl: &Island) -> Vec3 {
     Vec3::ZERO
 }
 
+// Pressure follows the skin. Holding the initial normals in world space
+// through a turn injects spin under compression. Keep the original packed
+// forces for the estimate and apply only the difference at each substep.
+fn follow_pressure(isl: &mut Island, start: &[Vec3], h: Real) {
+    for chamber in &isl.pressure {
+        let initial = (chamber.inside - chamber.outside) / 6.0;
+        let mut scale = initial;
+        if chamber.volume > 0.0 {
+            // Isothermal gas. Expansion during a rupture must reduce the
+            // pressure before the next face load, even within a single tick.
+            let origin = isl.pos[chamber.faces[0][0] as usize];
+            let mut six_v = 0.0;
+            for face in &chamber.faces {
+                let [a, b, c] = face.map(|i| isl.pos[i as usize] - origin);
+                six_v += a.dot(b.cross(c));
+            }
+            scale = if six_v > 0.0 {
+                chamber.inside * chamber.volume / six_v - chamber.outside / 6.0
+            } else { 0.0 };
+        }
+        for face in &chamber.faces {
+            let [a, b, c] = face.map(|i| i as usize);
+            let normal = |p: &[Vec3]| (p[b] - p[a]).cross(p[c] - p[a]);
+            let impulse = (normal(&isl.pos) * scale - normal(start) * initial) * h;
+            for i in [a, b, c] {
+                isl.vel[i] = isl.vel[i] + impulse * isl.inv_mass[i];
+            }
+        }
+    }
+}
+
 pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     let h = STEP_SECONDS / n as Real;
     let nodes = isl.pos.len();
     let beams = isl.beam_a.len();
+    let mut skin = Vec::new();
+    if !isl.pressure.is_empty() {
+        skin.resize(nodes, false);
+        for chamber in &isl.pressure {
+            for &node in chamber.faces.iter().flatten() { skin[node as usize] = true; }
+        }
+    }
     let bodies = isl.body_world.len();
     let mut prev = isl.pos.clone();
     let mut prev_centre = isl.body_centre.clone();
@@ -1502,7 +1592,26 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     let mut char_airborne = vec![false; nchars];
     let mut char_ground_jn: Vec<Real> = if nchars > 0 { isl.contact_jn.clone() } else { Vec::new() };
     let mut char_craft_jn: Vec<Real> = if nchars > 0 { isl.craft_jn.clone() } else { Vec::new() };
+    // Craft pairs out of reach are passed over (plan 038, 38.12), which changes nothing they would
+    // have done. A character reads every pair's points, so not with one.
+    let skipping = crafts >= CRAFT_SKIP_FROM && nchars == 0;
+    // Per node: its place in the start pose and how far it has moved since. A push moves the pair's
+    // own nodes, and with a node on a body, every node that body carries.
+    let mut placed: Vec<Vec3> = if skipping { vec![Vec3::ZERO; nodes] } else { Vec::new() };
+    let mut moved: Vec<Real> = if skipping { vec![0.0; nodes] } else { Vec::new() };
+    let mut riders: Vec<Vec<u32>> = vec![Vec::new(); if skipping { bodies } else { 0 }];
+    if skipping {
+        for (i, &b) in isl.node_body.iter().enumerate() {
+            if b != NO_BODY {
+                riders[b as usize].push(i as u32);
+            }
+        }
+    }
+    let (mut at_pos, mut at_centre, mut at_rot) = (Vec::new(), Vec::new(), Vec::new());
     for substep in 1..=n {
+        if substep > 1 && !isl.pressure.is_empty() {
+            follow_pressure(isl, &start_pos, h);
+        }
         if substep > 1 {
             for j in 0..joints {
                 phi0[j] = joint_angle_at(isl, j);
@@ -1567,7 +1676,10 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                             continue;
                         }
                     }
-                    let (_, _) = solve_distance_carried(
+                    let a = isl.beam_a[k] as usize;
+                    let b = isl.beam_b[k] as usize;
+                    let axis = (!skin.is_empty() && skin[a] && skin[b]).then(|| prev[b] - prev[a]);
+                    let (_, _) = project_distance(
                         &mut s,
                         &m,
                         m.end(isl.beam_a[k]),
@@ -1577,6 +1689,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                         isl.compliance[k],
                         h,
                         &mut isl.last_lambda[k],
+                        axis,
                     );
                 }
             }
@@ -1650,6 +1763,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                     solve_joint(
                         &mut s,
                         &m,
+                        &isl.joint_ends[j],
                         &joint_ends[j],
                         &isl.joint_spec[j],
                         phi0[j],
@@ -2060,12 +2174,35 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             }
             // Craft contacts after the ground (phase 8.5), in the search's order: every push,
             // then every friction, as the node ground contacts are.
-            for c in 0..crafts {
-                let (a, b) = craft_sides_at(&m, &start, craft_sides[c].0, craft_sides[c].1);
-                craft_sides[c] = (a, b);
-                craft_ends[c] = (craft_end(&m, a), craft_end(&m, b));
+            if skipping {
+                // Each pair's points are of the start before any push of this substep, so keep it.
+                at_pos.clear();
+                at_pos.extend_from_slice(start.pos);
+                at_centre.clear();
+                at_centre.extend_from_slice(start.centre);
+                at_rot.clear();
+                at_rot.extend_from_slice(start.rot);
+                for i in 0..nodes {
+                    (placed[i], moved[i]) = start_and_moved(&m, &start, &s, i as u32);
+                }
+            } else {
+                for c in 0..crafts {
+                    let (a, b) = craft_sides_at(&m, &start, craft_sides[c].0, craft_sides[c].1);
+                    craft_sides[c] = (a, b);
+                    craft_ends[c] = (craft_end(&m, a), craft_end(&m, b));
+                }
             }
             for c in 0..crafts {
+                if skipping {
+                    let (a, b) = craft_sides[c];
+                    if !isl.craft_self.get(c).copied().unwrap_or(false) && craft_out_of_reach(&placed, &moved, a, b, isl.craft_radius[c]) {
+                        craft_push[c] = (0.0, isl.craft_normal[c], 0.0);
+                        continue;
+                    }
+                    let (a, b) = craft_sides_at(&m, &Pose { pos: &mut at_pos, centre: &mut at_centre, rot: &mut at_rot }, a, b);
+                    craft_sides[c] = (a, b);
+                    craft_ends[c] = (craft_end(&m, a), craft_end(&m, b));
+                }
                 let (a, b) = craft_ends[c];
                 // Two sides riding one body (a sleeping stack joined into one, phase 8.8) do not
                 // move against each other: nothing to push.
@@ -2088,6 +2225,22 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                     h,
                     isl.craft_self.get(c).copied().unwrap_or(false),
                 );
+                if skipping && craft_push[c].0 != 0.0 {
+                    let ((a0, a1, _), (b0, b1, _)) = craft_sides[c];
+                    for i in [a0, a1, b0, b1] {
+                        if i == crate::island::NO_NODE {
+                            continue;
+                        }
+                        match m.end(i) {
+                            Endpoint::Riding(body, _) => {
+                                for &j in &riders[body as usize] {
+                                    (placed[j as usize], moved[j as usize]) = start_and_moved(&m, &start, &s, j);
+                                }
+                            }
+                            _ => (placed[i as usize], moved[i as usize]) = start_and_moved(&m, &start, &s, i),
+                        }
+                    }
+                }
             }
             if isl.hold {
                 craft_used.clear();
@@ -2599,6 +2752,18 @@ mod tests {
 
     /// A single hanging mass settles at weight times compliance. With one constraint the
     /// XPBD fixed point is exact, so the tolerance is tight.
+    #[test]
+    fn a_craft_pair_is_passed_over_only_while_neither_side_could_have_closed_the_gap() {
+        // Two beams 0.5 m apart along x, radii summed 0.1: a gap of 0.4 m to close.
+        let at = [(0.0, 0.0), (0.0, 1.0), (0.5, 0.0), (0.5, 1.0)].map(|(x, y)| Vec3::new(x, y, 0.0));
+        let (a, b) = ((0, 1, 0.0), (2, 3, 0.0));
+        let out = |moved: [Real; 4]| super::craft_out_of_reach(&at, &moved, a, b, 0.1);
+        assert!(out([0.0; 4]));
+        assert!(out([0.0, 0.19, 0.0, 0.19]));
+        assert!(!out([0.0, 0.21, 0.0, 0.2]), "the faster end of each side counts");
+        assert!(!out([0.4, 0.0, 0.0, 0.0]));
+    }
+
     #[test]
     fn hanging_mass_stretches_by_weight_over_stiffness() {
         let stretch = hanging_stretch(2.0, 1e-4);

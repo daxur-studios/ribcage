@@ -41,13 +41,15 @@
 //! 20.2, brief D4) a vessel not grounded is in flight whatever the dynamic pressure, so an
 //! airless coast cannot fall asleep in mid-air; with none the old rule stands, bit for bit.
 //!
-//! **Rest in flight (plan 040, phases 40.1 and 40.2).** In `CMD_SET_SLEEPING` mode 3 the flight
+//! **Rest in flight (plan 040, phases 40.1 to 40.3).** In `CMD_SET_SLEEPING` mode 3 the flight
 //! rule holds only in air ([`AIR_DENSITY`], or a dynamic pressure over [`FLIGHT_Q`]), so a coast
 //! in vacuum may sleep under the usual rule, around a planet too. In mode 4 ([`Sleep::air_rest`],
 //! ABI 73) a vessel in steady air flight may also rest whole (all eligible segments at once, or
 //! none) while keeping its awake substep count so air integration keeps the same step size. Two
 //! sleeping craft that begin to touch wake each other at any speed, and a sleeping craft that
-//! enters water wakes before the water acts on it.
+//! enters water wakes before the water acts on it. In both modes a craft with joints may rest while it
+//! coasts out of air, each side of a joint its own body and the joint still solved between them; one
+//! joint moving more than [`crate::joint::JOINT_MOVE_EPS`] in a step wakes the whole craft.
 //!
 //! **Afloat (plan 007, phase 7.7).** A vessel with a hull node under the local water surface at
 //! the step's start is *afloat*, and afloat counts as grounded: entering water clears the flight
@@ -222,6 +224,10 @@ pub struct Sleep {
     /// of the last step. Going from 0 to 1 wakes the vessel. Empty until the mode's first step.
     /// Hashed with the mode.
     pub wet: Vec<u32>,
+    /// Per segment, with [`Sleep::flight_rest`] only (plan 040, phase 40.3): its vessel is off the
+    /// ground and out of water and air, so it may rest with its joints still. Worked out before every
+    /// solve from hashed state and read in that step only, so neither hashed nor saved.
+    pub coasting: Vec<bool>,
     /// Per segment, with [`Sleep::air_rest`] only (plan 040, phase 40.2): 1 while its vessel is in
     /// flight in air, where it rests whole or not at all and keeps its awake substep count. Worked
     /// out before every solve from hashed state, so neither hashed nor saved.
@@ -377,6 +383,7 @@ impl World {
         sl.settle_left.resize(segs, 0);
         sl.flying.resize(segs, 0);
         sl.afloat.resize(segs, 0);
+        sl.coasting.resize(segs, false);
         if sl.air_rest {
             sl.air.resize(segs, 0);
         }
@@ -410,6 +417,9 @@ impl World {
                 mass[s as usize] = true;
             }
         }
+        // Plan 040, phase 40.3: a coasting craft may rest with its joints still, each side its own
+        // body. A joint that moves wakes the whole craft (`sleep_after_step`).
+        let coasting = |s: u32| self.sleep.flight_rest && self.sleep.coasting.get(s as usize).is_some_and(|&c| c);
         // A dead joint holds nothing, so it keeps nothing awake (plan 028, phase 28.4).
         for j in 0..self.joint_nodes.len() {
             if self.joint_dead[j] {
@@ -417,7 +427,7 @@ impl World {
             }
             for &n in &self.joint_nodes[j] {
                 let s = self.node_segment[n as usize];
-                if s != NO_SEGMENT {
+                if s != NO_SEGMENT && !coasting(s) {
                     ok[s as usize] = false;
                 }
             }
@@ -438,7 +448,7 @@ impl World {
             }
             for i in 0..self.pos.len() {
                 let s = self.node_segment[i];
-                if s != NO_SEGMENT && jointed[group[i] as usize] {
+                if s != NO_SEGMENT && jointed[group[i] as usize] && !coasting(s) {
                     ok[s as usize] = false;
                 }
             }
@@ -569,6 +579,7 @@ impl World {
                 && !asleep(w, i)
         };
         let mut trig: Vec<(usize, bool)> = Vec::new();
+        let mut touched: Vec<usize> = Vec::new();
         for (p, pair) in self.collide.pairs.iter().enumerate() {
             let speed = (pair.margin - crate::contact::CONTACT_SKIN) / STEP_SECONDS;
             if !fresh[p] && speed <= CONTACT_WAKE_SPEED {
@@ -578,6 +589,9 @@ impl World {
             let rest_hit = self.sleep.flight_rest
                 && self.node_body[ns[0] as usize] != self.node_body[ns[2] as usize]
                 && self.node_vessel(ns[0]) != self.node_vessel(ns[2]);
+            if rest_hit {
+                touched.extend([self.node_vessel(ns[0]) as usize, self.node_vessel(ns[2]) as usize]);
+            }
             for (mine, other) in [(&ns[0..2], &ns[2..4]), (&ns[2..4], &ns[0..2])] {
                 if other.iter().any(|&i| i != NO_NODE && (live(self, i) || (rest_hit && asleep(self, i)))) {
                     for &i in mine {
@@ -585,6 +599,17 @@ impl World {
                             trig.push((self.node_segment[i as usize] as usize, speed > CRASH_WAKE_SPEED));
                         }
                     }
+                }
+            }
+        }
+        // Phase 40.3: a coasting craft with joints wakes whole, whichever part was touched. The seams
+        // end at a joint, and a leg that never sleeps would leave the hull rigid for the hit.
+        if !touched.is_empty() {
+            let jointed = self.jointed_vessels();
+            for s in 0..self.sleep.asleep.len() {
+                let v = self.segment_vessel(s as u32) as usize;
+                if self.sleep.asleep[s] != 0 && self.sleep.coasting[s] && jointed.get(v) == Some(&true) && touched.contains(&v) {
+                    trig.push((s, false));
                 }
             }
         }
@@ -794,6 +819,7 @@ impl World {
     /// hull node or a wetted element, wakes whole here, before the water's first force.
     fn sleep_flight(&mut self, wake: &mut [u32], wind: &impl crate::aero::AirField) {
         if self.aero_el.kind.is_empty() && !self.sleep.flight_ever && !self.water.ever && self.planet.is_none() {
+            self.sleep.coasting.fill(false);
             return;
         }
         let segs = self.seg_parent.len();
@@ -867,6 +893,7 @@ impl World {
                 latched[v] = true;
             }
         }
+        let jointed = if self.sleep.flight_rest { self.jointed_vessels() } else { Vec::new() };
         for s in 0..segs {
             let v = self.segment_vessel(s as u32) as usize;
             // Phase 20.2 (D4): with a planet, a vessel not grounded is in flight whatever the
@@ -888,11 +915,56 @@ impl World {
                 self.sleep.quiet_steps[s] = 0;
             }
             self.sleep.flying[s] = fly as u32;
+            if self.sleep.flight_rest {
+                // Phase 40.3: a jointed craft rests only while it coasts out of air, in mode 4 too. On
+                // the ground, in water or in air no segment of it sleeps, so one still asleep wakes.
+                let coasting = v < nv && !grounded[v] && !fly && q[v] <= FLIGHT_Q && rho[v] <= AIR_DENSITY;
+                if !coasting && jointed[v.min(nv)] && self.sleep.asleep[s] != 0 && wake[s] == 0 {
+                    wake[s] = WAKE_JOINT;
+                }
+                self.sleep.coasting[s] = coasting;
+            }
             if fly {
                 self.sleep.flight_ever = true;
                 if self.sleep.asleep[s] != 0 && wake[s] == 0 {
                     wake[s] = WAKE_FLIGHT;
                 }
+            }
+        }
+    }
+
+    /// Per vessel (one entry more, always false): it has a working joint (plan 040, phase 40.3).
+    fn jointed_vessels(&self) -> Vec<bool> {
+        let nv = self.vessel_ids() as usize;
+        let mut out = vec![false; nv + 1];
+        for j in 0..self.joint_nodes.len() {
+            if self.joint_nodes_live(j) && !self.joint_dead[j] {
+                let v = self.node_vessel(self.joint_nodes[j][0]) as usize;
+                if v < nv {
+                    out[v] = true;
+                }
+            }
+        }
+        out
+    }
+
+    /// Phase 40.3: what wakes one segment of a coasting craft with joints (thrust, a force, a blast)
+    /// wakes all of it before the solve. The spread follows seams, which end at a joint.
+    fn sleep_jointed_whole(&self, wake: &mut [u32]) {
+        let resting = |s: usize| self.sleep.asleep[s] != 0 && self.sleep.coasting[s];
+        if !self.sleep.flight_rest || !wake.iter().any(|&w| w != 0) || !(0..wake.len()).any(resting) {
+            return;
+        }
+        let jointed = self.jointed_vessels();
+        let mut stir = vec![false; jointed.len()];
+        let vessel = |s: usize| (self.segment_vessel(s as u32) as usize).min(jointed.len() - 1);
+        for s in 0..wake.len() {
+            stir[vessel(s)] |= wake[s] != 0;
+        }
+        for s in 0..wake.len() {
+            let v = vessel(s);
+            if jointed[v] && stir[v] && resting(s) && wake[s] == 0 {
+                wake[s] = WAKE_NEIGHBOUR;
             }
         }
     }
@@ -1139,6 +1211,7 @@ impl World {
             }
         }
         self.sleep_air_whole(&mut wake);
+        self.sleep_jointed_whole(&mut wake);
         self.sleep_wake_pass(&wake, step);
         self.whole_before_solve(&blasted, &heated, step);
     }
@@ -1213,6 +1286,24 @@ impl World {
         for s in 0..segs {
             if s < self.seg_triggered.len() && self.seg_triggered[s] {
                 self.sleep_spread(s, WAKE_JOINT, &mut wake);
+            }
+        }
+        // Plan 040, phase 40.3: while a joint of a coasting craft moves, none of the craft rests.
+        if self.sleep.flight_rest && (0..segs).any(|s| self.sleep.coasting[s] && self.seg_triggered.get(s).is_some_and(|&t| t)) {
+            let nv = self.vessel_ids() as usize;
+            let mut moving = vec![false; nv];
+            for s in 0..segs {
+                let v = self.segment_vessel(s as u32) as usize;
+                if v < nv && self.seg_triggered.get(s).is_some_and(|&t| t) {
+                    moving[v] = true;
+                }
+            }
+            for s in 0..segs {
+                let v = self.segment_vessel(s as u32) as usize;
+                if v < nv && moving[v] && self.sleep.coasting[s] {
+                    self.sleep.quiet_steps[s] = 0;
+                    wake[s] = WAKE_JOINT;
+                }
             }
         }
         for s in 0..segs {

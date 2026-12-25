@@ -119,3 +119,23 @@ Append-only. Newest section last.
 ## 2026-12-16 — Blast (28.9)
 
 - **[action]** Added the blast scene (300 kg buried 1 m under the middle; human, robot and cat each 3 m off) to `src/character-scenes.ts` and the page, and a segment flag `SEG_BLAST_OWN_RADIUS` (4) that drops the 5 cm footprint floor for a flagged segment's nodes; the cat sets it with `blastBodySize`. **[finding]** Floored, the cat caught 0.50 m², ten times its side, and flew 7 to 90 m/s; at its own radii (0.047 m²) it is thrown about as fast as the human. A charge on or above the ground only skids the cat (touch tilt 34° to 77°); buried 1 m it flies 1.15 m up and lands paws first 1.4° from upright, steady from 250 to 350 kg and from 2.5 to 3.5 m. Each body is thrown within 2% of a same-mass crate of its area. **[verification]** `scripts/run-28-9-checks.sh`: type check, wasm build, character-blast (hash cd2d8e206012e0ba), its native replay on 1, 2 and 8 threads, Rust blast, segment, character_cat and damage, Node segment, blast-threads, character-scenes, character, crowd, index and package-version, all pass; the Characters page blast hash first failed for a missing camera view, fixed, then passed; the five other scenes passed in the first run.
+
+## 2026-12-25: trial of a breakable limb (spike, not landed)
+
+Question: can a character's rigid, jointed pieces turn into node-beams when hit, without losing walking or speed? Code: `core/examples/breakable_limb.rs` (branch `claude/breakable-limb-trial`), arguments `behave` and `cost`, using the walker of `core/tests/support/walker.rs`. Thighs, shins and upper arms each get eight flesh nodes, weak flesh beams and stiff bone beams between the hinge nodes, with the same mass as before. All numbers are **[guess]**.
+
+- **[finding]** It works with no engine change. A beam inside one rigid body is not solved, so the mesh is inert until `release` (command 14, `CMD_RELEASE_RIGID`), and the hinges work on loose nodes. With thighs, or thighs and shins, live the human walks 10 s with no fall.
+- **[finding]** Damage shows. A side blow on a live thigh's flesh at 30 and 60 m/s leaves it dented 4 and 11 cm, with 1 and 8 broken beams. `make_rigid` on the hit thigh keeps the dent, the walker keeps walking and the substeps return from 19 to 4.
+- **[finding]** Broken beams do not make the walker limp: the gait still drives the hinges. A limp needs the joint's hurt state.
+- **[finding]** Cost, native release, one thread, run exclusive, median ms a step over 240 steps:
+
+| Walkers | Plain | Meshed, all rigid | One thigh live | Both thighs live | Thighs, shins and upper arms live |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 0.47 | 0.51 | 2.32 | 2.92 | 5.68 |
+| 50 | 19.7 | 20.1 | 102 | 100 | 162 |
+
+  A live piece raises its whole walker from 4 substeps to 19 (thighs) or 30 to 32, so the cost goes by walkers with anything live, about 1.6 to 2 ms each for thighs. The mesh costs almost nothing while rigid. The brief's "about ten times" for a soft body is about right for a mostly live one (8 to 12 times).
+- **[finding]** Four times softer beams halve the substeps (10) but break while only walking, and at 30 m/s and over the limb comes apart. Softer needs its own strength tuning.
+- **[finding]** A release from the host after a hit comes a step late: the rigid piece has already taken the blow. For the hit itself to dent, the core must release before the solve, as sleep's contact wake does.
+- Not checked: release by a real impact or a blast, joint hurt and pin break on a live piece, WebAssembly, thread counts, saves, drawing the dented mesh.
+- **[decision]** Owner, 2026-12-25: **not pursued**, because soft pieces do not perform well enough. Characters stay rigid pieces (the 2026-12-09 choice stands) and no engine work follows. If it is taken up again, the shape to try is: release only the hit piece, from the core before the solve, make it rigid again once it settles, and cap how many characters are soft at once. The example stays so the numbers can be rerun.

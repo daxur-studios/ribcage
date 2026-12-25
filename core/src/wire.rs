@@ -532,12 +532,37 @@ macro_rules! reply_fields {
     };
 }
 
+impl Wire for crate::island::Pressure {
+    fn put(&self, o: &mut Out) {
+        self.inside.put(o);
+        self.outside.put(o);
+        self.volume.put(o);
+        (self.faces.len() as u32).put(o);
+        for face in &self.faces {
+            for n in face { n.put(o); }
+        }
+    }
+    fn get(i: &mut In) -> Result<Self, WireError> {
+        let (inside, outside, volume) = (Real::get(i)?, Real::get(i)?, Real::get(i)?);
+        let mut faces = Vec::new();
+        for _ in 0..u32::get(i)? {
+            faces.push([u32::get(i)?, u32::get(i)?, u32::get(i)?]);
+        }
+        Ok(Self { faces, inside, outside, volume })
+    }
+}
+
 /// Writes every field of an island.
 pub fn pack_island(isl: &Island, o: &mut Out) {
     macro_rules! put_all {
         ($($f:ident),*) => { $( isl.$f.put(o); )* };
     }
     island_fields!(put_all);
+    // Optional tail. Ordinary tasks retain their exact packet layout.
+    if !isl.pressure.is_empty() {
+        0x3152_5350u32.put(o); // PSR1
+        isl.pressure.put(o);
+    }
 }
 
 /// Reads an island written by [`pack_island`].
@@ -545,10 +570,20 @@ pub fn unpack_island(i: &mut In) -> Result<Island, WireError> {
     macro_rules! get_all {
         ($($f:ident),*) => {{
             $( let $f = Wire::get(i)?; )*
-            Island { $( $f ),* }
+            let pressure = if i.done().is_ok() { Vec::new() } else {
+                if u32::get(i)? != 0x3152_5350 { return Err(WireError::Trailing); }
+                Wire::get(i)?
+            };
+            Island { pressure, $( $f ),* }
         }};
     }
-    Ok(island_fields!(get_all))
+    let island = island_fields!(get_all);
+    for p in &island.pressure {
+        if p.faces.is_empty() || p.faces.iter().flatten().any(|&n| n as usize >= island.pos.len()) {
+            return Err(WireError::BadValue);
+        }
+    }
+    Ok(island)
 }
 
 fn put_substeps(s: Substeps, o: &mut Out) {

@@ -118,7 +118,7 @@ The aim is something fun to play in real time, in large open worlds. Where reali
 | **Next: medium** | Sail boat (34.4) | Medium | New parts and tuning, no new solver work expected |
 | **Later: hard** | Shelter behind hills and buildings (34.5) | Large | Needs to know what blocks the wind |
 | | Storms that break a town (34.6) | Large | Cost is in the breaking and colliding |
-| **Separate** | Pressure in cabins and tanks, floating bases on gas planets, pushing air from exhaust | Large each | Own plan when wanted. Pressure has working experiments in ER 034 |
+| **Separate** | Pressure in cabins and tanks, floating bases on gas planets, pushing air from exhaust | Large each | [Plan 043](043_pressure_hulls.md) connects the gas experiments in ER 034 to deformable hulls. |
 | **Maybe never** | 3D air simulation, wind that makes waves | Very large | Only if a player would notice |
 
 ### Three possible next demos

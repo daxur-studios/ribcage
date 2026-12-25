@@ -35,7 +35,7 @@ For real-time game worlds, turn on all opt-in speedups in one setup call:
 batch.setFastGameMode(); // mode 'air' + GAME_FAST_LOOSE ({ settleSteps: 15, nudge: 0.01, whole: true })
 ```
 
-This enables grounded parking, vacuum coasting (4 substeps), whole-vessel resting during steady air flight (with full awake substeps preserved, 6–9× cheaper steps on rockets and chutes), and fast whole-body resting for loose rocks, crates and wreckage. Pass an options object (`batch.setFastGameMode({ whole: false })`) to override any loose-piece field, or use `batch.setSleeping('coast')` to keep resting vacuum-only.
+This enables grounded parking, vacuum coasting (4 substeps), whole-vessel resting during steady air flight (with full awake substeps preserved, 6–9× cheaper steps on rockets and chutes), and fast whole-body resting for loose rocks, crates and wreckage. Pass an options object (`batch.setFastGameMode({ whole: false })`) to override any loose-piece field, or use `batch.setSleeping('coast')` to keep resting vacuum-only. A craft with joints (legs, wheels, hinges) rests only while coasting in vacuum with the joints still, and is awake in air and on the ground until it parks.
 
 ## Trap 1: building parts without `nodeRadius`
 

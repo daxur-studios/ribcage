@@ -216,3 +216,37 @@ tags: [performance, sleep, parking, wreckage, debris, budget]
 - **[decision]** A pair closing faster than `CONTACT_WAKE_SPEED` (0.25 m/s) on a sleeping, parked craft unparks it before the touch wakes. Gentler touches keep the old path, so a nudge changes no hash. This replaces 38.10's rule for loose pieces alone, which it keeps for any touch while that setting is on.
 - **[decision]** It can move the hash of a scene with such a hit, so it joins 0.37.0, which is not pushed. No committed recording moved.
 - Affected checks, 2026-12-24: Rust sleep, parking, blasts, solids, saves, contact, threads, `whole` (215 pass); TypeScript recordings, sleep, flight, scenes, craft contact, planets, weather, rubble, wreckage, package (274 pass).
+
+## 2026-12-24: where the crash's first contact goes
+
+- **[finding]** The busy scene natively, one thread, exclusive: steps 550 and 551 (the head-on rovers meeting) take 42 and 63 ms. In the worst, the search is 10 ms and the island tasks 48, of which one island is 43, so more threads barely help (50 ms on 4).
+- **[finding]** With timers in the solver: that island has 232 nodes and lists 11,892 contact pairs, and only 14 of them push at any of its 16 substeps. The pair loop is 53 of its 55 ms (timed build). The margin is the relative speed times the step, so a fast closing lists nearly every pair of the two craft.
+- **[limit]** Not changed. A skip that keeps every hash would pass over a pair in a substep while its nodes have not moved far enough to close its gap, counting the pushes made earlier in the same substep.
+
+## 2026-12-24: craft pairs out of reach are passed over (38.12)
+
+- **[decision]** Per substep, a pair is skipped when the boxes round its two sides at the substep's start are further apart than the radius and what their nodes have moved since, pushes of the same substep included. Its points are then not worked out. Self pairs are never skipped (their guard can push a far one), nor anything in an island with a character (it reads every pair's points).
+- **[finding]** The first version left out islands with rigid bodies, and so did nothing here: the rovers' island has 8. A push on a riding node now updates every node its body carries.
+- **[verification]** A temporary build worked out every skipped pair as well, with the skip on from the first pair: none would have pushed, over 116 tests of contact, stacks, sleep, parking, blasts, solids and saves. The busy scene keeps hash `9a1cd5330b70233f`, natively and in WebAssembly.
+- **[finding]** The skip passes over 95 to 97% of the pairs in the two first-contact steps.
+- **[finding]** Native, one thread, exclusive, old and new alternating, three rounds: step 550 53, 41, 38 ms against 28, 32, 26; step 551 69, 51, 50 against 44, 40, 29. The machine was uneven, so the worst step of a window in WebAssembly (old 58 to 90 ms, new 43 to 66, four runs each) is only a rough guide.
+- **[limit]** Still over the 16.7 ms budget at first contact. The contact search (about 10 ms of the worst step) is untouched.
+
+## 2026-12-24: a far collapse leaves sleepers alone (38.13)
+
+- **[problem]** With the city of Plan 041 held wholly in the engine and parked, one collapse woke all hundred towers whenever rubble raised the ground or a joint was deleted. Those two commands fell to the "wakes everything" rule.
+- **[decision]** A deleted node wakes both ends of each beam and joint that went with it, whatever shares its body, and parked pieces within 0.1 m of it or those beams. A changed height wakes parked nodes, beams and wheels over the cells around that point; writing the same height wakes nothing. A run of either is one pass over the world. With any solid of shapes in the world all still wake, as when a vessel is cleared.
+- **[finding]** That alone left a step at 414 ms with five towers falling: about 97% was the contact search, which found nothing. The megastructures use `SELF_FORCED`, which searched every craft against itself, asleep or not, and turned off the reuse of a resting craft's search.
+- **[decision]** A craft parked whole, unchanged since the last search, keeps its own pairs and rest overlaps. A world made to search afresh every step stays equal in pairs and state hash over 1,500 steps, a ball waking one of two craft included. `SELF_ON` would also be fast but lets only 8 parts a craft collide, which would change how towers crumble.
+- **[finding]** All 100 towers in the engine (9,840 joints), five felled, WebAssembly, one thread, alone on the machine, median ms a step (engine alone in brackets):
+
+  | Seconds into the fall | Both changes | Without the wake change | Buildings left out by the host |
+  |---|---|---|---|
+  | 0-5 | 15.5 (14.2) | 12.1 (11.1) | 13.1 (11.9) |
+  | 10-15 | 27.6 (20.5) | 25.2 (18.8) | 19.8 (17.6) |
+  | 15-20 | 33.0 (21.7) | 98.9 (91.7) | 20.0 (17.8) |
+  | 20-25 | 35.7 (21.2) | 109.3 (100.9) | 23.4 (20.6) |
+
+  Standing, all asleep: 3.5 ms.
+- **[limit]** The first search after everything changes at once still takes 0.4 to 1 s in this city.
+- Affected checks, 2026-12-24, with both changes in: 36 Rust and 31 TypeScript suites, all passing (parking, sleep, contact, self-collision, threads, terrain, soft ground, planets, solids, blasts, weather, saves; all eight crash suites and the city, cladding, wreckage, flight rest, mixed craft). The package test was skipped: no package was built.

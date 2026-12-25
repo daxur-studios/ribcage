@@ -27,6 +27,7 @@ mountMegaPage<TowerCrash, TowerView, ViewName>({
   readout(sim, el) {
     let roof = 0;
     for (let k = 0; k < ROUND; k++) roof += sim.pos[at(STOREYS, k) * 3 + 1]! / ROUND;
+    el('glass').textContent = Math.floor(100 * (1 - sim.clad!.goneCount / sim.clad!.gone.length)) + '%';
     el('height').textContent = Math.max(0, roof).toFixed(0) + ' m';
   },
   hint(sim, done) {

@@ -8,14 +8,14 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { CommandBatch } from '../src/commands.ts';
 import { BEAM_BROKEN, Core } from '../src/core.ts';
-import { addCable, addLineDrag, CABLE_CD, CABLE_MATERIALS, cableSpec, type CableMaterialId, type CableOptions, type CableParts } from '../src/parts/cable.ts';
+import { addCable, addLineDrag, CABLE_CD, CABLE_MATERIALS, cableSpec, type CableMaterialId, type CableParts, type CableStringing } from '../src/parts/cable.ts';
 import { World } from '../src/world.ts';
 
 const core = await Core.load(readFileSync(new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url)));
 const G = 9.81, RHO = 1.225;
 
 /** A cable along x between two fixed ends at height 50, with `air` set before it settles. */
-function strung(lengthM: number, options: CableOptions, material: CableMaterialId = 'steel', air?: (b: CommandBatch, firstFree: number) => void) {
+function strung(lengthM: number, options: CableStringing, material: CableMaterialId = 'steel', air?: (b: CommandBatch, firstFree: number) => void) {
   const world = new World(core), batch = new CommandBatch(), spec = cableSpec(material, 0.05);
   const ends = [[0, 50, 0], [lengthM, 50, 0]] as const;
   for (const [x, y, z] of ends) batch.addNode(x, y, z, 0, 0);

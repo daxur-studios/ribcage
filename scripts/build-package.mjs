@@ -35,6 +35,9 @@ function fixDeclarations(dir) {
 }
 fixDeclarations(pkg);
 copyFileSync(wasm, join(pkg, 'beam_core.wasm'));
+// Flowing water has its own small wasm, from the same source as the valley page.
+execFileSync('rustc', ['--edition=2021', '--crate-type=cdylib', '--target=wasm32-unknown-unknown', '-O', '-C', 'strip=symbols',
+  join(root, 'core', 'experiments', 'valley.rs'), '-o', join(pkg, 'flow_water.wasm')], { stdio: 'inherit' });
 // The Events page loads the library from the package with `?pkg=1`; keep a built dist/ in step with it.
 if (existsSync(join(root, 'dist', 'web'))) cpSync(pkg, join(root, 'dist', 'pkg'), { recursive: true });
 console.log('pkg/ built');
