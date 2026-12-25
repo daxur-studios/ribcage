@@ -86,7 +86,14 @@ export class ColonyView {
   /** Shows the live beams, coloured by load, in place of the plating. */
   structure = false;
 
-  constructor(sim: ColonyCrash) {
+  /** Corners of every plate, km: four points each, `FINE` by `FINE` plates to a cell. */
+  get plates(): Float32Array { return this.#skin; }
+
+  readonly #linger: number;
+
+  /** `plain`: draw the flat ground and the rubble on it. Without it there is no air either, and dust soon falls back. */
+  constructor(sim: ColonyCrash, plain = true) {
+    this.#linger = plain ? 1 : 0.25;
     const uv = new Float32Array(PLATES * 8), index = new Uint32Array(PLATES * 6);
     for (let c = 0; c < CELLS; c++) for (let k = 0; k < FINE * FINE; k++) {
       const p = c * FINE * FINE + k, u = Math.floor(k / FINE), v = k % FINE;
@@ -131,11 +138,13 @@ export class ColonyView {
     this.#girders.frustumCulled = false;
     this.#girders.castShadow = true;
 
+    this.group.add(this.#plating, this.#girders, this.#dust.mesh);
+    if (!plain) return;
     const ground = groundMap();
     ground.repeat.set(36, 36);
-    const plain = new T.Mesh(new T.PlaneGeometry(1200, 1200).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ map: ground, roughness: 1 }));
-    plain.receiveShadow = true;
-    this.group.add(this.#plating, this.#girders, this.#dust.mesh, plain, this.#rubble.mesh);
+    const flat = new T.Mesh(new T.PlaneGeometry(1200, 1200).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ map: ground, roughness: 1 }));
+    flat.receiveShadow = true;
+    this.group.add(flat, this.#rubble.mesh);
   }
 
   #cell(c: number): [number, number] {
@@ -170,7 +179,7 @@ export class ColonyView {
       const speed = Math.hypot(vx, vy, vz);
       if (speed < 25 || this.#random() > speed / 1100) continue;
       const a = this.#random() * 6.283, out = 60 + 0.6 * speed * this.#random();
-      this.#dust.emit(p[n * 3]!, 120, p[n * 3 + 2]!, vx * 0.3 + out * Math.cos(a), 25 + 0.3 * speed * this.#random(), vz * 0.3 + out * Math.sin(a), 600 + 900 * this.#random(), 24 + 30 * this.#random(), false);
+      this.#dust.emit(p[n * 3]!, 120, p[n * 3 + 2]!, vx * 0.3 + out * Math.cos(a), 25 + 0.3 * speed * this.#random(), vz * 0.3 + out * Math.sin(a), 600 + 900 * this.#random(), (24 + 30 * this.#random()) * this.#linger, false);
     }
   }
 
@@ -218,7 +227,7 @@ export class ColonyView {
     const at = this.#at, v = this.#speed, e = this.#edges, w = this.#turn, o = plate * 3;
     const falling = sim.falling, rest = falling ? 25 + 110 * scatter(plate) ** 2 + sim.groundAt(at[o]!, at[o + 2]!) : 0;
     if (dt > 0 && this.#loose[plate] === 1) {
-      if (falling) v[o + 1]! -= 9.81 * dt;
+      if (falling) v[o + 1]! -= sim.gravity * dt;
       for (let k = 0; k < 3; k++) at[o + k]! += v[o + k]! * dt;
       for (const q of [plate * 6, plate * 6 + 3]) {
         const x = e[q]!, y = e[q + 1]!, z = e[q + 2]!, l = Math.hypot(x, y, z);
