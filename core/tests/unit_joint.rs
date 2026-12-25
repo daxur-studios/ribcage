@@ -201,6 +201,23 @@ fn a_side_load_breaks_the_unit() {
     }
 }
 
+/// The break load is judged over the step: the wheel sheds 0.5 m/s within a substep or two, a peak far
+/// past 1 kN, but the mean over the step is about 250 N.
+#[test]
+fn a_tap_shorter_than_a_step_does_not_break_the_unit() {
+    let (mut w, u) = world(Real::NEG_INFINITY, Real::INFINITY);
+    assert!(w.set_unit(u.j, 2000.0, 80.0, 0.0, 500.0, -3.1, 3.1));
+    let b = w.node_body[u.nodes[3] as usize] as usize;
+    w.body_vel[b] = Vec3::new(0.0, 0.0, 0.5);
+    for &i in &u.nodes[3..] {
+        w.vel[i as usize] = Vec3::new(0.0, 0.0, 0.5);
+    }
+    for _ in 0..60 {
+        step(&mut w);
+        assert!(!w.events.iter().any(|e| e.kind == EVENT_JOINT_BROKEN));
+    }
+}
+
 /// The commands add and set a unit, refuse what the methods refuse, and a world without a unit
 /// hashes as it did before (no unit section).
 #[test]

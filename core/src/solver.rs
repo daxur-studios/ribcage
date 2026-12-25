@@ -1746,6 +1746,8 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                         &joint_ends[j],
                         &isl.joint_spec[j],
                         unit0[j],
+                        pin_push[j],
+                        isl.joint_spec[j].unit_break * (h * h) * n as Real,
                         h,
                     )
                 } else if isl.joint_spec[j].kind == JOINT_SLIDER {

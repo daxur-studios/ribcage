@@ -646,8 +646,10 @@ fn hub_foot(s: &Pose, m: &Mass, packed: &[u32; 6], e: &[Endpoint; 6], hub: Endpo
 /// axle square to it, the hub's travel sprung, damped and limited, the steering angle (the axle
 /// about the line against `ra`) driven by a servo, and the spin about the axle driven or braked.
 /// `x0 = [steer, slide, spin]` at the substep's start (NaN: that drive is off). Returns the
-/// steering torque and whether the hub's load (the push holding it on the line and at its stops,
-/// summed over the passes) reached the break load `j.unit_break` newtons.
+/// steering torque, the push that held the hub on the line and at its stops, and whether that broke
+/// the unit. `spent` is the step's push before this substep, and `budget` (`j.unit_break · h²` for
+/// each of the step's substeps) is the most their sum may reach. So the unit breaks on its mean load
+/// over the step, and a push one substep gives and the next takes back does not count.
 pub fn solve_unit(
     s: &mut Pose,
     m: &Mass,
@@ -655,6 +657,8 @@ pub fn solve_unit(
     e: &[Endpoint; 6],
     j: &JointSpec,
     x0: [Real; 3],
+    spent: Vec3,
+    budget: Real,
     h: Real,
 ) -> JointOut {
     let (inf, ninf) = (Real::INFINITY, Real::NEG_INFINITY);
@@ -684,8 +688,8 @@ pub fn solve_unit(
     let spinning = j.spin_cap > 0.0 && spin0.is_finite();
     let spin_aim = spin0 + j.spin_target * h;
     let spin_cap = j.spin_cap * (h * h);
-    let (mut total, mut spin_total, mut load) = (0.0 as Real, 0.0 as Real, 0.0 as Real);
-    let brk = j.unit_break * (h * h);
+    let (mut total, mut spin_total) = (0.0 as Real, 0.0 as Real);
+    let mut load = spent;
     let mut broke = false;
     let (mut lambda, mut lambda_d) = (0.0 as Real, 0.0 as Real);
     for _ in 0..UNIT_PASSES {
@@ -693,21 +697,31 @@ pub fn solve_unit(
         let Some((q, u, along)) = hub_foot(s, m, packed, e, hub) else {
             break;
         };
-        // Pulled in no further than the break load allows: past it the unit lets go at once, with
-        // what it gave in this substep (no more than its rating) kept.
+        // Pulled in no further than the budget allows: past it the unit lets go at once, having
+        // given no more than its rating over the step.
         let d = hub.place(m, s.pos, s.centre, s.rot) - q.place(m, s.pos, s.centre, s.rot);
         let len = d.length();
         if len > 0.0 {
             let w = q.weight(m, s.rot, d / len) + hub.weight(m, s.rot, d / len);
             if w > 0.0 {
                 let mut dl = -len / w;
-                let room = brk - load;
-                if -dl > room {
-                    dl = -room;
+                let n = d / len;
+                if (load + n * dl).length() > budget {
+                    // Where the push along `-n` meets the budget: |load - n·x| = budget, x >= 0.
+                    let (b, c) = (load.dot(n), load.dot(load) - budget * budget);
+                    let root = b * b - c;
+                    let x = if root > 0.0 { b + root.sqrt() } else { 0.0 };
+                    dl = if x <= 0.0 {
+                        0.0
+                    } else if x < -dl {
+                        -x
+                    } else {
+                        dl
+                    };
                     broke = true;
                 }
-                apply_correction(s, m, q, hub, d / len, dl);
-                load -= dl;
+                apply_correction(s, m, q, hub, n, dl);
+                load = load + n * dl;
             }
         }
         if broke {
@@ -752,10 +766,10 @@ pub fn solve_unit(
             let (lo, hi) = (j.slide_min, j.slide_max);
             if x < lo {
                 let (dl, _) = slide_push(s, m, e[0], e[1], q, hub, u, x - lo, 0.0, 0.0, ninf, inf);
-                load += if dl < 0.0 { -dl } else { dl };
+                load = load + u * dl;
             } else if x > hi {
                 let (dl, _) = slide_push(s, m, e[0], e[1], q, hub, u, x - hi, 0.0, 0.0, ninf, inf);
-                load += if dl < 0.0 { -dl } else { dl };
+                load = load + u * dl;
             }
         }
         // The steering servo and its limits.
@@ -796,8 +810,8 @@ pub fn solve_unit(
     }
     JointOut {
         torque: total / (h * h),
-        broke: broke || load > brk,
-        push: Vec3::ZERO,
+        broke: broke || load.length() > budget,
+        push: load - spent,
     }
 }
 

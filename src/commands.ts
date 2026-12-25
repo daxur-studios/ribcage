@@ -940,7 +940,8 @@ export class CommandBatch {
 
   /**
    * Sets a wheel unit's spring `rate` N/m toward `rest` metres from the build pose, its `damping`
-   * N·s/m, the hub `load` in newtons that breaks the unit (above zero, `Infinity` never), and its
+   * N·s/m, the hub `load` in newtons that breaks the unit (the mean over a step, like
+   * `setJointPinBreak`; above zero, `Infinity` never), and its
    * steering limits in radians from the build pose (`-pi <= steerMin <= 0 <= steerMax <= pi`).
    * Result: 1, or rejected for a joint that is not a wheel unit or a bad number.
    */
