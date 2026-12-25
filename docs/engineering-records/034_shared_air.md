@@ -554,3 +554,13 @@ tags: [air, aerodynamics, pressure, weather, exploration]
 - **[limit]** Stiff, light cables sag and bow too far by the same share: 8% at 10 lengths, 10% at 20, 22% at 40. The two solver passes leave the chain short of its full pull. This predates the wind and is not fixed here. Each length samples the wind at its own middle.
 - **[checks]** Package 0.38.1, ABI 73, core unchanged from 0.38.0. Typecheck, the cable tests and the aero part, chute, index, skill and package tests.
 - **[landing]** Released as 0.38.3 after merging `master`, which had gained `Cable`: a straight, weightless line hooked on, reeled and let go while the world runs. Both stay, for different jobs, and each header names the other. This module's options type became `CableStringing`.
+
+## 2026-12-25 — 34.7 Anchor line and floating base
+
+- **[decision]** Add an [anchor line](../../src/parts/cable.ts) from the same cable: nylon above, heavy chain below and a loose anchor held by its weight and ground friction. The chain's weight softens gusts, so no spring is tuned. Breaking the top beam lets the line go. The core is unchanged.
+- **[decision]** A 20 t [floating base](../../src/sky-base.ts) holds in four ways: drift, zone, hold and anchor. The zone only brakes outward speed near its edge. Propeller power follows momentum theory, so it grows with about the cube of the wind.
+- **[finding]** [Tests](../../test/sky-base.test.ts): at 12 m/s, holding a point took 103 kW. The zone took 9 kW in turning wind but 84 in steady wind, which pins the base to the edge. An average of 7.0, 5.0 and 1.9 line joints lay on the ground in calm, fresh and storm wind. The anchor moved 0, 0.24 and 122.5 m.
+- **[finding]** Cost of a whole host step, [measured alone on the machine](../../scripts/sky-base-check.mjs), median (p95): 0.111 ms (0.173) without a line, 0.154 (0.239) with 8 lengths, 0.233 (0.347) with 16, the default, and 0.532 (0.820) with 32. With the 16-length line let go and on the ground, a step still took 0.229.
+- **[limit]** Only the line's joints touch the ground, so a length can cut through a sharp rock. The base is a local test in a thickened atmosphere with a 40 m scale height, not a Venus profile. Ballast, gas loss, tether overload and save are open.
+- **[checks]** Typecheck, web and package builds, and the cable, floating base, harbour, index, skill and package tests.
+- **[landing]** Released as 0.38.5 after merging `master`. The version skips 0.38.4, which other work had already taken. The ABI is unchanged.

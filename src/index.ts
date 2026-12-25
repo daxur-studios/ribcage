@@ -98,7 +98,7 @@ export { toCad, fromCad, contractToCad, checkConformance, exampleExports, DEFAUL
 // Rockets (plan 021): decouplers, tanks and feeds from a craft file, and the staging list.
 export { decoupler, type DecouplerParams } from './parts/decoupler.ts';
 export { addChute, chuteBase, CHUTE_RING, CHUTE_CANOPY_BEAMS, type ChuteSpec, type ChuteBase, type ChuteParts } from './parts/chute.ts';
-export { addCable, addLineDrag, cableSpec, CABLE_CD, CABLE_MATERIALS, type CableBase, type CableEnd, type CableMaterial, type CableMaterialId, type CableParts, type CableStringing, type CableSpec } from './parts/cable.ts';
+export { addAnchorLine, addCable, addLineDrag, cableSpec, chainSpec, CABLE_CD, CABLE_MATERIALS, type AnchorLineOptions, type AnchorLineParts, type CableBase, type CableEnd, type CableMaterial, type CableMaterialId, type CableParts, type CableStringing, type CableSpec } from './parts/cable.ts';
 export { addAirbrake, driveAirbrake, type AirbrakeSpec, type AirbrakeBase, type AirbrakeMount, type AirbrakeParts } from './parts/airbrake.ts';
 export { addControlPanel, driveControlPanel, shortenStrip, type ControlPanelSpec, type ControlPanelMount, type ControlPanelParts } from './parts/control-surface.ts';
 export { decouplerGroup, type CraftDecoupler } from './parts/assemble.ts';

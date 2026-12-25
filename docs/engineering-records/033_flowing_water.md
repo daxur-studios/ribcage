@@ -161,3 +161,4 @@ Proof-of-concept builds, in order. Each ends in a page scene and a short narrate
 - **[verification]** [Tests](../../test/bending-cable.test.ts): it holds 2 t steadily, winches 1 t up 8 m and back, lies on the ground and over a box, pulls 1.3 t round a post at 30 kN, holds two weights by a sling, and snaps.
 - **[evidence]** A consuming game's scene with a rover, five boulders and a river, same drive, on a busy machine: a step while towing took 4.3 to 6.7 ms against 3.6 to 3.8 ms for the straight cable, mostly about 1 ms more. The boulder came up the bank with both.
 - **[limit]** It passes through the two things it joins, because one vessel does not collide with itself unless self-collision is on. A hard jerk round a post pressed it up to 0.3 m in for a moment. Wind misses it. A snapped cable disappears.
+- **[landing]** Released as 0.38.6 after merging `master` (0.38.5, the floating base). The trial above was built as 0.38.4. The ABI is unchanged.
