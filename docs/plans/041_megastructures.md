@@ -31,6 +31,7 @@ tags: [scale, fracture, performance]
 - [x] **41.12 Wind and water.** Every megastructure but the falling colony takes a steady, gusting wind and a flood with waves, on drag surfaces added in the shared crash code. Buttons on each page: Hurricane (80 m/s), Extreme wind (220 m/s), Flood (60 m, 40 m waves). No buoyancy, shelter or single travelling surge. Built, tested and accepted.
 - [x] **41.13 Cladding.** Walls and roof as panels that hold the wind out, let it in once one fails, and tear off. On the tower first. New button on every page: Violent wind (160 m/s). Glass strengthened after review so it goes in patches and the frame fails. Loose panels hit nothing. Accepted 2026-12-24.
 - [x] **41.14 City.** A hundred towers, 320 m to 1.4 km tall, on one ground. A building is left out of the simulation, at no cost, until a cut, a blast or something moving reaches it, and is left out again if it came to no harm. No wind or water, and no glass strength. Page: City fall. Accepted 2026-12-24.
+- [ ] **41.15 Contents.** The colony carries water, soil and air. Holes let them out as lumps that keep their mass and momentum; on the ground water runs and soil raises it. Two scenes: spun apart in orbit, dropped on the Moon. Page: Colony spill. Built and tested; the look is not accepted yet.
 
 ## Rules
 

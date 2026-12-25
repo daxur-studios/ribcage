@@ -194,3 +194,15 @@ Merged master (ABI 73) before landing. Its engine changes act only with sleeping
 - With Plan 038's 38.13 the engine can hold all 100 towers asleep: 3.5 ms standing, and 11 to 24 ms with five falling, about what it costs with buildings left out (12 to 21).
 - **Leaving buildings out stays for now.** The whole step is still over 33 ms in 378 of 1,200 steps with five falling and 688 of 1,050 with a street of ten, against 25 and 2 of 1,200. Two causes: `MegaCrash` walks every joint each step, asleep or not (up to about 16 ms at five towers, more for the street), and single steps of 0.4 to 1 s when the fall starts.
 - Next: make `MegaCrash` walk only what is awake and remove that first spike, then measure again and drop `blocks` if it holds.
+
+## 2026-12-25, a colony with its contents (41.15)
+
+- **Question.** Can one way of carrying loose material work both in space and on a world, so that a wreck moves its water and soil to where it lands?
+- **How.** Three states, and mass only ever moves between them. *Aboard*: a depth of water on each of 12,288 squares of hull, driven by what the hull itself feels (spin, falls, blows), and soil; both weigh on the joints. *In flight*: up to 16,384 lumps that keep the mass and momentum they left with, push the hull they hit, and slowly freeze. *On the ground*: water runs downhill over the rubble; soil and ice raise the ground.
+- **Orbit, 60 s, spun up until it breaks.** 498 beams broken; 87% of the water in flight, 1.5% boiled off, 76% of the soil still aboard; the whole drifts at under 1 m/s.
+- **Moon, 60 s, dropped at 400 m/s.** 2,527 beams broken; 99% of the water and of the soil on the ground, as a lake along the wreck, over 100 m deep at its deepest.
+- **Engine unchanged.** Moon gravity goes in through the moving-frame step. `MegaCrash` gained `gravity`, `relief`, `cargo`, `carry` and `bury`; without them it does what it did.
+- **Found on the way.** Motors that keep turning a torn hull drive the pieces to hundreds of m/s, so here they stop after 20 breaks. The older colony page still has solid ground at height 0 in its space scene, which pieces reach after about 50 s. This scene sits 200 km up; the older page is unchanged.
+- **Assumed.** Freezing takes 300 s; how lumps scatter; how deep the soil is.
+- **Limits.** No Coriolis force on the water inside. Lumps never touch each other. No tides, no curved ground, no crater, no water flashed to steam on impact. Lakes on the Moon neither freeze nor boil away. Air is only a total that leaks and pushes on nothing. Mist, dust and drop sizes are drawing only.
+- **Step cost, on a shared machine.** Median over 10 s stretches 11 to 15 ms in orbit and 4 to 21 ms on the Moon; one step covers 67 ms. Worst single step 64 ms. Not yet measured alone on the machine.
