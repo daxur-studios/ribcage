@@ -52,9 +52,9 @@ const RUNS: readonly { kind: ControlKind; make: (core: Core) => Scenario; steps:
   { kind: "rcsturn", make: (c) => controlScenario("rcsturn", c, TEXTS), steps: 360, hash: "197a5bb4aeb838e7", press: [60, "right"] },
   { kind: "chuteland", make: (c) => chute(c, "chuteland", TEXTS.hopperText, { ...CHUTE_LANDING, height: 60, steps: 960 }), steps: 221, hash: "450fe7322f9c8c9c", press: [30, "stage0"] },
   { kind: "chutetorn", make: (c) => chute(c, "chutetorn", TEXTS.hopperText, CHUTE_TORN), steps: 721, hash: "8618610b37cf074f", press: [240, "stage0"] },
-  { kind: "airbrake", make: (c) => controlScenario("airbrake", c, TEXTS), steps: 240, hash: "c7a6917fca3032e8", press: [30, "open"] },
-  { kind: "surfaces", make: (c) => controlScenario("surfaces", c, TEXTS), steps: 600, hash: "2aedff65d8c21f3c", press: [60, "flapdown"] },
-  { kind: "gridfin", make: (c) => gridFin(c, TEXTS.hopperText, { height: 200 }), steps: 240, hash: "fa1169cf2426f439", press: [60, "up"] },
+  { kind: "airbrake", make: (c) => controlScenario("airbrake", c, TEXTS), steps: 240, hash: "c6209e8dd8c23904", press: [30, "open"] },
+  { kind: "surfaces", make: (c) => controlScenario("surfaces", c, TEXTS), steps: 600, hash: "3019a0ab92e2207c", press: [60, "flapdown"] },
+  { kind: "gridfin", make: (c) => gridFin(c, TEXTS.hopperText, { height: 200 }), steps: 240, hash: "32c77ef3c3c1c6f9", press: [60, "up"] },
 ];
 
 test("the control scenes run through the page's loop to their fixtures' hashes, and their buttons work", async () => {

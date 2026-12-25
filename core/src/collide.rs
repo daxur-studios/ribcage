@@ -180,6 +180,9 @@ pub struct Collide {
 /// same pairs as then: they are taken from here and not searched for. Wreckage lies in piles, and
 /// a pile's own contacts were most of what a resting field cost. The inputs are compared by value,
 /// so nothing has to tell the memo what changed.
+///
+/// With self-collision forced ([`SELF_FORCED`]) a vessel's own pairs are kept the same way while all
+/// of it is parked ([`World::self_still`]): a field of standing structures costs what moves in it.
 #[derive(Default)]
 pub(crate) struct SearchMemo {
     /// Per node slot: its vessel ([`NO_VESSEL`] when dead), place, radius, and whether it is a
@@ -603,7 +606,8 @@ impl World {
         stats.vessel_pairs = vpairs.len() as u32;
         // Vessel pairs that both lie still, unchanged, keep the last search's pairs (phase 38.1).
         let mut memo = core::mem::take(&mut self.collide.memo);
-        let still = if self.park.ever { self.still_vessels(&mut memo, ids, &torn, &packed) } else { Vec::new() };
+        let (still, at_rest) = if self.park.ever { self.still_vessels(&mut memo, ids, &torn, &packed) } else { (Vec::new(), Vec::new()) };
+        let own_still = |v: u32| at_rest.get(v as usize) == Some(&true);
         let both_still = |a: u32, b: u32| a != b && still.get(a as usize) == Some(&true) && still.get(b as usize) == Some(&true);
         vpairs.retain(|&(a, b)| !both_still(a, b));
         let mut active = vec![false; ids];
@@ -619,7 +623,7 @@ impl World {
         let vself: Vec<bool> = if !self_on {
             vec![false; ids]
         } else if self.collide.self_mode == Some(SELF_FORCED) {
-            vec![true; ids]
+            (0..ids as u32).map(|v| !own_still(v)).collect()
         } else {
             let mut vs = vec![false; ids];
             let c = &self.collide;
@@ -994,7 +998,7 @@ impl World {
                     (kind, a, b, f.vessel == g.vessel)
                 })
                 .collect();
-            self.rest_update(&keys, &torn);
+            self.rest_update(&keys, &torn, &at_rest);
         }
         let w: &World = self;
         let mut pairs: Vec<CraftPair> = crate::task::par_chunks(pool, workers, cand.len(), chunks, &|lo, hi| {
@@ -1035,7 +1039,7 @@ impl World {
         };
         pairs.extend(memo.pairs.iter().filter(|p| {
             let (a, b) = vessels(p);
-            both_still(a, b)
+            both_still(a, b) || a == b && own_still(a)
         }));
         pairs.sort_unstable_by(|p, q| (p.kind, p.a, p.b).cmp(&(q.kind, q.a, q.b)));
         if self.park.ever {
@@ -1056,13 +1060,17 @@ impl World {
 
     /// Per vessel, whether its pairs with another such vessel may come from the memo. None when
     /// this search captures rest overlaps ([`crate::rest`]), which reads every candidate; and no
-    /// vessel with a cross-vessel entry there, whose overlap is judged at every search.
-    fn still_vessels(&self, memo: &mut SearchMemo, ids: usize, torn: &[(u32, u32)], packed: &[bool]) -> Vec<bool> {
+    /// vessel with a cross-vessel entry there, whose overlap is judged at every search. Then, per
+    /// vessel, whether its own pairs may ([`World::self_still`]).
+    fn still_vessels(&self, memo: &mut SearchMemo, ids: usize, torn: &[(u32, u32)], packed: &[bool]) -> (Vec<bool>, Vec<bool>) {
         let mut still = memo.still(self, ids);
         let c = &self.collide;
         if c.self_on() {
-            if c.self_mode == Some(SELF_FORCED) || !torn.is_empty() || c.rest_new.iter().any(|&w| w != 0) {
-                return Vec::new();
+            if c.self_mode == Some(SELF_FORCED) {
+                return (Vec::new(), self.self_still(still));
+            }
+            if !torn.is_empty() || c.rest_new.iter().any(|&w| w != 0) {
+                return (Vec::new(), Vec::new());
             }
             for i in 0..c.rest_kind.len() {
                 let ns = crate::island::pair_nodes(self, c.rest_kind[i], c.rest_a[i], c.rest_b[i]);
@@ -1079,6 +1087,20 @@ impl World {
         for (v, &p) in packed.iter().enumerate() {
             if p && v < ids {
                 still[v] = false;
+            }
+        }
+        (still, Vec::new())
+    }
+
+    /// Of the vessels in `still`, those whose own pairs and rest overlaps are the last search's:
+    /// every node is parked or static, and none is waiting for its overlaps to be captured. What
+    /// else decides a pair of one vessel (its links and its part tags) wakes it or marks it new.
+    fn self_still(&self, mut still: Vec<bool>) -> Vec<bool> {
+        for i in 0..self.node_count() {
+            if self.node_alive(i) && (!(self.node_parked(i) || node_static(self, i)) || self.collide.rest_is_new(i)) {
+                if let Some(s) = still.get_mut(self.node_vessel(i) as usize) {
+                    *s = false;
+                }
             }
         }
         still

@@ -293,7 +293,7 @@ fn bad_seats_are_rejected() {
 const WALL: &[u8] = include_bytes!("../../test/fixtures/seat-wall.cmds");
 const WALL_STEPS: usize = 420;
 /// Pinned from the WebAssembly run in `test/seat-wall.test.ts`.
-const WALL_HASH: u64 = 0x935776899086e9fe;
+const WALL_HASH: u64 = 0xc2430a5f82d6832f;
 
 fn command_at(b: &[u8]) -> Command {
     let u = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());

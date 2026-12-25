@@ -194,7 +194,7 @@ test('a cat walks in WebAssembly and reaches the native hash', () => {
     for (const n of k.torso) z += p[3 * n + 2]! / 8;
     assert.ok(z > 4, `the cat reached only z = ${z.toFixed(2)}`);
     // Pinned from the native run in core/tests/character_cat.rs.
-    assert.equal(w.stateHash, 0x618e6957466812f5n);
+    assert.equal(w.stateHash, 0x92a34773fe836644n);
   } finally {
     w.free();
   }

@@ -313,13 +313,15 @@ export interface Part {
   scene: () => Scene;
   moveAt: number;
   checkpoints: number[];
+  /** Nudged control runs per place nearby (default 2). */
+  controls?: number;
 }
 
 export const PARTS: Part[] = [
   { key: "arm", name: "arm (hinges, lock)", scene: () => fromRecording("mech-arm.rcrd"), moveAt: 300, checkpoints: [301, 360, 479, 481, 600] },
   { key: "slider", name: "slider", scene: sliderScene, moveAt: 200, checkpoints: [201, 300, 450] },
   { key: "unit", name: "unit rover", scene: () => fromRecording("mech-unit.rcrd"), moveAt: 300, checkpoints: [301, 400, 479, 481, 600] },
-  { key: "legs", name: "leg hopper", scene: () => fromRecording("mech-legs.rcrd"), moveAt: 200, checkpoints: [201, 260, 299, 301, 449, 451, 600] },
+  { key: "legs", name: "leg hopper", scene: () => fromRecording("mech-legs.rcrd"), moveAt: 200, checkpoints: [201, 260, 299, 301, 449, 451, 600], controls: 6 },
   { key: "gear", name: "plane on gear", scene: () => fromRecording("mech-gear.rcrd"), moveAt: 100, checkpoints: [101, 160, 199, 201, 300] },
   { key: "rotor", name: "rotor rover", scene: rotorScene, moveAt: ROVER_SETTLE_STEPS + 120, checkpoints: [ROVER_SETTLE_STEPS + 121, ROVER_SETTLE_STEPS + 300, ROVER_SETTLE_STEPS + 420] },
   { key: "catch", name: "catch tower", scene: () => fromRecording("mech-catch.rcrd"), moveAt: 300, checkpoints: [301, 450, 599, 601, 700] },

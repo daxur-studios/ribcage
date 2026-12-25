@@ -263,8 +263,9 @@ impl World {
     }
 
     /// The table's update at a self-on search, from its candidates as `(kind, a, b, same vessel)`
-    /// in canonical form (module docs). Clears the new marks.
-    pub(crate) fn rest_update(&mut self, cand: &[(u32, u32, u32, bool)], torn: &[(u32, u32)]) {
+    /// in canonical form (module docs). Clears the new marks. A vessel `at_rest` was not searched
+    /// against itself, because nothing in it changed: its own entries stay.
+    pub(crate) fn rest_update(&mut self, cand: &[(u32, u32, u32, bool)], torn: &[(u32, u32)], at_rest: &[bool]) {
         let any_new = self.collide.rest_new.iter().any(|&w| w != 0);
         if self.collide.rest_kind.is_empty() && !any_new && torn.is_empty() {
             return;
@@ -307,10 +308,16 @@ impl World {
                 add.push((kind, a, b, margin_of(gap), REST_NO_JOINT));
             }
         }
+        let unsearched = |w: &World, i: usize| {
+            let ns = crate::island::pair_nodes(w, w.collide.rest_kind[i], w.collide.rest_a[i], w.collide.rest_b[i]);
+            let v = w.node_vessel(ns[0]);
+            v == w.node_vessel(ns[2]) && at_rest.get(v as usize) == Some(&true)
+        };
         let keep: Vec<bool> = (0..seen.len())
             .map(|i| {
                 let j = self.collide.rest_joint[i];
                 seen[i]
+                    || unsearched(self, i)
                     || (j != REST_NO_JOINT && self.rest_joint_alive(j))
                     || (lazy && !self.rest_judged(self.collide.rest_kind[i], self.collide.rest_a[i], self.collide.rest_b[i]))
             })

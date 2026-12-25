@@ -1,4 +1,4 @@
-// Plan 042. A deliberately marginal ascent article, not a rated launch vehicle.
+// Plan 043. A deliberately marginal ascent article, not a rated launch vehicle.
 import { BEAM_BROKEN, BEAM_YIELDED, CommandBatch, Core, PressureHull, World,
   STEP_SECONDS, assemble, compileCraft, planetAir } from '../src/index.ts';
 import { setPatchAir } from '../src/planet-air.ts';

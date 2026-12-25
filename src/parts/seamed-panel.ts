@@ -1,5 +1,5 @@
 /**
- * Plan 042. Build a tearable strip between two chains of sheet edges.
+ * Plan 043. Build a tearable strip between two chains of sheet edges.
  * Each pair has a real tie. Its two incident triangles span the current
  * separation and disappear together on failure. Pressure, flooding and
  * rendering can all use the ordinary hull edge map. Never join opposite

@@ -1,5 +1,5 @@
 /**
- * One gas inventory on a real, outward-wound compartment (Plan 042).
+ * One gas inventory on a real, outward-wound compartment (Plan 043).
  * The core supplies moving geometry and edge damage. The host supplies
  * pressure alongside weather. Store both inputs for replay.
  */

@@ -6,7 +6,7 @@ description: Forward-looking plans for this repository.
 
 # Plans
 
-<!-- ae-managed:start id="plans-index" sha256="a148e4104812d588a83b15c67af0ef77678dbf98ff73fef1e47f514bfb77991c" -->
+<!-- ae-managed:start id="plans-index" sha256="03afbac635f4f4b2ae6b4c71f14cbdbbf2c3474621611792d1b40ef9eacbf4b0" -->
 | Plan | Status | Description |
 | --- | --- | --- |
 | [Bootstrap ribcage](/docs/plans/001_bootstrap.md) | done | [ER](/docs/engineering-records/001_bootstrap.md) — Repository setup and the milestone order from the design spec. |
@@ -48,5 +48,6 @@ description: Forward-looking plans for this repository.
 | [Helicopters](/docs/plans/039_helicopters.md) | done | [ER](/docs/engineering-records/039_helicopters.md) — A helicopter proof of concept on live beams. A single-rotor helicopter with a tail rotor and a tandem with two counter-rotating rotors hover under one host controller; losing the tail, the tail rotor's drive or the rear rotor takes control away. |
 | [Rest in flight](/docs/plans/040_rest_in_flight.md) | active | [ER](/docs/engineering-records/040_rest_in_flight.md) — Let a craft that is coasting or flying steadily under little load go rigid until something loads it, starting with airless coasts around a planet, so long flights and physics warp cost less, with every old recording unchanged. |
 | [Megastructures](/docs/plans/041_megastructures.md) | active | [ER](/docs/engineering-records/041_megastructures.md) — Structures kilometres long that spin, bend, tear and crash in real time, built from a few hundred joints and very long beams. |
-| [Pressure in deformable hulls](/docs/plans/042_pressure_hulls.md) | active | [ER](/docs/engineering-records/042_pressure_hulls.md) — Couple gas in dry compartments to deformable walls, damage and decompression. |
+| [Agent benchmarks](/docs/plans/042_agent_benchmarks.md) | active | [ER](/docs/engineering-records/042_agent_benchmarks.md) — Token-efficient structural telemetry, part-attributed failure reports, and headless benchmark harnesses for AI agents designing, building and operating craft in ribcage. |
+| [Pressure in deformable hulls](/docs/plans/043_pressure_hulls.md) | active | [ER](/docs/engineering-records/043_pressure_hulls.md) — Couple gas in dry compartments to deformable walls, damage and decompression. |
 <!-- ae-managed:end -->

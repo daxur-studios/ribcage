@@ -1,4 +1,4 @@
-// Plan 042 experiment. Keep the same skin, sealed ends and longitudinal
+// Plan 043 experiment. Keep the same skin, sealed ends and longitudinal
 // members. Only the chords of the intermediate rings change.
 import { DEFAULT_NODE_RADIUS, distributeMass } from './shared.ts';
 import { fitSurfaceRadius } from './gap.ts';

@@ -1,4 +1,4 @@
-// Plan 042. Compare independent free vessels. Only the outside pressure is prescribed.
+// Plan 043. Compare independent free vessels. Only the outside pressure is prescribed.
 import { BEAM_BROKEN, BEAM_YIELDED, CommandBatch, Core, PressureHull, World, assemble, compileCraft, tank } from '../src/index.ts';
 import { hullEdges } from '../src/parts/hull.ts';
 import { Room } from '../src/gas.ts';

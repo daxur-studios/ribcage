@@ -3,11 +3,11 @@ type: EngineeringRecord
 title: Pressure in deformable hulls
 description: Experiments with gas transfer, momentum, structural pressure loads and real breaches.
 timestamp: 2026-12-24T00:00:00Z
-plans: [/docs/plans/042_pressure_hulls.md]
+plans: [/docs/plans/043_pressure_hulls.md]
 tags: [air, structures, damage]
 ---
 
-# ER 042 — Pressure in deformable hulls
+# ER 043 — Pressure in deformable hulls
 
 ## 2026-12-24 — From fixed cabins to moving walls
 

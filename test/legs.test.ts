@@ -195,14 +195,20 @@ test("J6: the plane retracts and extends its gear", async () => {
   q.setSleeping(false);
   world.apply(q);
   const nodes = (id: string) => [...new Set(craft.tree.find((t) => t.id === id)!.nodeOf)];
-  const lowOf = (id: string) => {
-    const p = world.positions();
-    return Math.min(...nodes(id).map((i) => p[3 * i + 1]!));
-  };
+  // Read along the hull's own up axis: the air pitches the falling plane by about 20 degrees, which moves a
+  // wheel ahead of the middle along world vertical with the gear exactly where it was.
+  const mid = (p: Float64Array, ids: number[]) => [0, 1, 2].map((k) => ids.reduce((a, i) => a + p[3 * i + k]!, 0) / ids.length);
   const hull = nodes("fuselage");
+  const start = world.positions().slice();
+  const centre = mid(start, hull);
+  const top = hull.filter((i) => start[3 * i + 1]! > centre[1]!);
+  const bottom = hull.filter((i) => start[3 * i + 1]! < centre[1]!);
   const below = (id: string) => {
     const p = world.positions();
-    return lowOf(id) - hull.reduce((a, i) => a + p[3 * i + 1]!, 0) / hull.length;
+    const [t, u] = [mid(p, top), mid(p, bottom)];
+    const up = t.map((v, k) => v - u[k]!);
+    const [c, w] = [mid(p, hull), mid(p, nodes(id))];
+    return w.reduce((a, v, k) => a + (v - c[k]!) * up[k]!, 0) / Math.hypot(...up);
   };
   const down = below("gAWheelL");
   const built = legAngles(world, craft);
