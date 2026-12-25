@@ -16,6 +16,7 @@ What a game (or any host) may import from the package entry, `src/index.ts`. Thi
 | World save | `World.save()`, `World.load(bytes)`; `SimClient.saveWorld()`, `SimClient.loadWorld(bytes)` | Save a game mid-flight, wrecks and all, and load it back; see [World save](#world-save) |
 | Parts | `wing`, `tank`, `truss`, `pod`, `engine`, `leg`, `wheel`, `rover` with their `*Params` types, `MATERIALS`, `MaterialId`, `partBudget` with `PartBudget` | Parametric generators; each returns a part (nodes, beams, panels, segments, mount rings) or refuses with numbers. A `wing` takes `thickness` (the wall width) or `thicknessRatio` (share of chord, tapers with it) with `mountThickness` (the wall it stands on; a root adapter of `adapterLength` and `adapterArea` bridges the two), `ribArea`, `sweep`, `dihedral`, `incidence`, and up to three control strips `control`/`control2`/`control3` (each a number: 0 none, 1 aileron, 2 elevator, 3 rudder, 4 flap, with `controlBays`, `controlBays2`, `controlBays3` and `controlTau`, `controlTau2`, `controlTau3`); a flap is a strip, not a moving part. Existing wings and the plane circuit hash are unchanged. Every generator takes an optional `nodeRadius`; left out, it fits the smallest surface radius that closes the skin to a 0.1 m probe, which costs time per new shape and gives large spheres on an open lattice, so pass a small one (0.1 to 0.2 m) for lattices and parts built in bulk. `partBudget(part)` reports the substeps, mass ratio and gap problems the core will see |
 | Part contract and CAD | `generatePart`, `PartContract`, `customPart` with `CustomParams`, `gridFinParams`, `gridFinRocket`, `contractToCad`, `checkConformance`, `toCad`, `fromCad`, `exampleExports`, `DEFAULT_TOLERANCE` | What each part promises, a part given as data, and the check against a CAD export; see [Parts from CAD](#parts-from-cad-the-contract-custom-parts-and-the-conformance-check) |
+| Cables | `addCable`, `cableSpec`, `addLineDrag`, `CABLE_MATERIALS` with their types | A [cable](#cables) that wind, water and blasts push |
 | Assembly and craft file | `assemble`, `compileCraft` (craft to commands), `AssemblyError`, `parseCraft`, `saveCraft`, `loadCraft`, `buildAssembly`, `CraftFileError`, types | Weld parts into a craft; save and load the JSON craft file |
 | Characters | `addHuman`, `addRobot`, `addCat`, `addCapsule`, `addWalker`, `restArms`, `addDamage`, `HUMAN_DAMAGE`, `ROBOT_DAMAGE`, `GooglyEyes`, `walkerEyes`, `catEyes` and their types | Build characters as commands (the returned record names their nodes and joints); steer them with `CommandBatch.setCharacterMove`; step the eyes once per `world.step()` |
 | Drawing helpers | `placeBeam`, `newPlacement`, `rotateBy`, `lerpPositions`, `pickNode`, `terrainTriangles` | Plain-number geometry for any renderer |
@@ -349,6 +350,22 @@ Limits per world are 32 windows, each with 3–8,192 vertices and 1–16,384 tri
 windows or excessive bin overlap. A 25 × 25 vertex window takes 890 command records (56,960 bytes).
 Upload only when the window changes. The mesh and its lookup are reused on every step.
 
+## Rivers and floods
+
+`FlowWater` runs virtual-pipe water over a 128 by 128 grid of one-metre cells, apart from the node-beam
+world. Compile `flow_water.wasm` once and give each square its own instance:
+
+```ts
+const river = new FlowWater(await WebAssembly.compileStreaming(fetch(url)), bed, { seaLevel: 0 });
+river.fill(0);               // the sea, up to its level
+river.addSource([cell], 12); // a spring, cubic metres a second
+river.tick();                // every second 60 Hz step
+const { depth, surface, vx, vz } = river.sample(x, z);
+```
+
+The host turns samples into pushes with `addForce`. The core's own sea (`setWater`) knows nothing of
+the river, so use one or the other at any one place.
+
 ## Planetary storms
 
 The game supplies a planet, dated climate snapshots and a clock. Ribcage computes
@@ -406,6 +423,34 @@ export function weather(world: World) {
   air applies. Use `world.windAt` for the resolved local wind including
   native gusts. Avoid applying the jet twice. This driver is single-host
   and excludes moving frames, heat and fire.
+
+## Cables
+
+`addCable(batch, base, from, to, cableSpec('nylon', 0.03), { segments: 12 })` strings a cable
+between two nodes that exist. It is made of rope beams, so it pulls and never pushes, goes slack,
+stretches and snaps. `base` holds the world's node, beam and aero element counts before the call,
+and the returned `next` holds them after it.
+
+Each length also carries the drag of a round line. Wind, gusts, storms, engine streams, moving water
+and blasts therefore all push it, square to the line and not along it. Keep the default air or send `setAir`. Nothing
+blows in a world without air. A cable built from bare `addBeam` and `setBeamRope` calls has no
+thickness, so the wind misses it.
+
+- **Material.** Steel is heavy and barely stretches. Nylon stretches a fifth of its length before it
+  snaps, so it takes up a jerk. HMPE is nearly as strong as steel at an eighth of the weight. The
+  numbers are typical, not one maker's. Pass your own `CableSpec` for anything else.
+- **Shape.** `slack` below 1 pulls it tight and above 1 lets it hang. Sideways bow grows with the
+  square of the length and of the wind speed, and falls with tension.
+- **Segments.** Each length feels the wind at its own middle. A jet narrower than a length can slip
+  between two of them.
+- **Accuracy.** Bow and sag match `w L² / 8 T` within 3% for nylon. Steel and HMPE hang and bow about
+  10% further at 20 segments and 22% at 40, because the solver leaves a light, stiff chain short of
+  its full pull. Prefer fewer segments on a stiff cable.
+- **Or a tow line.** `new Cable(world, node, [nodes], { strengthN })` hooks on, reels and lets go
+  while the world runs. It is straight and weightless, and wind misses it. Use it for a short tow,
+  winch or grapple, and `addCable` for anything that should hang, sway or touch.
+- **Struts.** A strut is an ordinary beam (`member` gives its numbers). `addLineDrag` gives one the
+  same drag.
 
 ## Spatial wind
 
@@ -790,7 +835,7 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 | 0.35.0 | 70 | Loose pieces may rest by their own rules (plan 038): `setSleeping('park', { settleSteps, nudge })`. Rocks, crates and wreckage then rest after fewer still steps, and a blast that would barely slide one leaves it asleep; see the [wreckage guide](../guides/wreckage.md). Craft keep the usual rules, and so does everything when the settings are left out: such worlds step and hash as before. Load older saves with their original build. |
 | 0.36.0 | 71 | Blasts push rigid solids (plan 038): each face of a box or hull that looks at the blast takes it as a wall does, so a solid is thrown and turned; balls and capsules take the same over their lit half. Static solids stay put. The loose pieces' settings, `settleSteps` and `nudge`, reach solids made by `addSolid`. On soft ground each corner of a solid has at least the critical damping of the mass it carries, so a heavy one no longer rocks for seconds or bounces. Load older saves with their original build. Recordings without solids keep their physics hashes. 0.36.1 (same ABI): craft with solid parts (plan 031, phase 31.7). A tank, truss, pod, engine or chassis in a craft file may say `solid: true` (file version 6; `makeSolid` does the same to a part in code). It becomes one rigid piece that never bends or breaks, and its convex hull is what other craft and solids touch; live parts welded to it still flex and tear off. `compileCraft` makes the bodies whether or not `rigid` is set, and refuses such a craft with `segments: false`. A shape given to `addShapes` with neither `mass` nor `density` is such a skin; it was rejected before. A blast pushes such a part by its nodes, beams and surfaces as before, never by the skin too. No contact event names a solid part yet. No saved format changes. Craft without solid parts keep their hashes. |
 | 0.37.0 | 72 | Loose pieces kept whole (plan 038): `setSleeping('park', { whole: true })` keeps a sleeping piece made of beams rigid when something pushes it, and lets it bend and break only once a hit, an uneven push, a load or heat could hurt it. A field of crates pushed by one blast costs less. Off by default. Under `setSleeping('park')`, a craft asleep where it is parked now takes damage from its first hit; before, that hit found it rigid, so replays with such a hit differ. Load older saves with their original build; all other recordings keep their physics hashes. |
-| 0.38.0 | 73 | Opt-in resting in steady air flight and one-line fast-game preset (plan 040, phase 40.2): `setSleeping('air')` (mode 4, `SleepMode`) extends `'coast'` so a vessel in steady air flight may rest whole while keeping its awake substep count (6.2× to 9.3× faster steps on rockets and chutes in air). `'coast'` (mode 3) remains vacuum-only. `batch.setFastGameMode(loose?)` enables grounded parking, vacuum coasting, steady air resting and `GAME_FAST_LOOSE` (`{ settleSteps: 15, nudge: 0.01, whole: true }`) in one command. Modes 0 to 3 step and hash as before. Load older saves with their original build; recordings only had their ABI field moved. |
+| 0.38.0 | 73 | Opt-in resting in steady air flight and one-line fast-game preset (plan 040, phase 40.2): `setSleeping('air')` (mode 4, `SleepMode`) extends `'coast'` so a vessel in steady air flight may rest whole while keeping its awake substep count (6.2× to 9.3× faster steps on rockets and chutes in air). `'coast'` (mode 3) remains vacuum-only. `batch.setFastGameMode(loose?)` enables grounded parking, vacuum coasting, steady air resting and `GAME_FAST_LOOSE` (`{ settleSteps: 15, nudge: 0.01, whole: true }`) in one command. Modes 0 to 3 step and hash as before. Load older saves with their original build; recordings only had their ABI field moved. 0.38.1 (same ABI): `FlowWater`, rivers and floods on a 128 m square, in its own `flow_water.wasm`, and `appendCraft` with `craftCounts`, which put several separately compiled craft in one world. The core and every hash are unchanged. 0.38.2 (same ABI): tools for while a world runs, all in the host. `Cable` hooks a node to one or more others with core ropes, goes slack, pulls, reels (`reel`) and snaps; it is straight, weightless and passes through things. `Charge` is an explosive with a fuse, at a point or riding a node: it cuts beams within `breachM` (default 0.5 m per cube root of a kilogram, an assumption) and sets off `CommandBatch.blast`. `FlowObstacles` raises a `FlowWater` bed under solid things so they hold a river back; the water does not push on them through it. `appendCraft` also renumbers ropes, beam blast widths and wheels. The core and every hash are unchanged. 0.38.3 (same ABI): cables (plan 034, 34.9): `addCable` builds a cable between two nodes with weight, stretch, strength and thickness; `cableSpec('steel' \| 'nylon' \| 'hmpe', diameter)` gives the numbers; `addLineDrag` puts a bare strut in the wind. Host only: no new command, and recordings and saves are unchanged. |
 
 ## Hosting the workers and the wasm
 

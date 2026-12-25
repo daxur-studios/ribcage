@@ -9,7 +9,7 @@
  * to `test/fixtures/` for both to replay.
  *
  * Several craft share one world, so each is compiled alone (its indices from zero) and then appended
- * by `append`, which renumbers nodes, beams, segments, compartments, parts, joints and thrusters after
+ * by `append`, which renumbers nodes, beams, segments, compartments, parts, joints, thrusters and air elements after
  * what the scene already holds (the same placing as `core/tests/support/parts.rs`). Craft are
  * positioned by their own file's `place`, so appending only renumbers.
  */
@@ -42,9 +42,11 @@ export interface Counts {
   thrusters: number;
   /** Break groups (13.5b). */
   groups: number;
+  /** Air elements. */
+  aero: number;
 }
 
-export const counts = (): Counts => ({ nodes: 0, beams: 0, segments: 0, compartments: 0, parts: 0, joints: 0, thrusters: 0, groups: 0 });
+export const counts = (): Counts => ({ nodes: 0, beams: 0, segments: 0, compartments: 0, parts: 0, joints: 0, thrusters: 0, groups: 0, aero: 0 });
 
 /** Which slots one craft took in the scene. */
 export interface Span {
@@ -64,6 +66,7 @@ export function append(out: Uint8Array[], part: Uint8Array, n: Counts, name: str
   const first = Object.values(c0).every((v) => v === 0);
   const node = (i: number): number => i + c0.nodes;
   const seg = (i: number): number => (i === NONE ? NONE : i + c0.segments);
+  const used = (i: number): number => (i === NONE ? NONE : node(i));
   let maxPart = -1;
   for (let o = 0; o < part.byteLength; o += COMMAND_BYTES) {
     const r = part.slice(o, o + COMMAND_BYTES);
@@ -112,6 +115,21 @@ export function append(out: Uint8Array[], part: Uint8Array, n: Counts, name: str
       case 16:
         v.setUint32(4, a + c0.joints, true);
         break;
+      case 20:
+        n.aero++;
+        break;
+      case 21:
+        v.setUint32(4, a + c0.aero, true);
+        v.setUint32(8, node(b), true);
+        break;
+      case 22:
+        v.setUint32(4, a + c0.aero, true);
+        v.setUint32(8, used(b), true);
+        for (let i = 0; i < 3; i++) set(i, used(g(i)));
+        break;
+      case 23:
+        v.setUint32(4, a + c0.aero, true);
+        break;
       case 30:
         v.setUint32(4, node(a), true);
         v.setUint32(8, node(b), true);
@@ -136,8 +154,16 @@ export function append(out: Uint8Array[], part: Uint8Array, n: Counts, name: str
       case 50:
         // The self-collision mode (16.3): no index; every craft the assembler sends carries it.
         break;
+      case 65: // a rope
+      case 86: // a beam's blast width
+        v.setUint32(4, a + c0.beams, true);
+        break;
       case 32:
         v.setUint32(8, b + (a === 0 ? c0.nodes : c0.beams), true);
+        break;
+      case 42: // a wheel's axle
+        v.setUint32(4, node(a), true);
+        v.setUint32(8, node(b), true);
         break;
       case 33:
         v.setUint32(4, node(a), true);
