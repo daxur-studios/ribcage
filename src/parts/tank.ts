@@ -48,6 +48,16 @@ export { ringBracing };
 
 /** A tank. Refuses bad parameters with the reason, and a stated mass below the members' own. */
 export function tank(p: TankParams): Part {
+  return makeTank(p, true);
+}
+
+/** Same structure, with mirrored wall triangles for use with PressureHull.
+ * Keep the original tank layout for existing craft and water recordings. */
+export function pressureTank(p: TankParams): Part {
+  return makeTank(p, 'pressure');
+}
+
+function makeTank(p: TankParams, hull: true | 'pressure'): Part {
   requirePositive('a tank radius', p.radius);
   requirePositive('a tank length', p.length);
   requirePositive('a tank wall area', p.wallArea);
@@ -74,7 +84,7 @@ export function tank(p: TankParams): Part {
     nodeRadius,
     mass: p.mass,
     round: true,
-    hull: true,
+    hull,
     fit: p.nodeRadius === undefined,
   });
 }

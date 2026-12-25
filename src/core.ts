@@ -198,6 +198,8 @@ interface Exports {
   rc_water_sample(h: number, x: number, z: number, depth: number): number;
   rc_ground_sample(h: number, x: number, y: number, z: number): number;
   rc_compartment_flooded(h: number, index: number): number;
+  rc_pressure_surface?(h: number, index: number): number;
+  rc_pressure_load?(h: number, index: number, inside: number, outside: number): number;
   rc_water_drag_capped(h: number): number;
   rc_vessel_check_count(h: number): number;
   rc_vessel_checks_ptr(h: number): number;
@@ -1506,6 +1508,20 @@ export class Core {
     const i1 = x.rc_ground_changed(h, 2) >>> 0;
     if (i0 > i1) return null;
     return { i0, j0: x.rc_ground_changed(h, 1) >>> 0, i1, j1: x.rc_ground_changed(h, 3) >>> 0 };
+  }
+
+  /** Live volume and breach area. Null when the enclosure is lost. */
+  pressureSurface(h: HostPtr, index: number): [number, number] | null {
+    const read = this.#x.rc_pressure_surface;
+    if (!read) throw new Error('Pressure needs a core built with the pressure surface reader');
+    const ptr = read(h, index);
+    if (!ptr) return null;
+    const v = new Float64Array(this.#x.memory.buffer, ptr, 2);
+    return [v[0], v[1]];
+  }
+
+  pressureLoad(h: HostPtr, index: number, inside: number, outside: number): boolean {
+    return this.#x.rc_pressure_load?.(h, index, inside, outside) === 1;
   }
 
   /** The flooded fraction of a compartment, 0 to 1 (0 for one that does not exist). */

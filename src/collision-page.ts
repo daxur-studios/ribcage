@@ -80,6 +80,9 @@ export function countsOf(setup: Uint8Array): Counts {
       case 15:
         n.joints++;
         break;
+      case 20:
+        n.aero++;
+        break;
       case 31:
         n.compartments++;
         break;

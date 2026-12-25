@@ -1059,13 +1059,27 @@ pub fn solve_distance_carried(
     h: Real,
     lambda: &mut Real,
 ) -> (Real, bool) {
+    project_distance(s, m, a, b, rest, yield_elong, compliance, h, lambda, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn project_distance(
+    s: &mut Pose, m: &Mass, a: Endpoint, b: Endpoint, rest: Real, yield_elong: Real,
+    compliance: Real, h: Real, lambda: &mut Real, start_axis: Option<Vec3>,
+) -> (Real, bool) {
     let d = b.place(m, s.pos, s.centre, s.rot) - a.place(m, s.pos, s.centre, s.rot);
     let len = d.length();
     if len == 0.0 {
         // No direction to push along. Coincident endpoints are a generator bug; 1.6 guards it.
         return (0.0, false);
     }
-    let dir = d / len;
+    // With v' = (x' - x) / h, two opposite projection impulses preserve
+    // angular momentum exactly when parallel to the original separation x_b-x_a.
+    // The predicted length still sets the extension and the material cap.
+    let dir = match start_axis {
+        Some(axis) if axis.dot(d) > 0.0 => axis / axis.length(),
+        _ => d / len,
+    };
     let w = a.weight(m, s.rot, dir) + b.weight(m, s.rot, dir);
     if w == 0.0 {
         return (0.0, false);
@@ -1339,10 +1353,48 @@ pub fn clamp_frame(isl: &Island) -> Vec3 {
     Vec3::ZERO
 }
 
+// Pressure follows the skin. Holding the initial normals in world space
+// through a turn injects spin under compression. Keep the original packed
+// forces for the estimate and apply only the difference at each substep.
+fn follow_pressure(isl: &mut Island, start: &[Vec3], h: Real) {
+    for chamber in &isl.pressure {
+        let initial = (chamber.inside - chamber.outside) / 6.0;
+        let mut scale = initial;
+        if chamber.volume > 0.0 {
+            // Isothermal gas. Expansion during a rupture must reduce the
+            // pressure before the next face load, even within a single tick.
+            let origin = isl.pos[chamber.faces[0][0] as usize];
+            let mut six_v = 0.0;
+            for face in &chamber.faces {
+                let [a, b, c] = face.map(|i| isl.pos[i as usize] - origin);
+                six_v += a.dot(b.cross(c));
+            }
+            scale = if six_v > 0.0 {
+                chamber.inside * chamber.volume / six_v - chamber.outside / 6.0
+            } else { 0.0 };
+        }
+        for face in &chamber.faces {
+            let [a, b, c] = face.map(|i| i as usize);
+            let normal = |p: &[Vec3]| (p[b] - p[a]).cross(p[c] - p[a]);
+            let impulse = (normal(&isl.pos) * scale - normal(start) * initial) * h;
+            for i in [a, b, c] {
+                isl.vel[i] = isl.vel[i] + impulse * isl.inv_mass[i];
+            }
+        }
+    }
+}
+
 pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     let h = STEP_SECONDS / n as Real;
     let nodes = isl.pos.len();
     let beams = isl.beam_a.len();
+    let mut skin = Vec::new();
+    if !isl.pressure.is_empty() {
+        skin.resize(nodes, false);
+        for chamber in &isl.pressure {
+            for &node in chamber.faces.iter().flatten() { skin[node as usize] = true; }
+        }
+    }
     let bodies = isl.body_world.len();
     let mut prev = isl.pos.clone();
     let mut prev_centre = isl.body_centre.clone();
@@ -1557,6 +1609,9 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     }
     let (mut at_pos, mut at_centre, mut at_rot) = (Vec::new(), Vec::new(), Vec::new());
     for substep in 1..=n {
+        if substep > 1 && !isl.pressure.is_empty() {
+            follow_pressure(isl, &start_pos, h);
+        }
         if substep > 1 {
             for j in 0..joints {
                 phi0[j] = joint_angle_at(isl, j);
@@ -1621,7 +1676,10 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                             continue;
                         }
                     }
-                    let (_, _) = solve_distance_carried(
+                    let a = isl.beam_a[k] as usize;
+                    let b = isl.beam_b[k] as usize;
+                    let axis = (!skin.is_empty() && skin[a] && skin[b]).then(|| prev[b] - prev[a]);
+                    let (_, _) = project_distance(
                         &mut s,
                         &m,
                         m.end(isl.beam_a[k]),
@@ -1631,6 +1689,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                         isl.compliance[k],
                         h,
                         &mut isl.last_lambda[k],
+                        axis,
                     );
                 }
             }

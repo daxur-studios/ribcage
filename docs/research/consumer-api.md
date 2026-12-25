@@ -22,6 +22,25 @@ What a game (or any host) may import from the package entry, `src/index.ts`. Thi
 | Workers | `SimClient`, `SimOptions`, `SimStats`, `PoolFailure` | Run the simulation on a worker with an optional pool |
 | Ground loads and erosion | `CommandBatch.surfaceLoad`, `setErosion`, `patchCompaction`, `patchRemoved`; `World.erosion()`, `groundChanged()`, `groundPatch()`, `restorePatch()`; `EROSION_PRESETS`, `setErosionRow`, `ErosionMaterial`, `ErosionRow`, `GroundPatch`, `EVENT_GROUND_CHANGED` | Press and scour the ground under exhaust, read what left as debris, and put a landing site back; see [Surface loads and erosion](#surface-loads-and-erosion) |
 
+## Pressure in a deformable hull
+
+For a round tank, build the part with `pressureTank(params)` before assembly. It takes the same parameters as `tank` and mirrors adjacent wall triangles around each ring. This balances the pressure loads on the rim so that the wall does not twist the engine mounts under uniform pressure. Both diagonal beams remain. The selected diagonal determines which beam opens each pair of faces. Keep using `tank` to reproduce existing craft. Attaching gas to an existing mesh preserves its triangles, including any directional bias.
+
+Experimental, opt in per dry compartment. Use a matching core with the pressure exports. Compile a closed craft with `compileCraft(setup, craft, { hull: true })`, apply setup, then attach one inventory to each pressure boundary. The index is the world compartment number. For example, in a world with one tank as compartment zero,
+
+```ts
+const gas = new PressureHull(world, 0, 100_000) // absolute Pa at the current volume
+// Each fixed tick after applying edits and before stepping
+const reading = gas.apply(sample.pressurePa, ventAreaM2)
+world.step()
+```
+
+Use static pressure from `planetAir` or another atmosphere. Ordinary aerodynamic loads still apply. The optional vent defaults to zero and assumes balanced outlets. A broken edge opens its adjacent triangles. Only remaining faces carry pressure. A breach detected at the end of a solve exchanges gas on the next tick. `PressureReading` reports the pre-solve volume, breach area, post-transfer pressure, mean starting load and signed mass out. Retire the inventory if `apply` returns null. This happens on loss of a corner, a split across vessels, nonpositive volume or loss of at least half the skin area.
+
+Keep the hull deformable on one active island for pressure to follow the skin within each solve. Mixed rigid or disconnected shapes only get the initial face forces. Dry gas assumes 293 K. This version omits gas inertia, heat exchange, liquid displacement and directed vent jets. Never add a second recoil for the missing faces.
+
+Save `gas.kg` alongside `world.save()` between complete steps. After loading the world call `gas.restore(savedKg)` on each corresponding inventory. Reproduce the same outside pressure and vent inputs every tick, including on replay. The ordinary command tape and world hash omit these host inputs and gas mass. Keep pressure vessels stepping during time warp.
+
 ## Joints, actions and the mechanism parts
 
 Added in package 0.3.0 (Plan 014). Structure stays nodes and beams; a mechanism is a joint between two parts, and only a wheel has a contact of its own.
@@ -314,6 +333,22 @@ Limits per world are 32 windows, each with 3–8,192 vertices and 1–16,384 tri
 32-bit ids and revisions and one surface row (0–7) per window. The spatial index rejects oversized
 windows or excessive bin overlap. A 25 × 25 vertex window takes 890 command records (56,960 bytes).
 Upload only when the window changes. The mesh and its lookup are reused on every step.
+
+## Rivers and floods
+
+`FlowWater` runs virtual-pipe water over a 128 by 128 grid of one-metre cells, apart from the node-beam
+world. Compile `flow_water.wasm` once and give each square its own instance:
+
+```ts
+const river = new FlowWater(await WebAssembly.compileStreaming(fetch(url)), bed, { seaLevel: 0 });
+river.fill(0);               // the sea, up to its level
+river.addSource([cell], 12); // a spring, cubic metres a second
+river.tick();                // every second 60 Hz step
+const { depth, surface, vx, vz } = river.sample(x, z);
+```
+
+The host turns samples into pushes with `addForce`. The core's own sea (`setWater`) knows nothing of
+the river, so use one or the other at any one place.
 
 ## Planetary storms
 
@@ -756,7 +791,7 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 | 0.35.0 | 70 | Loose pieces may rest by their own rules (plan 038): `setSleeping('park', { settleSteps, nudge })`. Rocks, crates and wreckage then rest after fewer still steps, and a blast that would barely slide one leaves it asleep; see the [wreckage guide](../guides/wreckage.md). Craft keep the usual rules, and so does everything when the settings are left out: such worlds step and hash as before. Load older saves with their original build. |
 | 0.36.0 | 71 | Blasts push rigid solids (plan 038): each face of a box or hull that looks at the blast takes it as a wall does, so a solid is thrown and turned; balls and capsules take the same over their lit half. Static solids stay put. The loose pieces' settings, `settleSteps` and `nudge`, reach solids made by `addSolid`. On soft ground each corner of a solid has at least the critical damping of the mass it carries, so a heavy one no longer rocks for seconds or bounces. Load older saves with their original build. Recordings without solids keep their physics hashes. 0.36.1 (same ABI): craft with solid parts (plan 031, phase 31.7). A tank, truss, pod, engine or chassis in a craft file may say `solid: true` (file version 6; `makeSolid` does the same to a part in code). It becomes one rigid piece that never bends or breaks, and its convex hull is what other craft and solids touch; live parts welded to it still flex and tear off. `compileCraft` makes the bodies whether or not `rigid` is set, and refuses such a craft with `segments: false`. A shape given to `addShapes` with neither `mass` nor `density` is such a skin; it was rejected before. A blast pushes such a part by its nodes, beams and surfaces as before, never by the skin too. No contact event names a solid part yet. No saved format changes. Craft without solid parts keep their hashes. |
 | 0.37.0 | 72 | Loose pieces kept whole (plan 038): `setSleeping('park', { whole: true })` keeps a sleeping piece made of beams rigid when something pushes it, and lets it bend and break only once a hit, an uneven push, a load or heat could hurt it. A field of crates pushed by one blast costs less. Off by default. Under `setSleeping('park')`, a craft asleep where it is parked now takes damage from its first hit; before, that hit found it rigid, so replays with such a hit differ. Load older saves with their original build; all other recordings keep their physics hashes. |
-| 0.38.0 | 73 | Opt-in resting in steady air flight and one-line fast-game preset (plan 040, phase 40.2): `setSleeping('air')` (mode 4, `SleepMode`) extends `'coast'` so a vessel in steady air flight may rest whole while keeping its awake substep count (6.2× to 9.3× faster steps on rockets and chutes in air). `'coast'` (mode 3) remains vacuum-only. `batch.setFastGameMode(loose?)` enables grounded parking, vacuum coasting, steady air resting and `GAME_FAST_LOOSE` (`{ settleSteps: 15, nudge: 0.01, whole: true }`) in one command. Modes 0 to 3 step and hash as before. Load older saves with their original build; recordings only had their ABI field moved. |
+| 0.38.0 | 73 | Opt-in resting in steady air flight and one-line fast-game preset (plan 040, phase 40.2): `setSleeping('air')` (mode 4, `SleepMode`) extends `'coast'` so a vessel in steady air flight may rest whole while keeping its awake substep count (6.2× to 9.3× faster steps on rockets and chutes in air). `'coast'` (mode 3) remains vacuum-only. `batch.setFastGameMode(loose?)` enables grounded parking, vacuum coasting, steady air resting and `GAME_FAST_LOOSE` (`{ settleSteps: 15, nudge: 0.01, whole: true }`) in one command. Modes 0 to 3 step and hash as before. Load older saves with their original build; recordings only had their ABI field moved. 0.38.1 (same ABI): `FlowWater`, rivers and floods on a 128 m square, in its own `flow_water.wasm`, and `appendCraft` with `craftCounts`, which put several separately compiled craft in one world. The core and every hash are unchanged. 0.38.2 (same ABI): tools for while a world runs, all in the host. `Cable` hooks a node to one or more others with core ropes, goes slack, pulls, reels (`reel`) and snaps; it is straight, weightless and passes through things. `Charge` is an explosive with a fuse, at a point or riding a node: it cuts beams within `breachM` (default 0.5 m per cube root of a kilogram, an assumption) and sets off `CommandBatch.blast`. `FlowObstacles` raises a `FlowWater` bed under solid things so they hold a river back; the water does not push on them through it. `appendCraft` also renumbers ropes, beam blast widths and wheels. The core and every hash are unchanged. |
 
 ## Hosting the workers and the wasm
 

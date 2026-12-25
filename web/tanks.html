@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pressure test · Ribcage</title>
+<link rel="icon" href="./logo.png">
+<script type="importmap">
+{"imports":{"three":"./vendor/three.webgpu.js","three/webgpu":"./vendor/three.webgpu.js"}}
+</script>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--line:#2b404f;--mint:#65eacf;--gold:#ffca53;--red:#ff876a;--blue:#7cc2ff;--dim:#a6bdce}
+body{margin:0;background:#08121c;color:#edf6ff;font:15px/1.3 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1720px;margin:auto;min-height:100dvh;display:flex;flex-direction:column}
+header,footer,.row,.controls,.readout,.title,.legend{display:flex;align-items:center;gap:14px}
+header,footer{padding:16px 2.5vw;justify-content:space-between;flex-wrap:wrap}
+header{border-bottom:1px solid var(--line)}
+a{color:var(--dim);text-decoration:none}
+h1,h2{margin:0;font-weight:620;letter-spacing:-.035em;line-height:1.2}
+h1{font-size:clamp(23px,2.1vw,36px)}
+h2{font-size:clamp(19px,1.8vw,30px)}
+small,.legend,.phase,label{font:600 12px/1.4 ui-monospace,monospace;letter-spacing:.05em;color:var(--dim)}
+small,label,.phase{text-transform:uppercase}
+.readout{margin-left:auto;gap:10px}
+#outside{font-size:clamp(22px,2vw,32px);min-width:4.8em}
+.phase{color:var(--mint);min-width:7em}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+article{padding:14px 2vw;border-right:1px solid var(--line)}
+article:last-child{border:0}
+.title,.legend,.row{justify-content:space-between}
+.status{font-weight:600;color:var(--mint)}
+.gold{color:var(--gold)}.red{color:var(--red)}.mint{color:var(--mint)}.blue{color:var(--blue)}
+.note{color:var(--dim);font-size:14px;margin-top:4px}
+#view{display:block;width:100%;height:100%;position:absolute;cursor:grab;touch-action:none}
+#view:active{cursor:grabbing}
+section{position:relative;flex:1;min-height:240px;background:
+ linear-gradient(90deg,transparent calc(33.333% - 1px),var(--line) 33.333%,transparent calc(33.333% + 1px),transparent calc(66.666% - 1px),var(--line) 66.666%,transparent calc(66.666% + 1px)),
+ radial-gradient(ellipse at 50% 44%,#263d51,#0b1622 85%) 0 0 / 33.333% 100%}
+.row b{font-size:clamp(17px,1.55vw,26px);font-weight:580}
+.row span{display:grid;gap:3px}
+.row span:last-child{text-align:right}
+.legend{gap:6px;margin:6px 0 0}
+.chart{width:100%;height:82px;display:block;margin-top:6px}
+#metrics{border-bottom:1px solid var(--line)}
+.controls{flex-wrap:wrap;gap:9px}
+button,select{background:#142535;font:inherit;color:inherit;padding:8px 12px;border:1px solid #405b70;border-radius:6px;cursor:pointer}
+button:hover,select:hover,button[aria-pressed=true]{border-color:var(--mint);color:var(--mint)}
+#play{background:var(--mint);min-width:82px;color:#062927;font-weight:650}
+input{accent-color:var(--mint);cursor:pointer;min-width:100px;flex:1}
+footer{gap:10px}footer .row{width:100%}
+#clock{min-width:5em;text-align:right}
+#help{color:var(--dim);font-size:13px}
+@media(max-width:880px){
+ header,footer{padding:10px 12px;gap:6px}
+ article{padding:10px 1vw}
+ .title{align-items:start;flex-direction:column;gap:4px}
+ .note,.legend,small,.status{font-size:11px;letter-spacing:0}
+ .row{gap:4px}.row b{font-size:15px}
+ .controls{gap:6px}button,select{padding:6px;font-size:13px}
+}
+@media(max-width:620px){
+ .readout{margin:0}header .controls{width:100%}
+ .row.stats,.row.note,.legend{display:grid;gap:4px}
+ .row.stats span:last-child,.row.note span:last-child{text-align:left}
+ h2{font-size:16px}.title{min-height:56px}
+ section{min-height:150px;max-height:65vw}
+ .note{min-height:44px}.chart{height:64px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><small><a href="./home.html">← Ribcage</a> / Materials</small><h1>Pressure test</h1></div>
+<div class="readout"><small>Outside</small><b id="outside">—</b><span class="phase" id="phase"></span></div>
+<div class="controls"><a href="./max-q.html">Max Q</a><a id="cylinders" href="?cylinders=1">Cabin hulls</a><a id="variant" href="?stock=1">Stock tanks</a>
+<button id="focus" aria-pressed="true">Cap view</button><label for="rise">Rise time</label>
+<select id="rise"><option value="12">0.2 s</option><option value="30" selected>0.5 s</option><option value="120">2.0 s</option></select>
+<button id="beams" aria-pressed="false">Beams only</button></div>
+</header>
+<div id="names" class="cols"></div>
+<section><canvas id="view" aria-label="Three free aluminium tanks. Drag to rotate."></canvas></section>
+<div id="metrics" class="cols"></div>
+<footer>
+<div class="row">
+<button id="play">Play</button>
+<select id="speed" aria-label="Playback speed"><option>1</option><option>0.25</option><option selected>0.1</option><option>0.05</option></select>×
+<input type="range" min="0" max="120" value="0" id="time" aria-label="Simulation tick">
+<output id="clock">0.00 s</output>
+</div>
+<div class="controls">
+<button id="prev" aria-label="Previous tick">−1</button><button id="next" aria-label="Next tick">+1</button>
+<button id="weak">First tear</button><button id="strong">Sealed tear</button><button id="end">After unloading</button>
+</div>
+<div id="help">Preparing aluminium tanks…</div>
+</footer>
+</main>
+<script type="module" src="./tanks.js"></script>
+</body>
+</html>

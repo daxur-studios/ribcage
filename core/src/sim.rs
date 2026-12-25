@@ -253,6 +253,7 @@ fn begin_in_air(
     // Tank fires first: they put their heat into the same tick. No-op with no tank tagged.
     crate::fire::tick(world, done);
     crate::heat::tick(world, done);
+    if !world.pressure.is_empty() { world.pressure_forces(); }
     // Streams (plan 034, phase 34.8): engines blow on whatever air this step has, with the thrust
     // their fuel gives. No-op with no stream.
     let jets = if world.streams.is_empty() { Default::default() } else { world.jets(wind) };
@@ -305,6 +306,10 @@ fn begin_in_air(
         world.park_mark_groups();
     }
     let mut islands = loose.unwrap_or_else(|| build_islands_on(world, &pool, workers));
+    if !world.pressure.is_empty() {
+        crate::island::pack_pressure(world, &mut islands);
+        world.pressure.clear();
+    }
     world.pool = pool;
     // An island holding a frozen node is not solved and reports nothing; its nodes keep their
     // position and zero velocity. Its buffer is dropped without a copy back. Marked before any
