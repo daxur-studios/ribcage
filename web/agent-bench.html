@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Benchmark · Lander Drop · Ribcage</title>
+<link rel="icon" href="./logo.png">
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #0b0e14;
+    color: #e6edf7;
+    font: 14px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: 58% 42%;
+    width: 100vw;
+    height: 100vh;
+  }
+  .viewport {
+    position: relative;
+    background: #0b0e13;
+    overflow: hidden;
+    border-right: 1px solid #222c3d;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .hud-top {
+    position: absolute;
+    top: 16px;
+    left: 16px;
+    right: 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    pointer-events: none;
+  }
+  .pill-box {
+    background: rgba(11, 15, 24, 0.86);
+    border: 1px solid rgba(120, 155, 210, 0.28);
+    border-radius: 10px;
+    padding: 10px 14px;
+    backdrop-filter: blur(6px);
+  }
+  .attempt-tag {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #7cc4ff;
+  }
+  .attempt-title {
+    font-size: 18px;
+    font-weight: 700;
+    color: #f4f8ff;
+    margin-top: 2px;
+  }
+  .live-stats {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 3px 14px;
+    font-variant-numeric: tabular-nums;
+    font-size: 12.5px;
+    min-width: 195px;
+  }
+  .live-stats span { color: #8ea3be; }
+  .live-stats b { text-align: right; color: #f0f6ff; }
+  .live-stats b.bad { color: #ff6b6b; }
+  .live-stats b.good { color: #4ade80; }
+  .hud-bottom {
+    position: absolute;
+    left: 16px;
+    bottom: 14px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: rgba(11, 15, 24, 0.84);
+    border: 1px solid rgba(120, 155, 210, 0.22);
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-size: 11.5px;
+    color: #a6b7ce;
+    pointer-events: none;
+  }
+  .swatch {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    margin-right: 4px;
+    vertical-align: -1px;
+  }
+  .preflight-overlay {
+    position: absolute;
+    inset: 0;
+    display: none;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    padding: 40px;
+    background: radial-gradient(circle at 50% 45%, rgba(25, 34, 52, 0.96), rgba(10, 14, 22, 0.98));
+  }
+  .preflight-overlay.show { display: flex; }
+  .preflight-card {
+    width: 100%;
+    max-width: 560px;
+    background: #121a28;
+    border: 1px solid #f59e0b66;
+    border-radius: 14px;
+    padding: 22px 24px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+  }
+  .preflight-kicker {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #fbbf24;
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    border-radius: 6px;
+    padding: 3px 8px;
+    margin-bottom: 10px;
+  }
+  .preflight-card h2 {
+    margin: 0 0 8px;
+    font-size: 21px;
+    color: #fff;
+  }
+  .preflight-sub {
+    margin: 0 0 16px;
+    color: #9cb0c9;
+    font-size: 13.5px;
+  }
+  .err-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .err-row {
+    background: #0b1019;
+    border-left: 3px solid #f87171;
+    border-radius: 6px;
+    padding: 9px 12px;
+    font: 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: #fecaca;
+  }
+  .err-row b { color: #fde68a; }
+
+  /* Right agent panel */
+  .panel {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    background: #0f1520;
+    padding: 16px 18px 14px;
+    gap: 11px;
+    overflow: hidden;
+  }
+  .panel-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .panel-title {
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: #93c5fd;
+  }
+  .panel-sub {
+    font-size: 11.5px;
+    color: #7c90aa;
+  }
+  .steps {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 6px;
+  }
+  .step-btn {
+    cursor: pointer;
+    border: 1px solid #263348;
+    background: #151e2e;
+    color: #9eb1c9;
+    border-radius: 8px;
+    padding: 6px 4px;
+    font: 700 11.5px/1.2 system-ui, sans-serif;
+    text-align: center;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .step-btn .st-badge {
+    display: block;
+    font-size: 10px;
+    font-weight: 700;
+    margin-top: 2px;
+    opacity: 0.9;
+  }
+  .step-btn.fail .st-badge { color: #f87171; }
+  .step-btn.pre .st-badge { color: #fbbf24; }
+  .step-btn.pass .st-badge { color: #4ade80; }
+  .step-btn.active {
+    background: #1d2c44;
+    border-color: #60a5fa;
+    color: #fff;
+    box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.35);
+  }
+  .card {
+    background: #131b29;
+    border: 1px solid #243247;
+    border-radius: 10px;
+    padding: 11px 13px;
+  }
+  .card.thought {
+    border-color: rgba(56, 189, 248, 0.42);
+    background: linear-gradient(180deg, rgba(14, 42, 66, 0.55), rgba(19, 27, 41, 0.95));
+  }
+  .card-label {
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #7dd3fc;
+    margin-bottom: 5px;
+    display: flex;
+    justify-content: space-between;
+  }
+  .card-label .tok {
+    color: #64748b;
+    font-weight: 600;
+  }
+  .thought-text {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.45;
+    color: #e9f2ff;
+  }
+  .card.telemetry {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .md-out {
+    flex: 1 1 auto;
+    overflow: hidden;
+    margin: 0;
+    padding: 9px 10px;
+    background: #0a0f18;
+    border: 1px solid #1e293b;
+    border-radius: 7px;
+    font: 11px/1.38 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: #cbd5e1;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .md-pass { color: #4ade80; font-weight: 700; }
+  .md-fail { color: #f87171; font-weight: 700; }
+  .md-warn { color: #fbbf24; }
+  .md-head { color: #93c5fd; font-weight: 700; }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+  }
+  .kpi {
+    background: #131b29;
+    border: 1px solid #243247;
+    border-radius: 9px;
+    padding: 8px 10px;
+  }
+  .kpi-k {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: #7b8fa8;
+  }
+  .kpi-v {
+    font-size: 16px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    margin-top: 2px;
+    color: #f1f5f9;
+  }
+  .kpi-v.pass { color: #4ade80; }
+  .kpi-v.fail { color: #f87171; }
+  .kpi-v.pre { color: #fbbf24; }
+</style>
+<script type="importmap">
+{"imports":{"three":"./vendor/three.webgpu.js","three/webgpu":"./vendor/three.webgpu.js","three/tsl":"./vendor/three.tsl.js","three/addons/":"./vendor/addons/"}}
+</script>
+</head>
+<body>
+<div class="layout">
+  <section class="viewport">
+    <canvas id="view" aria-label="Live 3D RibCage Lander Drop simulation"></canvas>
+    <div class="hud-top">
+      <div class="pill-box">
+        <div class="attempt-tag" id="hud-tag">ATTEMPT 1 / 5</div>
+        <div class="attempt-title" id="hud-title">Baseline Hopper Craft</div>
+      </div>
+      <div class="pill-box live-stats">
+        <span>Spot</span><b id="st-spot">rough-b</b>
+        <span>Sim time</span><b id="st-time">0.00 s</b>
+        <span>Broken</span><b id="st-broken">0</b>
+        <span>Tilt</span><b id="st-tilt">0.0°</b>
+      </div>
+    </div>
+    <div class="hud-bottom">
+      <span><i class="swatch" style="background:#3b82f6"></i>Low load</span>
+      <span><i class="swatch" style="background:#22c55e"></i>Loaded</span>
+      <span><i class="swatch" style="background:#e879f9"></i>Yielded (crush)</span>
+      <span><i class="swatch" style="background:#ef4444"></i>Near break</span>
+    </div>
+    <div class="preflight-overlay" id="preflight-overlay">
+      <div class="preflight-card">
+        <div class="preflight-kicker">PRE-FLIGHT REJECTED · 0 PHYSICS TICKS SPENT</div>
+        <h2 id="pf-title">Invalid craft caught before simulation</h2>
+        <p class="preflight-sub">RibCage validates every part independently and checks the 24-substep budget before launching a drop.</p>
+        <div class="err-list" id="pf-errors"></div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <div class="panel-head">
+      <div>
+        <div class="panel-title">RibCage Agent Benchmark · Lander Drop</div>
+        <div class="panel-sub">5 m/s · 3 terrain spots · 1,200 kg pod floor · deterministic WASM</div>
+      </div>
+    </div>
+
+    <div class="steps" id="steps"></div>
+
+    <div class="card thought">
+      <div class="card-label">
+        <span>Agent Reasoning &amp; Design Change</span>
+        <span class="tok" id="thought-step">Turn 1</span>
+      </div>
+      <p class="thought-text" id="thought-text"></p>
+    </div>
+
+    <div class="card telemetry">
+      <div class="card-label">
+        <span>Telemetry Digest Returned to Agent</span>
+        <span class="tok" id="md-tokens">~220 tokens</span>
+      </div>
+      <pre class="md-out" id="md-out"></pre>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi"><div class="kpi-k">Mass</div><div class="kpi-v" id="kpi-mass">—</div></div>
+      <div class="kpi"><div class="kpi-k">Substeps</div><div class="kpi-v" id="kpi-sub">—</div></div>
+      <div class="kpi"><div class="kpi-k">Max Tilt</div><div class="kpi-v" id="kpi-tilt">—</div></div>
+      <div class="kpi"><div class="kpi-k">Verdict</div><div class="kpi-v" id="kpi-verdict">—</div></div>
+    </div>
+  </aside>
+</div>
+<script type="module" src="./agent-bench.js"></script>
+</body>
+</html>

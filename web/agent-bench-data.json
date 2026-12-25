@@ -1,0 +1,658 @@
+{
+  "speed": 5,
+  "minPodMassKg": 1200,
+  "maxMassKg": 6000,
+  "attempts": [
+    {
+      "attempt": 1,
+      "label": "Baseline Hopper Craft",
+      "thought": "Baseline copy of hopper.craft.json at 4600 kg passed the flat pad but broke 37 beams across its legs on rough-a and rough-b and tipped 95.5 deg on rough-b. High impact energy from the 4600 kg mass overwhelmed the 0.15 m crush stroke and 0.0002 m^2 leg members, and the narrow stance allowed tip-over.",
+      "passed": false,
+      "preflightOk": true,
+      "massKg": 4600,
+      "substeps": 19,
+      "substepBudget": 24,
+      "maxTiltDeg": 95.5,
+      "brokenTotal": null,
+      "showcaseSpot": "rough-b",
+      "showcaseSpotBroken": 37,
+      "showcaseSpotTilt": 95.5,
+      "showcaseSpotHash": null,
+      "preflightErrors": [],
+      "markdown": "## Lander Drop (5 m/s) — FAIL — 4 check(s) failed\n- **Failed checks:**\n  - rough-a: no-breaks (37 beams broke across 4 parts)\n  - rough-a: settled (rest speed 0.54 m/s > 0.25 m/s)\n  - rough-b: no-breaks (37 beams broke across 3 parts)\n  - rough-b: upright (tilt 95.5° > 20°)\n- **Spots:**\n  - `pad`: PASS · tilt 0.0° · 0.00 m/s · broken 0 · yielded 32 · peak `leg1` · hash `0x4b550856c340e16b`\n  - `rough-a`: FAIL · tilt 18.4° · 0.54 m/s · broken 37 · yielded 42 · peak `leg3` · hash `0x5984202e4a05a622`\n  - `rough-b`: FAIL · tilt 95.5° · 0.10 m/s · broken 37 · yielded 55 · peak `leg0` · hash `0xa52032ba75eebd45`\n\n### Detail: rough-a\n- **Summary:** 15.00s (900 steps), mass 4600.0 kg, broken 37 beams (4 parts), yielded 42 beams, splits 2, freezes 0, hash `0x5984202e4a05a622`\n- **Pre-flight:** 7 parts (123 nodes, 612 beams), substeps 19/24 (max part: `leg0` 19), mass ratio 18.8, tip margin 29.8° (upright), lowest: leg0, leg1, leg2, leg3\n- **Top stressed / damaged parts:**\n  - `leg3` (leg): BROKEN 12/72 (seam 0), peak 980% yield / 98% break (compression, body)\n  - `leg1` (leg): BROKEN 12/72 (seam 0), peak 971% yield / 97% break (compression, body)\n  - `leg2` (leg): BROKEN 7/72 (seam 0), peak 975% yield / 97% break (compression, body)\n  - `leg0` (leg): BROKEN 6/72 (seam 0), peak 871% yield / 87% break (compression, body)\n  - `tank` (tank): intact, peak 92% yield / 33% break (compression, body)\n- **Timeline:**\n  - `t=0.53s` peak impact 5.02 m/s\n  - `t=0.57s` leg0 (internal) first yielded in compression (strain 0.0121)\n  - `t=0.58s` leg1 (internal) first yielded in compression (strain 0.0206)\n  - `t=0.58s` leg2 (internal) first yielded in compression (strain 0.0095)\n  - `t=0.58s` leg3 (internal) first yielded in compression (strain 0.0296)\n  - `t=0.63s` leg3 (internal) first broke in compression (strain 0.1075)\n  - `t=0.65s` leg0 (internal) first broke in compression (strain 0.0943)\n  - `t=0.67s` leg1 (internal) first broke in compression (strain 0.0890)\n  - `t=0.68s` leg2 (internal) first broke in compression (strain 0.0923)\n  - `t=0.70s` craft split into vessel 1 and vessel 0",
+      "craftJson": {
+        "format": "ribcage-craft",
+        "version": 1,
+        "root": "tank",
+        "place": {
+          "x": 0,
+          "y": 2.499576,
+          "z": 0,
+          "yaw": 0
+        },
+        "parts": [
+          {
+            "id": "tank",
+            "type": "tank",
+            "params": {
+              "radius": 1,
+              "length": 2.5,
+              "ringNodes": 8,
+              "rings": 5,
+              "material": "aluminium",
+              "wallArea": 0.0005,
+              "mass": 2000
+            }
+          },
+          {
+            "id": "pod",
+            "type": "pod",
+            "params": {
+              "ringNodes": 8,
+              "bottomRadius": 1,
+              "topRadius": 0.6,
+              "height": 1.2,
+              "material": "aluminium",
+              "memberArea": 0.0004,
+              "mass": 1200
+            }
+          },
+          {
+            "id": "engine",
+            "type": "engine",
+            "params": {
+              "ringNodes": 8,
+              "topRadius": 1,
+              "nozzleRadius": 0.5,
+              "height": 1,
+              "material": "steel",
+              "memberArea": 0.0004,
+              "mass": 800,
+              "maxThrust": 80000
+            }
+          },
+          {
+            "id": "leg0",
+            "type": "leg",
+            "params": {
+              "length": 3,
+              "footOffset": 1.5,
+              "footSize": 0.35,
+              "mountWidth": 0.7653668647301797,
+              "mountHeight": 0.625,
+              "material": "aluminium",
+              "memberArea": 0.0002,
+              "mass": 150,
+              "sprungStiffness": 300000,
+              "sprungStroke": 0.3,
+              "crushForce": 75000,
+              "crushStroke": 0.15,
+              "bodyWidth": 0.9
+            }
+          },
+          {
+            "id": "leg1",
+            "type": "leg",
+            "params": {
+              "length": 3,
+              "footOffset": 1.5,
+              "footSize": 0.35,
+              "mountWidth": 0.7653668647301797,
+              "mountHeight": 0.625,
+              "material": "aluminium",
+              "memberArea": 0.0002,
+              "mass": 150,
+              "sprungStiffness": 300000,
+              "sprungStroke": 0.3,
+              "crushForce": 75000,
+              "crushStroke": 0.15,
+              "bodyWidth": 0.9
+            }
+          },
+          {
+            "id": "leg2",
+            "type": "leg",
+            "params": {
+              "length": 3,
+              "footOffset": 1.5,
+              "footSize": 0.35,
+              "mountWidth": 0.7653668647301797,
+              "mountHeight": 0.625,
+              "material": "aluminium",
+              "memberArea": 0.0002,
+              "mass": 150,
+              "sprungStiffness": 300000,
+              "sprungStroke": 0.3,
+              "crushForce": 75000,
+              "crushStroke": 0.15,
+              "bodyWidth": 0.9
+            }
+          },
+          {
+            "id": "leg3",
+            "type": "leg",
+            "params": {
+              "length": 3,
+              "footOffset": 1.5,
+              "footSize": 0.35,
+              "mountWidth": 0.7653668647301797,
+              "mountHeight": 0.625,
+              "material": "aluminium",
+              "memberArea": 0.0002,
+              "mass": 150,
+              "sprungStiffness": 300000,
+              "sprungStroke": 0.3,
+              "crushForce": 75000,
+              "crushStroke": 0.15,
+              "bodyWidth": 0.9
+            }
+          }
+        ],
+        "joins": [
+          {
+            "child": "pod",
+            "childPort": "bottom",
+            "parent": "tank",
+            "parentPort": "top",
+            "clock": 0
+          },
+          {
+            "child": "engine",
+            "childPort": "top",
+            "parent": "tank",
+            "parentPort": "bottom",
+            "clock": 0
+          },
+          {
+            "child": "leg0",
+            "childPort": "mount",
+            "parent": "tank",
+            "parentPort": "side-0-0",
+            "clock": 0
+          },
+          {
+            "child": "leg1",
+            "childPort": "mount",
+            "parent": "tank",
+            "parentPort": "side-0-2",
+            "clock": 0
+          },
+          {
+            "child": "leg2",
+            "childPort": "mount",
+            "parent": "tank",
+            "parentPort": "side-0-4",
+            "clock": 0
+          },
+          {
+            "child": "leg3",
+            "childPort": "mount",
+            "parent": "tank",
+            "parentPort": "side-0-6",
+            "clock": 0
+          }
+        ]
+      }
+    },
+    {
+      "attempt": 2,
+      "label": "Lighter Wider Soft Legs",
+      "thought": "Cut dead mass on tank (2000->600 kg) and engine (800->300 kg), widened leg stance (footOffset 1.8 m), and softened spring/crush parameters (120 kN/m, 0.45 m crushStroke). Pre-flight validation rejected the leg geometry because 0.45 m crushStroke left negative upper-leg length, and the lightened steel engine hit 31/24 substeps.",
+      "passed": false,
+      "preflightOk": false,
+      "massKg": null,
+      "substeps": 31,
+      "maxTiltDeg": 0,
+      "brokenTotal": 0,
+      "showcaseSpot": "rough-b",
+      "showcaseSpotBroken": 0,
+      "showcaseSpotTilt": 0,
+      "showcaseSpotHash": null,
+      "preflightErrors": [
+        {
+          "id": "leg0",
+          "type": "leg",
+          "message": "the upper leg would be -0.4049999999999998 m of a 3.2 m leg (the spring takes 0.875 m, the crush bay 2.25 m and the foot 0.48 m); it must be at least 0.8 m"
+        },
+        {
+          "id": "leg1",
+          "type": "leg",
+          "message": "the upper leg would be -0.4049999999999998 m of a 3.2 m leg (the spring takes 0.875 m, the crush bay 2.25 m and the foot 0.48 m); it must be at least 0.8 m"
+        },
+        {
+          "id": "leg2",
+          "type": "leg",
+          "message": "the upper leg would be -0.4049999999999998 m of a 3.2 m leg (the spring takes 0.875 m, the crush bay 2.25 m and the foot 0.48 m); it must be at least 0.8 m"
+        },
+        {
+          "id": "leg3",
+          "type": "leg",
+          "message": "the upper leg would be -0.4049999999999998 m of a 3.2 m leg (the spring takes 0.875 m, the crush bay 2.25 m and the foot 0.48 m); it must be at least 0.8 m"
+        }
+      ],
+      "markdown": "## Lander Drop (5 m/s) — FAIL — 1 check(s) failed\n- **Craft error (`bad-part`):** part leg0 (leg): the upper leg would be -0.4049999999999998 m of a 3.2 m leg (the spring takes 0.875 m, the crush bay 2.25 m and the foot 0.48 m); it must be at least 0.8 m\n- **All part validation errors:**\n  - `leg0` (leg): the upper leg would be -0.4049999999999998 m of a 3.2 m leg (the spring takes 0.875 m, the crush bay 2.25 m and the foot 0.48 m); it must be at least 0.8 m\n  - `leg1` (leg): the upper leg would be -0.4049999999999998 m of a 3.2 m leg (the spring takes 0.875 m, the crush bay 2.25 m and the foot 0.48 m); it must be at least 0.8 m\n  - `leg2` (leg): the upper leg would be -0.4049999999999998 m of a 3.2 m leg (the spring takes 0.875 m, the crush bay 2.25 m and the foot 0.48 m); it must be at least 0.8 m\n  - `leg3` (leg): the upper leg would be -0.4049999999999998 m of a 3.2 m leg (the spring takes 0.875 m, the crush bay 2.25 m and the foot 0.48 m); it must be at least 0.8 m\n- **Valid parts (highest substeps first):** `engine` 300 kg / 31 substeps, `tank` 600 kg / 14 substeps, `pod` 1200 kg / 7 substeps",
+      "craftJson": null
+    },
+    {
+      "attempt": 3,
+      "label": "Aluminium Engine Leg Fix",
+      "thought": "Switched the engine to aluminium (350 kg, 0.00025 m^2) which dropped engine substeps to 12/24, and reduced crushStroke to 0.25 m on a 3.4 m leg. Validation showed the upper leg was 0.84 m, missing the 0.85 m minimum by 0.01 m.",
+      "passed": false,
+      "preflightOk": false,
+      "massKg": null,
+      "substeps": 14,
+      "maxTiltDeg": 0,
+      "brokenTotal": 0,
+      "showcaseSpot": "rough-b",
+      "showcaseSpotBroken": 0,
+      "showcaseSpotTilt": 0,
+      "showcaseSpotHash": null,
+      "preflightErrors": [
+        {
+          "id": "leg0",
+          "type": "leg",
+          "message": "the upper leg would be 0.8399999999999996 m of a 3.4 m leg (the spring takes 0.8 m, the crush bay 1.25 m and the foot 0.51 m); it must be at least 0.85 m"
+        },
+        {
+          "id": "leg1",
+          "type": "leg",
+          "message": "the upper leg would be 0.8399999999999996 m of a 3.4 m leg (the spring takes 0.8 m, the crush bay 1.25 m and the foot 0.51 m); it must be at least 0.85 m"
+        },
+        {
+          "id": "leg2",
+          "type": "leg",
+          "message": "the upper leg would be 0.8399999999999996 m of a 3.4 m leg (the spring takes 0.8 m, the crush bay 1.25 m and the foot 0.51 m); it must be at least 0.85 m"
+        },
+        {
+          "id": "leg3",
+          "type": "leg",
+          "message": "the upper leg would be 0.8399999999999996 m of a 3.4 m leg (the spring takes 0.8 m, the crush bay 1.25 m and the foot 0.51 m); it must be at least 0.85 m"
+        }
+      ],
+      "markdown": "## Lander Drop (5 m/s) — FAIL — 1 check(s) failed\n- **Craft error (`bad-part`):** part leg0 (leg): the upper leg would be 0.8399999999999996 m of a 3.4 m leg (the spring takes 0.8 m, the crush bay 1.25 m and the foot 0.51 m); it must be at least 0.85 m\n- **All part validation errors:**\n  - `leg0` (leg): the upper leg would be 0.8399999999999996 m of a 3.4 m leg (the spring takes 0.8 m, the crush bay 1.25 m and the foot 0.51 m); it must be at least 0.85 m\n  - `leg1` (leg): the upper leg would be 0.8399999999999996 m of a 3.4 m leg (the spring takes 0.8 m, the crush bay 1.25 m and the foot 0.51 m); it must be at least 0.85 m\n  - `leg2` (leg): the upper leg would be 0.8399999999999996 m of a 3.4 m leg (the spring takes 0.8 m, the crush bay 1.25 m and the foot 0.51 m); it must be at least 0.85 m\n  - `leg3` (leg): the upper leg would be 0.8399999999999996 m of a 3.4 m leg (the spring takes 0.8 m, the crush bay 1.25 m and the foot 0.51 m); it must be at least 0.85 m\n- **Valid parts (highest substeps first):** `tank` 600 kg / 14 substeps, `engine` 350 kg / 12 substeps, `pod` 1200 kg / 7 substeps",
+      "craftJson": null
+    },
+    {
+      "attempt": 4,
+      "label": "3.5m Leg Geometry Valid",
+      "thought": "Extended leg length to 3.5 m (footOffset 2.0 m) so validation passed at 2870 kg and 20/24 substeps, which brought rough-b tilt down from 95.5 deg to 1.5 deg. However, 100 kN/m sprungStiffness and 38 kN crushForce were too soft, causing the crush bays to bottom out to 0.5449 strain and break 2 beams per leg even on the flat pad.",
+      "passed": false,
+      "preflightOk": true,
+      "massKg": 2870,
+      "substeps": 20,
+      "substepBudget": 24,
+      "maxTiltDeg": 22.1,
+      "brokenTotal": null,
+      "showcaseSpot": "rough-a",
+      "showcaseSpotBroken": 22,
+      "showcaseSpotTilt": 22.1,
+      "showcaseSpotHash": null,
+      "preflightErrors": [],
+      "markdown": "## Lander Drop (5 m/s) — FAIL — 4 check(s) failed\n- **Failed checks:**\n  - pad: no-breaks (8 beams broke across 4 parts)\n  - rough-a: no-breaks (22 beams broke across 4 parts)\n  - rough-a: upright (tilt 22.1° > 20°)\n  - rough-b: no-breaks (9 beams broke across 4 parts)\n- **Spots:**\n  - `pad`: FAIL · tilt 0.0° · 0.00 m/s · broken 8 · yielded 56 · peak `leg1` · hash `0x6f0ada67cb422a0b`\n  - `rough-a`: FAIL · tilt 22.1° · 0.01 m/s · broken 22 · yielded 62 · peak `leg0` · hash `0xacef06072cf8af7a`\n  - `rough-b`: FAIL · tilt 1.5° · 0.07 m/s · broken 9 · yielded 55 · peak `leg1` · hash `0x2c32f8a67f6374bc`\n\n### Detail: pad\n- **Summary:** 15.00s (900 steps), mass 2870.0 kg, broken 8 beams (4 parts), yielded 56 beams, splits 0, freezes 0, hash `0x6f0ada67cb422a0b`\n- **Pre-flight:** 7 parts (115 nodes, 568 beams), substeps 20/24 (max part: `leg0` 20), mass ratio 12.1, tip margin 34.8° (upright), lowest: leg0, leg1, leg2, leg3\n- **Top stressed / damaged parts:**\n  - `leg1` (leg): BROKEN 2/72 (seam 0), peak 568% yield / 95% break (compression, body)\n  - `leg2` (leg): BROKEN 2/72 (seam 0), peak 568% yield / 95% break (compression, body)\n  - `leg0` (leg): BROKEN 2/72 (seam 0), peak 568% yield / 95% break (compression, body)\n  - `leg3` (leg): BROKEN 2/72 (seam 0), peak 568% yield / 95% break (compression, body)\n  - `tank` (tank): intact, peak 6% yield / 2% break (compression, body)\n- **Timeline:**\n  - `t=0.52s` peak impact 4.88 m/s\n  - `t=0.58s` leg0 (internal) first yielded in compression (strain 0.0162)\n  - `t=0.58s` leg1 (internal) first yielded in compression (strain 0.0162)\n  - `t=0.58s` leg2 (internal) first yielded in compression (strain 0.0162)\n  - `t=0.58s` leg3 (internal) first yielded in compression (strain 0.0162)\n  - `t=0.70s` leg0 (internal) first broke in compression (strain 0.5449)\n  - `t=0.70s` leg1 (internal) first broke in compression (strain 0.5449)\n  - `t=0.70s` leg2 (internal) first broke in compression (strain 0.5449)\n  - `t=0.70s` leg3 (internal) first broke in compression (strain 0.5449)",
+      "craftJson": {
+        "format": "ribcage-craft",
+        "version": 1,
+        "root": "tank",
+        "place": {
+          "x": 0,
+          "y": 2.6,
+          "z": 0,
+          "yaw": 0
+        },
+        "parts": [
+          {
+            "id": "tank",
+            "type": "tank",
+            "params": {
+              "radius": 1,
+              "length": 1.8,
+              "ringNodes": 8,
+              "rings": 4,
+              "material": "aluminium",
+              "wallArea": 0.0005,
+              "mass": 600
+            }
+          },
+          {
+            "id": "pod",
+            "type": "pod",
+            "params": {
+              "ringNodes": 8,
+              "bottomRadius": 1,
+              "topRadius": 0.6,
+              "height": 1,
+              "material": "aluminium",
+              "memberArea": 0.0004,
+              "mass": 1200
+            }
+          },
+          {
+            "id": "engine",
+            "type": "engine",
+            "params": {
+              "ringNodes": 8,
+              "topRadius": 1,
+              "nozzleRadius": 0.5,
+              "height": 0.8,
+              "material": "aluminium",
+              "memberArea": 0.00025,
+              "mass": 350,
+              "maxThrust": 40000
+            }
+          },
+          {
+            "id": "leg0",
+            "type": "leg",
+            "params": {
+              "length": 3.5,
+              "footOffset": 2,
+              "footSize": 0.4,
+              "mountWidth": 0.7653668647301797,
+              "mountHeight": 0.6,
+              "material": "aluminium",
+              "memberArea": 0.00028,
+              "mass": 180,
+              "sprungStiffness": 100000,
+              "sprungStroke": 0.32,
+              "crushForce": 38000,
+              "crushStroke": 0.25,
+              "bodyWidth": 0.9
+            }
+          },
+          {
+            "id": "leg1",
+            "type": "leg",
+            "params": {
+              "length": 3.5,
+              "footOffset": 2,
+              "footSize": 0.4,
+              "mountWidth": 0.7653668647301797,
+              "mountHeight": 0.6,
+              "material": "aluminium",
+              "memberArea": 0.00028,
+              "mass": 180,
+              "sprungStiffness": 100000,
+              "sprungStroke": 0.32,
+              "crushForce": 38000,
+              "crushStroke": 0.25,
+              "bodyWidth": 0.9
+            }
+          },
+          {
+            "id": "leg2",
+            "type": "leg",
+            "params": {
+              "length": 3.5,
+              "footOffset": 2,
+              "footSize": 0.4,
+              "mountWidth": 0.7653668647301797,
+              "mountHeight": 0.6,
+              "material": "aluminium",
+              "memberArea": 0.00028,
+              "mass": 180,
+              "sprungStiffness": 100000,
+              "sprungStroke": 0.32,
+              "crushForce": 38000,
+              "crushStroke": 0.25,
+              "bodyWidth": 0.9
+            }
+          },
+          {
+            "id": "leg3",
+            "type": "leg",
+            "params": {
+              "length": 3.5,
+              "footOffset": 2,
+              "footSize": 0.4,
+              "mountWidth": 0.7653668647301797,
+              "mountHeight": 0.6,
+              "material": "aluminium",
+              "memberArea": 0.00028,
+              "mass": 180,
+              "sprungStiffness": 100000,
+              "sprungStroke": 0.32,
+              "crushForce": 38000,
+              "crushStroke": 0.25,
+              "bodyWidth": 0.9
+            }
+          }
+        ],
+        "joins": [
+          {
+            "child": "pod",
+            "childPort": "bottom",
+            "parent": "tank",
+            "parentPort": "top",
+            "clock": 0
+          },
+          {
+            "child": "engine",
+            "childPort": "top",
+            "parent": "tank",
+            "parentPort": "bottom",
+            "clock": 0
+          },
+          {
+            "child": "leg0",
+            "childPort": "mount",
+            "parent": "tank",
+            "parentPort": "side-0-0",
+            "clock": 0
+          },
+          {
+            "child": "leg1",
+            "childPort": "mount",
+            "parent": "tank",
+            "parentPort": "side-0-2",
+            "clock": 0
+          },
+          {
+            "child": "leg2",
+            "childPort": "mount",
+            "parent": "tank",
+            "parentPort": "side-0-4",
+            "clock": 0
+          },
+          {
+            "child": "leg3",
+            "childPort": "mount",
+            "parent": "tank",
+            "parentPort": "side-0-6",
+            "clock": 0
+          }
+        ]
+      }
+    },
+    {
+      "attempt": 5,
+      "label": "Tuned Stiffness Low CoM",
+      "thought": "Lowered CoM and mass to 2650 kg (tank 1.5 m / 400 kg, aluminium engine 250 kg) and matched leg capacity to impact energy (3.6 m length, 2.1 m footOffset, 220 kN/m sprungStiffness, 0.34 m sprungStroke, 75 kN crushForce, 0.25 m crushStroke, 0.0003 m^2 memberArea at 200 kg). All three spots passed cleanly with 0 broken beams, max 49% break stress, 1.9 deg max tilt, and 19/24 substeps.",
+      "passed": true,
+      "preflightOk": true,
+      "massKg": 2650,
+      "substeps": 19,
+      "substepBudget": 24,
+      "maxTiltDeg": 1.9,
+      "brokenTotal": null,
+      "showcaseSpot": "rough-b",
+      "showcaseSpotBroken": 0,
+      "showcaseSpotTilt": 1.9,
+      "showcaseSpotHash": null,
+      "preflightErrors": [],
+      "markdown": "## Lander Drop (5 m/s) — PASS — score: 2650.0 kg (lower is better)\n- **Spots:**\n  - `pad`: PASS · tilt 0.0° · 0.00 m/s · broken 0 · yielded 8 · peak `leg3` · hash `0xebf7660dc30c7ac4`\n  - `rough-a`: PASS · tilt 0.2° · 0.01 m/s · broken 0 · yielded 7 · peak `leg1` · hash `0xa79350e9592a6694`\n  - `rough-b`: PASS · tilt 1.9° · 0.01 m/s · broken 0 · yielded 8 · peak `leg1` · hash `0x6141856141c39f1d`\n\n### Detail: rough-b\n- **Summary:** 15.00s (900 steps), mass 2650.0 kg, broken 0 beams (0 parts), yielded 8 beams, splits 0, freezes 0, hash `0x6141856141c39f1d`\n- **Pre-flight:** 7 parts (115 nodes, 568 beams), substeps 19/24 (max part: `leg0` 19), mass ratio 10.1, tip margin 36.4° (upright), lowest: leg0, leg1, leg2, leg3\n- **Top stressed / damaged parts:**\n  - `leg1` (leg): YIELDED 4/72 (seam 0), peak 230% yield / 49% break (compression, body)\n  - `leg0` (leg): YIELDED 2/72 (seam 0), peak 138% yield / 44% break (compression, body)\n  - `leg3` (leg): YIELDED 2/72 (seam 0), peak 119% yield / 37% break (compression, body)\n  - `leg2` (leg): intact, peak 96% yield / 33% break (compression, body)\n  - `tank` (tank): intact, peak 19% yield / 7% break (compression, body)\n- **Timeline:**\n  - `t=0.55s` leg1 (internal) first yielded in compression (strain 0.0136)\n  - `t=0.55s` peak impact 5.20 m/s\n  - `t=0.58s` leg0 (internal) first yielded in compression (strain 0.0147)\n  - `t=0.67s` leg3 (internal) first yielded in compression (strain 0.0142)",
+      "craftJson": {
+        "format": "ribcage-craft",
+        "version": 1,
+        "root": "tank",
+        "place": {
+          "x": 0,
+          "y": 2.9,
+          "z": 0,
+          "yaw": 0
+        },
+        "parts": [
+          {
+            "id": "tank",
+            "type": "tank",
+            "params": {
+              "radius": 1,
+              "length": 1.5,
+              "ringNodes": 8,
+              "rings": 4,
+              "material": "aluminium",
+              "wallArea": 0.0003,
+              "mass": 400
+            }
+          },
+          {
+            "id": "pod",
+            "type": "pod",
+            "params": {
+              "ringNodes": 8,
+              "bottomRadius": 1,
+              "topRadius": 0.6,
+              "height": 1,
+              "material": "aluminium",
+              "memberArea": 0.0004,
+              "mass": 1200
+            }
+          },
+          {
+            "id": "engine",
+            "type": "engine",
+            "params": {
+              "ringNodes": 8,
+              "topRadius": 1,
+              "nozzleRadius": 0.5,
+              "height": 0.7,
+              "material": "aluminium",
+              "memberArea": 0.00018,
+              "mass": 250,
+              "maxThrust": 40000
+            }
+          },
+          {
+            "id": "leg0",
+            "type": "leg",
+            "params": {
+              "length": 3.6,
+              "footOffset": 2.1,
+              "footSize": 0.4,
+              "mountWidth": 0.7653668647301797,
+              "mountHeight": 0.5,
+              "material": "aluminium",
+              "memberArea": 0.0003,
+              "mass": 200,
+              "sprungStiffness": 220000,
+              "sprungStroke": 0.34,
+              "crushForce": 75000,
+              "crushStroke": 0.25,
+              "bodyWidth": 0.9
+            }
+          },
+          {
+            "id": "leg1",
+            "type": "leg",
+            "params": {
+              "length": 3.6,
+              "footOffset": 2.1,
+              "footSize": 0.4,
+              "mountWidth": 0.7653668647301797,
+              "mountHeight": 0.5,
+              "material": "aluminium",
+              "memberArea": 0.0003,
+              "mass": 200,
+              "sprungStiffness": 220000,
+              "sprungStroke": 0.34,
+              "crushForce": 75000,
+              "crushStroke": 0.25,
+              "bodyWidth": 0.9
+            }
+          },
+          {
+            "id": "leg2",
+            "type": "leg",
+            "params": {
+              "length": 3.6,
+              "footOffset": 2.1,
+              "footSize": 0.4,
+              "mountWidth": 0.7653668647301797,
+              "mountHeight": 0.5,
+              "material": "aluminium",
+              "memberArea": 0.0003,
+              "mass": 200,
+              "sprungStiffness": 220000,
+              "sprungStroke": 0.34,
+              "crushForce": 75000,
+              "crushStroke": 0.25,
+              "bodyWidth": 0.9
+            }
+          },
+          {
+            "id": "leg3",
+            "type": "leg",
+            "params": {
+              "length": 3.6,
+              "footOffset": 2.1,
+              "footSize": 0.4,
+              "mountWidth": 0.7653668647301797,
+              "mountHeight": 0.5,
+              "material": "aluminium",
+              "memberArea": 0.0003,
+              "mass": 200,
+              "sprungStiffness": 220000,
+              "sprungStroke": 0.34,
+              "crushForce": 75000,
+              "crushStroke": 0.25,
+              "bodyWidth": 0.9
+            }
+          }
+        ],
+        "joins": [
+          {
+            "child": "pod",
+            "childPort": "bottom",
+            "parent": "tank",
+            "parentPort": "top",
+            "clock": 0
+          },
+          {
+            "child": "engine",
+            "childPort": "top",
+            "parent": "tank",
+            "parentPort": "bottom",
+            "clock": 0
+          },
+          {
+            "child": "leg0",
+            "childPort": "mount",
+            "parent": "tank",
+            "parentPort": "side-0-0",
+            "clock": 0
+          },
+          {
+            "child": "leg1",
+            "childPort": "mount",
+            "parent": "tank",
+            "parentPort": "side-0-2",
+            "clock": 0
+          },
+          {
+            "child": "leg2",
+            "childPort": "mount",
+            "parent": "tank",
+            "parentPort": "side-0-4",
+            "clock": 0
+          },
+          {
+            "child": "leg3",
+            "childPort": "mount",
+            "parent": "tank",
+            "parentPort": "side-0-6",
+            "clock": 0
+          }
+        ]
+      }
+    }
+  ]
+}
