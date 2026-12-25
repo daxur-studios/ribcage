@@ -99,6 +99,8 @@ async function start() {
   }
 
   const x = new V(), y = new V(), z = new V();
+  /** Camera aim from the base, east and south, then its distance. Eased, so a mode change does not jump. */
+  const shot = new V(0, 0, 1);
   function draw() {
     const { p } = s, node = (i: number, out: T.Vector3) => out.set(p[3 * i]!, p[3 * i + 1]!, p[3 * i + 2]!);
     node(0, base.position);
@@ -136,10 +138,14 @@ async function start() {
     drift.forEach((d, i) => streaks.setMatrixAt(i, m.compose(at.copy(d).add(base.position), q, along.set(0.2 + blow * 0.35, 1, 1))));
     streaks.instanceMatrix.needsUpdate = true;
 
-    // Far enough back to see the ground end of an anchor line.
-    const back = Math.max(1, 1.25 / camera.aspect) * (s.line ? 0.92 : 1);
-    camera.position.set(base.position.x + 30 * back, 74, base.position.z + 125 * back);
-    camera.lookAt(base.position.x + (s.line ? (p[3 * s.line.anchor]! - base.position.x) * 0.4 : 0), 42, base.position.z);
+    // Frame the base and the ground end of its line, or of one just let go.
+    const last = s.line ?? s.dropped.at(-1), n = last && 3 * last.anchor;
+    const ax = n ? p[n]! - base.position.x : 0, az = n ? p[n + 2]! - base.position.z : 0, apart = Math.hypot(ax, az);
+    const share = n && apart < 170 ? 0.5 : 0;
+    shot.lerp(at.set(ax * share, az * share, share ? 0.95 + apart / 220 : 1), 0.06);
+    const back = Math.max(1, 1.25 / camera.aspect) * shot.z, cx = base.position.x + shot.x, cz = base.position.z + shot.y;
+    camera.position.set(cx + 30 * back, 74 * back, cz + 125 * back);
+    camera.lookAt(cx, 40, cz);
     renderer.render(scene, camera);
 
     const kW = (w: number) => w >= 999_500 ? (w / 1e6).toFixed(1) + ' MW' : Math.round(w / 1000) + ' kW';
