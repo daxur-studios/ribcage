@@ -16,7 +16,7 @@ import { memberSolid } from './split-solid.ts';
 import type { Member, Site, Structure, Vec } from './structures.ts';
 
 export type District = 'villas'|'skyline'|'city';
-export type Source = 'meteor'|'volcano'|'burst'|'quake';
+export type Source = 'meteor'|'airburst'|'quake'|'volcano'|'burst';
 export type Scale = 'small'|'medium'|'large';
 export type Detail = 'coarse'|'adaptive'|'fine';
 export interface MeteorParams { size?:number; angleDeg?:number; burstAltitude?:number }
@@ -109,8 +109,11 @@ export class ImpactScene {
     this.target = setup.source==='volcano' ? [0,6,0] : [...target];
     this.city = new FractureCity(core,district(setup,this.target),{sharedSpace:true});
     this.world = new World(core);
-    if (setup.source==='meteor') {
-      this.spawnMeteor(this.target, setup.meteor);
+    if (setup.source==='meteor' || setup.source==='airburst') {
+      const m = setup.source==='airburst'
+        ? { angleDeg: 38, burstAltitude: 13, ...setup.meteor }
+        : setup.meteor;
+      this.spawnMeteor(this.target, m);
     }
   }
 
@@ -174,7 +177,9 @@ export class ImpactScene {
       const stone = this.stones[i], {pos,velocity,radius,meteor} = stone;
       velocity[1] -= 9.81/60;
       const delta = velocity.map(v=>v/60) as Vec;
-      const burstAlt = meteor ? this.setup.meteor?.burstAltitude : undefined;
+      const burstAlt = meteor
+        ? (this.setup.meteor?.burstAltitude ?? (source === 'airburst' ? 13 : undefined))
+        : undefined;
       if (burstAlt !== undefined && pos[1] <= burstAlt) {
         origin = [...pos] as Vec;
         this.stones.splice(i,1);
@@ -218,7 +223,7 @@ export class ImpactScene {
       this.waves.push(new CityWave(this.city,event));
       const at:Vec = [event.x,event.y,event.z];
       this.flashes.push({tick:this.tick,at,size:this.preset.size,primary:true});
-      if (at[1] <= 3 || this.setup.source !== 'meteor') this.scatter(at);
+      if (at[1] <= 3 || (this.setup.source !== 'meteor' && this.setup.source !== 'airburst')) this.scatter(at);
       this.explosions++;
     }
     if (this.groundWaves.length) {

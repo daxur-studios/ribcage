@@ -1,6 +1,7 @@
 import * as T from 'three/webgpu';
 import type { ImpactScene } from '../src/impact-scene.ts';
 import { pitch, spans } from '../src/impact-scene.ts';
+import { IMPACT_WAVE_SPEED, QUAKE_P_SPEED, QUAKE_S_SPEED, WAVE_QUAKE } from '../src/ground-wave.ts';
 import type { Vec } from '../src/structures.ts';
 
 // Keep hundreds of plots in a handful of draws. Coordinates within a
@@ -41,6 +42,7 @@ export class Bay {
   private hot:Batch;
   private cloud:Batch;
   private rings:T.Mesh<T.RingGeometry,T.MeshBasicMaterial>[] = [];
+  private seismicRings:T.Mesh<T.RingGeometry,T.MeshBasicMaterial>[] = [];
   private vent:T.Group;
   private marker:T.Group;
   private glow = new T.PointLight(0xff8532,0,46);
@@ -67,6 +69,14 @@ export class Bay {
       r.rotation.x = -Math.PI/2;
       scene.add(r);
       this.rings.push(r);
+    }
+    for (let i=0;i<2;i++) {
+      const sr = new T.Mesh(new T.RingGeometry(i===0 ? .92 : .84, 1, 128),
+        new T.MeshBasicMaterial({color:i===0 ? 0xff7a33 : 0xd4a373, side:T.DoubleSide, transparent:true, depthWrite:false}));
+      sr.rotation.x = -Math.PI/2;
+      sr.visible = false;
+      scene.add(sr);
+      this.seismicRings.push(sr);
     }
     this.marker = new T.Group();
     for (const r of [1.7,2.3]) {
@@ -216,6 +226,20 @@ export class Bay {
       r.position.set(x,i===2 ? y+.22 : .21,z);
       r.scale.setScalar(Math.max(.01,arc*(1-.055*i)));
       r.material.opacity = Math.min(.94,(1-wave.age/radius)*3)*(i===1 ? .44 : i===2 ? .65 : 1);
+    }
+    const gw = sim.groundWaves.at(-1);
+    for (const [i,sr] of this.seismicRings.entries()) {
+      if (!gw) { sr.visible = false; continue; }
+      const elapsed = Math.max(0, (sim.tick - gw.startTick) / 60);
+      // Scale visual ring speed to city viewport so P-wave / S-wave / impact tremor read clearly.
+      const speed = gw.kind === WAVE_QUAKE ? (i === 0 ? QUAKE_P_SPEED * 0.12 : QUAKE_S_SPEED * 0.12) : (IMPACT_WAVE_SPEED * 0.14);
+      const rad = elapsed * speed;
+      const show = (gw.kind === WAVE_QUAKE || i === 0) && rad > 0.2 && rad < gw.radius;
+      sr.visible = show;
+      if (!show) continue;
+      sr.position.set(gw.origin[0], 0.14 + i * 0.03, gw.origin[2]);
+      sr.scale.setScalar(rad);
+      sr.material.opacity = Math.max(0, (1 - rad / gw.radius) * (i === 0 ? 0.85 : 0.6));
     }
     for (const stone of sim.stones) {
       const {pos:[x,y,z],velocity:[a,b,c],radius:r,meteor} = stone;

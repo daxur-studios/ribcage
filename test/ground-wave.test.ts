@@ -125,4 +125,22 @@ test('FractureCity: earthquake and meteor ground waves shear masonry foundations
   } finally {
     shower.dispose();
   }
+
+  const airburst = new ImpactScene(core, {
+    source: 'airburst',
+    scale: 'medium',
+    district: 'skyline',
+    detail: 'coarse',
+    groundWaves: true,
+    maxBoulders: 32,
+  });
+  try {
+    for (let t = 0; t < 95; t++) airburst.step();
+    assert.equal(airburst.explosions, 1, 'airburst should detonate once at altitude');
+    assert.equal(airburst.groundWaveHits, 0, 'high airburst should not emit a ground-contact wave');
+    assert.equal(airburst.ejectaHits, 0, 'high airburst should not scatter ground rock ejecta');
+    assert.ok(airburst.city.damaged.size > 0, 'airburst shockwave should still damage skyline towers');
+  } finally {
+    airburst.dispose();
+  }
 });

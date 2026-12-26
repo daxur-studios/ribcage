@@ -76,24 +76,25 @@ async function main() {
     el('hits').textContent = String(sim.ejectaHits);
     go.textContent = playing ? 'Pause' : sim.done ? 'Replay' : started ? 'Resume' : '▶ Play';
     const volcano = sim.setup.source==='volcano';
-    hint.textContent = !started ? (volcano ? 'Three eruptions from the central vent' : 'Tap a target · Drag to orbit · Scroll to zoom') :
-      (sim.done ? 'Settled' : !playing ? 'Paused' : sim.waves.length ? 'Shockwave' :
-        !sim.explosions ? (volcano ? 'Venting' : sim.setup.source==='meteor' ? 'Incoming meteor' : 'Ready') :
+    hint.textContent = !started ? (volcano ? 'Three eruptions from the central vent' : sim.setup.source==='quake' ? 'Tap epicentre · Ground wave shears foundations' : 'Tap a target · Drag to orbit · Scroll to zoom') :
+      (sim.done ? 'Settled' : !playing ? 'Paused' : sim.groundWaves.length && !sim.waves.length ? 'Ground wave' : sim.waves.length ? 'Shockwave' :
+        !sim.explosions ? (volcano ? 'Venting' : (sim.setup.source==='meteor' || sim.setup.source==='airburst') ? 'Incoming meteor' : sim.setup.source==='quake' ? 'Seismic tremor' : 'Ready') :
         sim.stones.length ? 'Falling rock' : 'Settling')+'  ·  '+sim.explosions+(sim.explosions===1?' wave':' waves')+'  ·  '+sim.city.active.size+' active';
     canvas.dataset.tick = String(sim.tick);
   }
   function reset(reframe:boolean) {
     sim?.dispose();
-    const setup = Object.fromEntries(keys.map(k=>[k,input(k).value])) as unknown as Setup;
+    const baseSetup = Object.fromEntries(keys.map(k=>[k,input(k).value])) as unknown as Setup;
+    const setup:Setup = { ...baseSetup, groundWaves: true, maxBoulders: 32 };
     sim = new ImpactScene(core,setup,target);
     playing = started = false;
     carry = 0;
-    if (setup.source==='meteor') {
+    if (setup.source==='meteor' || setup.source==='airburst') {
       // Skip the high part of the flight only when it clears the skyline.
       const stone = sim.stones[0];
       const descent:Vec = [6.5,-20,-2.5];
       if (!sweepCity(sim.city,stone.pos,descent,stone.radius+.4,1))
-        for (let t=0;t<30;t++) sim.step();
+        for (let t=0;t<24;t++) sim.step();
     }
     if (reframe) home();
     bay.layout(sim);
@@ -134,9 +135,10 @@ async function main() {
     target = point.toArray();
     reset(false);
   });
-  function draw(t:number) {
+  const stepped = params.get('stepped') === '1';
+  function advance(dtMs:number) {
     if (playing) {
-      carry = Math.min(4,carry+Math.max(0,t-last)*.06*Number(input('speed').value));
+      carry = Math.min(8,carry+Math.max(0,dtMs)*.06*Number(input('speed').value));
       if (carry>=1) {
         while (carry>=1 && !sim.done) {sim.step();carry--;}
         if (sim.done) playing = false;
@@ -145,13 +147,24 @@ async function main() {
         dirty = true;
       }
     }
-    last = t;
     if (dirty) {renderer.render(scene,camera); dirty = false;}
   }
+  function draw(t:number) {
+    advance(t-last);
+    last = t;
+  }
+  (window as unknown as { stepImpacts?: (ms:number) => void }).stepImpacts = (ms:number) => {
+    advance(ms);
+  };
   go.disabled = false;
-  await renderer.setAnimationLoop(t=>{
-    try {draw(t);} catch (error) {playing = false;showError(error);}
-  });
+  document.documentElement.dataset.ready = '1';
+  if (!stepped) {
+    await renderer.setAnimationLoop(t=>{
+      try {draw(t);} catch (error) {playing = false;showError(error);}
+    });
+  } else {
+    renderer.render(scene, camera);
+  }
 }
 function showError(error:unknown) {
   hint.textContent = String(error);
