@@ -7,7 +7,7 @@ export default {
     ["hit", "Something hits it. The holds near the middle burst, and what was inside flies out."],
     ["burn", "It meets the air at seven and a half kilometres a second. Small fragments heat up and burn away. Bigger ones survive."],
     ["frame", "The frame glows, and the thickening air pulls more of it apart."],
-    ["fall", "The air slows everything. The load comes down spread along more than a hundred kilometres."],
+    ["fall", "The air slows everything. Most of the load comes down within a few tens of kilometres. Stray pieces land more than a hundred kilometres short."],
     ["ground", "Where it lands, it stays: heaps of soil and metal, and puddles. They are drawn far bigger than life. This load really raises the ground by millimetres."],
     ["moon", "The same ship on the Moon. With no air, nothing burns, and nothing slows down."],
     ["wreck", "So all of it lands, and the frame breaks apart across the surface."],
