@@ -145,6 +145,8 @@ pub(crate) fn step_in_air(world: &mut World, substeps: Substeps, frame: Option<&
             max_speed: world.max_speed,
             estimate: world.est.on,
             substeps: begun.substeps,
+            ground_waves: &world.ground_waves,
+            step: world.step_count,
         };
         let mut sw = crate::clock::Stopwatch::start();
         let (outs, nanos) = run_tasks_timed(&mut begun.islands, &shared, &mut world.pool, world.threads, world.task_order);
@@ -190,6 +192,58 @@ pub(crate) fn begin_with_environment(
     begin_in_air(world, substeps, frame, scratch, &wind)
 }
 
+/// Retires expired ground waves and wakes parked islands / sleeping segments near the ground
+/// whose bounding sphere sees peak ground velocity above `WAKE_SPEED`.
+fn ground_wave_begin_step(world: &mut World) {
+    if world.ground_waves.is_empty() {
+        return;
+    }
+    let step = world.step_count;
+    world.ground_waves.retain(|w| !w.expired(step));
+    if world.ground_waves.is_empty() {
+        return;
+    }
+    let Some(ground) = crate::terrain::ground_of(&world.terrain, &world.planet, &world.planet_ground) else {
+        return;
+    };
+    let mut segs: Vec<u32> = Vec::new();
+    for i in 0..world.pos.len() {
+        let flags = world.node_flags[i];
+        if flags & crate::world::NODE_ALIVE == 0 || flags & (NODE_FROZEN | crate::pack::NODE_PACKED) != 0 {
+            continue;
+        }
+        let parked = flags & crate::park::NODE_PARKED != 0;
+        let seg = world.node_segment.get(i).copied().unwrap_or(crate::segment::NO_SEGMENT);
+        let asleep = seg != crate::segment::NO_SEGMENT
+            && (seg as usize) < world.sleep.asleep.len()
+            && world.sleep.asleep[seg as usize] != 0;
+        if !parked && !asleep {
+            continue;
+        }
+        let p = world.pos[i];
+        let peak = crate::ground_wave::peak_speed_in_sphere(&world.ground_waves, p, world.radius[i], step);
+        if !(peak >= crate::ground_wave::WAKE_SPEED) {
+            continue;
+        }
+        // Only wake nodes actually near the ground so airborne craft are never touched.
+        let gap = ground.plane_at(p).distance(p) - world.radius[i];
+        if !(gap < 0.5) {
+            continue;
+        }
+        if parked && world.park.ever {
+            world.park.pending.push((i as u32, crate::ground_wave::WAKE_GROUND_WAVE));
+        }
+        if asleep {
+            segs.push(seg);
+        }
+    }
+    if !segs.is_empty() {
+        segs.sort_unstable();
+        segs.dedup();
+        world.ground_wave_wake = segs;
+    }
+}
+
 /// The wakes, then thrust and the air's forces, all reading one field.
 fn air_pass(world: &mut World, frame: Option<&crate::frame::Frame>, flamed: &[u32], done: u64, wind: &impl crate::aero::AirField) {
     world.park_before_solve(done);
@@ -226,6 +280,7 @@ fn begin_in_air(
     world.explode_begin_step();
     // Decouplers fired by command since the last step (phase 21.3).
     world.blast_begin_step();
+    ground_wave_begin_step(world);
     world.events.append(&mut world.fuel.staged);
     // Seats asked for and thrown out (plan 028, phase 28.6).
     world.seat_pass(world.step_count + 1);
@@ -1040,6 +1095,19 @@ fn physics_hash_state(world: &World) -> u64 {
         mix_real(&mut h, a.scale_height);
         mix_vec(&mut h, a.wind);
         mix_real(&mut h, a.sound_speed);
+    }
+    if !world.ground_waves.is_empty() {
+        mix(&mut h, crate::command::CMD_ADD_GROUND_WAVE as u64);
+        mix(&mut h, world.ground_waves.len() as u64);
+        for w in &world.ground_waves {
+            mix(&mut h, w.kind as u64);
+            mix(&mut h, w.seed as u64);
+            mix_vec(&mut h, w.origin);
+            mix_real(&mut h, w.peak_speed);
+            mix_real(&mut h, w.radius);
+            mix_real(&mut h, w.duration);
+            mix(&mut h, w.start_step);
+        }
     }
     if let Some(b) = world.weather.breeze {
         mix(&mut h, crate::command::CMD_SET_WEATHER as u64);

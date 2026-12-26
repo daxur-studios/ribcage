@@ -300,6 +300,10 @@ pub struct World {
     pub air: crate::aero::Air,
     /// Optional wind sources in addition to the uniform air velocity.
     pub weather: crate::weather::Weather,
+    /// Active analytic ground waves (earthquakes and meteor ground shocks).
+    pub ground_waves: Vec<crate::ground_wave::GroundWave>,
+    /// Segments to wake with `WAKE_GROUND_WAVE` this step, ascending, once each.
+    pub ground_wave_wake: Vec<u32>,
     /// Winds blown by thrusters, in thruster order, at most one each (plan 034, phase 34.8).
     pub streams: Vec<crate::stream::Stream>,
     /// Shapes on rigid bodies and static solids, in the order added (plan 031; [`crate::solid`]).
@@ -515,6 +519,8 @@ impl Default for World {
             vessel: crate::vessel::Vessel::default(),
             air: crate::aero::Air::default(),
             weather: Default::default(),
+            ground_waves: Vec::new(),
+            ground_wave_wake: Vec::new(),
             streams: Vec::new(),
             shapes: Vec::new(),
             solids: Default::default(),

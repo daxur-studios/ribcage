@@ -288,8 +288,8 @@ impl World {
             // A surface load wakes only what stands on ground it moved, after the step
             // ([`crate::surface_load::WAKE_GROUND`]).
             CMD_REBASE | CMD_ADD_FORCE | CMD_SET_THROTTLE | CMD_SET_GIMBAL | CMD_SET_MOVE | CMD_SET_SLEEPING | CMD_PACK_VESSEL | CMD_UNPACK_VESSEL | CMD_SURFACE_LOAD => {}
-            // A blast queues its own wakes, one per node it reached (plan 022, phase 22.1).
-            CMD_BLAST => {}
+            // A blast or ground wave queues its own wakes, one per node it reached.
+            CMD_BLAST | CMD_ADD_GROUND_WAVE => {}
             // A blast width moves nothing until a blast comes, and that blast wakes what it
             // reaches (plan 022, phase 22.2c).
             CMD_SET_BEAM_BLAST_WIDTH => {}

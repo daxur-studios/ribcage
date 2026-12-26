@@ -595,6 +595,79 @@ pub fn push_ground_contact_from(
     (dl_n, p0, rec)
 }
 
+/// [`push_ground_contact_from`] for a moving ground boundary (ground wave): `prev_offset` is the
+/// plane offset at the substep's start while `offset` is its offset at the substep's end. Rising
+/// ground (`offset > prev_offset`) creates fresh overlap without triggering split recovery, so the
+/// endpoint acquires the ground's upward velocity strictly through the contact boundary.
+#[allow(clippy::too_many_arguments)]
+#[inline]
+pub fn push_ground_contact_moving(
+    s: &mut Pose,
+    start: &mut Pose,
+    pred: &mut Pose,
+    m: &Mass,
+    end: Endpoint,
+    radius: Real,
+    normal: Vec3,
+    offset: Real,
+    prev_offset: Real,
+    soil: Soil,
+    h: Real,
+    base: Option<Real>,
+) -> (Real, Vec3, Real) {
+    let ground = Endpoint::Fixed;
+    let w = ground.weight(m, s.rot, normal) + end.weight(m, s.rot, normal);
+    if w == 0.0 {
+        return (0.0, Vec3::ZERO, 0.0);
+    }
+    let p0 = end.place(m, start.pos, start.centre, start.rot);
+    let d = radius - (normal.dot(end.place(m, s.pos, s.centre, s.rot)) - offset);
+    let d0 = radius - (normal.dot(p0) - prev_offset);
+    if soil.stiffness != 0.0 {
+        #[allow(clippy::neg_cmp_op_on_partial_ord)]
+        if !(d > 0.0) {
+            return (0.0, p0, 0.0);
+        }
+        let r = if radius > MIN_FOOTPRINT_RADIUS { radius } else { MIN_FOOTPRINT_RADIUS };
+        let area = PI * r * r;
+        let alpha = 1.0 / (soil.stiffness * area * h * h);
+        let gamma = soil.damping / (soil.stiffness * h);
+        let mut dl_n = (d + gamma * (d - d0)) / ((1.0 + gamma) * w + alpha);
+        let room = RECOVERY_SPEED * h - (d0 - d);
+        if dl_n * w > room {
+            dl_n = room / w;
+        }
+        #[allow(clippy::neg_cmp_op_on_partial_ord)]
+        if !(dl_n > 0.0) {
+            return (0.0, p0, 0.0);
+        }
+        apply_correction(s, m, ground, end, normal, dl_n);
+        return (dl_n, p0, 0.0);
+    }
+    let cap = RECOVERY_SPEED * h;
+    let b = match base {
+        Some(b) => b,
+        None => d0,
+    };
+    let allowed = if b > cap { b - cap } else { 0.0 };
+    #[allow(clippy::neg_cmp_op_on_partial_ord)]
+    if !(d > allowed) {
+        return (0.0, p0, 0.0);
+    }
+    let push = d - allowed;
+    let dl_n = push / w;
+    apply_correction(s, m, ground, end, normal, dl_n);
+    let old = d0 - allowed;
+    let mut rec = 0.0;
+    if old > 0.0 {
+        let recovered = if push < old { push } else { old };
+        rec = recovered / w;
+        end.shift(start, m, normal, rec, true, true);
+        end.shift(pred, m, normal, rec, true, false);
+    }
+    (dl_n, p0, rec)
+}
+
 /// A beam's midpoint as a contact end: [`Endpoint::Point`], or for two riders of one body (an
 /// inner beam under a planet, phase 20.3) the body point between them. Split in halves over one
 /// body, a push would move it by about twice what the point's weight says.
@@ -763,6 +836,33 @@ pub fn ground_friction_rec(
     contact_friction(s, m, Endpoint::Fixed, end, normal, dl_n, moved, mu)
 }
 
+/// [`ground_friction_rec`] against a moving ground surface (`ground_vel` in m/s over substep `h`).
+#[allow(clippy::too_many_arguments)]
+#[inline]
+pub fn ground_friction_rec_vel(
+    s: &mut Pose,
+    start: &Pose,
+    m: &Mass,
+    end: Endpoint,
+    normal: Vec3,
+    dl_n: Real,
+    p0: Vec3,
+    mu: Real,
+    ground_vel: Vec3,
+    h: Real,
+) -> Vec3 {
+    if dl_n == 0.0 {
+        return Vec3::ZERO;
+    }
+    let p0 = if end.touches_body(m) {
+        end.place(m, start.pos, start.centre, start.rot)
+    } else {
+        p0
+    };
+    let moved = end.place(m, s.pos, s.centre, s.rot) - p0 - ground_vel * h;
+    contact_friction(s, m, Endpoint::Fixed, end, normal, dl_n, moved, mu)
+}
+
 /// One ground contact's friction step, found and not applied (plan 013): the slip `end` made
 /// since the substep's start, across `normal`, as a direction and the `dl` that takes back `1/n`
 /// of it, at most `mu * dl_n`. Zero when there was no push or no slip.
@@ -788,6 +888,42 @@ pub fn ground_friction_step(
         p0
     };
     let moved = end.place(m, s.pos, s.centre, s.rot) - p0;
+    let slip = moved - normal * normal.dot(moved);
+    let sl = slip.length();
+    if sl == 0.0 {
+        return (Vec3::ZERO, 0.0);
+    }
+    let along = slip / sl;
+    let full = sl / (Endpoint::Fixed.weight(m, s.rot, along) + end.weight(m, s.rot, along)) / n;
+    let limit = mu * dl_n;
+    (along, if full <= limit { full } else { limit })
+}
+
+/// [`ground_friction_step`] against a moving ground surface (`ground_vel` in m/s over substep `h`).
+#[allow(clippy::too_many_arguments)]
+#[inline]
+pub fn ground_friction_step_vel(
+    s: &Pose,
+    start: &Pose,
+    m: &Mass,
+    end: Endpoint,
+    normal: Vec3,
+    dl_n: Real,
+    p0: Vec3,
+    mu: Real,
+    n: Real,
+    ground_vel: Vec3,
+    h: Real,
+) -> (Vec3, Real) {
+    if dl_n == 0.0 {
+        return (Vec3::ZERO, 0.0);
+    }
+    let p0 = if end.touches_body(m) {
+        end.place(m, start.pos, start.centre, start.rot)
+    } else {
+        p0
+    };
+    let moved = end.place(m, s.pos, s.centre, s.rot) - p0 - ground_vel * h;
     let slip = moved - normal * normal.dot(moved);
     let sl = slip.length();
     if sl == 0.0 {
@@ -1427,11 +1563,17 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     let nc = isl.contact_node.len();
     let nb = isl.beam_a.len();
     let planet = isl.planet.is_some();
+    let has_gvel = !isl.contact_vel.is_empty() || !isl.beam_contact_vel.is_empty();
     let mut g_end: Vec<Endpoint> = Vec::with_capacity(nc);
     let mut g_radius: Vec<Real> = Vec::with_capacity(nc);
     let mut g_normal: Vec<Vec3> = isl.contact_normal.clone();
     let mut g_offset: Vec<Real> = isl.contact_offset.clone();
     let mut g_material: Vec<u8> = isl.contact_material.clone();
+    let mut g_vel: Vec<Vec3> = if has_gvel {
+        if isl.contact_vel.len() == nc { isl.contact_vel.clone() } else { vec![Vec3::ZERO; nc] }
+    } else {
+        Vec::new()
+    };
     // Per inner ground point: its beam contact, and its two packed nodes.
     let mut g_inner: Vec<(usize, u32, u32)> = Vec::new();
     {
@@ -1453,10 +1595,16 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             g_normal.push(isl.beam_contact_normal[c]);
             g_offset.push(isl.beam_contact_offset[c]);
             g_material.push(isl.beam_contact_material[c]);
+            if has_gvel {
+                g_vel.push(isl.beam_contact_vel.get(c).copied().unwrap_or(Vec3::ZERO));
+            }
             g_inner.push((c, a, b));
         }
     }
     let ng = g_end.len();
+    let mut g_prev_offset: Vec<Real> = if has_gvel { g_offset.clone() } else { Vec::new() };
+    let mut beam_offset: Vec<Real> = if has_gvel { isl.beam_contact_offset.clone() } else { Vec::new() };
+    let mut beam_prev_offset: Vec<Real> = if has_gvel { isl.beam_contact_offset.clone() } else { Vec::new() };
     let mut pushes = vec![(0.0 as Real, Vec3::ZERO); ng];
     // Scratch for [`patch_push`]: per body, then each contact's fresh overlap.
     let mut patch = vec![(0.0 as Real, Vec3::ZERO, Vec3::ZERO, 0.0 as Real, 0u32); bodies];
@@ -1895,6 +2043,10 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             // per-corner pass below then takes whatever overlap the shared push left.
             for c in 0..ng {
                 base[c] = start_overlap(&start, &m, g_end[c], g_radius[c], g_normal[c], g_offset[c]);
+                if has_gvel {
+                    g_prev_offset[c] = g_offset[c];
+                    g_offset[c] += g_normal[c].dot(g_vel[c]) * h;
+                }
             }
             for c in 0..isl.beam_contact.len() {
                 let k = isl.beam_contact[c] as usize;
@@ -1904,7 +2056,13 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                 let (a, b) = (isl.beam_a[k], isl.beam_b[k]);
                 let (ra, rb) = (isl.radius[a as usize], isl.radius[b as usize]);
                 let r = if ra < rb { ra } else { rb };
-                beam_base[c] = start_overlap(&start, &m, Endpoint::Point(a, b, 0.5), r, isl.beam_contact_normal[c], isl.beam_contact_offset[c]);
+                let off = if has_gvel { beam_offset[c] } else { isl.beam_contact_offset[c] };
+                beam_base[c] = start_overlap(&start, &m, Endpoint::Point(a, b, 0.5), r, isl.beam_contact_normal[c], off);
+                if has_gvel {
+                    beam_prev_offset[c] = off;
+                    let bv = isl.beam_contact_vel.get(c).copied().unwrap_or(Vec3::ZERO);
+                    beam_offset[c] = off + isl.beam_contact_normal[c].dot(bv) * h;
+                }
             }
             if bodies > 0 {
                 let ground = Ground {
@@ -1921,19 +2079,36 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                 }
             }
             for c in 0..ng {
-                let (dl_n, p0, rec) = push_ground_contact_from(
-                    &mut s,
-                    &mut start,
-                    &mut pred,
-                    &m,
-                    g_end[c],
-                    g_radius[c],
-                    g_normal[c],
-                    g_offset[c],
-                    soil_of(&isl.mat_stiffness, &isl.mat_damping, g_material[c]),
-                    h,
-                    Some(base[c]),
-                );
+                let (dl_n, p0, rec) = if has_gvel {
+                    push_ground_contact_moving(
+                        &mut s,
+                        &mut start,
+                        &mut pred,
+                        &m,
+                        g_end[c],
+                        g_radius[c],
+                        g_normal[c],
+                        g_offset[c],
+                        g_prev_offset[c],
+                        soil_of(&isl.mat_stiffness, &isl.mat_damping, g_material[c]),
+                        h,
+                        Some(base[c]),
+                    )
+                } else {
+                    push_ground_contact_from(
+                        &mut s,
+                        &mut start,
+                        &mut pred,
+                        &m,
+                        g_end[c],
+                        g_radius[c],
+                        g_normal[c],
+                        g_offset[c],
+                        soil_of(&isl.mat_stiffness, &isl.mat_damping, g_material[c]),
+                        h,
+                        Some(base[c]),
+                    )
+                };
                 // The corner's share of its body's shared push counts as its own push: in its
                 // friction limit, its normal impulse and its stress.
                 let dl_n = if bodies > 0 { dl_n + pushes[c].0 } else { dl_n };
@@ -1970,17 +2145,33 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                     Endpoint::Riding(b, _) => touching[b as usize].max(1),
                     _ => 1,
                 };
-                stick[c] = ground_friction_step(
-                    &s,
-                    &start,
-                    &m,
-                    end,
-                    g_normal[c],
-                    dl_n,
-                    p0,
-                    isl.mat_friction[g_material[c] as usize],
-                    n as Real,
-                );
+                stick[c] = if has_gvel {
+                    ground_friction_step_vel(
+                        &s,
+                        &start,
+                        &m,
+                        end,
+                        g_normal[c],
+                        dl_n,
+                        p0,
+                        isl.mat_friction[g_material[c] as usize],
+                        n as Real,
+                        g_vel[c],
+                        h,
+                    )
+                } else {
+                    ground_friction_step(
+                        &s,
+                        &start,
+                        &m,
+                        end,
+                        g_normal[c],
+                        dl_n,
+                        p0,
+                        isl.mat_friction[g_material[c] as usize],
+                        n as Real,
+                    )
+                };
             }
             for c in 0..ng {
                 let (along, dl_t) = stick[c];
@@ -2021,7 +2212,11 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                         let mu = isl.mat_friction[g_material[c] as usize];
                         let left = if mu > 0.0 { dl_n - used[c] / mu } else { 0.0 };
                         stick[c] = if left > 0.0 {
-                            ground_friction_step(&s, &start, &m, end, g_normal[c], left, p0, mu, n as Real)
+                            if has_gvel {
+                                ground_friction_step_vel(&s, &start, &m, end, g_normal[c], left, p0, mu, n as Real, g_vel[c], h)
+                            } else {
+                                ground_friction_step(&s, &start, &m, end, g_normal[c], left, p0, mu, n as Real)
+                            }
                         } else {
                             (Vec3::ZERO, 0.0)
                         };
@@ -2136,22 +2331,44 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                 let end = Endpoint::Point(a, b, 0.5);
                 let normal = isl.beam_contact_normal[c];
                 let mat = isl.beam_contact_material[c];
-                let (dl_n, p0, rec) = push_ground_contact_from(
-                    &mut s,
-                    &mut start,
-                    &mut pred,
-                    &m,
-                    end,
-                    if ra < rb { ra } else { rb },
-                    normal,
-                    isl.beam_contact_offset[c],
-                    soil_of(&isl.mat_stiffness, &isl.mat_damping, mat),
-                    h,
-                    Some(beam_base[c]),
-                );
+                let (dl_n, p0, rec) = if has_gvel {
+                    push_ground_contact_moving(
+                        &mut s,
+                        &mut start,
+                        &mut pred,
+                        &m,
+                        end,
+                        if ra < rb { ra } else { rb },
+                        normal,
+                        beam_offset[c],
+                        beam_prev_offset[c],
+                        soil_of(&isl.mat_stiffness, &isl.mat_damping, mat),
+                        h,
+                        Some(beam_base[c]),
+                    )
+                } else {
+                    push_ground_contact_from(
+                        &mut s,
+                        &mut start,
+                        &mut pred,
+                        &m,
+                        end,
+                        if ra < rb { ra } else { rb },
+                        normal,
+                        isl.beam_contact_offset[c],
+                        soil_of(&isl.mat_stiffness, &isl.mat_damping, mat),
+                        h,
+                        Some(beam_base[c]),
+                    )
+                };
                 isl.beam_contact_jn[c] += (dl_n - rec) / h;
                 let mu = isl.mat_friction[mat as usize];
-                let fr = ground_friction_rec(&mut s, &start, &m, end, normal, dl_n, p0, mu);
+                let fr = if has_gvel {
+                    let bv = isl.beam_contact_vel.get(c).copied().unwrap_or(Vec3::ZERO);
+                    ground_friction_rec_vel(&mut s, &start, &m, end, normal, dl_n, p0, mu, bv, h)
+                } else {
+                    ground_friction_rec(&mut s, &start, &m, end, normal, dl_n, p0, mu)
+                };
                 if record {
                     let j = (normal * (dl_n - rec) + fr) / h;
                     let (a, b) = (a as usize, b as usize);

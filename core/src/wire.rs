@@ -568,6 +568,11 @@ pub fn pack_island(isl: &Island, o: &mut Out) {
             for p in &isl.pressure { p.liquid.put(o); }
         }
     }
+    if !isl.contact_vel.is_empty() || !isl.beam_contact_vel.is_empty() {
+        0x3156_5747u32.put(o); // GWV1
+        isl.contact_vel.put(o);
+        isl.beam_contact_vel.put(o);
+    }
 }
 
 /// Reads an island written by [`pack_island`].
@@ -575,16 +580,27 @@ pub fn unpack_island(i: &mut In) -> Result<Island, WireError> {
     macro_rules! get_all {
         ($($f:ident),*) => {{
             $( let $f = Wire::get(i)?; )*
-            let pressure = if i.done().is_ok() { Vec::new() } else {
-                let version = u32::get(i)?;
-                if !matches!(version, 0x3152_5350 | 0x3252_5350) { return Err(WireError::Trailing); }
-                let mut chambers: Vec<crate::island::Pressure> = Wire::get(i)?;
-                if version == 0x3252_5350 {
-                    for p in &mut chambers { p.liquid = Real::get(i)?; }
+            let mut pressure = Vec::new();
+            let mut contact_vel = Vec::new();
+            let mut beam_contact_vel = Vec::new();
+            while i.done().is_err() {
+                let tag = u32::get(i)?;
+                match tag {
+                    0x3152_5350 | 0x3252_5350 => {
+                        let mut chambers: Vec<crate::island::Pressure> = Wire::get(i)?;
+                        if tag == 0x3252_5350 {
+                            for p in &mut chambers { p.liquid = Real::get(i)?; }
+                        }
+                        pressure = chambers;
+                    }
+                    0x3156_5747 => {
+                        contact_vel = Wire::get(i)?;
+                        beam_contact_vel = Wire::get(i)?;
+                    }
+                    _ => return Err(WireError::Trailing),
                 }
-                chambers
-            };
-            Island { pressure, $( $f ),* }
+            }
+            Island { pressure, contact_vel, beam_contact_vel, $( $f ),* }
         }};
     }
     let island = island_fields!(get_all);

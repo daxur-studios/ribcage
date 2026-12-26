@@ -29,14 +29,28 @@ pub const CONTACT_SKIN: Real = 0.01;
 /// once. Pinned nodes get no contact (the ground cannot move them). The plane is taken under the
 /// node's position at the step's start and kept for the whole step.
 pub fn find_contacts(isl: &mut Island, ground: Ground) {
+    find_contacts_with_waves(isl, ground, &[], 0);
+}
+
+/// [`find_contacts`] with optional active ground waves. When `waves` is empty, `contact_vel` and
+/// `beam_contact_vel` stay empty and zero extra work is done.
+pub fn find_contacts_with_waves(
+    isl: &mut Island,
+    ground: Ground,
+    waves: &[crate::ground_wave::GroundWave],
+    step: u64,
+) {
     isl.contact_node.clear();
     isl.contact_normal.clear();
     isl.contact_offset.clear();
     isl.contact_material.clear();
+    isl.contact_vel.clear();
     isl.beam_contact.clear();
     isl.beam_contact_normal.clear();
     isl.beam_contact_offset.clear();
     isl.beam_contact_material.clear();
+    isl.beam_contact_vel.clear();
+    let has_waves = !waves.is_empty();
     // The surface table for this step (plan 007, phase 7.1). A hard row (rock, or never written)
     // keeps stiffness zero and the terrain's friction, so rock contacts read exactly what they did.
     // The sphere (phase 20.3) is all hard rock with its one friction.
@@ -61,12 +75,17 @@ pub fn find_contacts(isl: &mut Island, ground: Ground) {
         let surface = ground.surface_at(p);
         let plane = surface.plane;
         let gap = plane.distance(p) - isl.radius[i];
-        let margin = isl.vel[i].length() * dt + 0.5 * gravity_at(&isl.planet, p).length() * dt * dt + CONTACT_SKIN;
+        let gv = if has_waves { crate::ground_wave::sample_waves(waves, p, step) } else { crate::real::Vec3::ZERO };
+        let g_margin = if has_waves { gv.length() * dt } else { 0.0 };
+        let margin = isl.vel[i].length() * dt + g_margin + 0.5 * gravity_at(&isl.planet, p).length() * dt * dt + CONTACT_SKIN;
         if gap < margin {
             isl.contact_node.push(i as u32);
             isl.contact_normal.push(plane.normal);
             isl.contact_offset.push(plane.offset);
             isl.contact_material.push(surface.material);
+            if has_waves {
+                isl.contact_vel.push(gv);
+            }
         }
     }
     // Beam midpoints (phase 3.3), after all node contacts, in ascending beam order. The same
@@ -88,12 +107,17 @@ pub fn find_contacts(isl: &mut Island, ground: Ground) {
         let surface = ground.surface_at(p);
         let plane = surface.plane;
         let gap = plane.distance(p) - radius;
-        let margin = v.length() * dt + 0.5 * gravity_at(&isl.planet, p).length() * dt * dt + CONTACT_SKIN;
+        let gv = if has_waves { crate::ground_wave::sample_waves(waves, p, step) } else { crate::real::Vec3::ZERO };
+        let g_margin = if has_waves { gv.length() * dt } else { 0.0 };
+        let margin = v.length() * dt + g_margin + 0.5 * gravity_at(&isl.planet, p).length() * dt * dt + CONTACT_SKIN;
         if gap < margin {
             isl.beam_contact.push(k as u32);
             isl.beam_contact_normal.push(plane.normal);
             isl.beam_contact_offset.push(plane.offset);
             isl.beam_contact_material.push(surface.material);
+            if has_waves {
+                isl.beam_contact_vel.push(gv);
+            }
         }
     }
     crate::wheel::find_wheel_contacts(isl, ground);

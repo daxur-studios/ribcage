@@ -2108,6 +2108,8 @@ fn prepare_step(h: &mut Host, mut b: crate::sim::Begun) -> u32 {
         max_speed: h.world.max_speed,
         estimate: h.world.est.on,
         substeps: b.substeps,
+        ground_waves: &h.world.ground_waves,
+        step: h.world.step_count,
     };
     h.outs = b
         .islands

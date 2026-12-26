@@ -598,6 +598,11 @@ pub const CMD_HULL_POINTS: u32 = 109;
 /// Takes every shape off segment `a`; a solid of shapes alone is gone. Rejected when it has none.
 /// Result: 1.
 pub const CMD_REMOVE_SHAPES: u32 = 110;
+/// Adds an analytic ground wave (earthquake or meteor ground shock): `a` = kind
+/// (`WAVE_IMPACT = 1`, `WAVE_QUAKE = 2`), `b` = deterministic integer seed, `f[0..3]` = origin
+/// `(x, y, z)`, `f[3]` = peak surface speed (m/s, > 0), `f[4]` = cut-off radius (m, > 0),
+/// `f[5]` = duration (s, >= 0). Result: wave index, or rejected.
+pub const CMD_ADD_GROUND_WAVE: u32 = 111;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -1944,6 +1949,27 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             Some(i) => i,
             None => REJECTED,
         },
+        CMD_ADD_GROUND_WAVE => {
+            use crate::ground_wave::{GroundWave, MAX_GROUND_WAVES, WAVE_IMPACT, WAVE_QUAKE};
+            if (c.a != WAVE_IMPACT && c.a != WAVE_QUAKE)
+                || w.ground_waves.len() >= MAX_GROUND_WAVES
+                || !c.f[0..6].iter().all(|v| v.is_finite())
+                || !(c.f[3] > 0.0 && c.f[4] > 0.0 && c.f[5] >= 0.0)
+            {
+                return REJECTED;
+            }
+            let idx = w.ground_waves.len() as u32;
+            w.ground_waves.push(GroundWave {
+                kind: c.a,
+                seed: c.b,
+                origin: Vec3::new(c.f[0], c.f[1], c.f[2]),
+                peak_speed: c.f[3],
+                radius: c.f[4],
+                duration: c.f[5],
+                start_step: w.step_count,
+            });
+            idx
+        }
         _ => REJECTED,
     }
 }

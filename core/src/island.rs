@@ -70,6 +70,9 @@ pub struct Island {
     pub contact_offset: Vec<Real>,
     /// The material under each node contact at the step's start (plan 007, phase 7.1).
     pub contact_material: Vec<u8>,
+    /// Tick-integrated ground surface velocity at each node contact (m/s). Empty when no ground
+    /// wave is active so the zero-wave path keeps every existing bit unchanged.
+    pub contact_vel: Vec<Vec3>,
     /// Normal impulse each node contact gave over the step, N·s (phase 7.2, output only: the
     /// stamp reads it; nothing in the solve does). Sized by the solve.
     pub contact_jn: Vec<Real>,
@@ -85,6 +88,9 @@ pub struct Island {
     pub beam_contact_normal: Vec<Vec3>,
     pub beam_contact_offset: Vec<Real>,
     pub beam_contact_material: Vec<u8>,
+    /// Tick-integrated ground surface velocity at each beam-midpoint contact (m/s). Empty when no
+    /// ground wave is active.
+    pub beam_contact_vel: Vec<Vec3>,
     /// The same for beam-midpoint contacts.
     pub beam_contact_jn: Vec<Real>,
     /// The surface table this step's contacts read, by material id (phase 7.1): `k_p` (zero for a

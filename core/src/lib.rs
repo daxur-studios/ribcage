@@ -25,6 +25,7 @@ pub mod failure;
 pub mod fracture;
 pub mod frame;
 pub mod fuel;
+pub mod ground_wave;
 pub mod hooks;
 pub mod hull;
 pub mod ffi;

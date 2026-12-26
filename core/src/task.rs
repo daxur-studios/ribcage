@@ -19,7 +19,7 @@
 //! This module names no world type, and nothing it calls does (`core/tests/threads.rs` checks
 //! the source).
 
-use crate::contact::find_contacts;
+use crate::contact::find_contacts_with_waves;
 use crate::event::Event;
 use crate::island::Island;
 use crate::real::{Real, Vec3};
@@ -46,6 +46,10 @@ pub struct Shared<'a> {
     /// The stress estimate is on: each task records its nodes' contact impulses.
     pub estimate: bool,
     pub substeps: Substeps,
+    /// Active ground waves for this step (empty when none are running).
+    pub ground_waves: &'a [crate::ground_wave::GroundWave],
+    /// Step index (`world.step_count`) for ground wave sampling.
+    pub step: u64,
 }
 
 /// What one island task returns. Events, ground-stamp requests, counters and the freeze flag; the
@@ -96,7 +100,7 @@ pub fn solve_island_task(isl: &mut Island, shared: &Shared) -> IslandOut {
 /// terrain.
 pub fn prepare_island(isl: &mut Island, shared: &Shared) {
     if let Some(ground) = shared.ground {
-        find_contacts(isl, ground);
+        find_contacts_with_waves(isl, ground, shared.ground_waves, shared.step);
     }
     // Set gait targets while the terrain under the swinging feet is still available.
     // The prepared joint settings travel to the worker with the island.

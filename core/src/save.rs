@@ -400,6 +400,8 @@ codec!(World {
     regions = Vec::new(),
     pressure = Vec::new(),
     weather_skip = 0,
+    ground_waves = Vec::new(),
+    ground_wave_wake = Vec::new(),
     // The debug energy monitor: not state; a loaded world starts its own.
     energy_monitor = Default::default(),
 });
