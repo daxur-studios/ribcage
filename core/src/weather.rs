@@ -12,6 +12,173 @@ pub const WAKE_WIND: u32 = 15;
 // always receive the actual flow, however small.
 pub(crate) const REST_PRESSURE: Real = 1.;
 
+/// Maximum simultaneous transient blast-wind events kept in a world.
+pub const MAX_BLAST_WINDS: usize = 32;
+/// Propagation speed of the outward blast-afterwind shell (m/s), aligned with acoustic/blast front.
+pub const BLAST_WIND_FRONT_SPEED: Real = 340.0;
+/// Short post-shock onset delay (s) so afterwind follows the blast front rather than double-hitting
+/// the exact shock tick.
+pub const BLAST_WIND_DELAY: Real = 0.02;
+/// Hard safety cap on outward wind speed (m/s) so quadratic aerodynamic drag stays bounded.
+pub const MAX_BLAST_WIND_SPEED: Real = 250.0;
+/// Hard safety cap on thermal rise speed (m/s).
+pub const MAX_BLAST_RISE_SPEED: Real = 100.0;
+/// Hard safety cap on recovery phase duration (s).
+pub const MAX_BLAST_RECOVERY_DURATION: Real = 60.0;
+/// Minimum outward pulse duration (s): at least two 60 Hz steps.
+pub const MIN_BLAST_WIND_DURATION: Real = 2.0 * crate::STEP_SECONDS;
+
+/// Bounded-lifetime transient radial blast afterwind + optional recovery inflow and rising thermal
+/// column (Stage 3). Applied strictly through existing Shared Air aerodynamic consumers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BlastWind {
+    pub origin: Vec3,
+    pub start_step: u64,
+    pub radius: Real,
+    pub outward_speed: Real,
+    pub outward_duration: Real,
+    pub inward_speed: Real,
+    pub rise_speed: Real,
+    pub column_radius: Real,
+    pub recovery_duration: Real,
+}
+
+impl BlastWind {
+    #[inline]
+    pub fn eff_outward_duration(&self) -> Real {
+        if self.outward_duration > MIN_BLAST_WIND_DURATION {
+            self.outward_duration
+        } else {
+            MIN_BLAST_WIND_DURATION
+        }
+    }
+
+    #[inline]
+    pub fn recovery_start(&self) -> Real {
+        self.eff_outward_duration() * 0.6
+    }
+
+    #[inline]
+    pub fn expired(&self, step: u64) -> bool {
+        if step < self.start_step {
+            return false;
+        }
+        let t = (step - self.start_step) as Real * crate::STEP_SECONDS;
+        let out_end = self.radius / BLAST_WIND_FRONT_SPEED + BLAST_WIND_DELAY + self.eff_outward_duration();
+        let rec_end = if self.rise_speed > 0.0 && self.recovery_duration > 0.0 {
+            self.recovery_start() + self.recovery_duration
+        } else {
+            0.0
+        };
+        let end = if out_end > rec_end { out_end } else { rec_end };
+        t > end + crate::STEP_SECONDS
+    }
+
+    /// Analytic wind velocity (m/s) contributed by this event at world position `p` during `step`.
+    pub fn velocity(&self, p: Vec3, up: Vec3, step: u64) -> Vec3 {
+        if step < self.start_step || !(self.radius > 0.0) {
+            return Vec3::ZERO;
+        }
+        let delta = p - self.origin;
+        let h = delta.dot(up);
+        let max_h = (self.radius * 0.85).max(180.0);
+        if h < -10.0 || h >= max_h {
+            return Vec3::ZERO;
+        }
+        let horiz = delta - up * h;
+        let r2 = horiz.length_squared();
+        if r2 >= self.radius * self.radius {
+            return Vec3::ZERO;
+        }
+        let r = r2.sqrt();
+        let t = (step - self.start_step) as Real * crate::STEP_SECONDS;
+        let mut v = Vec3::ZERO;
+
+        // 1) Outward post-shock afterwind shell.
+        if self.outward_speed > 0.0 && r > 1e-6 {
+            let dur = self.eff_outward_duration();
+            let tau = t - (r / BLAST_WIND_FRONT_SPEED + BLAST_WIND_DELAY);
+            if tau > 0.0 && tau < dur {
+                let s = tau / dur;
+                let pulse = 16.0 * s * s * (1.0 - s) * (1.0 - s);
+                let tail = 1.0 - r / self.radius;
+                let att = (tail * tail) / (1.0 + r / 15.0);
+                let v_limit = (self.radius * 0.85).max(20.0);
+                let v_fade = if h <= 0.0 { 1.0 } else { (1.0 - h / v_limit).max(0.0) };
+                let dir = horiz * (1.0 / r);
+                v = v + dir * (self.outward_speed * att * pulse * v_fade);
+            }
+        }
+
+        // 2) Recovery phase: near-ground inward rush + rising thermal column.
+        if self.rise_speed > 0.0 && self.recovery_duration > 0.0 {
+            let trec = t - self.recovery_start();
+            if trec > 0.0 && trec < self.recovery_duration {
+                let u = trec / self.recovery_duration;
+                let env = 16.0 * u * u * (1.0 - u) * (1.0 - u);
+                if self.column_radius > 0.0 && r < self.column_radius && h > 0.0 && h < 180.0 {
+                    let q = (r / self.column_radius) * (r / self.column_radius);
+                    let h_fade = (h / 8.0).min(1.0) * ((180.0 - h) / 60.0).min(1.0);
+                    let lift = self.rise_speed * env * (1.0 - q) * (1.0 - q) * h_fade;
+                    v = v + up * lift;
+                }
+                let inflow_h = (self.radius * 0.25).max(12.0);
+                if self.inward_speed > 0.0 && r > 1e-6 && h >= 0.0 && h < inflow_h {
+                    let core = if self.column_radius > 1e-3 { (r / self.column_radius).min(1.0) } else { 1.0 };
+                    let tail = 1.0 - r / self.radius;
+                    let h_fade = 1.0 - h / inflow_h;
+                    let dir = horiz * (1.0 / r);
+                    v = v - dir * (self.inward_speed * env * core * tail * tail * h_fade);
+                }
+            }
+        }
+        v
+    }
+
+    /// Conservative upper-bound wind speed (m/s) that a point `p` with radius `bound` can
+    /// experience during `step` (shell-intersection test so narrow shells never miss parked craft).
+    pub fn peak_speed_at(&self, p: Vec3, up: Vec3, bound: Real, step: u64) -> Real {
+        if step < self.start_step || !(self.radius > 0.0) {
+            return 0.0;
+        }
+        let delta = p - self.origin;
+        let h = delta.dot(up);
+        let max_h = (self.radius * 0.85).max(180.0) + bound;
+        if h < -10.0 - bound || h >= max_h {
+            return 0.0;
+        }
+        let dist = (delta - up * h).length();
+        let r_near = if dist > bound { dist - bound } else { 0.0 };
+        if r_near >= self.radius {
+            return 0.0;
+        }
+        let r_far = dist + bound;
+        let t0 = (step - self.start_step) as Real * crate::STEP_SECONDS;
+        let t1 = t0 + crate::STEP_SECONDS;
+        let mut peak: Real = 0.0;
+        if self.outward_speed > 0.0 {
+            let t_arr = r_near / BLAST_WIND_FRONT_SPEED + BLAST_WIND_DELAY;
+            let t_end = r_far / BLAST_WIND_FRONT_SPEED + BLAST_WIND_DELAY + self.eff_outward_duration();
+            if t1 >= t_arr && t0 <= t_end {
+                let tail = 1.0 - r_near / self.radius;
+                let att = (tail * tail) / (1.0 + r_near / 15.0);
+                peak += self.outward_speed * att;
+            }
+        }
+        if self.rise_speed > 0.0 && self.recovery_duration > 0.0 {
+            let t_rec0 = self.recovery_start();
+            let t_rec1 = t_rec0 + self.recovery_duration;
+            if t1 >= t_rec0 && t0 <= t_rec1 {
+                if r_near < self.column_radius {
+                    peak += self.rise_speed;
+                }
+                peak += self.inward_speed;
+            }
+        }
+        peak
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Breeze {
     pub east: Real,
@@ -209,7 +376,7 @@ impl Weather {
         }
     }
 
-    pub fn field(self, planet: Option<Planet>, wind: Vec3, tick: u64) -> Field {
+    pub fn field(self, planet: Option<Planet>, wind: Vec3, tick: u64, blast_winds: Vec<BlastWind>, step: u64) -> Field {
         let phase = self.breeze.map_or(0., |b| {
             TAU * ((tick % 480) as Real / 480. + (b.seed % 1024) as Real / 1024.)
         });
@@ -219,6 +386,8 @@ impl Weather {
             thermal: self.thermal,
             track: self.vortex.filter(|v| planet.is_none_or(|body| v.base != body.centre))
                 .map(|v| v.track(&planet, tick)),
+            blast_winds,
+            step,
             planet,
             wind,
             phase,
@@ -232,6 +401,8 @@ pub struct Field {
     breeze: Option<Breeze>,
     thermal: Option<Thermal>,
     track: Option<Track>,
+    blast_winds: Vec<BlastWind>,
+    step: u64,
     planet: Option<Planet>,
     wind: Vec3,
     phase: Real,
@@ -285,7 +456,7 @@ impl Field {
 
     pub(crate) fn over(&self, p: Vec3, wind: Vec3) -> Vec3 {
         let Some(wall) = self.wall else { return self.sample(p, None, wind) };
-        if self.breeze.is_none() && self.thermal.is_none() && self.track.is_none() {
+        if self.breeze.is_none() && self.thermal.is_none() && self.track.is_none() && self.blast_winds.is_empty() {
             return wind;
         }
         let (radial, axial) = wall.split(p);
@@ -332,6 +503,11 @@ impl Field {
         }
         if let Some(track) = &self.track {
             v = v + track.velocity(p, up, circumference);
+        }
+        if !self.blast_winds.is_empty() {
+            for bw in &self.blast_winds {
+                v = v + bw.velocity(p, up, self.step);
+            }
         }
         v
     }
@@ -396,9 +572,68 @@ impl World {
 
     /// Probe a given frame without changing the field used for edits.
     pub fn field_on(&self, wall: Option<Wall>) -> Field {
-        let mut field = self.weather.field(self.planet, self.air.wind, self.weather_tick());
+        let mut field = self.weather.field(
+            self.planet,
+            self.air.wind,
+            self.weather_tick(),
+            self.blast_winds.clone(),
+            self.step_count,
+        );
         field.wall = wall;
         field
+    }
+
+    /// Retires expired transient blast-wind events and wakes parked aero elements whose bounding
+    /// sphere intersects an active outward shell or recovery column above `REST_PRESSURE`.
+    pub(crate) fn blast_wind_begin_step(&mut self) {
+        if self.blast_winds.is_empty() {
+            return;
+        }
+        let step = self.step_count;
+        self.blast_winds.retain(|w| !w.expired(step));
+        if self.blast_winds.is_empty() || !self.park.on || self.park.wake_all != 0 {
+            return;
+        }
+        if self.air.rho0 == 0. && self.regions.is_empty() {
+            return;
+        }
+        let el_count = self.aero_el.kind.len();
+        for e in 0..el_count {
+            let start = self.aero_el.node_start[e] as usize;
+            let count = self.aero_el.node_count[e] as usize;
+            let mut any_parked = false;
+            for k in start..start + count {
+                if self.node_parked(self.aero_el.node[k]) {
+                    any_parked = true;
+                    break;
+                }
+            }
+            if !any_parked {
+                continue;
+            }
+            let Some(st) = self.element_state(e) else {
+                continue;
+            };
+            let up = up_at(&self.planet, st.pos);
+            let mut peak: Real = 0.0;
+            for bw in &self.blast_winds {
+                peak += bw.peak_speed_at(st.pos, up, 2.0, step);
+            }
+            if !(peak > 0.0) {
+                continue;
+            }
+            let air = self.background_at(st.pos);
+            let rho = air.density(st.py);
+            if rho * peak * (air.wind.length() + peak) < REST_PRESSURE {
+                continue;
+            }
+            for k in start..start + count {
+                let n = self.aero_el.node[k];
+                if self.node_parked(n) {
+                    self.park.pending.push((n, WAKE_WIND));
+                }
+            }
+        }
     }
 
     pub fn wind_field(&self) -> Field {

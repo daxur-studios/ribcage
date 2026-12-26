@@ -35,7 +35,7 @@ use crate::heat::{Heat, HeatMaterial};
 use crate::solid::{Hull as SolidHull, Shape};
 use crate::solid_contact::{Side, SolidContact, Solids};
 use crate::stream::Stream;
-use crate::weather::{Breeze, Thermal, Vortex, Weather};
+use crate::weather::{BlastWind, Breeze, Thermal, Vortex, Weather};
 use crate::blast::{Blast, Front, Hit};
 use crate::ground_wave::GroundWave;
 use crate::explode::Explosives;
@@ -363,6 +363,10 @@ codec!(SurfaceLoads { ever, list, changed, erosion, craters, rows } skip {
 codec!(GroundWave {
     kind, seed, origin, peak_speed, radius, duration, start_step,
 });
+codec!(BlastWind {
+    origin, start_step, radius, outward_speed, outward_duration,
+    inward_speed, rise_speed, column_radius, recovery_duration,
+});
 codec!(World {
     pos, vel, inv_mass, radius, force, env_force, node_flags, node_gen,
     beam_a, beam_b, rest, rest0, compliance, damping, yield_strain, break_strain, beam_flags,
@@ -384,7 +388,7 @@ codec!(World {
     joint_units_used, joint_pin_break, joint_pins_used, joint_hurt_force, joint_hurt_widen, joint_hurt_weak, joint_hurtable, joint_hurt, joint_hurts_used, wheel_nodes, wheel_gen, wheel_spec, chars, characters_used, seats_used, assist_work, seg_triggered,
     est, sleep, whole, park, pack, vessel, air, weather, streams, shapes, solids, heat, planet, planet_ever, planet_ground, planet_ground_ever, water,
     hull, aero_el, collide, aero_force, aero_flow, water_wet, teleport, hooks, fuel, chutes, loads, blast, explode, fire,
-    ground_waves,
+    ground_waves, blast_winds,
     debug_keep_forces, debug_force, debug_env_force,
 } skip {
     // Empty between command batches.

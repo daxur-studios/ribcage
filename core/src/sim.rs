@@ -119,7 +119,7 @@ fn uniform(wind: Vec3) -> impl Fn(Vec3) -> Vec3 {
 
 fn step_with_environment(world: &mut World, substeps: Substeps, frame: Option<&crate::frame::Frame>) -> StepStats {
     world.cylinder_air = None;
-    if world.weather.enabled() {
+    if world.weather.enabled() || !world.blast_winds.is_empty() {
         let field = world.wind_field();
         return step_in_air(world, substeps, frame, &|p| field.velocity(p));
     }
@@ -184,7 +184,7 @@ pub(crate) fn begin_with_environment(
     scratch: Option<&mut Vec<crate::island::Island>>,
 ) -> Begun {
     world.cylinder_air = None;
-    if world.weather.enabled() {
+    if world.weather.enabled() || !world.blast_winds.is_empty() {
         let field = world.wind_field();
         return begin_in_air(world, substeps, frame, scratch, &|p| field.velocity(p));
     }
@@ -281,6 +281,7 @@ fn begin_in_air(
     // Decouplers fired by command since the last step (phase 21.3).
     world.blast_begin_step();
     ground_wave_begin_step(world);
+    world.blast_wind_begin_step();
     world.events.append(&mut world.fuel.staged);
     // Seats asked for and thrown out (plan 028, phase 28.6).
     world.seat_pass(world.step_count + 1);
@@ -1107,6 +1108,21 @@ fn physics_hash_state(world: &World) -> u64 {
             mix_real(&mut h, w.radius);
             mix_real(&mut h, w.duration);
             mix(&mut h, w.start_step);
+        }
+    }
+    if !world.blast_winds.is_empty() {
+        mix(&mut h, crate::command::CMD_ADD_BLAST_WIND as u64);
+        mix(&mut h, world.blast_winds.len() as u64);
+        for bw in &world.blast_winds {
+            mix_vec(&mut h, bw.origin);
+            mix(&mut h, bw.start_step);
+            mix_real(&mut h, bw.radius);
+            mix_real(&mut h, bw.outward_speed);
+            mix_real(&mut h, bw.outward_duration);
+            mix_real(&mut h, bw.inward_speed);
+            mix_real(&mut h, bw.rise_speed);
+            mix_real(&mut h, bw.column_radius);
+            mix_real(&mut h, bw.recovery_duration);
         }
     }
     if let Some(b) = world.weather.breeze {

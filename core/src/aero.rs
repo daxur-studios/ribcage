@@ -471,7 +471,7 @@ impl World {
 /// solve ends by writing exactly that into `vel` for every rider (`solver.rs`, "Riders follow their
 /// bodies"), so the pass reads `vel` as it is.
 pub fn apply_aero(world: &mut World) {
-    if world.weather.enabled() || !world.streams.is_empty() {
+    if world.weather.enabled() || !world.blast_winds.is_empty() || !world.streams.is_empty() {
         let field = world.wind_field();
         let wind = |p: Vec3| field.velocity(p);
         let jets = world.jets(&wind);

@@ -304,6 +304,8 @@ pub struct World {
     pub ground_waves: Vec<crate::ground_wave::GroundWave>,
     /// Segments to wake with `WAKE_GROUND_WAVE` this step, ascending, once each.
     pub ground_wave_wake: Vec<u32>,
+    /// Active transient blast-wind / thermal-column events in Shared Air (Stage 3).
+    pub blast_winds: Vec<crate::weather::BlastWind>,
     /// Winds blown by thrusters, in thruster order, at most one each (plan 034, phase 34.8).
     pub streams: Vec<crate::stream::Stream>,
     /// Shapes on rigid bodies and static solids, in the order added (plan 031; [`crate::solid`]).
@@ -521,6 +523,7 @@ impl Default for World {
             weather: Default::default(),
             ground_waves: Vec::new(),
             ground_wave_wake: Vec::new(),
+            blast_winds: Vec::new(),
             streams: Vec::new(),
             shapes: Vec::new(),
             solids: Default::default(),
