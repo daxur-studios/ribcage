@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ribcage · Two levels of ground</title>
+<script type="importmap">{"imports":{"three":"./vendor/three.webgpu.js","three/webgpu":"./vendor/three.webgpu.js"}}</script>
+<style>
+*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#10232d;color:#fafbf8;font:16px system-ui}
+canvas{display:block;width:100vw;height:100vh}header,footer{position:fixed;left:0;right:0;padding:25px 4%;display:flex;justify-content:space-between;align-items:center}
+header{top:0;background:linear-gradient(#091824ee,transparent);padding-bottom:74px}
+footer{bottom:40px;background:linear-gradient(transparent,#071724f5);box-shadow:0 40px #071724f5;padding-top:64px}
+b{font-size:13px;letter-spacing:2.3px;color:#aef6ed}h1{font-weight:620;font-size:32px;margin:4px 0;letter-spacing:-.9px}
+aside{padding:16px 22px;background:#0a1c29e8;border:1px solid #b4deee45;border-radius:10px;min-width:250px}
+aside div{display:flex;gap:24px;justify-content:space-between;align-items:baseline;margin-top:4px;font-size:17px}
+output{font:600 19px monospace}#lower{color:#ffb555}#upper{color:#72ecf4}
+button{cursor:pointer;font:inherit;background:#122633dd;border:1px solid #c4e9ff66;color:inherit;padding:11px 17px;border-radius:22px;margin-right:6px}
+button[aria-pressed=true]{color:#122633;background:#aef6ed}small{font:15px monospace;letter-spacing:1px}#mode{font-size:18px;margin-bottom:6px}
+</style>
+</head>
+<body>
+<canvas aria-label="Two rovers on the floor and roof of a rock tunnel"></canvas>
+<header><section><b>RIBCAGE &nbsp; / &nbsp; TERRAIN COLLISION</b><h1 id="title">Two levels of ground</h1><div id="mode"></div></section>
+<aside><b>AXLE HEIGHT</b><div>Roof rover <output id="upper"></output></div><div>Driver <output id="lower"></output></div></aside></header>
+<footer><div><button id="flat">Flat map</button><button id="cut">Cutaway</button><button id="planet">Planet</button></div><small id="time"></small></footer>
+<script type="module" src="./terrain-view.js"></script>
+</body></html>

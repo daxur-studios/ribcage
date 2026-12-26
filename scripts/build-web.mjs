@@ -47,6 +47,7 @@ execFileSync('rustc', ['--edition=2021', '--crate-type=cdylib', '-O', '-C', 'str
 copyFileSync(join(root, 'web', 'valley.html'), join(dist, 'web', 'valley.html'));
 copyFileSync(join(root, 'web', 'index.html'), join(dist, 'web', 'index.html'));
 copyFileSync(join(root, 'web', 'terrain.html'), join(dist, 'web', 'terrain.html'));
+copyFileSync(join(root, 'web', 'terrain-drive.html'), join(dist, 'web', 'terrain-drive.html'));
 copyFileSync(join(root, 'web', 'masonry.html'), join(dist, 'web', 'masonry.html'));
 copyFileSync(join(root, 'web', 'fracture.html'), join(dist, 'web', 'fracture.html'));
 copyFileSync(join(root, 'web', 'impacts.html'), join(dist, 'web', 'impacts.html'));

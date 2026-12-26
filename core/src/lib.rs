@@ -55,6 +55,8 @@ pub mod stage;
 pub mod task;
 pub mod teleport;
 pub mod terrain;
+mod static_mesh;
+mod terrain_mesh;
 pub mod thrust;
 pub mod touch;
 pub mod vessel;

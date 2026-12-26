@@ -14,6 +14,7 @@ import { BREAK_EVENT, buildSeamTable, SeamTracker, seamColour, seamDebugLines, s
 import { decodeRecording } from "../src/recording.ts";
 import { dumpSeams } from "../src/seam-dump.ts";
 import { World } from "../src/world.ts";
+import { Checkpoints } from "./progress.ts";
 
 const WASM_PATH = new URL("../target/wasm32-unknown-unknown/release/beam_core.wasm", import.meta.url);
 const FIXTURES = new URL("./fixtures/", import.meta.url);
@@ -81,11 +82,13 @@ test("the debug view colours by broken fraction and marks open seams", () => {
   assert.equal(lines.colours.length, lines.positions.length);
 });
 
-test("hard landing: the dump lists the seams the core's own broken beams say, twice the same", async () => {
+test("hard landings and hopper collision: the dump lists the seams the core's own broken beams say, twice the same", async () => {
   const core = await Core.load(new Uint8Array(readFileSync(WASM_PATH)));
-  for (const name of ["hard-landing-rigid.rcrd", "hard-landing.rcrd"]) {
+  const recordings = ["hard-landing-rigid.rcrd", "hard-landing.rcrd", "collide-hopper.rcrd"];
+  const progress = new Checkpoints(recordings.length * 2, "seam replays");
+  for (const name of recordings) {
     const rec = load(name);
-    const runs = [0, 1].map(() => {
+    const runs = [1, 2].map((run) => {
       const world = new World(core);
       try {
         const d = dumpSeams(world, rec);
@@ -93,6 +96,7 @@ test("hard landing: the dump lists the seams the core's own broken beams say, tw
         // The core's own verdict: a seam is open when every one of its beams carries the broken flag.
         const coreOpen = d.table.seams.filter((s) => s.beams.length > 0 && s.beams.every((b) => (snap.flags[b]! & BEAM_BROKEN) !== 0)).map((s) => s.index);
         const brokenInSeams = d.table.seams.map((s) => s.beams.filter((b) => (snap.flags[b]! & BEAM_BROKEN) !== 0).length);
+        progress.next(`${name} run ${run}`);
         return { d, coreOpen, brokenInSeams, hash: world.stateHash };
       } finally {
         world.free();
@@ -107,6 +111,9 @@ test("hard landing: the dump lists the seams the core's own broken beams say, tw
       // The same numbers core/tests/seam_dump.rs pins for 1 and 8 threads: legs and frame lose beams, no whole seam opens.
       assert.deepEqual(a.d.table.seams.map((s) => s.beams.length), [24, 24, 24, 24, 40, 12, 12, 12, 12]);
       assert.deepEqual(a.brokenInSeams, [0, 0, 2, 0, 0, 2, 0, 0, 0]);
+      assert.deepEqual(a.d.open, []);
+    } else if (name === "collide-hopper.rcrd") {
+      assert.deepEqual(a.brokenInSeams, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]);
       assert.deepEqual(a.d.open, []);
     }
   }

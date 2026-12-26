@@ -523,7 +523,7 @@ fn check_stamps_match_world(world: &World, islands: &[crate::island::Island], st
             let k = isl.beam_contact[c] as usize;
             let (a, b) = isl.beam_ends(k);
             let (a, b) = (a as usize, b as usize);
-            let p = (world.pos[isl.node_world[a] as usize] + world.pos[isl.node_world[b] as usize]) * 0.5;
+            let p = isl.ground_point(c, world.pos[isl.node_world[a] as usize], world.pos[isl.node_world[b] as usize]);
             let r = if isl.radius[a] < isl.radius[b] { isl.radius[a] } else { isl.radius[b] };
             if let Some(s) = ground.contact_stamp(isl.beam_contact_material[c], p, r, isl.beam_contact_jn[c]) {
                 old.push(s);
@@ -774,6 +774,16 @@ fn physics_hash_state(world: &World) -> u64 {
     for i in 0..world.rest.len() {
         mix_real(&mut h, world.rest[i]);
         mix(&mut h, world.beam_flags[i] as u64);
+    }
+    for (tag, mesh) in [
+        (0x3148534d, world.terrain.as_ref().and_then(|t| t.volume.as_deref())),
+        (0x3248534d, world.planet_ground.as_ref().and_then(|g| g.volume.as_deref())),
+    ] {
+        if let Some(v) = mesh {
+            mix(&mut h, tag);
+            mix_vec(&mut h, v.anchor);
+            mix(&mut h, v.fingerprint);
+        }
     }
     // The ground, only when there is one: a world with no terrain hashes as it did before
     // terrain existed (the golden recording and the benchmark hashes depend on that). Every
