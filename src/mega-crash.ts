@@ -69,6 +69,12 @@ export interface MegaOptions {
   /** When wreckage starts to matter: at the first ground touch of a falling structure, or at the first break of a standing one. */
   armOn: 'touch' | 'break';
   rubble: Rubble;
+  /** Gravity once it is on, m/s²: the Earth's by default. */
+  gravity?: number;
+  /** Shape of the ground before anything lands on it, m. Needs `settle`. */
+  relief?: (x: number, z: number) => number;
+  /** Loose contents riding on each joint, kg, on top of the structure's own mass. See `carry`. */
+  cargo?: Float64Array;
   /** Gravity is on from the start. */
   standing?: boolean;
   /** How wide beam `k` is to a blast, m; without it only the joints' own small footprints catch one. */
@@ -116,7 +122,11 @@ export function strut(nodes: Float64Array, mass: Float64Array, a: number, b: num
 export class MegaCrash {
   readonly world: World;
   readonly hull: Structure;
-  readonly totalMass: number;
+  readonly gravity: number;
+  /** Everything the joints weigh now, contents included, kg. */
+  totalMass: number;
+  /** The part of each joint's mass that is loose contents, kg. It never becomes rubble here: whoever loads it says where it goes. */
+  readonly cargo: Float64Array;
   /** Time one step covers, s. */
   readonly dt: number;
   /** Joint positions now and one step ago, m. */
@@ -139,6 +149,8 @@ export class MegaCrash {
   /** Rubble ground heights, m, or null without rubble; `groundTick` is the last step they changed. */
   readonly ground: Float64Array | null;
   groundTick = 0;
+  /** The ground before anything landed, m, or null where it was flat. */
+  readonly relief: Float64Array | null = null;
   readonly #model: number;
   /** How wreckage turns into ground. */
   readonly heap: Rubble;
@@ -189,6 +201,9 @@ export class MegaCrash {
 
   constructor(core: Core, structure: Structure, options: MegaOptions) {
     const { model, armOn, rubble: heap, collide = false, settle = false } = options;
+    this.gravity = options.gravity ?? G;
+    this.cargo = options.cargo?.slice() ?? new Float64Array(structure.mass.length);
+    if (options.cargo) structure = { ...structure, mass: structure.mass.map((m, n) => m + this.cargo[n]!) };
     this.hull = structure;
     this.#model = model;
     this.dt = Math.sqrt(model) / 60;
@@ -203,6 +218,11 @@ export class MegaCrash {
     if (settle) b.setTerrain(heap.points, heap.points, -this.#half / model, -this.#half / model, heap.cell / model, 0.7);
     else b.setTerrain(65, 65, -256_000 / model, -256_000 / model, 8000 / model, 0.7);
     this.ground = settle ? new Float64Array(heap.points * heap.points) : null;
+    if (this.ground && options.relief) {
+      for (let k = 0; k < this.ground.length; k++) this.ground[k] = options.relief((k % heap.points) * heap.cell - this.#half, Math.floor(k / heap.points) * heap.cell - this.#half);
+      this.relief = this.ground.slice();
+      b.allTerrainHeights(this.ground.map(h => h / model));
+    }
     b.setMaxSpeed(20_000 / Math.sqrt(model));
     const { nodes, mass, beams } = structure;
     this.rest = Float64Array.from(mass, (_, n) => options.rest(n));
@@ -393,6 +413,26 @@ export class MegaCrash {
     this.world.apply(b);
   }
 
+  /**
+   * Sets the loose contents riding on each joint, kg. They weigh on it and move with it. Mass comes and goes at the
+   * joint's own speed; a caller that lands something moving differently adds the push itself.
+   */
+  carry(cargo: Float64Array): void {
+    const b = new CommandBatch(), { mass } = this.hull;
+    for (let n = 0; n < mass.length; n++) {
+      const more = cargo[n]! - this.cargo[n]!;
+      if (more === 0) continue;
+      this.cargo[n] = cargo[n]!;
+      mass[n]! += more;
+      this.totalMass += more;
+      if (!this.settled[n] && !this.#fixed.has(n) && this.#slot[n]! >= 0) b.setInvMass(this.#slot[n]!, 1 / mass[n]!);
+    }
+    this.#apply(b);
+  }
+
+  /** Raises the ground about (x, z) by `volume` m³ of something loose, once nothing live is in its way. */
+  bury(x: number, z: number, volume: number): void { this.#deposit(x, z, volume); }
+
   /** Changes the speed of these joints (all of them by default) by this much, m/s. */
   push(x: number, y: number, z: number, joints?: readonly number[]): void {
     const b = new CommandBatch(), { mass } = this.hull;
@@ -538,8 +578,8 @@ export class MegaCrash {
       this.clad.fresh.length = 0;
       if (this.#caught) this.#press(this.clad);
     }
-    if (this.falling) this.world.step();
-    else this.world.stepInFrame({ pivot: [0, 0, 0], residual: [0, 0, 0], omega: [0, 0, 0], alpha: [0, 0, 0] });
+    if (this.falling && this.gravity === G) this.world.step();
+    else this.world.stepInFrame({ pivot: [0, 0, 0], residual: [0, this.falling ? -this.gravity : 0, 0], omega: [0, 0, 0], alpha: [0, 0, 0] });
     this.tick++;
     this.was.set(this.pos);
     const p = this.world.positions();
@@ -557,7 +597,7 @@ export class MegaCrash {
     this.clad?.shake(this.pos, this.fresh);
     if (this.falling && !this.impact) {
       let hit = this.#armOn === 'break' && this.brokenCount > 0;
-      if (this.#armOn === 'touch') for (let n = 0; n < this.hull.mass.length; n++) hit ||= this.pos[n * 3 + 1]! - this.rest[n]! < 1;
+      if (this.#armOn === 'touch') for (let n = 0; n < this.hull.mass.length; n++) hit ||= this.pos[n * 3 + 1]! - this.rest[n]! - this.groundAt(this.pos[n * 3]!, this.pos[n * 3 + 2]!) < 1;
       if (hit) {
         this.impact = { tick: this.tick, ...this.#motion() };
         // An unbroken structure cannot reach itself, so the search starts here.
@@ -607,7 +647,7 @@ export class MegaCrash {
       if (this.#beamsOf[n]!.some(k => !this.broken[k] && this.#calm[beams[k]!.a === n ? beams[k]!.b : beams[k]!.a]! < this.heap.calm)) continue;
       this.settled[n] = 1;
       this.settledCount++;
-      this.#deposit(p[n * 3]!, p[n * 3 + 2]!, mass[n]! / this.heap.bulk);
+      this.#deposit(p[n * 3]!, p[n * 3 + 2]!, (mass[n]! - this.cargo[n]!) / this.heap.bulk);
       b.setInvMass(this.#slot[n]!, 0);
       this.#anchors.add(n);
       sent++;

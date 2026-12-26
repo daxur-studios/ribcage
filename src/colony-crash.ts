@@ -29,8 +29,10 @@ export const ONE_G_SPIN = Math.sqrt(G / RADIUS);
 /** Rim motors: one g of spin takes 20 s. */
 export const SPIN_RATE = ONE_G_SPIN / 20;
 
-/** Hull, soil and water, kg per m² of shell. */
+/** Hull and soil, kg per m² of shell. */
 const AREAL = 10_000;
+/** The part of that which is soil, on the land strips only, kg per m² of land. */
+export const SOIL = 4000;
 /** The load-bearing part of the hull as solid metal, m, and its stiffness, Pa. */
 const SKIN = 1;
 const YOUNG = 2e11;
@@ -64,6 +66,11 @@ export interface CrashOptions {
   collide?: boolean;
   /** Wreckage that has come to rest leaves the simulation and raises the ground instead. */
   rubble?: boolean;
+  /** Loose contents on each joint, kg. `soil` of it is already in the hull's own weight; the rest is added. */
+  contents?: { cargo: Float64Array; soil: Float64Array };
+  /** Gravity after a drop, m/s², and the shape of the ground, m. */
+  gravity?: number;
+  relief?: (x: number, z: number) => number;
 }
 
 export const joint = (ring: number, around: number): number => ring * AROUND + ((around % AROUND) + AROUND) % AROUND;
@@ -128,7 +135,9 @@ export class ColonyCrash extends MegaCrash {
 
   constructor(core: Core, options: CrashOptions = {}) {
     const { height = 9000, tilt = 0.14, spin = 0, collide = false, rubble = false } = options;
-    super(core, hull(height, tilt), { model: MODEL, rest: collide || rubble ? thin : depth, armOn: 'touch', rubble: RUBBLE, collide, settle: rubble });
+    const shell = hull(height, tilt), { contents, gravity, relief } = options;
+    if (contents) shell.mass.forEach((m, n) => { shell.mass[n] = m - contents.soil[n]!; });
+    super(core, shell, { ...(gravity !== undefined && { gravity }), ...(relief && { relief }), ...(contents && { cargo: contents.cargo }), model: MODEL, rest: collide || rubble ? thin : depth, armOn: 'touch', rubble: RUBBLE, collide, settle: rubble });
     // Starting at speed stretches the hull at once. Let that ringing die before anyone looks.
     this.damp(3);
     if (spin) {
