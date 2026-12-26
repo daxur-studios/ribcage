@@ -11,6 +11,7 @@ import { AROUND, CELL, ColonyCrash, DT, GROUND_CELL, GROUND_N, LENGTH, RADIUS, R
 import { CommandBatch } from './commands.ts';
 import type { Core } from './core.ts';
 import { hypot3 } from './det-math.ts';
+import { LooseGround } from './loose-ground.ts';
 
 /** Squares each way in one hull cell. The colony page draws its plates on the same squares, in the same order. */
 export const FINE = 4;
@@ -37,8 +38,6 @@ const CHOKED = 237;
 export const AIR = 1.2 * Math.PI * RADIUS * RADIUS * LENGTH;
 /** Side of the boxes used to find hull near a lump, m. */
 const BOX = 2000;
-/** Steps between updates of water on the ground. */
-const EVERY = 8;
 const EDGE = GROUND_CELL * (GROUND_N - 1) / 2;
 
 export type Place = 'orbit' | 'moon';
@@ -143,16 +142,8 @@ export class ColonySpill {
   readonly lumpSoil = new Float64Array(LUMPS);
   #born = 0;
 
-  /** On the ground: water depth (m) and kg of soil and ice, at each point of the crash's rubble grid. */
-  readonly pool: Float64Array;
-  readonly heapSoil: Float64Array;
-  readonly heapIce: Float64Array;
-  poolTick = 0;
-  readonly #east: Float64Array;
-  readonly #south: Float64Array;
-  /** The wet part of the ground: first and last column and row. */
-  #wet = [GROUND_N, -1, GROUND_N, -1];
-  readonly #gone = { water: 0, soil: 0 };
+  /** Water, soil and ice that have reached the ground. */
+  readonly ground: LooseGround;
   #vapour = 0;
 
   /** Per hull cell: broken beams beside it, averaged velocity and acceleration, and what a thing on its floor feels: along, around, and into the floor. */
@@ -187,8 +178,7 @@ export class ColonySpill {
       ...(place === 'orbit' && { height: 200_000 }), ...rest, contents: { cargo: onJoints(joints, this.soil, this.water), soil },
       ...(place === 'moon' ? { gravity: 1.62, relief: moonGround, collide: true, rubble: true } : { collide: false, rubble: false }),
     });
-    const n = this.crash.ground ? GROUND_N * GROUND_N : 0;
-    [this.pool, this.heapSoil, this.heapIce, this.#east, this.#south] = [0, 1, 2, 3, 4].map(() => new Float64Array(n)) as [Float64Array, Float64Array, Float64Array, Float64Array, Float64Array];
+    this.ground = new LooseGround(this.crash);
 
     const { beams } = this.crash.hull, pairs = new Map<string, number>();
     const key = (a: number, b: number): string => a < b ? `${a},${b}` : `${b},${a}`;
@@ -200,6 +190,11 @@ export class ColonySpill {
     });
     this.#feel(true);
   }
+
+  get pool(): Float64Array { return this.ground.pool; }
+  get heapSoil(): Float64Array { return this.ground.heapSoil; }
+  get heapIce(): Float64Array { return this.ground.heapIce; }
+  get poolTick(): number { return this.ground.wetTick; }
 
   /** Time one step covers, s. */
   get dt(): number { return DT; }
@@ -227,7 +222,7 @@ export class ColonySpill {
     if (this.crash.brokenCount || this.crash.falling) this.#inside();
     this.#release();
     this.#fly();
-    if (this.crash.ground && this.crash.tick % EVERY === 0) this.#run();
+    this.ground.step();
     this.#shove();
     this.crash.carry(onJoints(this.crash.hull.mass.length, this.water, this.spilt, this.ice, this.soil));
     this.air -= Math.min(this.air, CHOKED * this.openCount * AREA * this.air / AIR * DT);
@@ -363,7 +358,7 @@ export class ColonySpill {
           const share = SHARE[f % PER * 4 + i]!, o = q[i]! * 3 + k;
           at[k]! += share * p[o]!; v[k]! += share * (p[o]! - w[o]!) / DT;
         }
-        if (down) this.#land(at[0]!, at[2]!, wet, ice[f]!, soil[f]!);
+        if (down) this.ground.land(at[0]!, at[2]!, wet, ice[f]!, soil[f]!);
         else {
           // What pours over an edge gathers first, so it does not use up the lumps.
           this.#wait[f]! += DT;
@@ -408,7 +403,7 @@ export class ColonySpill {
       if (!crash.ground || !crash.falling) continue;
       const x = at[o]!, z = at[o + 2]!, outside = Math.max(Math.abs(x), Math.abs(z)) >= EDGE;
       if (at[o + 1]! > (outside ? 0 : crash.groundAt(x, z))) continue;
-      this.#land(x, z, this.lumpWater[n]!, this.lumpIce[n]!, this.lumpSoil[n]!);
+      this.ground.land(x, z, this.lumpWater[n]!, this.lumpIce[n]!, this.lumpSoil[n]!);
       this.#drop(n);
     }
   }
@@ -474,65 +469,15 @@ export class ColonySpill {
     return false;
   }
 
-  /** Puts material on the ground: soil and ice raise it, water lies on it. */
-  #land(x: number, z: number, water: number, ice: number, soil: number): void {
-    const u = (x + EDGE) / GROUND_CELL, v = (z + EDGE) / GROUND_CELL, i = Math.floor(u), j = Math.floor(v);
-    if (!this.crash.ground || i < 0 || j < 0 || i >= GROUND_N - 1 || j >= GROUND_N - 1) { this.#gone.water += water + ice; this.#gone.soil += soil; return; }
-    const k = Math.round(u) + Math.round(v) * GROUND_N;
-    if (soil + ice > 0) this.crash.bury(x, z, soil / DIRT + ice / ICE);
-    this.heapSoil[k]! += soil;
-    this.heapIce[k]! += ice;
-    if (water <= 0) return;
-    const a = u - i, b = v - j, deep = water / WATER / (GROUND_CELL * GROUND_CELL), at = i + j * GROUND_N;
-    this.pool[at]! += deep * (1 - a) * (1 - b); this.pool[at + 1]! += deep * a * (1 - b);
-    this.pool[at + GROUND_N]! += deep * (1 - a) * b; this.pool[at + GROUND_N + 1]! += deep * a * b;
-    const r = this.#wet;
-    this.#wet = [Math.min(r[0]!, i), Math.max(r[1]!, i + 1), Math.min(r[2]!, j), Math.max(r[3]!, j + 1)];
-    this.poolTick = this.crash.tick;
-  }
-
-  /** Water on the ground runs downhill, over whatever has piled up. It drains off the edge of the map. */
-  #run(): void {
-    const bed = this.crash.ground!, { pool } = this, dt = DT * EVERY, g = this.crash.gravity, [x0, x1, z0, z1] = this.#wet as [number, number, number, number];
-    if (x1 < 0) return;
-    const i0 = Math.max(0, x0 - 1), i1 = Math.min(GROUND_N - 1, x1 + 1), j0 = Math.max(0, z0 - 1), j1 = Math.min(GROUND_N - 1, z1 + 1);
-    const pipes: [Float64Array, number][] = [[this.#east, 1], [this.#south, GROUND_N]];
-    for (const [q, to] of pipes) for (let j = j0; j <= (to === 1 ? j1 : j1 - 1); j++) for (let i = i0; i <= (to === 1 ? i1 - 1 : i1); i++) {
-      const k = i + j * GROUND_N, m = k + to, a = bed[k]! + pool[k]!, b = bed[m]! + pool[m]!, deep = Math.max(a, b) - Math.max(bed[k]!, bed[m]!);
-      if (deep < 0.02) { q[k] = 0; continue; }
-      // Rough ground: drag grows with speed and with how thin the sheet is.
-      const drag = 1 + dt * g * 0.0025 * Math.abs(q[k]!) / (deep * deep * Math.cbrt(deep));
-      q[k] = (q[k]! + dt * g * deep * (a - b) / GROUND_CELL) / drag;
-    }
-    const wants = new Float64Array(pool.length), part = dt / GROUND_CELL;
-    for (const [q, to] of pipes) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = i + j * GROUND_N; if (q[k]) wants[q[k]! > 0 ? k : k + to]! += Math.abs(q[k]!) * part; }
-    // No point gives more than it has. Settled before any water moves.
-    for (const [q, to] of pipes) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const k = i + j * GROUND_N, from = q[k]! > 0 ? k : k + to;
-      if (q[k] && wants[from]! > pool[from]!) q[k]! *= pool[from]! / wants[from]!;
-    }
-    const next = [GROUND_N, -1, GROUND_N, -1];
-    for (const [q, to] of pipes) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = i + j * GROUND_N; if (q[k]) { pool[k]! -= q[k]! * part; pool[k + to]! += q[k]! * part; } }
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const k = i + j * GROUND_N;
-      if (pool[k]! < 0) pool[k] = 0;
-      if (pool[k] === 0) continue;
-      if (i === 0 || j === 0 || i === GROUND_N - 1 || j === GROUND_N - 1) { this.#gone.water += pool[k]! * GROUND_CELL * GROUND_CELL * WATER; pool[k] = 0; continue; }
-      next[0] = Math.min(next[0]!, i); next[1] = Math.max(next[1]!, i); next[2] = Math.min(next[2]!, j); next[3] = Math.max(next[3]!, j);
-    }
-    this.#wet = next;
-    this.poolTick = this.crash.tick;
-  }
-
   /** Where all the water is, ice included. */
   get waterTally(): Tally {
     const sum = (o: Float64Array, n = o.length): number => { let s = 0; for (let i = 0; i < n; i++) s += o[i]!; return s; };
     return { aboard: sum(this.water) + sum(this.spilt) + sum(this.ice), flying: sum(this.lumpWater, this.flying) + sum(this.lumpIce, this.flying),
-      ground: sum(this.pool) * GROUND_CELL * GROUND_CELL * WATER + sum(this.heapIce), vapour: this.#vapour, gone: this.#gone.water };
+      ground: this.ground.waterKg + sum(this.heapIce), vapour: this.#vapour, gone: this.ground.gone.water };
   }
   get soilTally(): Tally {
     const sum = (o: Float64Array, n = o.length): number => { let s = 0; for (let i = 0; i < n; i++) s += o[i]!; return s; };
-    return { aboard: sum(this.soil), flying: sum(this.lumpSoil, this.flying), ground: sum(this.heapSoil), vapour: 0, gone: this.#gone.soil };
+    return { aboard: sum(this.soil), flying: sum(this.lumpSoil, this.flying), ground: sum(this.heapSoil), vapour: 0, gone: this.ground.gone.soil };
   }
 
   /** Momentum of hull, contents and lumps together, kg m/s. */

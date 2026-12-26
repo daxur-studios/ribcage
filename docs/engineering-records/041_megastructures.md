@@ -207,3 +207,14 @@ Merged master (ABI 73) before landing. Its engine changes act only with sleeping
 - **Limits.** No Coriolis force on the water inside. Lumps never touch each other. No tides, no curved ground, no crater, no water flashed to steam on impact. Lakes on the Moon neither freeze nor boil away. Air is only a total that leaks and pushes on nothing. Mist, dust and drop sizes are drawing only.
 - **Step cost, on a shared machine.** Median over 10 s stretches 11 to 15 ms in orbit and 4 to 21 ms on the Moon; one step covers 67 ms. Worst single step 64 ms. Not yet measured alone on the machine.
 - **Accepted.** The owner saw the narrated video and approved landing it on 2026-12-26.
+
+## 2026-12-26, a cargo ship that falls (41.16)
+
+- **Question.** Do the loose materials of 41.15 carry from high above a world down into its ground, with small things burning on the way?
+- **How.** A 360 m frame of 104 joints and 548 live beams, with 17,000 t of water, soil and metal riding on the joints. A joint that loses a third of its beams lets its load go as pieces, each a lump or a cloud of fragments of one size (1 cm to 3 m). Drag and heating use an exponential atmosphere and the Sutton-Graves estimate, less what a hot surface radiates.
+- **Shared ground.** The water and heaps on the ground moved from `ColonySpill` into `LooseGround`; the colony spill tests pass unchanged.
+- **With air, 400 s from 90 km at 7.5 km/s.** About 94% of the load lands, 3% burns, the rest is still falling or left the map.
+- **No air (Moon).** Nothing burns; all of it lands.
+- **Found on the way.** At 3.5 km/s nothing burnt. The first map was too short and 90% of the load flew off its far edge. Spread over kilometres the ground rises by millimetres, so the page draws each heap far larger than life.
+- **Assumed.** Fragment sizes, the heat that burns a kilogram, and each joint facing the wind with 150 m².
+- **Limits.** Flat world with one gravity at every height, so this is a fall, not an orbit. The frame never melts. Pieces never touch each other or the frame. No craters.
