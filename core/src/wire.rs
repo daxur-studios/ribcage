@@ -577,6 +577,10 @@ pub fn pack_island(isl: &Island, o: &mut Out) {
         isl.contact_vel.put(o);
         isl.beam_contact_vel.put(o);
     }
+    if !isl.wheel_vel.is_empty() {
+        0x3256_5747u32.put(o); // GWV2
+        isl.wheel_vel.put(o);
+    }
 }
 
 /// Reads an island written by [`pack_island`].
@@ -588,6 +592,7 @@ pub fn unpack_island(i: &mut In) -> Result<Island, WireError> {
             let mut pressure = Vec::new();
             let mut contact_vel = Vec::new();
             let mut beam_contact_vel = Vec::new();
+            let mut wheel_vel = Vec::new();
             while i.done().is_err() {
                 let tag = u32::get(i)?;
                 match tag {
@@ -603,15 +608,21 @@ pub fn unpack_island(i: &mut In) -> Result<Island, WireError> {
                         contact_vel = Wire::get(i)?;
                         beam_contact_vel = Wire::get(i)?;
                     }
+                    0x3256_5747 => {
+                        wheel_vel = Wire::get(i)?;
+                    }
                     _ => return Err(WireError::Trailing),
                 }
             }
-            Island { beam_t, pressure, contact_vel, beam_contact_vel, $( $f ),* }
+            Island { beam_t, pressure, contact_vel, beam_contact_vel, wheel_vel, $( $f ),* }
         }};
     }
     let island = island_fields!(get_all);
     if !island.beam_t.is_empty() && (island.beam_t.len() != island.beam_contact.len()
         || island.beam_t.iter().any(|t| !(0.0..=1.0).contains(t))) {
+        return Err(WireError::BadValue);
+    }
+    if !island.wheel_vel.is_empty() && island.wheel_vel.len() != island.wheel_contact.len() {
         return Err(WireError::BadValue);
     }
     for p in &island.pressure {

@@ -237,6 +237,43 @@ fn ground_wave_begin_step(world: &mut World) {
             segs.push(seg);
         }
     }
+    // Also check live wheels by their rolling radius so parked/sleeping wheeled rovers whose hubs
+    // sit above the node ground threshold still wake when a wave reaches their tyres.
+    for w in 0..world.wheel_nodes.len() {
+        if !world.wheel_live(w) {
+            continue;
+        }
+        let [a, b] = world.wheel_nodes[w];
+        let fa = world.node_flags[a as usize];
+        let fb = world.node_flags[b as usize];
+        if (fa | fb) & (NODE_FROZEN | crate::pack::NODE_PACKED) != 0 {
+            continue;
+        }
+        let parked = (fa | fb) & crate::park::NODE_PARKED != 0;
+        let seg = world.node_segment.get(a as usize).copied().unwrap_or(crate::segment::NO_SEGMENT);
+        let asleep = seg != crate::segment::NO_SEGMENT
+            && (seg as usize) < world.sleep.asleep.len()
+            && world.sleep.asleep[seg as usize] != 0;
+        if !parked && !asleep {
+            continue;
+        }
+        let c = (world.pos[a as usize] + world.pos[b as usize]) * 0.5;
+        let r = world.wheel_spec[w].radius;
+        let peak = crate::ground_wave::peak_speed_in_sphere(&world.ground_waves, c, r, step);
+        if !(peak >= crate::ground_wave::WAKE_SPEED) {
+            continue;
+        }
+        let gap = ground.plane_at(c).distance(c) - r;
+        if !(gap < 0.5) {
+            continue;
+        }
+        if parked && world.park.ever {
+            world.park.pending.push((a, crate::ground_wave::WAKE_GROUND_WAVE));
+        }
+        if asleep {
+            segs.push(seg);
+        }
+    }
     if !segs.is_empty() {
         segs.sort_unstable();
         segs.dedup();

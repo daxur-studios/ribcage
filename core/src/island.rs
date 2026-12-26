@@ -154,6 +154,9 @@ pub struct Island {
     pub wheel_normal: Vec<Vec3>,
     pub wheel_offset: Vec<Real>,
     pub wheel_material: Vec<u8>,
+    /// Tick-integrated ground surface velocity at each wheel contact (m/s). Empty when no ground
+    /// wave is active so the zero-wave path keeps every existing bit unchanged.
+    pub wheel_vel: Vec<Vec3>,
     /// Normal impulse each wheel contact gave over the step, N s (output only, for the stamp).
     pub wheel_jn: Vec<Real>,
     // Characters (plan 028, phase 28.0), ascending world index. `chars` carry packed node numbers

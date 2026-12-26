@@ -49,7 +49,7 @@ use crate::body::NO_BODY;
 use crate::island::Island;
 use crate::real::{Real, Vec3};
 use crate::planet::gravity_at;
-use crate::solver::{apply_correction, push_ground_contact_rec, Endpoint, Mass, Pose, Soil};
+use crate::solver::{apply_correction, push_ground_contact_moving, push_ground_contact_rec, Endpoint, Mass, Pose, Soil};
 use crate::terrain::{Ground, Stamp};
 use crate::world::World;
 use crate::STEP_SECONDS;
@@ -161,11 +161,24 @@ pub fn wheel_frame(pa: Vec3, pb: Vec3, radius: Real, n: Vec3) -> Option<(Vec3, V
 /// wheel order, with the plane and material under the lowest point. Read from the hubs' places at
 /// the step's start (the island's packed positions, current for riders at a step's start).
 pub fn find_wheel_contacts(isl: &mut Island, ground: crate::terrain::Ground) {
+    find_wheel_contacts_with_waves(isl, ground, &[], 0);
+}
+
+/// [`find_wheel_contacts`] with optional active ground waves. When `waves` is empty, `wheel_vel`
+/// stays empty and zero extra work is done.
+pub fn find_wheel_contacts_with_waves(
+    isl: &mut Island,
+    ground: crate::terrain::Ground,
+    waves: &[crate::ground_wave::GroundWave],
+    step: u64,
+) {
     let mut site = crate::terrain_mesh::Site::from(ground);
     isl.wheel_contact.clear();
     isl.wheel_normal.clear();
     isl.wheel_offset.clear();
     isl.wheel_material.clear();
+    isl.wheel_vel.clear();
+    let has_waves = !waves.is_empty();
     let dt = STEP_SECONDS;
     for k in 0..isl.wheel_world.len() {
         let [ia, ib] = isl.wheel_ends[k];
@@ -185,6 +198,9 @@ pub fn find_wheel_contacts(isl: &mut Island, ground: crate::terrain::Ground) {
                 isl.wheel_normal.push(plane.normal);
                 isl.wheel_offset.push(plane.offset);
                 isl.wheel_material.push(crate::terrain::ROCK);
+                if has_waves {
+                    isl.wheel_vel.push(Vec3::ZERO);
+                }
             });
             if s.inside(c, spec.radius) { continue; }
         }
@@ -197,15 +213,25 @@ pub fn find_wheel_contacts(isl: &mut Island, ground: crate::terrain::Ground) {
         let surface = ground.surface_at(p);
         if site.as_ref().is_some_and(|s| s.wheel_covered(p, surface.plane)) { continue; }
         let plane = surface.plane;
-        let gap = plane.distance(p);
+        let (g_disp, gv) = if has_waves {
+            crate::ground_wave::sample_waves_motion(waves, p, step)
+        } else {
+            (Vec3::ZERO, Vec3::ZERO)
+        };
+        let offset = if has_waves { plane.offset + plane.normal.dot(g_disp) } else { plane.offset };
+        let gap = if has_waves { plane.normal.dot(p) - offset } else { plane.distance(p) };
         let b = ba as usize;
         let v = isl.body_vel[b].length() + isl.body_omega[b].length() * spec.radius;
-        let margin = v * dt + 0.5 * gravity_at(&isl.planet, p).length() * dt * dt + crate::contact::CONTACT_SKIN;
+        let g_margin = if has_waves { gv.length() * dt } else { 0.0 };
+        let margin = v * dt + g_margin + 0.5 * gravity_at(&isl.planet, p).length() * dt * dt + crate::contact::CONTACT_SKIN;
         if gap < margin {
             isl.wheel_contact.push(k as u32);
             isl.wheel_normal.push(plane.normal);
-            isl.wheel_offset.push(plane.offset);
+            isl.wheel_offset.push(offset);
             isl.wheel_material.push(surface.material);
+            if has_waves {
+                isl.wheel_vel.push(gv);
+            }
         }
     }
 }
@@ -313,6 +339,93 @@ pub fn solve_wheel_contact(
             let most = if travel < 0.0 { -travel } else { travel } / w;
             let drag = if want < most { want } else { most };
             // The kernel moves the end by `+dir * dl * w`: against the travel is `-sign * drag`.
+            let dl = if travel < 0.0 { drag } else { -drag };
+            apply_correction(s, m, Endpoint::Fixed, hub_end, f, dl);
+        }
+    }
+    (dl_n - rec) / h
+}
+
+/// [`solve_wheel_contact`] against a moving ground surface (`prev_offset` -> `offset` over substep
+/// `h`, with surface velocity `ground_vel` in m/s). Normal push uses [`push_ground_contact_moving`]
+/// (exact relative velocity in both hard-ground fresh overlap and soft-soil damping), while tyre
+/// slip and rolling resistance subtract `ground_vel · h` so the tyre tracks the moving surface
+/// without double-counting suspension damping.
+#[allow(clippy::too_many_arguments)]
+pub fn solve_wheel_contact_moving(
+    s: &mut Pose,
+    start: &mut Pose,
+    pred: &mut Pose,
+    m: &Mass,
+    ends: [u32; 2],
+    spec: &WheelSpec,
+    normal: Vec3,
+    offset: Real,
+    prev_offset: Real,
+    ground_vel: Vec3,
+    soil: Soil,
+    mu: Real,
+    h: Real,
+) -> Real {
+    let (ea, eb) = (m.end(ends[0]), m.end(ends[1]));
+    let (Endpoint::Riding(body, _), Endpoint::Riding(other, _)) = (ea, eb) else {
+        return 0.0;
+    };
+    if body != other {
+        return 0.0;
+    }
+    let (pa, pb) = (ea.place(m, s.pos, s.centre, s.rot), eb.place(m, s.pos, s.centre, s.rot));
+    let Some((c, p, f, l)) = wheel_frame(pa, pb, spec.radius, normal) else {
+        return 0.0;
+    };
+    let bi = body as usize;
+    let local = s.rot[bi].inv_rotate(p - s.centre[bi]);
+    let end = Endpoint::Riding(body, local);
+    let hub_end = Endpoint::Riding(body, s.rot[bi].inv_rotate(c - s.centre[bi]));
+    let hub0 = hub_end.place(m, start.pos, start.centre, start.rot);
+    let (dl_n, _, rec) = push_ground_contact_moving(
+        s,
+        start,
+        pred,
+        m,
+        end,
+        spec.patch,
+        normal,
+        offset - spec.patch,
+        prev_offset - spec.patch,
+        soil,
+        h,
+        None,
+    );
+    if dl_n == 0.0 {
+        return 0.0;
+    }
+    let g_step = ground_vel * h;
+    let moved = end.place(m, s.pos, s.centre, s.rot) - end.place(m, start.pos, start.centre, start.rot) - g_step;
+    let slip = moved - normal * normal.dot(moved);
+    let (sf, sl) = (slip.dot(f), slip.dot(l));
+    let wf = Endpoint::Fixed.weight(m, s.rot, f) + end.weight(m, s.rot, f);
+    let wl = Endpoint::Fixed.weight(m, s.rot, l) + end.weight(m, s.rot, l);
+    let cf = if wf > 0.0 { spec.grip_long * sf / wf } else { 0.0 };
+    let cl = if wl > 0.0 { spec.grip_lat * sl / wl } else { 0.0 };
+    let limit = mu * dl_n;
+    let total = (cf * cf + cl * cl).sqrt();
+    let scale = if total > limit { limit / total } else { 1.0 };
+    let (cf, cl) = (cf * scale, cl * scale);
+    if cf != 0.0 {
+        apply_correction(s, m, Endpoint::Fixed, end, f, -cf);
+    }
+    if cl != 0.0 {
+        apply_correction(s, m, Endpoint::Fixed, end, l, -cl);
+    }
+    if spec.crr > 0.0 {
+        let now = hub_end.place(m, s.pos, s.centre, s.rot);
+        let travel = ((now - hub0) - g_step).dot(f);
+        let w = Endpoint::Fixed.weight(m, s.rot, f) + hub_end.weight(m, s.rot, f);
+        if travel != 0.0 && w > 0.0 {
+            let want = spec.crr * dl_n;
+            let most = if travel < 0.0 { -travel } else { travel } / w;
+            let drag = if want < most { want } else { most };
             let dl = if travel < 0.0 { drag } else { -drag };
             apply_correction(s, m, Endpoint::Fixed, hub_end, f, dl);
         }

@@ -167,5 +167,5 @@ pub fn find_contacts_with_waves(
         }
     }
     if isl.beam_t.iter().all(|&t| t == 0.5) { isl.beam_t.clear(); }
-    crate::wheel::find_wheel_contacts(isl, ground);
+    crate::wheel::find_wheel_contacts_with_waves(isl, ground, waves, step);
 }

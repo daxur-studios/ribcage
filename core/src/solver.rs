@@ -1608,6 +1608,9 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     let mut g_prev_offset: Vec<Real> = if has_gvel { g_offset.clone() } else { Vec::new() };
     let mut beam_offset: Vec<Real> = if has_gvel { isl.beam_contact_offset.clone() } else { Vec::new() };
     let mut beam_prev_offset: Vec<Real> = if has_gvel { isl.beam_contact_offset.clone() } else { Vec::new() };
+    let has_wvel = !isl.wheel_vel.is_empty();
+    let mut wheel_offset: Vec<Real> = if has_wvel { isl.wheel_offset.clone() } else { Vec::new() };
+    let mut wheel_prev_offset: Vec<Real> = if has_wvel { isl.wheel_offset.clone() } else { Vec::new() };
     let mut pushes = vec![(0.0 as Real, Vec3::ZERO); ng];
     // Scratch for [`patch_push`]: per body, then each contact's fresh overlap.
     let mut patch = vec![(0.0 as Real, Vec3::ZERO, Vec3::ZERO, 0.0 as Real, 0u32); bodies];
@@ -2385,19 +2388,41 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             for c in 0..isl.wheel_contact.len() {
                 let k = isl.wheel_contact[c] as usize;
                 let mat = isl.wheel_material[c];
-                isl.wheel_jn[c] += crate::wheel::solve_wheel_contact(
-                    &mut s,
-                    &mut start,
-                    &mut pred,
-                    &m,
-                    isl.wheel_ends[k],
-                    &isl.wheel_spec[k],
-                    isl.wheel_normal[c],
-                    isl.wheel_offset[c],
-                    soil_of(&isl.mat_stiffness, &isl.mat_damping, mat),
-                    isl.mat_friction[mat as usize],
-                    h,
-                );
+                isl.wheel_jn[c] += if has_wvel {
+                    let off = wheel_offset[c];
+                    wheel_prev_offset[c] = off;
+                    let wv = isl.wheel_vel.get(c).copied().unwrap_or(Vec3::ZERO);
+                    wheel_offset[c] = off + isl.wheel_normal[c].dot(wv) * h;
+                    crate::wheel::solve_wheel_contact_moving(
+                        &mut s,
+                        &mut start,
+                        &mut pred,
+                        &m,
+                        isl.wheel_ends[k],
+                        &isl.wheel_spec[k],
+                        isl.wheel_normal[c],
+                        wheel_offset[c],
+                        wheel_prev_offset[c],
+                        wv,
+                        soil_of(&isl.mat_stiffness, &isl.mat_damping, mat),
+                        isl.mat_friction[mat as usize],
+                        h,
+                    )
+                } else {
+                    crate::wheel::solve_wheel_contact(
+                        &mut s,
+                        &mut start,
+                        &mut pred,
+                        &m,
+                        isl.wheel_ends[k],
+                        &isl.wheel_spec[k],
+                        isl.wheel_normal[c],
+                        isl.wheel_offset[c],
+                        soil_of(&isl.mat_stiffness, &isl.mat_damping, mat),
+                        isl.mat_friction[mat as usize],
+                        h,
+                    )
+                };
             }
             // Craft contacts after the ground (phase 8.5), in the search's order: every push,
             // then every friction, as the node ground contacts are.
