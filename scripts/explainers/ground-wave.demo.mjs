@@ -2,10 +2,10 @@ import { fileURLToPath } from 'node:url';
 const { defineVideo } = await import(process.env.STOP_MOTION_LIB ?? '@daxur-studios/stop-motion-ui');
 const base = 'http://127.0.0.1:5199', route = '/web/impacts.html?stepped=1&district=skyline&source=meteor&scale=medium';
 const lines = {
-  meteor: 'Impact Bay now runs our shared Ground Wave contract. First, a medium meteor strikes the ground: the fast seismic ground wave arrives first to shear foundations, followed by the air shockwave and globally capped rock ejecta.',
-  airburst: 'Switch to Airburst. The same meteor detonates thirteen metres above the skyline. The aerial shock ring knocks towers down from above, with no ground crater and no rock ejecta.',
-  quake: 'Now switch to Quake over the Villas. With no meteor and no explosion, the exact same Ground Wave sends P and S waves across the ground, shearing masonry foundations from the bottom up.',
-  close: 'Earthquakes and tiered meteors now share one deterministic ground-wave layer—moving contact boundaries cleanly while keeping distant parked craft asleep.',
+  meteor: 'Stage 3 adds tiered meteor dynamics on top of our shared Ground Wave and new Shared Air blast wind. First, a medium meteor leaves a luminous plasma trail, a scorched crater, a seismic ring, and directional ejecta.',
+  airburst: 'Switch to Airburst. The meteor detonates thirteen metres above the skyline, delivering an aerial shock front and strong outward wind with no ground crater and no rock ejecta.',
+  quake: 'Switch to Quake over the Villas. With no meteor and no explosion, the shared Ground Wave sends continuous P and S waves across the ground to shear masonry foundations.',
+  large: 'Finally, a Large meteor over the Villas carves a wide molten crater floor that slowly cools, while Shared Air drives an inward dust rush, rising mushroom column, and delayed fiery fallout.',
 };
 
 export default defineVideo({
@@ -40,13 +40,13 @@ export default defineVideo({
 
     await video.segment('meteor', async () => {
       await play();
-      await waitTicks(125);
+      await waitTicks(115);
     });
 
     await video.segment('airburst', async () => {
       await select('source', 'airburst');
       await play();
-      await waitTicks(115);
+      await waitTicks(105);
     });
 
     await video.segment('quake', async () => {
@@ -54,11 +54,14 @@ export default defineVideo({
       await select('source', 'quake');
       await select('scale', 'large');
       await play();
-      await waitTicks(110);
+      await waitTicks(105);
     });
 
-    await video.segment('close', async () => {
-      await waitTicks(140);
+    await video.segment('large', async () => {
+      await select('source', 'meteor');
+      await select('scale', 'large');
+      await play();
+      await waitTicks(155);
     });
   },
 });

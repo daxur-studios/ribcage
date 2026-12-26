@@ -376,7 +376,18 @@ impl Weather {
         }
     }
 
-    pub fn field(self, planet: Option<Planet>, wind: Vec3, tick: u64, blast_winds: Vec<BlastWind>, step: u64) -> Field {
+    pub fn field(self, planet: Option<Planet>, wind: Vec3, tick: u64) -> Field {
+        self.field_with_blasts(planet, wind, tick, Vec::new(), tick)
+    }
+
+    pub fn field_with_blasts(
+        self,
+        planet: Option<Planet>,
+        wind: Vec3,
+        tick: u64,
+        blast_winds: Vec<BlastWind>,
+        step: u64,
+    ) -> Field {
         let phase = self.breeze.map_or(0., |b| {
             TAU * ((tick % 480) as Real / 480. + (b.seed % 1024) as Real / 1024.)
         });
@@ -572,7 +583,7 @@ impl World {
 
     /// Probe a given frame without changing the field used for edits.
     pub fn field_on(&self, wall: Option<Wall>) -> Field {
-        let mut field = self.weather.field(
+        let mut field = self.weather.field_with_blasts(
             self.planet,
             self.air.wind,
             self.weather_tick(),

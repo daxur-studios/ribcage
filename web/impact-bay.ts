@@ -2,6 +2,7 @@ import * as T from 'three/webgpu';
 import type { ImpactScene } from '../src/impact-scene.ts';
 import { pitch, spans } from '../src/impact-scene.ts';
 import { IMPACT_WAVE_SPEED, QUAKE_P_SPEED, QUAKE_S_SPEED, WAVE_QUAKE } from '../src/ground-wave.ts';
+import { machArrivalTime } from '../src/meteor-spec.ts';
 import type { Vec } from '../src/structures.ts';
 
 // Keep hundreds of plots in a handful of draws. Coordinates within a
@@ -43,6 +44,10 @@ export class Bay {
   private cloud:Batch;
   private rings:T.Mesh<T.RingGeometry,T.MeshBasicMaterial>[] = [];
   private seismicRings:T.Mesh<T.RingGeometry,T.MeshBasicMaterial>[] = [];
+  private craterGroup:T.Group;
+  private craterRim:T.Mesh<T.TorusGeometry,T.MeshStandardMaterial>;
+  private craterScorch:T.Mesh<T.CircleGeometry,T.MeshStandardMaterial>;
+  private craterMolten:T.Mesh<T.CircleGeometry,T.MeshBasicMaterial>;
   private vent:T.Group;
   private marker:T.Group;
   private glow = new T.PointLight(0xff8532,0,46);
@@ -78,6 +83,28 @@ export class Bay {
       scene.add(sr);
       this.seismicRings.push(sr);
     }
+    this.craterGroup = new T.Group();
+    this.craterRim = new T.Mesh(
+      new T.TorusGeometry(1, 0.14, 8, 28),
+      new T.MeshStandardMaterial({color:0x3f332c, flatShading:true, roughness:.95}),
+    );
+    this.craterRim.rotation.x = Math.PI / 2;
+    this.craterRim.position.y = 0.04;
+    this.craterScorch = new T.Mesh(
+      new T.CircleGeometry(1.18, 28),
+      new T.MeshStandardMaterial({color:0x231d1a, roughness:.98}),
+    );
+    this.craterScorch.rotation.x = -Math.PI / 2;
+    this.craterScorch.position.y = 0.025;
+    this.craterMolten = new T.Mesh(
+      new T.CircleGeometry(0.68, 24),
+      new T.MeshBasicMaterial({color:0xff741c}),
+    );
+    this.craterMolten.rotation.x = -Math.PI / 2;
+    this.craterMolten.position.y = 0.055;
+    this.craterGroup.add(this.craterScorch, this.craterRim, this.craterMolten);
+    this.craterGroup.visible = false;
+    scene.add(this.craterGroup);
     this.marker = new T.Group();
     for (const r of [1.7,2.3]) {
       const ring = new T.Mesh(new T.RingGeometry(r-.14,r,64),new T.MeshBasicMaterial({color:0xffec82,side:T.DoubleSide}));
@@ -280,6 +307,159 @@ export class Bay {
         if (primary && t<.48) hot.add(x+2.4*reach*Math.cos(a),y+h*2,z+2.4*reach*Math.sin(a),.095,.22,.095,0xffad35);
       }
     }
+    // Shallow scorched crater + raised rim + cooling molten floor (Large meteor).
+    const crater = sim.craters.at(-1);
+    if (crater) {
+      const age = Math.max(0, sim.tick - crater.startTick);
+      this.craterGroup.visible = true;
+      this.craterGroup.position.set(crater.origin[0], 0, crater.origin[2]);
+      this.craterGroup.scale.set(crater.radius, 1, crater.radius);
+      this.craterMolten.visible = crater.molten;
+      if (crater.molten) {
+        const cool = Math.min(1, age / 360);
+        const pulse = 0.5 + 0.5 * Math.sin(sim.tick * 0.14);
+        const col = new T.Color(0xff9c2a).lerp(new T.Color(0x9e2408), cool * 0.72 + (1 - pulse) * 0.14);
+        this.craterMolten.material.color.copy(col);
+        if (this.glow.intensity < 180) {
+          this.glow.position.set(crater.origin[0], 2.2, crater.origin[2]);
+          this.glow.intensity = 180 * (1 - cool * 0.65);
+        }
+        // Rising embers directly off the molten crater floor.
+        for (let i = 0; i < 14; i++) {
+          const a = i * 2.39996 + sim.tick * 0.015;
+          const r = crater.radius * (0.15 + ((i * 37) % 100) / 180);
+          const lift = ((sim.tick * 0.14 + i * 1.7) % 11);
+          hot.add(
+            crater.origin[0] + Math.cos(a) * r,
+            0.3 + lift,
+            crater.origin[2] + Math.sin(a) * r,
+            0.14, 0.22, 0.14,
+            i % 2 ? 0xffc845 : 0xff6218,
+          );
+        }
+      }
+    } else {
+      this.craterGroup.visible = false;
+    }
+
+    // Persistent luminous plasma entry trails + swept Mach cone ground arrival dust cue.
+    for (const trail of sim.trails) {
+      const age = sim.tick - trail.impactTick;
+      if (age < 0 || age > 75) continue;
+      const fade = 1 - age / 75;
+      const samples = 18;
+      for (let i = 0; i < samples; i++) {
+        const u = i / (samples - 1);
+        const px = trail.startPos[0] + (trail.endPos[0] - trail.startPos[0]) * u;
+        const py = trail.startPos[1] + (trail.endPos[1] - trail.startPos[1]) * u;
+        const pz = trail.startPos[2] + (trail.endPos[2] - trail.startPos[2]) * u;
+        const rad = (0.28 + 0.55 * u) * fade;
+        if (age < 28 && i % 2 === 0) {
+          hot.add(px, py, pz, rad * 0.65, rad * 0.65, rad * 0.65, u > 0.6 ? 0xffeb8d : 0xff8a24);
+        }
+        cloud.add(px, py + age * 0.04, pz, rad * 1.4, rad * 1.1, rad * 1.4, 0x8b7b74);
+      }
+      // Swept Mach arrival condensation/dust ring sampled on the ground plane.
+      if (age <= 40) {
+        const tNow = (sim.tick - trail.startTick) / 60;
+        const machV = Math.max(trail.speed * 10, 460);
+        for (let i = 0; i < 16; i++) {
+          const ang = (i / 16) * Math.PI * 2;
+          const dist = 4 + age * 0.9;
+          const gx = trail.endPos[0] + Math.cos(ang) * dist;
+          const gz = trail.endPos[2] + Math.sin(ang) * dist;
+          const tArr = machArrivalTime([gx, 0, gz], trail.startPos, trail.dir, trail.length, machV, 340, 0);
+          if (Math.abs(tNow - tArr) < 0.25) {
+            const s = (1 - age / 40) * 0.9;
+            cloud.add(gx, 0.45, gz, s, s * 0.5, s, 0xd8c6b4);
+          }
+        }
+      }
+    }
+
+    // Large meteor recovery: inward near-ground dust rush, rising mushroom stem/cap, delayed fiery fallout.
+    if (sim.lastSpec?.mushroom && crater) {
+      const age = sim.tick - crater.startTick;
+      if (age > 12 && age < 320) {
+        const t = Math.min(1, (age - 12) / 140);
+        const fade = age > 240 ? Math.max(0, 1 - (age - 240) / 80) : 1;
+        const stemH = 4 + t * 24;
+        // Rising stem column
+        for (let i = 0; i < 14; i++) {
+          const u = i / 13;
+          const y = 1.2 + u * stemH;
+          const w = (2.1 - u * 0.55 + Math.sin(u * 6 + sim.tick * 0.08) * 0.25) * fade;
+          const a = i * 2.1 + sim.tick * 0.03;
+          cloud.add(
+            crater.origin[0] + Math.cos(a) * 0.7,
+            y,
+            crater.origin[2] + Math.sin(a) * 0.7,
+            w, w * 1.15, w,
+            i % 3 === 0 ? 0x625450 : 0x8c776c,
+          );
+          if (age < 130 && i < 6) {
+            hot.add(crater.origin[0], y, crater.origin[2], w * 0.55, w * 0.7, w * 0.55, 0xff7b22);
+          }
+        }
+        // Expanding mushroom cap
+        const capR = (3.5 + t * 11.5) * fade;
+        for (let i = 0; i < 20; i++) {
+          const a = (i / 20) * Math.PI * 2 + sim.tick * 0.008;
+          const r = capR * (0.45 + (i % 3) * 0.28);
+          const cy = stemH + 1.5 + Math.cos((i % 3) * 1.1) * 1.8;
+          const s = (2.4 + t * 2.2) * fade;
+          cloud.add(
+            crater.origin[0] + Math.cos(a) * r,
+            cy,
+            crater.origin[2] + Math.sin(a) * r,
+            s * 1.2, s * 0.75, s * 1.2,
+            i % 2 ? 0x7c6860 : 0x574c4c,
+          );
+          if (age < 110 && i % 4 === 0) {
+            hot.add(
+              crater.origin[0] + Math.cos(a) * r * 0.55,
+              cy - 0.6,
+              crater.origin[2] + Math.sin(a) * r * 0.55,
+              s * 0.45, s * 0.35, s * 0.45,
+              0xff9c33,
+            );
+          }
+        }
+        // Near-ground inward dust rush during recovery
+        if (age > 24 && age < 190) {
+          for (let i = 0; i < 16; i++) {
+            const a = i * 2.39996;
+            const phase = ((age * 0.025 + i * 0.17) % 1);
+            const r = crater.radius * (2.8 - phase * 2.0);
+            const s = (0.7 + phase * 0.7) * fade;
+            cloud.add(
+              crater.origin[0] + Math.cos(a) * r,
+              0.55 + phase * 1.4,
+              crater.origin[2] + Math.sin(a) * r,
+              s, s * 0.6, s,
+              0x9a8474,
+            );
+          }
+        }
+        // Delayed glowing fallout arcing back down
+        if (age > 55 && age < 220) {
+          for (let i = 0; i < 18; i++) {
+            const a = i * 2.39996 + 0.4;
+            const cycle = ((age - 55 + i * 9) % 90) / 90;
+            const r = crater.radius * (1.2 + (i % 5) * 0.65) + cycle * 6;
+            const y = Math.max(0.15, (1 - cycle) * (18 + (i % 4) * 5));
+            hot.add(
+              crater.origin[0] + Math.cos(a) * r,
+              y,
+              crater.origin[2] + Math.sin(a) * r,
+              0.16, 0.28, 0.16,
+              i % 2 ? 0xffae34 : 0xff5a1a,
+            );
+          }
+        }
+      }
+    }
+
     for (const batch of [hot,cloud,rocks]) batch.update();
   }
 }
