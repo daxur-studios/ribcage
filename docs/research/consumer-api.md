@@ -53,7 +53,22 @@ if (reading) reserveKg -= reading.addedKg
 world.step()
 ```
 
-`volumeM3` includes the liquid. `gasVolumeM3` excludes it. The current tick's burn appears at the next pressure update. Initial fuel must leave room for gas. Retire the inventory if no space remains and the update returns null. The model approximates uniform wall pressure and exchanges only gas through openings. It omits liquid motion, liquid head and pressure feedback to the engines. Save the reserve, binding and controller state with the gas, and use matching worker builds for liquid loads.
+`volumeM3` includes the liquid. `gasVolumeM3` excludes it. The current tick's burn appears at the next pressure update. Initial fuel must leave room for gas. Retire the inventory if no space remains and the update returns null. The model approximates uniform wall pressure and exchanges only gas through openings. It omits liquid motion and liquid head. Save the reserve, binding and controller state with the gas, and use matching worker builds for liquid loads.
+
+**Optional engine starvation.** Use one `PressureFeed` per engine or bank sharing an inlet and throttle. Bind the native feed to the same tank. Once per tick, after tank and geometry edits, apply the gas load, then issue the capped throttle before stepping. For example, with illustrative engine limits,
+
+```ts
+const limits = { zeroFlowPa: 85000, fullFlowPa: 114000, tripBelow: 0.35 }
+const feed = new PressureFeed(limits) // once, outside the tick loop
+// Each tick
+const reading = gas.apply(ambientPa)
+const controls = new CommandBatch()
+controls.setThrottle(engine, feed.throttle(requested, reading))
+if (world.apply(controls).rejected) throw Error('Throttle rejected')
+world.step()
+```
+
+The host uses absolute inside pressure as inlet pressure. Available flow as a fraction of rated flow follows the square root of the fraction of pressure range above zero flow, capped at one. A smaller demand passes unchanged. With positive demand, zero capacity, capacity below `tripBelow`, or a lost tank trips the feed. Persist `feed.tripped` and restore with `new PressureFeed(limits, savedTrip)`. Call `feed.restart()` to retry. The next demand checks pressure again. Native fuel accounting still handles running dry and its flameout event. Observe pressure shutdown separately via the latch. For multiple tanks choose the inlet on the host. This approximation does not model pumps or pickup exposure.
 
 Save `gas.kg` alongside `world.save()` between complete steps. After loading the world call `gas.restore(savedKg)` on each corresponding inventory. Reproduce the same outside pressure and vent inputs every tick, including on replay. The ordinary command tape and world hash omit these host inputs and gas mass. Keep pressure vessels stepping during time warp.
 
