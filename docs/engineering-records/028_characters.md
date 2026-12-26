@@ -139,3 +139,9 @@ Question: can a character's rigid, jointed pieces turn into node-beams when hit,
 - **[finding]** A release from the host after a hit comes a step late: the rigid piece has already taken the blow. For the hit itself to dent, the core must release before the solve, as sleep's contact wake does.
 - Not checked: release by a real impact or a blast, joint hurt and pin break on a live piece, WebAssembly, thread counts, saves, drawing the dented mesh.
 - **[decision]** Owner, 2026-12-25: **not pursued**, because soft pieces do not perform well enough. Characters stay rigid pieces (the 2026-12-09 choice stands) and no engine work follows. If it is taken up again, the shape to try is: release only the hit piece, from the core before the solve, make it rigid again once it settles, and cap how many characters are soft at once. The example stays so the numbers can be rerun.
+
+## 2026-12-26 · 28.5 damage after the hinge correction
+
+- **[finding]** All three damage cases passed at `20c00c96` and first changed at `d454d9b9` (ER 014). The corrected hinge pivot removes off-axis torque and changes the reaction loads at the pins. A trace of the mean forces used by the solver showed separate threshold crossings. No change to the solver, profiles, block, speeds or settling time.
+- **[result]** Human, 6 m/s block. The near shoulder took 724 N and the other 703 N on consecutive steps, then the near elbow took 739 N, all above 700 N. Both arms stay on and the walker still walks 5 m. The 3 m drop still lands once at 7.52 m/s and hurts both shoulders and all six leg joints. An elbow later takes 716 N, the ninth injury. The 1 m drop hurts nothing.
+- **[result]** Robot, 15 m/s block. The shoulders took 8,170 N and 5,855 N at 40 and 58 steps after launch, both above 4,000 N. Exactly one hand is detached between those steps and both are detached at the end, with both elbows intact. At 6 m/s both hands stay attached. Release `damage` and `pin_break` passed.
