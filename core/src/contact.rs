@@ -29,14 +29,32 @@ pub const CONTACT_SKIN: Real = 0.01;
 /// once. Pinned nodes get no contact (the ground cannot move them). The plane is taken under the
 /// node's position at the step's start and kept for the whole step.
 pub fn find_contacts(isl: &mut Island, ground: Ground) {
+    find_contacts_with_waves(isl, ground, &[], 0);
+}
+
+/// [`find_contacts`] with optional active ground waves. When `waves` is empty, `contact_vel` and
+/// `beam_contact_vel` stay empty and zero extra work is done.
+pub fn find_contacts_with_waves(
+    isl: &mut Island,
+    ground: Ground,
+    waves: &[crate::ground_wave::GroundWave],
+    step: u64,
+) {
     isl.contact_node.clear();
     isl.contact_normal.clear();
     isl.contact_offset.clear();
     isl.contact_material.clear();
+    isl.beam_t.clear();
+    let mut site = crate::terrain_mesh::Site::from(ground);
+    isl.contact_vel.clear();
     isl.beam_contact.clear();
     isl.beam_contact_normal.clear();
     isl.beam_contact_offset.clear();
     isl.beam_contact_material.clear();
+    isl.beam_contact_vel.clear();
+    // Replacement rock stays static. Keep contact velocities aligned with the
+    // ordinary moving ground when an island touches both in the same tick.
+    let has_waves = !waves.is_empty();
     // The surface table for this step (plan 007, phase 7.1). A hard row (rock, or never written)
     // keeps stiffness zero and the terrain's friction, so rock contacts read exactly what they did.
     // The sphere (phase 20.3) is all hard rock with its one friction.
@@ -58,15 +76,38 @@ pub fn find_contacts(isl: &mut Island, ground: Ground) {
             continue;
         }
         let p = isl.pos[i];
+        if let Some(s) = &mut site {
+            let speed = isl.vel[i].length();
+            let margin = speed * dt + 0.5 * gravity_at(&isl.planet, p).length() * dt * dt + CONTACT_SKIN;
+            let r = isl.radius[i];
+            let outside = s.visit(p, p, r, margin, false, |plane, _| {
+                isl.contact_node.push(i as u32);
+                isl.contact_normal.push(plane.normal);
+                isl.contact_offset.push(plane.offset);
+                isl.contact_material.push(crate::terrain::ROCK);
+                if has_waves { isl.contact_vel.push(crate::real::Vec3::ZERO); }
+            });
+            if outside.is_none() { continue; }
+        }
         let surface = ground.surface_at(p);
         let plane = surface.plane;
-        let gap = plane.distance(p) - isl.radius[i];
-        let margin = isl.vel[i].length() * dt + 0.5 * gravity_at(&isl.planet, p).length() * dt * dt + CONTACT_SKIN;
+        let (g_disp, gv) = if has_waves {
+            crate::ground_wave::sample_waves_motion(waves, p, step)
+        } else {
+            (crate::real::Vec3::ZERO, crate::real::Vec3::ZERO)
+        };
+        let offset = if has_waves { plane.offset + plane.normal.dot(g_disp) } else { plane.offset };
+        let gap = (plane.normal.dot(p) - offset) - isl.radius[i];
+        let g_margin = if has_waves { gv.length() * dt } else { 0.0 };
+        let margin = isl.vel[i].length() * dt + g_margin + 0.5 * gravity_at(&isl.planet, p).length() * dt * dt + CONTACT_SKIN;
         if gap < margin {
             isl.contact_node.push(i as u32);
             isl.contact_normal.push(plane.normal);
-            isl.contact_offset.push(plane.offset);
+            isl.contact_offset.push(offset);
             isl.contact_material.push(surface.material);
+            if has_waves {
+                isl.contact_vel.push(gv);
+            }
         }
     }
     // Beam midpoints (phase 3.3), after all node contacts, in ascending beam order. The same
@@ -85,16 +126,46 @@ pub fn find_contacts(isl: &mut Island, ground: Ground) {
         let p = (isl.pos[a] + isl.pos[b]) * 0.5;
         let v = (isl.vel[a] + isl.vel[b]) * 0.5;
         let radius = if isl.radius[a] < isl.radius[b] { isl.radius[a] } else { isl.radius[b] };
+        let (p, v, fraction) = if let Some(s) = &mut site {
+            let speed = isl.vel[a].length().max(isl.vel[b].length());
+            let margin = speed * dt + 0.5 * gravity_at(&isl.planet, p).length() * dt * dt + CONTACT_SKIN;
+            let r = radius;
+            let outside = s.visit(isl.pos[a], isl.pos[b], r, margin, false, |plane, t| {
+                isl.beam_contact.push(k as u32);
+                isl.beam_t.push(t);
+                isl.beam_contact_normal.push(plane.normal);
+                isl.beam_contact_offset.push(plane.offset);
+                isl.beam_contact_material.push(crate::terrain::ROCK);
+                if has_waves { isl.beam_contact_vel.push(crate::real::Vec3::ZERO); }
+            });
+            let Some(t) = outside else { continue };
+            if t == 0.5 { (p, v, t) } else {
+                (isl.pos[a] + (isl.pos[b] - isl.pos[a]) * t,
+                 isl.vel[a] + (isl.vel[b] - isl.vel[a]) * t, t)
+            }
+        } else { (p, v, 0.5) };
         let surface = ground.surface_at(p);
         let plane = surface.plane;
-        let gap = plane.distance(p) - radius;
-        let margin = v.length() * dt + 0.5 * gravity_at(&isl.planet, p).length() * dt * dt + CONTACT_SKIN;
+        let (g_disp, gv) = if has_waves {
+            crate::ground_wave::sample_waves_motion(waves, p, step)
+        } else {
+            (crate::real::Vec3::ZERO, crate::real::Vec3::ZERO)
+        };
+        let offset = if has_waves { plane.offset + plane.normal.dot(g_disp) } else { plane.offset };
+        let gap = (plane.normal.dot(p) - offset) - radius;
+        let g_margin = if has_waves { gv.length() * dt } else { 0.0 };
+        let margin = v.length() * dt + g_margin + 0.5 * gravity_at(&isl.planet, p).length() * dt * dt + CONTACT_SKIN;
         if gap < margin {
             isl.beam_contact.push(k as u32);
             isl.beam_contact_normal.push(plane.normal);
-            isl.beam_contact_offset.push(plane.offset);
+            isl.beam_contact_offset.push(offset);
             isl.beam_contact_material.push(surface.material);
+            if site.is_some() { isl.beam_t.push(fraction); }
+            if has_waves {
+                isl.beam_contact_vel.push(gv);
+            }
         }
     }
-    crate::wheel::find_wheel_contacts(isl, ground);
+    if isl.beam_t.iter().all(|&t| t == 0.5) { isl.beam_t.clear(); }
+    crate::wheel::find_wheel_contacts_with_waves(isl, ground, waves, step);
 }

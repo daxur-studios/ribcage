@@ -598,6 +598,17 @@ pub const CMD_HULL_POINTS: u32 = 109;
 /// Takes every shape off segment `a`; a solid of shapes alone is gone. Rejected when it has none.
 /// Result: 1.
 pub const CMD_REMOVE_SHAPES: u32 = 110;
+/// Adds an analytic ground wave (earthquake or meteor ground shock): `a` = kind
+/// (`WAVE_IMPACT = 1`, `WAVE_QUAKE = 2`), `b` = deterministic integer seed, `f[0..3]` = origin
+/// `(x, y, z)`, `f[3]` = peak surface speed (m/s, > 0), `f[4]` = cut-off radius (m, > 0),
+/// `f[5]` = duration (s, >= 0). Result: wave index, or rejected.
+pub const CMD_ADD_GROUND_WAVE: u32 = 111;
+/// Adds a transient radial blast afterwind + optional recovery inflow & rising thermal column in
+/// Shared Air: `a` = rising thermal peak speed in `0.1 m/s` (0 disables recovery), `b` = recovery
+/// duration in `0.1 s`, `f[0..3]` = origin `(x, y, z)`, `f[3]` = cut-off radius (m, > 0),
+/// `f[4]` = outward peak wind speed (m/s, >= 0), `f[5]` = outward duration (s, >= 0). Result:
+/// event index, or rejected.
+pub const CMD_ADD_BLAST_WIND: u32 = 112;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -755,7 +766,14 @@ fn shift_ground(w: &mut World, c: &Command) -> u32 {
     }
     w.shift_planet(dx, dy, dz);
     w.shift_solids(Vec3::new(dx, dy, dz));
-    w.weather.shift(Vec3::new(dx, dy, dz));
+    let shift = Vec3::new(dx, dy, dz);
+    w.weather.shift(shift);
+    for gw in &mut w.ground_waves {
+        gw.origin = gw.origin + shift;
+    }
+    for bw in &mut w.blast_winds {
+        bw.origin = bw.origin + shift;
+    }
     w.park.crossings = None;
     1
 }
@@ -1944,6 +1962,59 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             Some(i) => i,
             None => REJECTED,
         },
+        CMD_ADD_GROUND_WAVE => {
+            use crate::ground_wave::{GroundWave, MAX_GROUND_WAVES, WAVE_IMPACT, WAVE_QUAKE};
+            if (c.a != WAVE_IMPACT && c.a != WAVE_QUAKE)
+                || w.ground_waves.len() >= MAX_GROUND_WAVES
+                || !c.f[0..6].iter().all(|v| v.is_finite())
+                || !(c.f[3] > 0.0 && c.f[4] > 0.0 && c.f[5] >= 0.0)
+            {
+                return REJECTED;
+            }
+            let idx = w.ground_waves.len() as u32;
+            w.ground_waves.push(GroundWave {
+                kind: c.a,
+                seed: c.b,
+                origin: Vec3::new(c.f[0], c.f[1], c.f[2]),
+                peak_speed: c.f[3],
+                radius: c.f[4],
+                duration: c.f[5],
+                start_step: w.step_count,
+            });
+            idx
+        }
+        CMD_ADD_BLAST_WIND => {
+            use crate::weather::{
+                BlastWind, MAX_BLAST_RECOVERY_DURATION, MAX_BLAST_RISE_SPEED, MAX_BLAST_WINDS,
+                MAX_BLAST_WIND_SPEED,
+            };
+            let rise_speed = (c.a as Real) * 0.1;
+            let recovery_duration = (c.b as Real) * 0.1;
+            if w.blast_winds.len() >= MAX_BLAST_WINDS
+                || !c.f[0..6].iter().all(|v| v.is_finite())
+                || !(c.f[3] > 0.0 && c.f[4] >= 0.0 && c.f[4] <= MAX_BLAST_WIND_SPEED && c.f[5] >= 0.0)
+                || rise_speed > MAX_BLAST_RISE_SPEED
+                || recovery_duration > MAX_BLAST_RECOVERY_DURATION
+                || (c.f[4] == 0.0 && (rise_speed == 0.0 || recovery_duration == 0.0))
+            {
+                return REJECTED;
+            }
+            let idx = w.blast_winds.len() as u32;
+            let radius = c.f[3];
+            let has_rec = rise_speed > 0.0 && recovery_duration > 0.0;
+            w.blast_winds.push(BlastWind {
+                origin: Vec3::new(c.f[0], c.f[1], c.f[2]),
+                start_step: w.step_count,
+                radius,
+                outward_speed: c.f[4],
+                outward_duration: c.f[5],
+                inward_speed: if has_rec { rise_speed * 0.35 } else { 0.0 },
+                rise_speed: if has_rec { rise_speed } else { 0.0 },
+                column_radius: if has_rec { radius * 0.35 } else { 0.0 },
+                recovery_duration: if has_rec { recovery_duration } else { 0.0 },
+            });
+            idx
+        }
         _ => REJECTED,
     }
 }

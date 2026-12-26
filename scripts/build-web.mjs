@@ -47,11 +47,13 @@ execFileSync('rustc', ['--edition=2021', '--crate-type=cdylib', '-O', '-C', 'str
 copyFileSync(join(root, 'web', 'valley.html'), join(dist, 'web', 'valley.html'));
 copyFileSync(join(root, 'web', 'index.html'), join(dist, 'web', 'index.html'));
 copyFileSync(join(root, 'web', 'terrain.html'), join(dist, 'web', 'terrain.html'));
+copyFileSync(join(root, 'web', 'terrain-drive.html'), join(dist, 'web', 'terrain-drive.html'));
 copyFileSync(join(root, 'web', 'masonry.html'), join(dist, 'web', 'masonry.html'));
 copyFileSync(join(root, 'web', 'fracture.html'), join(dist, 'web', 'fracture.html'));
 copyFileSync(join(root, 'web', 'impacts.html'), join(dist, 'web', 'impacts.html'));
 copyFileSync(join(root, 'web', 'station.html'), join(dist, 'web', 'station.html'));
 copyFileSync(join(root, 'web', 'colony.html'), join(dist, 'web', 'colony.html'));
+copyFileSync(join(root, 'web', 'spill.html'), join(dist, 'web', 'spill.html'));
 copyFileSync(join(root, 'web', 'tower.html'), join(dist, 'web', 'tower.html'));
 copyFileSync(join(root, 'web', 'city.html'), join(dist, 'web', 'city.html'));
 copyFileSync(join(root, 'web', 'megabridge.html'), join(dist, 'web', 'megabridge.html'));

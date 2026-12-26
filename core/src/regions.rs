@@ -96,7 +96,7 @@ impl World {
 
 impl<'a> Regions<'a> {
     fn new(world: &World, rows: &'a [Region]) -> Self {
-        Self { rows, planet: world.planet, weather: world.weather.enabled().then(|| world.wind_field()) }
+        Self { rows, planet: world.planet, weather: (world.weather.enabled() || !world.blast_winds.is_empty()).then(|| world.wind_field()) }
     }
 
     // Any change to the gas at a parked element merits one conservative
