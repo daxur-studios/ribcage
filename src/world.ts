@@ -99,6 +99,21 @@ export class World {
     return this.#core.applyCommands(this.#h, batch);
   }
 
+  /** Atomically replace one box of flat or planetary ground between steps, or clear it with null. */
+  setTerrainMesh(mesh: import('./core.ts').TerrainMesh | null): void {
+    this.#core.setTerrainMesh(this.#h, mesh);
+  }
+
+  /** Build on this host, keeping the old tree active. Use the returned ticket only on this world. */
+  prepareTerrainMesh(mesh: import('./core.ts').TerrainMesh): number {
+    return this.#core.prepareTerrainMesh(this.#h, mesh);
+  }
+
+  /** Swap in the newest prepared tree between steps. Throws if invalidated or already used. */
+  activateTerrainMesh(ticket: number): void {
+    this.#core.activateTerrainMesh(this.#h, ticket);
+  }
+
   /** One fixed 60 Hz step; returns the largest substep count used. */
   step(): number {
     if (this.#field) {

@@ -155,7 +155,7 @@ pub fn stamp_requests(isl: &Island, ground: &Ground) -> Vec<Stamp> {
         let k = isl.beam_contact[c] as usize;
         let (a, b) = isl.beam_ends(k);
         let (a, b) = (a as usize, b as usize);
-        let p = (isl.pos[a] + isl.pos[b]) * 0.5;
+        let p = isl.ground_point(c, isl.pos[a], isl.pos[b]);
         let r = if isl.radius[a] < isl.radius[b] { isl.radius[a] } else { isl.radius[b] };
         if let Some(s) = ground.contact_stamp(isl.beam_contact_material[c], p, r, isl.beam_contact_jn[c]) {
             stamps.push(s);

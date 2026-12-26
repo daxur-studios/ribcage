@@ -79,6 +79,8 @@ pub struct Island {
     // Beam-midpoint ground contacts (phase 3.3): packed beam index in ascending order, and the
     // plane under the beam's midpoint at the step's start.
     pub beam_contact: Vec<u32>,
+    /// Contact fractions along the beams on a mesh. Empty means all midpoints.
+    pub beam_t: Vec<Real>,
     /// Under a planet (phase 20.3), the beams inside a body as packed node pairs, ascending world
     /// beam order: never solved, they only meet the ground at their midpoints, so a body keeps the
     /// support its live beams had on a curve (a crate's cross beams under the rim's sag). Beam
@@ -227,6 +229,18 @@ impl Island {
     pub fn beam_ends(&self, k: usize) -> (u32, u32) {
         let n = self.beam_a.len();
         if k < n { (self.beam_a[k], self.beam_b[k]) } else { (self.inner_a[k - n], self.inner_b[k - n]) }
+    }
+
+    /// Fraction along a beam where this ground constraint acts.
+    #[inline]
+    pub(crate) fn ground_fraction(&self, c: usize) -> Real {
+        self.beam_t.get(c).copied().unwrap_or(0.5)
+    }
+
+    #[inline]
+    pub(crate) fn ground_point(&self, c: usize, a: Vec3, b: Vec3) -> Vec3 {
+        let t = self.ground_fraction(c);
+        if t == 0.5 { (a + b) * 0.5 } else { a + (b - a) * t }
     }
 
     /// How many beams meet the ground at their midpoints: the packed ones, then the inner ones.

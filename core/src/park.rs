@@ -714,6 +714,7 @@ impl World {
                 }
             }
             let ground = crate::terrain::ground_of(&self.terrain, &self.planet, &self.planet_ground);
+            let mut site = ground.and_then(crate::terrain_mesh::Site::from);
             let mut grounded = false;
             let mut ok = true;
             let mut creeps = false;
@@ -737,7 +738,16 @@ impl World {
                 if !grounded {
                     if let Some(g) = &ground {
                         let p = self.pos[u];
-                        grounded = g.plane_at(p).distance(p) - self.radius[u] < PARK_GAP;
+                        // Only an exposed height field or an actual supporting face counts.
+                        // A cave node can be below the height field while still airborne.
+                        let r = self.radius[u];
+                        let outside = if let Some(site) = &mut site {
+                            let up = crate::planet::up_at(&self.planet, p);
+                            site.visit(p, p, r, PARK_GAP, false, |plane, _| {
+                                grounded |= plane.normal.dot(up) > 0.0 && plane.distance(p) - r < PARK_GAP;
+                            }).is_some()
+                        } else { true };
+                        grounded |= outside && g.plane_at(p).distance(p) - r < PARK_GAP;
                     }
                     grounded |= afloat.binary_search(&i).is_ok();
                 }

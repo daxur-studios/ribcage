@@ -315,6 +315,9 @@ pub struct Host {
     packet: crate::wire::Out,
     /// Bytes the host copied in (a task or a reply), sized by [`rc_inbox_reserve`].
     inbox: Vec<u8>,
+    // Prepared geometry is not world state until activated. One outstanding build per host.
+    terrain_ticket: u32,
+    terrain_pending: Option<Box<crate::static_mesh::Volume>>,
     /// The debug view's primitives, [`crate::debug::RECORD_F32`] each, filled by [`rc_write_debug`].
     debug: Vec<f32>,
     /// The last save made by [`rc_save`], or the reason [`rc_load`] refused one.
@@ -346,6 +349,8 @@ impl Host {
             outs: Vec::new(),
             packet: crate::wire::Out::default(),
             inbox: Vec::new(),
+            terrain_ticket: 0,
+            terrain_pending: None,
             debug: Vec::new(),
         }
     }
@@ -1043,6 +1048,11 @@ pub unsafe extern "C" fn rc_commands_reserve(h: *mut Host, count: u32) -> *mut C
 #[no_mangle]
 pub unsafe extern "C" fn rc_apply_commands(h: *mut Host) -> u32 {
     let host = &mut *h;
+    use crate::command::{CMD_SET_TERRAIN, CMD_SHIFT_GROUND, CMD_SET_PLANET, CMD_SET_PLANET_GROUND, CMD_REBASE};
+    if host.terrain_pending.is_some() && host.commands.iter().any(|c| matches!(c.kind,
+        CMD_SET_TERRAIN | CMD_SHIFT_GROUND | CMD_SET_PLANET | CMD_SET_PLANET_GROUND | CMD_REBASE)) {
+        host.terrain_pending = None;
+    }
     apply_commands(&mut host.world, &host.commands, &mut host.results)
 }
 
@@ -1989,6 +1999,35 @@ pub unsafe extern "C" fn rc_water_sample(h: *mut Host, x: Real, z: Real, depth: 
     host.water_out.as_ptr()
 }
 
+/// Validate and build a complete replacement. Zero means refusal. A failed
+/// build never changes the active geometry or the previous pending ticket.
+/// # Safety
+/// A live host with an inbox of little-endian f64 terrain coordinates.
+#[no_mangle]
+pub unsafe extern "C" fn rc_prepare_terrain_mesh(h: *mut Host) -> u32 {
+    let host = &mut *h;
+    if host.begun.is_some() || host.world.ground().is_none() { return 0; }
+    let Some(mesh) = crate::static_mesh::Volume::decode(&host.inbox) else { return 0; };
+    host.terrain_ticket = host.terrain_ticket.wrapping_add(1).max(1);
+    host.terrain_pending = Some(Box::new(mesh));
+    host.terrain_ticket
+}
+
+/// Swap a prepared tree between steps. Ticket zero explicitly clears both slots.
+/// # Safety
+/// A live host.
+#[no_mangle]
+pub unsafe extern "C" fn rc_activate_terrain_mesh(h: *mut Host, ticket: u32) -> u32 {
+    let host = &mut *h;
+    if host.begun.is_some() { return 0; }
+    if ticket == 0 {
+        host.terrain_pending = None;
+    } else if ticket != host.terrain_ticket || host.terrain_pending.is_none() {
+        return 0;
+    }
+    host.world.activate_terrain_mesh(host.terrain_pending.take()) as u32
+}
+
 /// The ground under `(x, y, z)` now (plan 020, phase 20.4), six `Real`: the contact plane's
 /// normal (three) and offset, the material id, and on a planet the ground's radial height along the
 /// point's direction (the patch's, inside its window), else the flat terrain's height at `(x, z)`.
@@ -2011,7 +2050,10 @@ pub unsafe extern "C" fn rc_ground_sample(h: *mut Host, x: Real, y: Real, z: Rea
                 (None, Some(pl), Some(pg)) => pg.terrain_height(p - pl.centre, pl.radius),
                 _ => Real::NAN,
             };
-            [s.plane.normal.x, s.plane.normal.y, s.plane.normal.z, s.plane.offset, s.material as Real, height]
+            let ordinary = [s.plane.normal.x, s.plane.normal.y, s.plane.normal.z, s.plane.offset, s.material as Real, height];
+            if let Some(site) = crate::terrain_mesh::Site::from(g) {
+                site.sample(p, height).unwrap_or(ordinary)
+            } else { ordinary }
         }
         None => [Real::NAN; 6],
     };
@@ -2232,6 +2274,7 @@ pub unsafe extern "C" fn rc_load(h: *mut Host) -> u32 {
         Ok(mut w) => {
             w.threads = h.world.threads;
             h.world = w;
+            h.terrain_pending = None;
             h.ruin = None;
             0
         }

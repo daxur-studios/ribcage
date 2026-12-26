@@ -1563,7 +1563,8 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     // values in the same order.
     let nc = isl.contact_node.len();
     let nb = isl.beam_a.len();
-    let planet = isl.planet.is_some();
+    // Off-centre contacts use the point solver on flat maps too.
+    let point_beams = isl.planet.is_some() || !isl.beam_t.is_empty();
     let has_gvel = !isl.contact_vel.is_empty() || !isl.beam_contact_vel.is_empty();
     let mut g_end: Vec<Endpoint> = Vec::with_capacity(nc);
     let mut g_radius: Vec<Real> = Vec::with_capacity(nc);
@@ -1576,7 +1577,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
         Vec::new()
     };
     // Per inner ground point: its beam contact, and its two packed nodes.
-    let mut g_inner: Vec<(usize, u32, u32)> = Vec::new();
+    let mut g_inner: Vec<(usize, u32, u32, Real)> = Vec::new();
     {
         let m = mass!(isl);
         for c in 0..nc {
@@ -1586,12 +1587,13 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
         }
         for c in 0..isl.beam_contact.len() {
             let k = isl.beam_contact[c] as usize;
-            if k < nb && !planet {
+            if k < nb && !point_beams {
                 continue;
             }
             let (a, b) = if k < nb { (isl.beam_a[k], isl.beam_b[k]) } else { (isl.inner_a[k - nb], isl.inner_b[k - nb]) };
             let (ra, rb) = (isl.radius[a as usize], isl.radius[b as usize]);
-            g_end.push(midpoint(&m, a, b));
+            let t = isl.ground_fraction(c);
+            g_end.push(if t == 0.5 { midpoint(&m, a, b) } else { craft_end(&m, (a, b, t)) });
             g_radius.push(if ra < rb { ra } else { rb });
             g_normal.push(isl.beam_contact_normal[c]);
             g_offset.push(isl.beam_contact_offset[c]);
@@ -1599,7 +1601,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             if has_gvel {
                 g_vel.push(isl.beam_contact_vel.get(c).copied().unwrap_or(Vec3::ZERO));
             }
-            g_inner.push((c, a, b));
+            g_inner.push((c, a, b, t));
         }
     }
     let ng = g_end.len();
@@ -2051,7 +2053,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             }
             for c in 0..isl.beam_contact.len() {
                 let k = isl.beam_contact[c] as usize;
-                if k >= nb || planet {
+                if k >= nb || point_beams {
                     continue; // a ground point above
                 }
                 let (a, b) = (isl.beam_a[k], isl.beam_b[k]);
@@ -2188,9 +2190,9 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                         let i = isl.contact_node[c] as usize;
                         isl.contact_impulse[i] = isl.contact_impulse[i] + j;
                     } else {
-                        let (_, a, b) = g_inner[c - nc];
-                        isl.contact_impulse[a as usize] = isl.contact_impulse[a as usize] + j * 0.5;
-                        isl.contact_impulse[b as usize] = isl.contact_impulse[b as usize] + j * 0.5;
+                        let (_, a, b, t) = g_inner[c - nc];
+                        isl.contact_impulse[a as usize] = isl.contact_impulse[a as usize] + j * (1.0 - t);
+                        isl.contact_impulse[b as usize] = isl.contact_impulse[b as usize] + j * t;
                     }
                 }
             }
@@ -2234,9 +2236,9 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                                     let i = isl.contact_node[c] as usize;
                                     isl.contact_impulse[i] = isl.contact_impulse[i] + j;
                                 } else {
-                                    let (_, a, b) = g_inner[c - nc];
-                                    isl.contact_impulse[a as usize] = isl.contact_impulse[a as usize] + j * 0.5;
-                                    isl.contact_impulse[b as usize] = isl.contact_impulse[b as usize] + j * 0.5;
+                                    let (_, a, b, t) = g_inner[c - nc];
+                                    isl.contact_impulse[a as usize] = isl.contact_impulse[a as usize] + j * (1.0 - t);
+                                    isl.contact_impulse[b as usize] = isl.contact_impulse[b as usize] + j * t;
                                 }
                             }
                         }
@@ -2324,7 +2326,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             }
             for c in 0..isl.beam_contact.len() {
                 let k = isl.beam_contact[c] as usize;
-                if k >= nb || planet {
+                if k >= nb || point_beams {
                     continue; // a ground point, solved with the node contacts
                 }
                 let (a, b) = (isl.beam_a[k], isl.beam_b[k]);

@@ -161,6 +161,7 @@ pub fn wheel_frame(pa: Vec3, pb: Vec3, radius: Real, n: Vec3) -> Option<(Vec3, V
 /// wheel order, with the plane and material under the lowest point. Read from the hubs' places at
 /// the step's start (the island's packed positions, current for riders at a step's start).
 pub fn find_wheel_contacts(isl: &mut Island, ground: crate::terrain::Ground) {
+    let mut site = crate::terrain_mesh::Site::from(ground);
     isl.wheel_contact.clear();
     isl.wheel_normal.clear();
     isl.wheel_offset.clear();
@@ -175,6 +176,18 @@ pub fn find_wheel_contacts(isl: &mut Island, ground: crate::terrain::Ground) {
         let spec = isl.wheel_spec[k];
         let (pa, pb) = (isl.pos[ia as usize], isl.pos[ib as usize]);
         let c = (pa + pb) * 0.5;
+        if let Some(s) = &mut site {
+            let b = ba as usize;
+            let v = isl.body_vel[b].length() + isl.body_omega[b].length() * spec.radius;
+            let margin = v * dt + 0.5 * gravity_at(&isl.planet, c).length() * dt * dt + crate::contact::CONTACT_SKIN;
+            s.visit(pa, pb, spec.radius, margin, true, |plane, _| {
+                isl.wheel_contact.push(k as u32);
+                isl.wheel_normal.push(plane.normal);
+                isl.wheel_offset.push(plane.offset);
+                isl.wheel_material.push(crate::terrain::ROCK);
+            });
+            if s.inside(c, spec.radius) { continue; }
+        }
         // The plane under the centre first, for the direction to the lowest point; then the plane
         // under that point, which is the one the wheel rolls on.
         let first = ground.surface_at(c);
@@ -182,6 +195,7 @@ pub fn find_wheel_contacts(isl: &mut Island, ground: crate::terrain::Ground) {
             continue;
         };
         let surface = ground.surface_at(p);
+        if site.as_ref().is_some_and(|s| s.wheel_covered(p, surface.plane)) { continue; }
         let plane = surface.plane;
         let gap = plane.distance(p);
         let b = ba as usize;

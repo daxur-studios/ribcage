@@ -301,7 +301,7 @@ codec!(PlanetPatch { face, u0, v0, du, heights, removed, compaction, pending });
 codec!(PlanetGround {
     friction, n, heights, cell_material, surf_stiffness, surf_damping, surf_friction,
     surf_bearing, surf_max_depth, surface_ever, patch, meshes,
-});
+} skip { volume = None });
 codec!(Wave { dx, dz, k, omega, amp, q, period });
 codec!(Water { ever, level, density, count, waves });
 codec!(Hull { a, b, c, gen, compartment, volume, edge, edge_gen, opened, flooded });
@@ -322,7 +322,7 @@ codec!(DeformGrid { x0, z0, heights, removed, compaction, pending });
 codec!(Terrain {
     nx, nz, x0, z0, cell, friction, heights, cell_material, surf_stiffness, surf_damping,
     surf_friction, surf_bearing, surf_max_depth, surface_ever, grid,
-});
+} skip { volume = None });
 codec!(Hit { id, arrive, duration, taken, first, count });
 codec!(Front { centre, yield_kg, radius, reach, vessel, start, nodes, surfaces, beams, gives, shapes, shape_gives, reached, clipped, total, size });
 codec!(Blast { fronts, last, wake } skip {
@@ -419,6 +419,20 @@ impl World {
         crate::ffi::ABI_VERSION.put(&mut out);
         crate::sim::state_hash(self).put(&mut out);
         Codec::put(self, &mut out);
+        // Optional tail retains ordinary saves byte for byte. Rebuild the BVH on load.
+        for (tag, mesh) in [
+            (0x3148534du32, self.terrain.as_ref().and_then(|t| t.volume.as_deref())),
+            (0x3248534du32, self.planet_ground.as_ref().and_then(|g| g.volume.as_deref())),
+        ] {
+            if let Some(v) = mesh {
+                tag.put(&mut out);
+                let start = out.len();
+                0u32.put(&mut out);
+                v.encode(&mut out);
+                let len = (out.len() - start - 4) as u32;
+                out[start..start+4].copy_from_slice(&len.to_le_bytes());
+            }
+        }
         out
     }
 
@@ -442,7 +456,18 @@ impl World {
             ));
         }
         let hash = u64::get(&mut r)?;
-        let world = <World as Codec>::get(&mut r)?;
+        let mut world = <World as Codec>::get(&mut r)?;
+        for tag in [0x3148534du32, 0x3248534du32] {
+            if !r.bytes[r.at..].starts_with(&tag.to_le_bytes()) { continue; }
+            r.take(4)?;
+            let n = u32::get(&mut r)? as usize;
+            let mesh = crate::static_mesh::Volume::decode(r.take(n)?).ok_or("invalid terrain mesh")?;
+            if tag == 0x3148534d {
+                world.terrain.as_mut().ok_or("missing flat terrain")?.volume = Some(Box::new(mesh));
+            } else {
+                world.planet_ground.as_mut().ok_or("missing planet ground")?.volume = Some(Box::new(mesh));
+            }
+        }
         if r.left() != 0 {
             return Err(format!("{} bytes left over after the world", r.left()));
         }

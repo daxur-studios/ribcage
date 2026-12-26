@@ -44,12 +44,16 @@ pub fn find_contacts_with_waves(
     isl.contact_normal.clear();
     isl.contact_offset.clear();
     isl.contact_material.clear();
+    isl.beam_t.clear();
+    let mut site = crate::terrain_mesh::Site::from(ground);
     isl.contact_vel.clear();
     isl.beam_contact.clear();
     isl.beam_contact_normal.clear();
     isl.beam_contact_offset.clear();
     isl.beam_contact_material.clear();
     isl.beam_contact_vel.clear();
+    // Replacement rock stays static. Keep contact velocities aligned with the
+    // ordinary moving ground when an island touches both in the same tick.
     let has_waves = !waves.is_empty();
     // The surface table for this step (plan 007, phase 7.1). A hard row (rock, or never written)
     // keeps stiffness zero and the terrain's friction, so rock contacts read exactly what they did.
@@ -72,6 +76,19 @@ pub fn find_contacts_with_waves(
             continue;
         }
         let p = isl.pos[i];
+        if let Some(s) = &mut site {
+            let speed = isl.vel[i].length();
+            let margin = speed * dt + 0.5 * gravity_at(&isl.planet, p).length() * dt * dt + CONTACT_SKIN;
+            let r = isl.radius[i];
+            let outside = s.visit(p, p, r, margin, false, |plane, _| {
+                isl.contact_node.push(i as u32);
+                isl.contact_normal.push(plane.normal);
+                isl.contact_offset.push(plane.offset);
+                isl.contact_material.push(crate::terrain::ROCK);
+                if has_waves { isl.contact_vel.push(crate::real::Vec3::ZERO); }
+            });
+            if outside.is_none() { continue; }
+        }
         let surface = ground.surface_at(p);
         let plane = surface.plane;
         let (g_disp, gv) = if has_waves {
@@ -109,6 +126,24 @@ pub fn find_contacts_with_waves(
         let p = (isl.pos[a] + isl.pos[b]) * 0.5;
         let v = (isl.vel[a] + isl.vel[b]) * 0.5;
         let radius = if isl.radius[a] < isl.radius[b] { isl.radius[a] } else { isl.radius[b] };
+        let (p, v, fraction) = if let Some(s) = &mut site {
+            let speed = isl.vel[a].length().max(isl.vel[b].length());
+            let margin = speed * dt + 0.5 * gravity_at(&isl.planet, p).length() * dt * dt + CONTACT_SKIN;
+            let r = radius;
+            let outside = s.visit(isl.pos[a], isl.pos[b], r, margin, false, |plane, t| {
+                isl.beam_contact.push(k as u32);
+                isl.beam_t.push(t);
+                isl.beam_contact_normal.push(plane.normal);
+                isl.beam_contact_offset.push(plane.offset);
+                isl.beam_contact_material.push(crate::terrain::ROCK);
+                if has_waves { isl.beam_contact_vel.push(crate::real::Vec3::ZERO); }
+            });
+            let Some(t) = outside else { continue };
+            if t == 0.5 { (p, v, t) } else {
+                (isl.pos[a] + (isl.pos[b] - isl.pos[a]) * t,
+                 isl.vel[a] + (isl.vel[b] - isl.vel[a]) * t, t)
+            }
+        } else { (p, v, 0.5) };
         let surface = ground.surface_at(p);
         let plane = surface.plane;
         let (g_disp, gv) = if has_waves {
@@ -125,10 +160,12 @@ pub fn find_contacts_with_waves(
             isl.beam_contact_normal.push(plane.normal);
             isl.beam_contact_offset.push(offset);
             isl.beam_contact_material.push(surface.material);
+            if site.is_some() { isl.beam_t.push(fraction); }
             if has_waves {
                 isl.beam_contact_vel.push(gv);
             }
         }
     }
+    if isl.beam_t.iter().all(|&t| t == 0.5) { isl.beam_t.clear(); }
     crate::wheel::find_wheel_contacts(isl, ground);
 }

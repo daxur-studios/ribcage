@@ -559,6 +559,10 @@ pub fn pack_island(isl: &Island, o: &mut Out) {
     }
     island_fields!(put_all);
     // Optional tail. Ordinary tasks retain their exact packet layout.
+    if !isl.beam_t.is_empty() {
+        0x3148534du32.put(o); // MSH1
+        isl.beam_t.put(o);
+    }
     if !isl.pressure.is_empty() {
         let wet = isl.pressure.iter().any(|p| p.liquid > 0.0);
         (if wet { 0x3252_5350u32 } else { 0x3152_5350u32 }).put(o); // PSR2 / PSR1
@@ -580,6 +584,7 @@ pub fn unpack_island(i: &mut In) -> Result<Island, WireError> {
     macro_rules! get_all {
         ($($f:ident),*) => {{
             $( let $f = Wire::get(i)?; )*
+            let mut beam_t = Vec::new();
             let mut pressure = Vec::new();
             let mut contact_vel = Vec::new();
             let mut beam_contact_vel = Vec::new();
@@ -593,6 +598,7 @@ pub fn unpack_island(i: &mut In) -> Result<Island, WireError> {
                         }
                         pressure = chambers;
                     }
+                    0x3148534d => beam_t = Wire::get(i)?,
                     0x3156_5747 => {
                         contact_vel = Wire::get(i)?;
                         beam_contact_vel = Wire::get(i)?;
@@ -600,10 +606,14 @@ pub fn unpack_island(i: &mut In) -> Result<Island, WireError> {
                     _ => return Err(WireError::Trailing),
                 }
             }
-            Island { pressure, contact_vel, beam_contact_vel, $( $f ),* }
+            Island { beam_t, pressure, contact_vel, beam_contact_vel, $( $f ),* }
         }};
     }
     let island = island_fields!(get_all);
+    if !island.beam_t.is_empty() && (island.beam_t.len() != island.beam_contact.len()
+        || island.beam_t.iter().any(|t| !(0.0..=1.0).contains(t))) {
+        return Err(WireError::BadValue);
+    }
     for p in &island.pressure {
         if !p.liquid.is_finite() || p.liquid < 0.0 || (p.volume > 0.0 && p.liquid >= p.volume) {
             return Err(WireError::BadValue);
