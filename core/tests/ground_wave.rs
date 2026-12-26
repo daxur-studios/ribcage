@@ -206,3 +206,125 @@ fn ground_wave_never_pushes_airborne_craft() {
     assert_eq!(p_no, p_yes, "airborne craft position must be unaffected by ground wave");
     assert_eq!(v_no, v_yes, "airborne craft velocity must be unaffected by ground wave");
 }
+
+#[test]
+fn ground_displacement_is_continuous_across_ticks_and_returns_to_zero() {
+    use beam_core::ground_wave::GroundWave;
+    use beam_core::real::Vec3;
+    use beam_core::STEP_SECONDS;
+
+    let cases = [
+        GroundWave {
+            kind: WAVE_IMPACT,
+            seed: 1,
+            origin: Vec3::ZERO,
+            peak_speed: 6.0,
+            radius: 100.0,
+            duration: 0.001, // narrower than 1 tick -> clamped to MIN_PULSE_DURATION
+            start_step: 10,
+        },
+        GroundWave {
+            kind: WAVE_IMPACT,
+            seed: 2,
+            origin: Vec3::ZERO,
+            peak_speed: 5.0,
+            radius: 100.0,
+            duration: 0.14,
+            start_step: 10,
+        },
+        GroundWave {
+            kind: WAVE_QUAKE,
+            seed: 42,
+            origin: Vec3::ZERO,
+            peak_speed: 4.0,
+            radius: 120.0,
+            duration: 1.4,
+            start_step: 10,
+        },
+    ];
+    let p = Vec3::new(15.0, 0.0, 4.0);
+    for wave in &cases {
+        let mut saw_motion = false;
+        let mut prev_end = Vec3::ZERO;
+        let mut s = wave.start_step;
+        while !wave.expired(s) {
+            let (u0, v) = wave.sample_step_motion(p, s);
+            let err = (u0 - prev_end).length();
+            assert!(
+                err < 1e-9,
+                "ground displacement discontinuity {err} at step {s} for kind {}",
+                wave.kind
+            );
+            if v.length() > 0.01 {
+                saw_motion = true;
+            }
+            prev_end = u0 + v * STEP_SECONDS;
+            s += 1;
+            assert!(s < wave.start_step + 1000, "wave did not expire");
+        }
+        assert!(saw_motion, "wave kind {} (dur {}) produced no motion", wave.kind, wave.duration);
+        assert_eq!(prev_end, Vec3::ZERO, "wave kind {} left residual displacement {prev_end:?}", wave.kind);
+        let (after_u, after_v) = wave.sample_step_motion(p, s);
+        assert_eq!(after_u, Vec3::ZERO);
+        assert_eq!(after_v, Vec3::ZERO);
+    }
+}
+
+#[test]
+fn mid_wave_save_load_preserves_continuation_hash() {
+    let (mut w, near, _) = setup_parked_pair(1);
+    assert_eq!(
+        apply_all(
+            &mut w,
+            &[cmd(CMD_ADD_GROUND_WAVE, WAVE_QUAKE, 42, [0.0, 0.0, 0.0, 3.5, 120.0, 1.2])],
+        ),
+        0
+    );
+    // Advance mid-wave so ground_waves is active and near crate is shaking.
+    for _ in 0..18 {
+        step(&mut w);
+    }
+    assert!(!w.ground_waves.is_empty(), "wave should still be active at save point");
+    assert!(!w.node_parked(near[0]), "near crate should be awake mid-wave");
+
+    let saved = w.save();
+    let mut loaded = World::load(&saved).expect("mid-wave save should load cleanly");
+    assert_eq!(loaded.save(), saved, "re-saving loaded mid-wave world must be byte-identical");
+    assert_eq!(state_hash(&loaded), state_hash(&w), "initial loaded hash must match");
+
+    for k in 0..60 {
+        step(&mut w);
+        step(&mut loaded);
+        assert_eq!(
+            state_hash(&loaded),
+            state_hash(&w),
+            "mid-wave continuation diverged at step +{k}"
+        );
+    }
+}
+
+#[test]
+fn invalid_and_overflow_ground_waves_are_rejected() {
+    use beam_core::ground_wave::MAX_GROUND_WAVES;
+    let mut w = World::new();
+    // Invalid kind, non-positive radius/speed, NaN.
+    assert_eq!(apply_all(&mut w, &[cmd(CMD_ADD_GROUND_WAVE, 99, 1, [0.0, 0.0, 0.0, 2.0, 50.0, 0.2])]), 1);
+    assert_eq!(apply_all(&mut w, &[cmd(CMD_ADD_GROUND_WAVE, WAVE_IMPACT, 1, [0.0, 0.0, 0.0, 0.0, 50.0, 0.2])]), 1);
+    assert_eq!(apply_all(&mut w, &[cmd(CMD_ADD_GROUND_WAVE, WAVE_IMPACT, 1, [0.0, 0.0, 0.0, 2.0, 0.0, 0.2])]), 1);
+    assert_eq!(apply_all(&mut w, &[cmd(CMD_ADD_GROUND_WAVE, WAVE_IMPACT, 1, [Real::NAN, 0.0, 0.0, 2.0, 50.0, 0.2])]), 1);
+    assert!(w.ground_waves.is_empty());
+
+    // Fill to MAX_GROUND_WAVES, then verify the 33rd is rejected deterministically.
+    for i in 0..MAX_GROUND_WAVES {
+        assert_eq!(
+            apply_all(&mut w, &[cmd(CMD_ADD_GROUND_WAVE, WAVE_IMPACT, i as u32, [0.0, 0.0, 0.0, 2.0, 50.0, 0.2])]),
+            0
+        );
+    }
+    assert_eq!(w.ground_waves.len(), MAX_GROUND_WAVES);
+    assert_eq!(
+        apply_all(&mut w, &[cmd(CMD_ADD_GROUND_WAVE, WAVE_IMPACT, 999, [0.0, 0.0, 0.0, 2.0, 50.0, 0.2])]),
+        1,
+        "33rd simultaneous wave must be rejected"
+    );
+}

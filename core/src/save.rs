@@ -37,6 +37,7 @@ use crate::solid_contact::{Side, SolidContact, Solids};
 use crate::stream::Stream;
 use crate::weather::{Breeze, Thermal, Vortex, Weather};
 use crate::blast::{Blast, Front, Hit};
+use crate::ground_wave::GroundWave;
 use crate::explode::Explosives;
 use crate::body::SpinForm;
 use crate::collide::{Collide, CraftPair, SearchStats};
@@ -359,6 +360,9 @@ codec!(SurfaceLoads { ever, list, changed, erosion, craters, rows } skip {
     wide = false,
     bound = 0,
 });
+codec!(GroundWave {
+    kind, seed, origin, peak_speed, radius, duration, start_step,
+});
 codec!(World {
     pos, vel, inv_mass, radius, force, env_force, node_flags, node_gen,
     beam_a, beam_b, rest, rest0, compliance, damping, yield_strain, break_strain, beam_flags,
@@ -380,6 +384,7 @@ codec!(World {
     joint_units_used, joint_pin_break, joint_pins_used, joint_hurt_force, joint_hurt_widen, joint_hurt_weak, joint_hurtable, joint_hurt, joint_hurts_used, wheel_nodes, wheel_gen, wheel_spec, chars, characters_used, seats_used, assist_work, seg_triggered,
     est, sleep, whole, park, pack, vessel, air, weather, streams, shapes, solids, heat, planet, planet_ever, planet_ground, planet_ground_ever, water,
     hull, aero_el, collide, aero_force, aero_flow, water_wet, teleport, hooks, fuel, chutes, loads, blast, explode, fire,
+    ground_waves,
     debug_keep_forces, debug_force, debug_env_force,
 } skip {
     // Empty between command batches.
@@ -400,7 +405,6 @@ codec!(World {
     regions = Vec::new(),
     pressure = Vec::new(),
     weather_skip = 0,
-    ground_waves = Vec::new(),
     ground_wave_wake = Vec::new(),
     // The debug energy monitor: not state; a loaded world starts its own.
     energy_monitor = Default::default(),

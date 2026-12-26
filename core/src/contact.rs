@@ -74,14 +74,19 @@ pub fn find_contacts_with_waves(
         let p = isl.pos[i];
         let surface = ground.surface_at(p);
         let plane = surface.plane;
-        let gap = plane.distance(p) - isl.radius[i];
-        let gv = if has_waves { crate::ground_wave::sample_waves(waves, p, step) } else { crate::real::Vec3::ZERO };
+        let (g_disp, gv) = if has_waves {
+            crate::ground_wave::sample_waves_motion(waves, p, step)
+        } else {
+            (crate::real::Vec3::ZERO, crate::real::Vec3::ZERO)
+        };
+        let offset = if has_waves { plane.offset + plane.normal.dot(g_disp) } else { plane.offset };
+        let gap = (plane.normal.dot(p) - offset) - isl.radius[i];
         let g_margin = if has_waves { gv.length() * dt } else { 0.0 };
         let margin = isl.vel[i].length() * dt + g_margin + 0.5 * gravity_at(&isl.planet, p).length() * dt * dt + CONTACT_SKIN;
         if gap < margin {
             isl.contact_node.push(i as u32);
             isl.contact_normal.push(plane.normal);
-            isl.contact_offset.push(plane.offset);
+            isl.contact_offset.push(offset);
             isl.contact_material.push(surface.material);
             if has_waves {
                 isl.contact_vel.push(gv);
@@ -106,14 +111,19 @@ pub fn find_contacts_with_waves(
         let radius = if isl.radius[a] < isl.radius[b] { isl.radius[a] } else { isl.radius[b] };
         let surface = ground.surface_at(p);
         let plane = surface.plane;
-        let gap = plane.distance(p) - radius;
-        let gv = if has_waves { crate::ground_wave::sample_waves(waves, p, step) } else { crate::real::Vec3::ZERO };
+        let (g_disp, gv) = if has_waves {
+            crate::ground_wave::sample_waves_motion(waves, p, step)
+        } else {
+            (crate::real::Vec3::ZERO, crate::real::Vec3::ZERO)
+        };
+        let offset = if has_waves { plane.offset + plane.normal.dot(g_disp) } else { plane.offset };
+        let gap = (plane.normal.dot(p) - offset) - radius;
         let g_margin = if has_waves { gv.length() * dt } else { 0.0 };
         let margin = v.length() * dt + g_margin + 0.5 * gravity_at(&isl.planet, p).length() * dt * dt + CONTACT_SKIN;
         if gap < margin {
             isl.beam_contact.push(k as u32);
             isl.beam_contact_normal.push(plane.normal);
-            isl.beam_contact_offset.push(plane.offset);
+            isl.beam_contact_offset.push(offset);
             isl.beam_contact_material.push(surface.material);
             if has_waves {
                 isl.beam_contact_vel.push(gv);

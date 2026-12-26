@@ -7,6 +7,7 @@ import { FractureCity } from './fracture.ts';
 import { CityWave, sweepCity } from './city-waves.ts';
 import {
   applyGroundWavesToCity,
+  MAX_GROUND_WAVES,
   WAVE_IMPACT,
   WAVE_QUAKE,
   waveExpired,
@@ -155,7 +156,7 @@ export class ImpactScene {
     let origin:Vec | undefined;
     if (source==='burst' && this.tick===14) origin = this.target;
     if (source==='volcano' && [14,49,84].includes(this.tick)) origin = this.target;
-    if (source==='quake' && this.tick===10) {
+    if (source==='quake' && this.tick===10 && this.groundWaves.length < MAX_GROUND_WAVES) {
       const {radius, size} = this.preset;
       const peakSpeed = 2.4 + size * 1.4;
       const duration = 1.2 + size * 0.4;
@@ -202,7 +203,7 @@ export class ImpactScene {
       const batch = new CommandBatch();
       const {level,radius,size} = this.preset;
       batch.blast(...origin,level**3,radius);
-      if (this.setup.groundWaves && origin[1] <= 3) {
+      if (this.setup.groundWaves && origin[1] <= 3 && this.groundWaves.length < MAX_GROUND_WAVES) {
         const wave:GroundWaveSpec = {
           kind: WAVE_IMPACT,
           seed: 1,

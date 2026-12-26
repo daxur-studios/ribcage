@@ -2,10 +2,15 @@
 //! `docs/research/ground-wave-and-meteors-design-brief.md`).
 //!
 //! Pure data and deterministic maths only (no `World` reference, safe for worker threads in
-//! `crate::task`). A wave is a bounded-reach formula that reports a tick-integrated ground surface
-//! velocity `v_ground` (m/s) at any ground contact point `(x, y, z)` during `step`. The contact
-//! solver moves the ground contact boundary by `v_ground · h` (normal plane shift + tangent
-//! friction slip) without injecting separate body acceleration forces.
+//! `crate::task`). A wave is a bounded-reach analytic **surface displacement** `u(p, t)` (m) that
+//! starts at zero and returns smoothly to exact zero when it passes. Over tick `step` (`[t0, t1]`):
+//! - `disp_start = u(p, t0)` shifts the contact plane at tick start so
+//!   `offset_start(step + 1) == offset_end(step)` with no inter-tick reset.
+//! - `vel_step = (u(p, t1) - u(p, t0)) / STEP_SECONDS` gives the exact tick-averaged ground
+//!   velocity (no quadrature error on narrow pulses).
+//!
+//! The contact solver moves the ground contact boundary by `vel_step · h` (normal plane shift +
+//! tangent friction slip) without injecting separate body acceleration forces.
 
 use crate::maths::{cos, exp, sin, PI};
 use crate::real::{Real, Vec3};
@@ -24,6 +29,10 @@ pub const WAKE_SPEED: Real = 0.05;
 
 /// Reference distance (m) for geometric attenuation `1 / (1 + r / REF_DIST)`.
 pub const REF_DIST: Real = 10.0;
+
+/// Minimum pulse duration (s): at least two 60 Hz steps so the rising heave and falling return are
+/// always resolved across tick boundaries regardless of arrival phase.
+pub const MIN_PULSE_DURATION: Real = 2.0 * STEP_SECONDS;
 
 /// Propagation speeds (m/s), scaled for city/launchpad visibility while staying realistic in order.
 pub const IMPACT_SPEED: Real = 400.0;
@@ -46,20 +55,20 @@ pub struct GroundWave {
     pub peak_speed: Real,
     /// Cut-off radius (m); beyond this distance the wave contributes zero.
     pub radius: Real,
-    /// Pulse or shaking duration (s); clamped to at least one step so 60 Hz never skips it.
+    /// Pulse or shaking duration (s); clamped to at least [`MIN_PULSE_DURATION`].
     pub duration: Real,
     /// World step at which the wave started (`step_count` when the command ran).
     pub start_step: u64,
 }
 
 impl GroundWave {
-    /// Effective duration, never narrower than one 60 Hz step.
+    /// Effective duration, never narrower than [`MIN_PULSE_DURATION`].
     #[inline]
     pub fn eff_duration(&self) -> Real {
-        if self.duration > STEP_SECONDS {
+        if self.duration > MIN_PULSE_DURATION {
             self.duration
         } else {
-            STEP_SECONDS
+            MIN_PULSE_DURATION
         }
     }
 
@@ -83,7 +92,8 @@ impl GroundWave {
         }
     }
 
-    /// True once the trailing edge has completely passed the cut-off radius.
+    /// True once the trailing edge has completely passed the cut-off radius (displacement is zero
+    /// everywhere inside `radius` for both `t0` and `t1`).
     #[inline]
     pub fn expired(&self, step: u64) -> bool {
         if step < self.start_step {
@@ -104,9 +114,10 @@ impl GroundWave {
         (tail * tail) / (1.0 + r / REF_DIST)
     }
 
-    /// Upper-bound peak surface speed (m/s) that a region centred at `centre` with bounding radius
-    /// `bound_radius` can experience during `step`. Returns `0.0` if the wave front has not
-    /// reached the region yet or has already passed it, so distant parked craft stay asleep.
+    /// Conservative upper-bound peak surface speed (m/s) that a region centred at `centre` with
+    /// bounding radius `bound_radius` can experience during `step`. Returns `0.0` if the wave
+    /// front has not reached the region yet or has already passed it, so distant parked craft stay
+    /// asleep.
     pub fn peak_speed_in_sphere(&self, centre: Vec3, bound_radius: Real, step: u64) -> Real {
         if step < self.start_step || !(self.peak_speed > 0.0) || !(self.radius > 0.0) {
             return 0.0;
@@ -122,19 +133,20 @@ impl GroundWave {
         let t0 = (step - self.start_step) as Real * STEP_SECONDS;
         let t1 = t0 + STEP_SECONDS;
         let dur = self.eff_duration();
-        // Earliest arrival at the closest point of the sphere.
         let t_arrive = r_near / self.fast_speed();
-        // Latest end at the farthest point of the sphere.
         let t_end = r_far / self.slow_speed() + dur;
         if t1 < t_arrive || t0 > t_end {
             return 0.0;
         }
-        self.peak_speed * self.attenuation(r_near)
+        // Quakes superpose P, S, and transverse components; 1.5× is a safe upper bound.
+        let margin = if self.kind == WAVE_QUAKE { 1.5 } else { 1.25 };
+        self.peak_speed * self.attenuation(r_near) * margin
     }
 
-    /// Instantaneous surface velocity (m/s) at world position `p` and elapsed time `t` (s).
-    pub fn velocity_at(&self, p: Vec3, t: Real) -> Vec3 {
-        if !(t >= 0.0) || !(self.peak_speed > 0.0) || !(self.radius > 0.0) {
+    /// Analytic ground surface displacement (m) at world position `p` and elapsed time `t` (s).
+    /// Smoothly zero before arrival and identically zero after the wave passes (no residual drift).
+    pub fn displacement_at(&self, p: Vec3, t: Real) -> Vec3 {
+        if !(t > 0.0) || !(self.peak_speed > 0.0) || !(self.radius > 0.0) {
             return Vec3::ZERO;
         }
         let dx = p.x - self.origin.x;
@@ -153,99 +165,114 @@ impl GroundWave {
             if !(u > 0.0 && u < 1.0) {
                 return Vec3::ZERO;
             }
+            // Smooth C^1 heave-and-return: sin^2(pi * u) rises to peak at u=0.5, returns to 0 at
+            // u=1.0. Peak derivative is (pi / dur) * A, so A = v_peak * dur / pi.
             let s = sin(PI * u);
             let env = s * s;
-            let amp = self.peak_speed * att;
-            // Outward radial shock + biphasic vertical heave-and-drop.
-            let v_rad = amp * env;
-            let v_up = amp * 0.75 * sin(2.0 * PI * u) * s;
-            return Vec3::new(rx * v_rad, v_up, rz * v_rad);
+            let amp = self.peak_speed * att * (dur / PI);
+            let d_rad = amp * env;
+            let d_up = amp * 0.75 * env;
+            return Vec3::new(rx * d_rad, d_up, rz * d_rad);
         }
 
         if self.kind == WAVE_QUAKE {
             let amp = self.peak_speed * att;
-            let mut vx = 0.0;
-            let mut vy = 0.0;
-            let mut vz = 0.0;
+            let mut ux = 0.0;
+            let mut uy = 0.0;
+            let mut uz = 0.0;
 
-            // Deterministic fault/shear orientation from seed.
             let theta = ((self.seed % 360) as Real) * (PI / 180.0);
             let sx = cos(theta);
             let sz = sin(theta);
-            // Transverse direction perpendicular to radial vector.
             let tx = -rz;
             let tz = rx;
 
-            // 1) Fast P-wave: vertical + radial jolt (35% amplitude, 60% of duration).
-            let p_dur = if dur * 0.6 > STEP_SECONDS { dur * 0.6 } else { STEP_SECONDS };
+            // 1) Fast P-wave: vertical + radial jolt (35% velocity amplitude, 60% of duration).
+            // Enveloped by sin^2(pi * up) so displacement starts and ends at exact zero.
+            let p_dur = if dur * 0.6 > MIN_PULSE_DURATION { dur * 0.6 } else { MIN_PULSE_DURATION };
             let tp = t - r / QUAKE_P_SPEED;
             if tp > 0.0 && tp < p_dur {
                 let up = tp / p_dur;
-                let env = sin(PI * up) * exp(-2.0 * up);
-                let osc = sin(2.0 * PI * 5.2 * tp + theta);
-                let vp = amp * 0.35 * env * osc;
-                vx += rx * vp * 0.7;
-                vz += rz * vp * 0.7;
-                vy += vp;
+                let sp = sin(PI * up);
+                let env = sp * sp * exp(-2.0 * up);
+                let w_p = 2.0 * PI * 5.2;
+                let dp = (amp * 0.35 / w_p) * env * sin(w_p * tp + theta);
+                ux += rx * dp * 0.7;
+                uz += rz * dp * 0.7;
+                uy += dp;
             }
 
             // 2) S / surface wave: strong horizontal shear + vertical roll, phase-shifted by r.
+            // Smooth C^1 ramp-in and tail-out so displacement returns to exact zero at ts == dur.
             let ts = t - r / QUAKE_S_SPEED;
             if ts > 0.0 && ts < dur {
                 let us = ts / dur;
                 let ramp = if us < 0.12 { us / 0.12 } else { 1.0 };
-                let env = ramp * (1.0 - us) * exp(-1.8 * us);
-                // Two incommensurate frequencies create natural irregular shaking while staying
-                // 100% deterministic and spatially coherent (differential shear across footprints).
-                let w1 = sin(2.0 * PI * 2.4 * ts + theta);
-                let w2 = cos(2.0 * PI * 4.1 * ts - 0.5 * theta);
-                let v_shear = amp * env * (0.72 * w1 + 0.28 * w2);
-                let v_trans = amp * env * 0.45 * sin(2.0 * PI * 3.1 * ts + 1.3 + theta);
-                let v_vert = amp * env * 0.32 * cos(2.0 * PI * 3.6 * ts + theta);
-                vx += sx * v_shear + tx * v_trans;
-                vz += sz * v_shear + tz * v_trans;
-                vy += v_vert;
+                let tail = 1.0 - us;
+                let env = ramp * ramp * tail * tail * exp(-1.2 * us);
+                let w1 = 2.0 * PI * 2.4;
+                let w2 = 2.0 * PI * 4.1;
+                let wt = 2.0 * PI * 3.1;
+                let wv = 2.0 * PI * 3.6;
+                let d_shear = amp * env * (0.72 * sin(w1 * ts + theta) / w1 + 0.28 * cos(w2 * ts - 0.5 * theta) / w2);
+                let d_trans = amp * env * 0.45 * sin(wt * ts + 1.3 + theta) / wt;
+                let d_vert = amp * env * 0.32 * cos(wv * ts + theta) / wv;
+                ux += sx * d_shear + tx * d_trans;
+                uz += sz * d_shear + tz * d_trans;
+                uy += d_vert;
             }
 
-            return Vec3::new(vx, vy, vz);
+            return Vec3::new(ux, uy, uz);
         }
 
         Vec3::ZERO
     }
 
-    /// Tick-integrated ground surface velocity (m/s) over `[t0, t0 + STEP_SECONDS]` using
-    /// deterministic 3-point Simpson quadrature so narrow shocks are never skipped at 60 Hz.
-    pub fn sample_step(&self, p: Vec3, step: u64) -> Vec3 {
+    /// Exact tick-boundary surface displacement at tick start (`disp_start`, m) and tick-averaged
+    /// velocity (`(disp_end - disp_start) / STEP_SECONDS`, m/s) over `step`.
+    /// Guarantees `disp_start(step + 1) == disp_start(step) + vel_step * STEP_SECONDS`.
+    #[inline]
+    pub fn sample_step_motion(&self, p: Vec3, step: u64) -> (Vec3, Vec3) {
         if step < self.start_step {
-            return Vec3::ZERO;
+            return (Vec3::ZERO, Vec3::ZERO);
         }
         let t0 = (step - self.start_step) as Real * STEP_SECONDS;
-        let t_mid = t0 + 0.5 * STEP_SECONDS;
         let t1 = t0 + STEP_SECONDS;
-        let v0 = self.velocity_at(p, t0);
-        let vm = self.velocity_at(p, t_mid);
-        let v1 = self.velocity_at(p, t1);
-        (v0 + vm * 4.0 + v1) * (1.0 / 6.0)
+        let u0 = self.displacement_at(p, t0);
+        let u1 = self.displacement_at(p, t1);
+        (u0, (u1 - u0) * (1.0 / STEP_SECONDS))
+    }
+
+    /// Tick-averaged ground surface velocity (m/s) over `step`.
+    #[inline]
+    pub fn sample_step(&self, p: Vec3, step: u64) -> Vec3 {
+        self.sample_step_motion(p, step).1
     }
 }
 
-/// Sum of all active ground waves' tick-integrated surface velocities at `p` during `step`.
+/// Sum of all active ground waves' `(disp_start, vel_step)` at `p` during `step`.
+pub fn sample_waves_motion(waves: &[GroundWave], p: Vec3, step: u64) -> (Vec3, Vec3) {
+    let mut disp = Vec3::ZERO;
+    let mut vel = Vec3::ZERO;
+    for w in waves {
+        let (u0, v) = w.sample_step_motion(p, step);
+        disp = disp + u0;
+        vel = vel + v;
+    }
+    (disp, vel)
+}
+
+/// Sum of all active ground waves' tick-averaged surface velocities at `p` during `step`.
 pub fn sample_waves(waves: &[GroundWave], p: Vec3, step: u64) -> Vec3 {
-    let mut sum = Vec3::ZERO;
-    for w in waves {
-        sum = sum + w.sample_step(p, step);
-    }
-    sum
+    sample_waves_motion(waves, p, step).1
 }
 
-/// Maximum peak surface speed across all active waves in a sphere around `centre`.
+/// Conservative summed peak surface speed across all active waves in a sphere around `centre`
+/// so multiple individually weak waves that combine above [`WAKE_SPEED`] still wake a craft.
 pub fn peak_speed_in_sphere(waves: &[GroundWave], centre: Vec3, bound_radius: Real, step: u64) -> Real {
-    let mut best: Real = 0.0;
+    let mut total: Real = 0.0;
     for w in waves {
-        let s = w.peak_speed_in_sphere(centre, bound_radius, step);
-        if s > best {
-            best = s;
-        }
+        total += w.peak_speed_in_sphere(centre, bound_radius, step);
     }
-    best
+    total
 }

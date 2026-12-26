@@ -684,6 +684,7 @@ struct Ground<'a> {
     end: &'a [Endpoint],
     normal: &'a [Vec3],
     offset: &'a [Real],
+    prev_offset: &'a [Real],
     material: &'a [u8],
     stiffness: &'a [Real; MAX_MATERIALS],
     radius: &'a [Real],
@@ -727,7 +728,7 @@ fn patch_push(
         let n = g.normal[c];
         let r = g.radius[c];
         let d = r - (n.dot(end.place(m, s.pos, s.centre, s.rot)) - g.offset[c]);
-        let d0 = r - (n.dot(end.place(m, start.pos, start.centre, start.rot)) - g.offset[c]);
+        let d0 = r - (n.dot(end.place(m, start.pos, start.centre, start.rot)) - g.prev_offset[c]);
         let f = d - if d0 > 0.0 { d0 } else { 0.0 };
         #[allow(clippy::neg_cmp_op_on_partial_ord)] // also true for NaN
         if d > 0.0 && !(f > 0.0) {
@@ -2069,6 +2070,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                     end: &g_end[..nc],
                     normal: &g_normal[..nc],
                     offset: &g_offset[..nc],
+                    prev_offset: if has_gvel { &g_prev_offset[..nc] } else { &g_offset[..nc] },
                     material: &g_material[..nc],
                     stiffness: &isl.mat_stiffness,
                     radius: &g_radius[..nc],
