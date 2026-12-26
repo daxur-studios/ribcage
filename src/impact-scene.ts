@@ -13,6 +13,15 @@ import {
   waveExpired,
   type GroundWaveSpec,
 } from './ground-wave.ts';
+import {
+  resolveImpactSpec,
+  type CraterSpec,
+  type EjectaSpec,
+  type MeteorParams,
+  type MeteorTrail,
+  type ResolvedImpactSpec,
+} from './meteor-spec.ts';
+export type { MeteorParams, CraterSpec, MeteorTrail, ResolvedImpactSpec } from './meteor-spec.ts';
 import { memberSolid } from './split-solid.ts';
 import type { Member, Site, Structure, Vec } from './structures.ts';
 
@@ -20,7 +29,6 @@ export type District = 'villas'|'skyline'|'city';
 export type Source = 'meteor'|'airburst'|'quake'|'volcano'|'burst';
 export type Scale = 'small'|'medium'|'large';
 export type Detail = 'coarse'|'adaptive'|'fine';
-export interface MeteorParams { size?:number; angleDeg?:number; burstAltitude?:number }
 export interface Setup {
   district:District;
   source:Source;
@@ -84,7 +92,15 @@ export function district(setup:Setup, target:Vec):Site[] {
   return sites;
 }
 
-export interface Stone {pos:Vec; velocity:Vec; radius:number; meteor:boolean}
+export interface Stone {
+  pos:Vec;
+  velocity:Vec;
+  radius:number;
+  meteor:boolean;
+  startPos?:Vec;
+  startTick?:number;
+  angleDeg?:number;
+}
 export interface Flash {tick:number; at:Vec; size:number; primary:boolean}
 export class ImpactScene {
   readonly city:FractureCity;
@@ -95,6 +111,11 @@ export class ImpactScene {
   readonly waves:CityWave[] = [];
   readonly groundWaves:GroundWaveSpec[] = [];
   readonly flashes:Flash[] = [];
+  readonly trails:MeteorTrail[] = [];
+  readonly craters:CraterSpec[] = [];
+  lastSpec?:ResolvedImpactSpec;
+  private pendingEjecta?:EjectaSpec;
+  private pendingAirburst = false;
   tick = 0;
   explosions = 0;
   ejectaHits = 0;
@@ -123,29 +144,43 @@ export class ImpactScene {
     const [x,y,z] = at;
     const size = params?.size ?? this.preset.size;
     if (params?.angleDeg !== undefined) {
-      const rad = Math.max(10, Math.min(89, params.angleDeg)) * (Math.PI / 180);
+      const angleDeg = Math.max(10, Math.min(89, params.angleDeg));
+      const rad = angleDeg * (Math.PI / 180);
       const speed = 40;
       const vx = Math.cos(rad) * speed;
       const vy = -Math.sin(rad) * speed;
       const flight = 1.1;
-      this.stones.push({pos:[x - vx * flight, y - vy * flight, z], velocity:[vx, vy, 0], radius:size, meteor:true});
+      const startPos:Vec = [x - vx * flight, y - vy * flight, z];
+      this.stones.push({pos:[...startPos], velocity:[vx, vy, 0], radius:size, meteor:true, startPos, startTick:this.tick, angleDeg});
     } else {
-      this.stones.push({pos:[x-13,y+42,z+5],velocity:[13,-37,-5],radius:size,meteor:true});
+      const startPos:Vec = [x-13,y+42,z+5];
+      this.stones.push({pos:[...startPos],velocity:[13,-37,-5],radius:size,meteor:true,startPos,startTick:this.tick});
     }
   }
 
-  private scatter(at:Vec) {
+  private scatter(at:Vec, ejecta?:EjectaSpec) {
     const volcano = this.setup.source==='volcano';
     const count = Math.ceil(this.preset.rocks*(volcano ? .78 : this.setup.source==='burst' ? .36 : 1));
     const cap = this.setup.maxBoulders;
     const existingBoulders = cap !== undefined ? this.stones.filter(s=>!s.meteor).length : 0;
     const room = cap !== undefined ? Math.max(0, cap - existingBoulders) : count;
     const spawnCount = Math.min(count, room);
+    const bias = ejecta?.angleBias ?? 0;
+    const [dxBias, dzBias] = ejecta?.downrangeDir ?? [1, 0];
     for (let i=0;i<spawnCount;i++) {
       const x = this.random()-.5, z = this.random()-.5;
-      const reach = (2+this.random()*(4+this.preset.size*2))/Math.sqrt(x*x+z*z);
+      const speedH = 2+this.random()*(4+this.preset.size*2);
+      const len = Math.sqrt(x*x+z*z) || 1;
+      let ux = x / len, uz = z / len;
+      if (bias > 0) {
+        ux += dxBias * bias * 1.4;
+        uz += dzBias * bias * 1.4;
+        const blen = Math.hypot(ux, uz) || 1;
+        ux /= blen;
+        uz /= blen;
+      }
       const radius = (.2+.56*this.random())*(.65+.24*this.preset.size);
-      const velocity:Vec = [x*reach,(volcano ? 15 : 8)+this.random()*10,z*reach];
+      const velocity:Vec = [ux*speedH,(volcano ? 15 : 8)+this.random()*10,uz*speedH];
       this.stones.push({pos:[at[0],at[1]+radius+.15,at[2]],velocity,radius,meteor:false});
     }
   }
@@ -154,19 +189,22 @@ export class ImpactScene {
     const {source} = this.setup;
     this.tick++;
     let origin:Vec | undefined;
+    let entryVel:Vec | undefined;
+    let entryAngle:number | undefined;
+    let airbursted = false;
     if (source==='burst' && this.tick===14) origin = this.target;
     if (source==='volcano' && [14,49,84].includes(this.tick)) origin = this.target;
     if (source==='quake' && this.tick===10 && this.groundWaves.length < MAX_GROUND_WAVES) {
-      const {radius, size} = this.preset;
-      const peakSpeed = 2.4 + size * 1.4;
-      const duration = 1.2 + size * 0.4;
+      const spec = resolveImpactSpec('quake', this.setup.scale, [...this.target] as Vec, this.tick, undefined, this.setup.meteor);
+      this.lastSpec = spec;
+      const gw = spec.groundWave!;
       const wave:GroundWaveSpec = {
         kind: WAVE_QUAKE,
-        seed: 42,
+        seed: gw.seed,
         origin: [...this.target] as Vec,
-        peakSpeed,
-        radius: radius * 1.6,
-        duration,
+        peakSpeed: gw.peakSpeed,
+        radius: gw.radius,
+        duration: gw.duration,
         startTick: this.tick,
       };
       this.groundWaves.push(wave);
@@ -174,6 +212,26 @@ export class ImpactScene {
       batch.addGroundWave(WAVE_QUAKE, ...wave.origin, wave.peakSpeed, wave.radius, wave.duration, wave.seed);
       if (this.world.apply(batch).rejected) throw Error('Rejected quake ground wave');
     }
+    const recordTrail = (stone:Stone, endPos:Vec) => {
+      if (!stone.startPos) return;
+      const dx = endPos[0] - stone.startPos[0];
+      const dy = endPos[1] - stone.startPos[1];
+      const dz = endPos[2] - stone.startPos[2];
+      const length = Math.hypot(dx, dy, dz) || 1;
+      const speed = Math.hypot(stone.velocity[0], stone.velocity[1], stone.velocity[2]) || 40;
+      const horiz = Math.hypot(dx, dz);
+      const angleDeg = stone.angleDeg ?? (Math.atan2(Math.abs(dy), horiz) * 180 / Math.PI);
+      this.trails.push({
+        startPos: [...stone.startPos] as Vec,
+        endPos: [...endPos] as Vec,
+        dir: [dx / length, dy / length, dz / length],
+        length,
+        speed,
+        angleDeg,
+        startTick: stone.startTick ?? 0,
+        impactTick: this.tick,
+      });
+    };
     for (let i=this.stones.length-1;i>=0;i--) {
       const stone = this.stones[i], {pos,velocity,radius,meteor} = stone;
       velocity[1] -= 9.81/60;
@@ -183,6 +241,10 @@ export class ImpactScene {
         : undefined;
       if (burstAlt !== undefined && pos[1] <= burstAlt) {
         origin = [...pos] as Vec;
+        entryVel = [...velocity] as Vec;
+        entryAngle = stone.angleDeg;
+        airbursted = true;
+        recordTrail(stone, origin);
         this.stones.splice(i,1);
         continue;
       }
@@ -195,26 +257,52 @@ export class ImpactScene {
         this.city.receive(contact.id,[contact.hit]);
         if (!meteor) this.ejectaHits++;
       }
-      if (meteor) origin = pos;
-      else this.flashes.push({tick:this.tick,at:pos,size:radius,primary:false});
+      if (meteor) {
+        origin = pos;
+        entryVel = [...velocity] as Vec;
+        entryAngle = stone.angleDeg;
+        recordTrail(stone, origin);
+      } else this.flashes.push({tick:this.tick,at:pos,size:radius,primary:false});
       this.stones.splice(i,1);
     }
     if (origin) {
       const batch = new CommandBatch();
-      const {level,radius,size} = this.preset;
+      const {level,radius} = this.preset;
+      const spec = resolveImpactSpec(
+        source,
+        this.setup.scale,
+        origin,
+        this.tick,
+        entryVel,
+        entryAngle !== undefined ? { ...this.setup.meteor, angleDeg: entryAngle } : this.setup.meteor,
+        airbursted,
+      );
+      this.lastSpec = spec;
+      this.pendingEjecta = spec.ejecta;
+      this.pendingAirburst = airbursted || source === 'airburst';
+      if (spec.crater) this.craters.push(spec.crater);
       batch.blast(...origin,level**3,radius);
-      if (this.setup.groundWaves && origin[1] <= 3 && this.groundWaves.length < MAX_GROUND_WAVES) {
+      if (this.setup.groundWaves && spec.groundWave && this.groundWaves.length < MAX_GROUND_WAVES) {
+        const gw = spec.groundWave;
         const wave:GroundWaveSpec = {
           kind: WAVE_IMPACT,
-          seed: 1,
+          seed: gw.seed,
           origin: [origin[0], 0, origin[2]],
-          peakSpeed: 2.8 + size * 1.6,
-          radius: radius * 1.35,
-          duration: 0.14,
+          peakSpeed: gw.peakSpeed,
+          radius: gw.radius,
+          duration: gw.duration,
           startTick: this.tick,
         };
         this.groundWaves.push(wave);
         batch.addGroundWave(WAVE_IMPACT, ...wave.origin, wave.peakSpeed, wave.radius, wave.duration, wave.seed);
+      }
+      if (this.setup.groundWaves && spec.blastWind) {
+        const bw = spec.blastWind;
+        batch.addBlastWind(
+          bw.origin[0], bw.origin[1], bw.origin[2],
+          bw.radius, bw.outwardSpeed, bw.outwardDuration,
+          bw.riseSpeed, bw.recoveryDuration,
+        );
       }
       if (this.world.apply(batch).rejected) throw Error('Rejected city event');
     }
@@ -224,7 +312,11 @@ export class ImpactScene {
       this.waves.push(new CityWave(this.city,event));
       const at:Vec = [event.x,event.y,event.z];
       this.flashes.push({tick:this.tick,at,size:this.preset.size,primary:true});
-      if (at[1] <= 3 || (this.setup.source !== 'meteor' && this.setup.source !== 'airburst')) this.scatter(at);
+      if (!this.pendingAirburst) {
+        this.scatter(at, this.pendingEjecta);
+      }
+      this.pendingEjecta = undefined;
+      this.pendingAirburst = false;
       this.explosions++;
     }
     if (this.groundWaves.length) {

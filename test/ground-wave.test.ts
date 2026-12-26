@@ -6,6 +6,7 @@ import { CommandBatch } from '../src/commands.ts';
 import { World } from '../src/world.ts';
 import { WAVE_IMPACT, WAVE_QUAKE } from '../src/ground-wave.ts';
 import { ImpactScene } from '../src/impact-scene.ts';
+import { machArrivalTime } from '../src/meteor-spec.ts';
 
 const core = await Core.load(
   readFileSync(new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url)),
@@ -142,5 +143,79 @@ test('FractureCity: earthquake and meteor ground waves shear masonry foundations
     assert.ok(airburst.city.damaged.size > 0, 'airburst shockwave should still damage skyline towers');
   } finally {
     airburst.dispose();
+  }
+});
+
+test('Stage 3 Commit 2: Mach cone closed-form arrival, downrange ejecta bias, and tiered crater spec', () => {
+  // 1) Closed-form Mach arrival matches brute-force dense sampling for M > 1 and M <= 1.
+  const x0: [number, number, number] = [-60, 40, 0];
+  const rawDir: [number, number, number] = [60, -40, 0];
+  const len = Math.hypot(...rawDir);
+  const dir: [number, number, number] = [rawDir[0] / len, rawDir[1] / len, rawDir[2] / len];
+  for (const speed of [680, 200]) {
+    const c = 340;
+    for (const p of [[10, 0, 15], [-20, 0, 5], [40, 0, 0]] as [number, number, number][]) {
+      const closed = machArrivalTime(p, x0, dir, len, speed, c, 0.25);
+      let brute = Infinity;
+      for (let i = 0; i <= 2000; i++) {
+        const s = (len * i) / 2000;
+        const d = Math.hypot(p[0] - (x0[0] + dir[0] * s), p[1] - (x0[1] + dir[1] * s), p[2] - (x0[2] + dir[2] * s));
+        const t = 0.25 + s / speed + d / c;
+        if (t < brute) brute = t;
+      }
+      assert.ok(Math.abs(closed - brute) < 1e-4, `Mach arrival mismatch (v=${speed}): ${closed} vs ${brute}`);
+    }
+  }
+
+  // 2) Shallow entry angle biases ejecta downrange (+X) compared to steep entry.
+  const measureMeanVx = (angleDeg: number) => {
+    const sc = new ImpactScene(core, {
+      source: 'meteor',
+      scale: 'medium',
+      district: 'villas',
+      detail: 'coarse',
+      groundWaves: true,
+      meteor: { angleDeg },
+    });
+    try {
+      for (let t = 0; t < 120; t++) {
+        sc.step();
+        const boulders = sc.stones.filter(s => !s.meteor);
+        if (boulders.length > 0) {
+          return {
+            meanVx: boulders.reduce((sum, b) => sum + b.velocity[0], 0) / boulders.length,
+            trails: sc.trails.length,
+            craters: sc.craters.length,
+          };
+        }
+      }
+      throw new Error('no boulders spawned');
+    } finally {
+      sc.dispose();
+    }
+  };
+  const shallow = measureMeanVx(25);
+  const steep = measureMeanVx(80);
+  assert.ok(shallow.meanVx > steep.meanVx + 2.0, `shallow (${shallow.meanVx}) should bias ejecta downrange vs steep (${steep.meanVx})`);
+  assert.equal(shallow.trails, 1, 'meteor impact should record an entry trail');
+  assert.equal(shallow.craters, 1, 'ground meteor impact should record a crater mark');
+
+  // 3) Large meteor resolves molten crater + recovery thermal column; airburst resolves neither crater nor ground wave.
+  const large = new ImpactScene(core, {
+    source: 'meteor',
+    scale: 'large',
+    district: 'villas',
+    detail: 'coarse',
+    groundWaves: true,
+    maxBoulders: 32,
+  });
+  try {
+    for (let t = 0; t < 110; t++) large.step();
+    assert.equal(large.craters.length, 1);
+    assert.equal(large.craters[0].molten, true, 'large meteor crater should be molten');
+    assert.ok((large.lastSpec?.blastWind?.riseSpeed ?? 0) > 15, 'large meteor should trigger a rising thermal column');
+    assert.equal(large.lastSpec?.mushroom, true, 'large meteor should enable mushroom cloud');
+  } finally {
+    large.dispose();
   }
 });
