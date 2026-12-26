@@ -25,6 +25,8 @@ pub struct Pressure {
     pub outside: Real,
     /// Zero for an open compartment where the host integrates the blowdown.
     pub volume: Real,
+    /// Incompressible liquid inside that volume, in m³.
+    pub liquid: Real,
 }
 
 #[derive(Default, Debug, PartialEq)]
@@ -68,12 +70,17 @@ pub struct Island {
     pub contact_offset: Vec<Real>,
     /// The material under each node contact at the step's start (plan 007, phase 7.1).
     pub contact_material: Vec<u8>,
+    /// Tick-integrated ground surface velocity at each node contact (m/s). Empty when no ground
+    /// wave is active so the zero-wave path keeps every existing bit unchanged.
+    pub contact_vel: Vec<Vec3>,
     /// Normal impulse each node contact gave over the step, N·s (phase 7.2, output only: the
     /// stamp reads it; nothing in the solve does). Sized by the solve.
     pub contact_jn: Vec<Real>,
     // Beam-midpoint ground contacts (phase 3.3): packed beam index in ascending order, and the
     // plane under the beam's midpoint at the step's start.
     pub beam_contact: Vec<u32>,
+    /// Contact fractions along the beams on a mesh. Empty means all midpoints.
+    pub beam_t: Vec<Real>,
     /// Under a planet (phase 20.3), the beams inside a body as packed node pairs, ascending world
     /// beam order: never solved, they only meet the ground at their midpoints, so a body keeps the
     /// support its live beams had on a curve (a crate's cross beams under the rim's sag). Beam
@@ -83,6 +90,9 @@ pub struct Island {
     pub beam_contact_normal: Vec<Vec3>,
     pub beam_contact_offset: Vec<Real>,
     pub beam_contact_material: Vec<u8>,
+    /// Tick-integrated ground surface velocity at each beam-midpoint contact (m/s). Empty when no
+    /// ground wave is active.
+    pub beam_contact_vel: Vec<Vec3>,
     /// The same for beam-midpoint contacts.
     pub beam_contact_jn: Vec<Real>,
     /// The surface table this step's contacts read, by material id (phase 7.1): `k_p` (zero for a
@@ -144,6 +154,9 @@ pub struct Island {
     pub wheel_normal: Vec<Vec3>,
     pub wheel_offset: Vec<Real>,
     pub wheel_material: Vec<u8>,
+    /// Tick-integrated ground surface velocity at each wheel contact (m/s). Empty when no ground
+    /// wave is active so the zero-wave path keeps every existing bit unchanged.
+    pub wheel_vel: Vec<Vec3>,
     /// Normal impulse each wheel contact gave over the step, N s (output only, for the stamp).
     pub wheel_jn: Vec<Real>,
     // Characters (plan 028, phase 28.0), ascending world index. `chars` carry packed node numbers
@@ -219,6 +232,18 @@ impl Island {
     pub fn beam_ends(&self, k: usize) -> (u32, u32) {
         let n = self.beam_a.len();
         if k < n { (self.beam_a[k], self.beam_b[k]) } else { (self.inner_a[k - n], self.inner_b[k - n]) }
+    }
+
+    /// Fraction along a beam where this ground constraint acts.
+    #[inline]
+    pub(crate) fn ground_fraction(&self, c: usize) -> Real {
+        self.beam_t.get(c).copied().unwrap_or(0.5)
+    }
+
+    #[inline]
+    pub(crate) fn ground_point(&self, c: usize, a: Vec3, b: Vec3) -> Vec3 {
+        let t = self.ground_fraction(c);
+        if t == 0.5 { (a + b) * 0.5 } else { a + (b - a) * t }
     }
 
     /// How many beams meet the ground at their midpoints: the packed ones, then the inner ones.
@@ -725,8 +750,8 @@ fn local(nodes: &[u32], i: u32) -> u32 {
 /// rigid or disconnected assembly retains the tick-start force and torque.
 pub(crate) fn pack_pressure(world: &World, islands: &mut [Island]) {
     let h = &world.hull;
-    'chamber: for &(index, inside, outside) in &world.pressure {
-        if inside == outside { continue; }
+    'chamber: for &(index, inside, outside, liquid) in &world.pressure {
+        if inside == outside && liquid == 0.0 { continue; }
         let Some(first) = h.compartment.iter().position(|&c| c == index) else { continue };
         let Some(isl) = islands.iter_mut().find(|i| i.node_world.binary_search(&h.a[first]).is_ok()) else { continue };
         let mut faces = Vec::new();
@@ -743,7 +768,7 @@ pub(crate) fn pack_pressure(world: &World, islands: &mut [Island]) {
             faces.push(ids);
         }
         let volume = if sealed { world.compartment_volume(index) } else { 0.0 };
-        isl.pressure.push(Pressure { faces, inside, outside, volume });
+        isl.pressure.push(Pressure { faces, inside, outside, volume, liquid });
     }
 }
 

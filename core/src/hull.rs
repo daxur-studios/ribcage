@@ -237,12 +237,19 @@ impl World {
     /// Supply once, after edits and before stepping. Host saves the gas at
     /// step boundaries. Duplicate requests cannot double a compartment's load.
     pub fn pressure_load(&mut self, index: u32, inside: Real, outside: Real) -> bool {
+        self.pressure_load_liquid(index, inside, outside, 0.0)
+    }
+
+    /// Liquid displacement is held fixed through the solve. The host samples
+    /// actual fuel at the same tick boundary as gas transfer and wall volume.
+    pub fn pressure_load_liquid(&mut self, index: u32, inside: Real, outside: Real, liquid: Real) -> bool {
         if !inside.is_finite() || inside < 0.0 || !outside.is_finite() || outside < 0.0
+            || !liquid.is_finite() || liquid < 0.0
             || self.pressure.iter().any(|&(c, ..)| c == index)
-            || self.pressure_surface(index).is_none() {
+            || !self.pressure_surface(index).is_some_and(|s| s[0] > liquid) {
             return false;
         }
-        self.pressure.push((index, inside, outside));
+        self.pressure.push((index, inside, outside, liquid));
         true
     }
 
@@ -250,7 +257,7 @@ impl World {
     /// update the face normals throughout the solve.
     pub(crate) fn pressure_forces(&mut self) {
         for i in 0..self.pressure.len() {
-            let (index, inside, outside) = self.pressure[i];
+            let (index, inside, outside, _) = self.pressure[i];
             let pa = inside - outside;
             if pa == 0.0 { continue; }
             for t in 0..self.hull.a.len() {

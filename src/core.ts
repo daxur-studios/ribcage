@@ -196,10 +196,13 @@ interface Exports {
   rc_blast_count(h: number): number;
   rc_blast_ptr(h: number): number;
   rc_water_sample(h: number, x: number, z: number, depth: number): number;
+  rc_prepare_terrain_mesh(h: number): number;
+  rc_activate_terrain_mesh(h: number, ticket: number): number;
   rc_ground_sample(h: number, x: number, y: number, z: number): number;
   rc_compartment_flooded(h: number, index: number): number;
   rc_pressure_surface?(h: number, index: number): number;
   rc_pressure_load?(h: number, index: number, inside: number, outside: number): number;
+  rc_pressure_load_liquid?(h: number, index: number, inside: number, outside: number, liquid: number): number;
   rc_water_drag_capped(h: number): number;
   rc_vessel_check_count(h: number): number;
   rc_vessel_checks_ptr(h: number): number;
@@ -1382,6 +1385,13 @@ export class Core {
     return new Float64Array(x.memory.buffer, x.rc_tank_fuel_ptr(h), x.rc_tank_count(h)).slice();
   }
 
+  /** Read a single inventory without copying every tank for each pressure hull. */
+  tankFuelKg(h: HostPtr, tank: number): number {
+    const x = this.#x;
+    if (!Number.isInteger(tank) || tank < 0 || tank >= x.rc_tank_count(h)) throw new RangeError('Invalid fuel tank');
+    return new Float64Array(x.memory.buffer, x.rc_tank_fuel_ptr(h) + 8 * tank, 1)[0];
+  }
+
   /** Switches the stress estimate on or off. Not a command: recordings do not hold it. */
   setEstimate(h: HostPtr, on: boolean): void {
     this.#x.rc_set_estimate(h, on ? 1 : 0);
@@ -1520,7 +1530,8 @@ export class Core {
     return [v[0], v[1]];
   }
 
-  pressureLoad(h: HostPtr, index: number, inside: number, outside: number): boolean {
+  pressureLoad(h: HostPtr, index: number, inside: number, outside: number, liquid = 0): boolean {
+    if (liquid !== 0) return this.#x.rc_pressure_load_liquid?.(h, index, inside, outside, liquid) === 1;
     return this.#x.rc_pressure_load?.(h, index, inside, outside) === 1;
   }
 
@@ -1539,6 +1550,46 @@ export class Core {
     const ptr = this.#x.rc_water_sample(h, x, z, depth);
     const v = new Float64Array(this.#x.memory.buffer, ptr, 7);
     return { height: v[0]!, normal: [v[1]!, v[2]!, v[3]!], velocity: [v[4]!, v[5]!, v[6]!] };
+  }
+
+  /**
+   * Replace the active ground inside one box between steps. The anchor is in world metres on
+   * a flat map and relative to the centre on a planet. Vertices and bounds are anchor-local,
+   * axes parallel to the world. Wind faces towards free space. Pass null to restore ground.
+   * Throws on invalid geometry or missing ground. Save files include the active mesh.
+   */
+  setTerrainMesh(h: HostPtr, mesh: TerrainMesh | null): void {
+    this.activateTerrainMesh(h, mesh ? this.prepareTerrainMesh(h, mesh) : null);
+  }
+
+  /** Build synchronously without changing contacts. Only the newest ticket on this host is valid. */
+  prepareTerrainMesh(h: HostPtr, mesh: TerrainMesh): number {
+    const { anchorM, minM, maxM, positions, indices } = mesh;
+    if (anchorM.length !== 3 || minM.length !== 3 || maxM.length !== 3
+        || positions.length % 3 || indices.length % 3 || indices.length > 3 * 16384) {
+      throw new RangeError('invalid terrain mesh size');
+    }
+    const data = new Float64Array(9 + indices.length * 3);
+    data.set(anchorM);
+    data.set(minM, 3);
+    data.set(maxM, 6);
+    for (let i = 0; i < indices.length; i++) {
+      const k = indices[i]!;
+      if (!Number.isInteger(k) || k < 0 || k >= positions.length / 3) throw new RangeError('invalid terrain vertex');
+      for (let j = 0; j < 3; j++) data[9 + i * 3 + j] = positions[k * 3 + j]!;
+    }
+    this.#inbox(h, new Uint8Array(data.buffer));
+    const ticket = this.#x.rc_prepare_terrain_mesh(h);
+    if (!ticket) throw new Error('terrain mesh refused: check geometry, ground and step boundary');
+    return ticket;
+  }
+
+  /** Commit a ticket once between steps. Rebase, ground reset and loading discard pending work. */
+  activateTerrainMesh(h: HostPtr, ticket: number | null): void {
+    if (ticket !== null && (!Number.isInteger(ticket) || ticket <= 0 || ticket > 0xffffffff)) {
+      throw new RangeError('invalid terrain mesh ticket');
+    }
+    if (!this.#x.rc_activate_terrain_mesh(h, ticket ?? 0)) throw new Error('terrain mesh activation refused');
   }
 
   /**
@@ -1735,4 +1786,13 @@ function readChecks(raw: Float64Array): SwitchCheck[] {
     });
   }
   return checks;
+}
+
+/** One bounded 3D ground replacement. Empty indices leave a void. Up to 16,384 triangles. */
+export interface TerrainMesh {
+  readonly anchorM: readonly [number, number, number];
+  readonly minM: readonly [number, number, number];
+  readonly maxM: readonly [number, number, number];
+  readonly positions: ArrayLike<number>;
+  readonly indices: ArrayLike<number>;
 }

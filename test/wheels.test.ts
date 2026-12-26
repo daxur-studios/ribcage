@@ -12,7 +12,7 @@ import { World } from "../src/world.ts";
 const WASM_PATH = new URL("../target/wasm32-unknown-unknown/release/beam_core.wasm", import.meta.url);
 const SCENE = new URL("./fixtures/wheel-carts.cmds", import.meta.url);
 const SCENE_STEPS = 300;
-const WHEEL_CARTS_HASH = 0x8b86a9264d9cd4f7n;
+const WHEEL_CARTS_HASH = 0x2705bd9478aca8a0n;
 
 test("the three wheeled carts give the native hash in WebAssembly", async () => {
   const core = await Core.load(new Uint8Array(readFileSync(WASM_PATH)));

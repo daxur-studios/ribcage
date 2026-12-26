@@ -15,6 +15,9 @@ export class Room {
   }
 
   get pressure() { return this.kg * RT / this.volume; }
+
+  /** Mass needed to reach a regulator's absolute set point, without venting. */
+  deficitKg(targetPa: number) { return Math.max(0, targetPa * this.volume / RT - this.kg); }
 }
 
 // A number on the other side denotes an infinite reservoir at that pressure.

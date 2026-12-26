@@ -13,6 +13,14 @@ const PUFFS = 1500;
 const HEAPS = 4000, LUMPS = 4;
 const RUBBLE = [0x8d8a84, 0x6f6a62, 0xa5a19a, 0x54504a, 0x7a6a55, 0x27384a, 0x9a8468].map(c => new T.Color(c));
 
+const EARTH = [0x5f4a33, 0x6d5539, 0x4e3d2b, 0x55603a, 0x7b6345, 0x46382a, 0x5d6b3c].map(c => new T.Color(c));
+
+/** Height on the engine's own two triangles, at grid position (u, v). */
+function between(g: Float64Array, side: number, u: number, v: number): number {
+  const i = Math.min(side - 2, Math.floor(u)), j = Math.min(side - 2, Math.floor(v)), a = u - i, c = v - j, k = i + j * side;
+  return a >= c ? g[k]! + a * (g[k + 1]! - g[k]!) + c * (g[k + side + 1]! - g[k + 1]!) : g[k]! + a * (g[k + side + 1]! - g[k + side]!) + c * (g[k + side]! - g[k]!);
+}
+
 export function canvas(w: number, h: number, paint: (g: CanvasRenderingContext2D) => void): T.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
@@ -45,9 +53,13 @@ export class RubbleMesh {
 
   readonly #jagged: number;
 
-  constructor(scale: number, jagged = 1.3) {
+  readonly #soil: ((k: number) => number) | undefined;
+
+  /** `soil`: how much of what lies at ground point `k` is soil, 0 to 1. */
+  constructor(scale: number, jagged = 1.3, soil?: (k: number) => number) {
     this.#scale = scale;
     this.#jagged = jagged;
+    this.#soil = soil;
     for (const name of ['position', 'color']) this.#heap.setAttribute(name, new T.BufferAttribute(new Float32Array(HEAPS * LUMPS * LUMPS * 18), 3).setUsage(T.DynamicDrawUsage));
     this.#heap.setDrawRange(0, 0);
     this.mesh = new T.Mesh(this.#heap, new T.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 }));
@@ -56,25 +68,27 @@ export class RubbleMesh {
   }
 
   update(sim: MegaCrash): void {
-    const g = sim.ground;
+    const g = sim.ground, was = sim.relief;
     if (!g || sim.groundTick < this.#heapTick + 4) return;
+    const risen = (k: number): number => was ? g[k]! - was[k]! : g[k]!;
     this.#heapTick = sim.groundTick;
     const at = this.#heap.getAttribute('position') as T.BufferAttribute, tint = this.#heap.getAttribute('color') as T.BufferAttribute;
     const p = at.array as Float32Array, c = tint.array as Float32Array, cell = sim.heap.cell, side = sim.heap.points, half = cell * (side - 1) / 2, wide = side * LUMPS;
     let n = 0;
     const put = (i: number, j: number, colour: T.Color): void => {
-      const x = i / LUMPS * cell - half, z = j / LUMPS * cell - half, high = sim.groundAt(x, z), k = i + j * wide;
+      const x = i / LUMPS * cell - half, z = j / LUMPS * cell - half, base = was ? between(was, side, i / LUMPS, j / LUMPS) : 0, high = sim.groundAt(x, z) - base, k = i + j * wide;
       const lump = scatter(k + 3e6);
       p[n] = (x + (scatter(k + 1e6) - 0.5) * 0.18 * cell) * this.#scale;
-      p[n + 1] = (high * (1.1 - this.#jagged / 2 + this.#jagged * lump * lump) - 0.006 * cell) * this.#scale;
+      p[n + 1] = (base + high * (1.1 - this.#jagged / 2 + this.#jagged * lump * lump) - 0.006 * cell) * this.#scale;
       p[n + 2] = (z + (scatter(k + 2e6) - 0.5) * 0.18 * cell) * this.#scale;
       c[n++] = colour.r; c[n++] = colour.g; c[n++] = colour.b;
     };
     for (let j = 0; j < side - 1; j++) for (let i = 0; i < side - 1; i++) {
       const k = i + j * side;
-      if (Math.max(g[k]!, g[k + 1]!, g[k + side]!, g[k + side + 1]!) < 0.004 * cell || n + LUMPS * LUMPS * 18 > p.length) continue;
+      if (Math.max(risen(k), risen(k + 1), risen(k + side), risen(k + side + 1)) < 0.004 * cell || n + LUMPS * LUMPS * 18 > p.length) continue;
       for (let v = j * LUMPS; v < (j + 1) * LUMPS; v++) for (let u = i * LUMPS; u < (i + 1) * LUMPS; u++) {
-        const one = RUBBLE[Math.floor(scatter(u + v * wide) * RUBBLE.length)]!, two = RUBBLE[Math.floor(scatter(u + v * wide + 5e6) * RUBBLE.length)]!;
+        const pick = (seed: number): T.Color => (this.#soil && scatter(seed + 7e6) < this.#soil(k) ? EARTH : RUBBLE)[Math.floor(scatter(seed) * RUBBLE.length)]!;
+        const one = pick(u + v * wide), two = pick(u + v * wide + 5e6);
         put(u, v, one); put(u, v + 1, one); put(u + 1, v + 1, one);
         put(u, v, two); put(u + 1, v + 1, two); put(u + 1, v, two);
       }

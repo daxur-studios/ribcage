@@ -300,6 +300,12 @@ pub struct World {
     pub air: crate::aero::Air,
     /// Optional wind sources in addition to the uniform air velocity.
     pub weather: crate::weather::Weather,
+    /// Active analytic ground waves (earthquakes and meteor ground shocks).
+    pub ground_waves: Vec<crate::ground_wave::GroundWave>,
+    /// Segments to wake with `WAKE_GROUND_WAVE` this step, ascending, once each.
+    pub ground_wave_wake: Vec<u32>,
+    /// Active transient blast-wind / thermal-column events in Shared Air (Stage 3).
+    pub blast_winds: Vec<crate::weather::BlastWind>,
     /// Winds blown by thrusters, in thruster order, at most one each (plan 034, phase 34.8).
     pub streams: Vec<crate::stream::Stream>,
     /// Shapes on rigid bodies and static solids, in the order added (plan 031; [`crate::solid`]).
@@ -330,8 +336,8 @@ pub struct World {
     pub(crate) weather_skip: u64,
     /// Hull triangles and compartments (plan 007, phase 7.5). In the state hash once one exists.
     pub hull: crate::hull::Hull,
-    /// External gas input for one step (compartment, inside and outside Pa).
-    pub(crate) pressure: Vec<(u32, Real, Real)>,
+    /// External gas input for one step (compartment, inside Pa, outside Pa, liquid m³).
+    pub(crate) pressure: Vec<(u32, Real, Real, Real)>,
     /// The aero elements (phase 6.2). In the state hash once one exists.
     pub aero_el: crate::aero::Elements,
     /// Collision surface flags and coarse shapes (plan 008, phase 8.3). In the state hash once a
@@ -515,6 +521,9 @@ impl Default for World {
             vessel: crate::vessel::Vessel::default(),
             air: crate::aero::Air::default(),
             weather: Default::default(),
+            ground_waves: Vec::new(),
+            ground_wave_wake: Vec::new(),
+            blast_winds: Vec::new(),
             streams: Vec::new(),
             shapes: Vec::new(),
             solids: Default::default(),

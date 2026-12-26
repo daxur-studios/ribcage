@@ -201,3 +201,10 @@ tags: [joints, wheels, legs, landing-gear, wings, parts, craft-file]
 - **[change]** The break load is a budget for the whole step: the vector sum of the hub's pushes over the substeps may reach `load · h² · substeps`. Past it the unit lets go at once and passes on no more than its rating, as before. It is the same measure as a hinge's pin break. No command, format or ABI change.
 - **[finding]** Hard landings now have a steady threshold. Before, one aircraft broke wheels at 4 m/s of sink, none at 5 and all at 6; now none through 7 and all from 8, at the same rating. A user who tuned ratings against the old measure should lower them by about a third.
 - **[verification]** `core/tests/unit_joint.rs`: a 0.5 m/s side tap no longer breaks a unit rated at twice its mean load, and the 5 m/s kick still does.
+
+## 2026-12-26 · Hinge correction follow-up for 14.3 and the hopper collision
+
+- **[finding]** The release bisect passed at `20c00c96` and first failed at `d454d9b9`. Projecting each hinge pivot onto the axis under its reference node removes the unwanted sideways torque. That changes the driven wheels' motion. The same 300 steps of `wheel-carts.cmds` now give `0x2705bd9478aca8a0` across native thread counts, task orders and WebAssembly.
+- **[finding]** With the old hopper-on-rover commands, that same commit already left seam 10 intact (was three breaks), with two breaks on seam 12 and none open. The replay hash moved from `0x8518d2e6ad3f5969` to `0x92da0b25655b3e78`. The new recording in `e1695528` captured that result. The WebAssembly test now compares the event counts with the broken beam flags as well as the native counts.
+- **[verification]** Release `joint`, `pin_break`, `damage`, `wheel` and `seam_dump`, the WebAssembly build, `wheels.test.ts`, `seams.test.ts` and typecheck passed. See ER 028 for the walker loads.
+- **[verification]** With the ground wave changes through `eb37c8c6`, the full `cargo test --release -p beam-core --no-fail-fast` run passed.

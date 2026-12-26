@@ -155,7 +155,7 @@ pub fn closing_speeds(world: &World, isl: &Island) -> Closing {
     let beam = (0..isl.beam_contact.len())
         .map(|c| {
             let (a, b) = isl.beam_ends(isl.beam_contact[c] as usize);
-            -((vel(a) + vel(b)) * 0.5).dot(isl.beam_contact_normal[c])
+            -isl.ground_point(c, vel(a), vel(b)).dot(isl.beam_contact_normal[c])
         })
         .collect();
     let wheel = (0..isl.wheel_contact.len())
@@ -232,7 +232,7 @@ pub fn island_impacts(world: &World, isl: &Island, closing: &Closing, out: &mut 
     for c in 0..isl.beam_contact.len() {
         let (a, b) = isl.beam_ends(isl.beam_contact[c] as usize);
         let (ia, ib) = (w(a), w(b));
-        let at = (world.pos[ia as usize] + world.pos[ib as usize]) * 0.5;
+        let at = isl.ground_point(c, world.pos[ia as usize], world.pos[ib as usize]);
         ground(&mut rows, ia.min(ib), at, isl.beam_contact_jn[c], closing.beam[c], isl.beam_contact_material[c]);
     }
     for c in 0..isl.wheel_contact.len() {

@@ -5,6 +5,7 @@
  * Value: towing, a winch, a crane or a grapple is this class plus a game's own controls and look.
  *
  * The rope is straight: it passes through whatever is between its ends. It has no weight of its own.
+ * `BendingCable` (`bending-cable.ts`) bends and lies on things, and costs more.
  */
 
 import { CommandBatch, REJECTED } from './commands.ts';

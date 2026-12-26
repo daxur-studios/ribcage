@@ -74,6 +74,7 @@ impl Plane {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Terrain {
+    pub(crate) volume: Option<Box<crate::static_mesh::Volume>>,
     pub nx: u32,
     pub nz: u32,
     pub x0: Real,
@@ -350,6 +351,7 @@ impl Terrain {
     /// A flat terrain at height zero. The caller has checked the sizes (`2..=MAX_GRID` each).
     pub fn flat(nx: u32, nz: u32, x0: Real, z0: Real, cell: Real, friction: Real) -> Terrain {
         Terrain {
+            volume: None,
             nx,
             nz,
             x0,
@@ -513,6 +515,7 @@ impl Terrain {
                 *v += d;
             }
         };
+        if let Some(v) = &mut self.volume { v.anchor = v.anchor + Vec3::new(dx, dy, dz); }
         add(&mut self.x0, dx);
         add(&mut self.z0, dz);
         if dy != 0.0 {

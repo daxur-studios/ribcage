@@ -204,6 +204,8 @@ export const CMD_SHAPE = 107;
 export const CMD_SHAPE_TURN = 108;
 export const CMD_HULL_POINTS = 109;
 export const CMD_REMOVE_SHAPES = 110;
+export const CMD_ADD_GROUND_WAVE = 111;
+export const CMD_ADD_BLAST_WIND = 112;
 
 type Triple = readonly [number, number, number];
 /** One collision shape, placed in the world (plan 031). Give `density` (kg/m³) or `mass` (kg); a static solid needs neither. */
@@ -1564,6 +1566,36 @@ export class CommandBatch {
     for (let i = 0; i < ids.length; i += CELLS_PER_RECORD) {
       this.surfaceCells(i, Array.from({ length: Math.min(CELLS_PER_RECORD, ids.length - i) }, (_, k) => ids[i + k]!));
     }
+  }
+
+  /** Adds an analytic ground wave (1 = meteor impact shock, 2 = earthquake). */
+  addGroundWave(
+    kind: 1 | 2,
+    x: number,
+    y: number,
+    z: number,
+    peakSpeed: number,
+    radius: number,
+    duration: number,
+    seed = 0,
+  ): number {
+    return this.#push(CMD_ADD_GROUND_WAVE, kind, seed >>> 0, [x, y, z, peakSpeed, radius, duration]);
+  }
+
+  /** Adds a transient radial blast afterwind + optional recovery inflow & rising thermal column in Shared Air. */
+  addBlastWind(
+    x: number,
+    y: number,
+    z: number,
+    radius: number,
+    outwardSpeed: number,
+    outwardDuration: number,
+    riseSpeed = 0,
+    recoveryDuration = 0,
+  ): number {
+    const riseDm = Math.max(0, Math.round(riseSpeed * 10)) >>> 0;
+    const recDs = Math.max(0, Math.round(recoveryDuration * 10)) >>> 0;
+    return this.#push(CMD_ADD_BLAST_WIND, riseDm, recDs, [x, y, z, radius, outwardSpeed, outwardDuration]);
   }
 
   /** The whole height array as records of six (the last may be shorter), in index order. */

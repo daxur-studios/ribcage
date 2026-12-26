@@ -323,7 +323,12 @@ fn spinning_pressure_tanks_keep_momentum_across_threads_and_worker_copies() {
         assert!(l.y > 1.0);
         for _ in 0..20 {
             for k in 0..4 {
-                assert!(w.pressure_load(k, 100000.0, 200000.0));
+                if k < 2 {
+                    assert!(w.pressure_load(k, 100000.0, 200000.0));
+                } else {
+                    assert!(!w.pressure_load_liquid(k, 100000.0, 200000.0, 1.0));
+                    assert!(w.pressure_load_liquid(k, 100000.0, 200000.0, 0.4));
+                }
                 assert!(!w.pressure_load(k, 100000.0, 200000.0));
             }
             if copied {

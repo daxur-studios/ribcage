@@ -119,7 +119,7 @@ fn uniform(wind: Vec3) -> impl Fn(Vec3) -> Vec3 {
 
 fn step_with_environment(world: &mut World, substeps: Substeps, frame: Option<&crate::frame::Frame>) -> StepStats {
     world.cylinder_air = None;
-    if world.weather.enabled() {
+    if world.weather.enabled() || !world.blast_winds.is_empty() {
         let field = world.wind_field();
         return step_in_air(world, substeps, frame, &|p| field.velocity(p));
     }
@@ -145,6 +145,8 @@ pub(crate) fn step_in_air(world: &mut World, substeps: Substeps, frame: Option<&
             max_speed: world.max_speed,
             estimate: world.est.on,
             substeps: begun.substeps,
+            ground_waves: &world.ground_waves,
+            step: world.step_count,
         };
         let mut sw = crate::clock::Stopwatch::start();
         let (outs, nanos) = run_tasks_timed(&mut begun.islands, &shared, &mut world.pool, world.threads, world.task_order);
@@ -182,12 +184,101 @@ pub(crate) fn begin_with_environment(
     scratch: Option<&mut Vec<crate::island::Island>>,
 ) -> Begun {
     world.cylinder_air = None;
-    if world.weather.enabled() {
+    if world.weather.enabled() || !world.blast_winds.is_empty() {
         let field = world.wind_field();
         return begin_in_air(world, substeps, frame, scratch, &|p| field.velocity(p));
     }
     let wind = uniform(world.air.wind);
     begin_in_air(world, substeps, frame, scratch, &wind)
+}
+
+/// Retires expired ground waves and wakes parked islands / sleeping segments near the ground
+/// whose bounding sphere sees peak ground velocity above `WAKE_SPEED`.
+fn ground_wave_begin_step(world: &mut World) {
+    if world.ground_waves.is_empty() {
+        return;
+    }
+    let step = world.step_count;
+    world.ground_waves.retain(|w| !w.expired(step));
+    if world.ground_waves.is_empty() {
+        return;
+    }
+    let Some(ground) = crate::terrain::ground_of(&world.terrain, &world.planet, &world.planet_ground) else {
+        return;
+    };
+    let mut segs: Vec<u32> = Vec::new();
+    for i in 0..world.pos.len() {
+        let flags = world.node_flags[i];
+        if flags & crate::world::NODE_ALIVE == 0 || flags & (NODE_FROZEN | crate::pack::NODE_PACKED) != 0 {
+            continue;
+        }
+        let parked = flags & crate::park::NODE_PARKED != 0;
+        let seg = world.node_segment.get(i).copied().unwrap_or(crate::segment::NO_SEGMENT);
+        let asleep = seg != crate::segment::NO_SEGMENT
+            && (seg as usize) < world.sleep.asleep.len()
+            && world.sleep.asleep[seg as usize] != 0;
+        if !parked && !asleep {
+            continue;
+        }
+        let p = world.pos[i];
+        let peak = crate::ground_wave::peak_speed_in_sphere(&world.ground_waves, p, world.radius[i], step);
+        if !(peak >= crate::ground_wave::WAKE_SPEED) {
+            continue;
+        }
+        // Only wake nodes actually near the ground so airborne craft are never touched.
+        let gap = ground.plane_at(p).distance(p) - world.radius[i];
+        if !(gap < 0.5) {
+            continue;
+        }
+        if parked && world.park.ever {
+            world.park.pending.push((i as u32, crate::ground_wave::WAKE_GROUND_WAVE));
+        }
+        if asleep {
+            segs.push(seg);
+        }
+    }
+    // Also check live wheels by their rolling radius so parked/sleeping wheeled rovers whose hubs
+    // sit above the node ground threshold still wake when a wave reaches their tyres.
+    for w in 0..world.wheel_nodes.len() {
+        if !world.wheel_live(w) {
+            continue;
+        }
+        let [a, b] = world.wheel_nodes[w];
+        let fa = world.node_flags[a as usize];
+        let fb = world.node_flags[b as usize];
+        if (fa | fb) & (NODE_FROZEN | crate::pack::NODE_PACKED) != 0 {
+            continue;
+        }
+        let parked = (fa | fb) & crate::park::NODE_PARKED != 0;
+        let seg = world.node_segment.get(a as usize).copied().unwrap_or(crate::segment::NO_SEGMENT);
+        let asleep = seg != crate::segment::NO_SEGMENT
+            && (seg as usize) < world.sleep.asleep.len()
+            && world.sleep.asleep[seg as usize] != 0;
+        if !parked && !asleep {
+            continue;
+        }
+        let c = (world.pos[a as usize] + world.pos[b as usize]) * 0.5;
+        let r = world.wheel_spec[w].radius;
+        let peak = crate::ground_wave::peak_speed_in_sphere(&world.ground_waves, c, r, step);
+        if !(peak >= crate::ground_wave::WAKE_SPEED) {
+            continue;
+        }
+        let gap = ground.plane_at(c).distance(c) - r;
+        if !(gap < 0.5) {
+            continue;
+        }
+        if parked && world.park.ever {
+            world.park.pending.push((a, crate::ground_wave::WAKE_GROUND_WAVE));
+        }
+        if asleep {
+            segs.push(seg);
+        }
+    }
+    if !segs.is_empty() {
+        segs.sort_unstable();
+        segs.dedup();
+        world.ground_wave_wake = segs;
+    }
 }
 
 /// The wakes, then thrust and the air's forces, all reading one field.
@@ -226,6 +317,8 @@ fn begin_in_air(
     world.explode_begin_step();
     // Decouplers fired by command since the last step (phase 21.3).
     world.blast_begin_step();
+    ground_wave_begin_step(world);
+    world.blast_wind_begin_step();
     world.events.append(&mut world.fuel.staged);
     // Seats asked for and thrown out (plan 028, phase 28.6).
     world.seat_pass(world.step_count + 1);
@@ -467,7 +560,7 @@ fn check_stamps_match_world(world: &World, islands: &[crate::island::Island], st
             let k = isl.beam_contact[c] as usize;
             let (a, b) = isl.beam_ends(k);
             let (a, b) = (a as usize, b as usize);
-            let p = (world.pos[isl.node_world[a] as usize] + world.pos[isl.node_world[b] as usize]) * 0.5;
+            let p = isl.ground_point(c, world.pos[isl.node_world[a] as usize], world.pos[isl.node_world[b] as usize]);
             let r = if isl.radius[a] < isl.radius[b] { isl.radius[a] } else { isl.radius[b] };
             if let Some(s) = ground.contact_stamp(isl.beam_contact_material[c], p, r, isl.beam_contact_jn[c]) {
                 old.push(s);
@@ -718,6 +811,16 @@ fn physics_hash_state(world: &World) -> u64 {
     for i in 0..world.rest.len() {
         mix_real(&mut h, world.rest[i]);
         mix(&mut h, world.beam_flags[i] as u64);
+    }
+    for (tag, mesh) in [
+        (0x3148534d, world.terrain.as_ref().and_then(|t| t.volume.as_deref())),
+        (0x3248534d, world.planet_ground.as_ref().and_then(|g| g.volume.as_deref())),
+    ] {
+        if let Some(v) = mesh {
+            mix(&mut h, tag);
+            mix_vec(&mut h, v.anchor);
+            mix(&mut h, v.fingerprint);
+        }
     }
     // The ground, only when there is one: a world with no terrain hashes as it did before
     // terrain existed (the golden recording and the benchmark hashes depend on that). Every
@@ -1040,6 +1143,34 @@ fn physics_hash_state(world: &World) -> u64 {
         mix_real(&mut h, a.scale_height);
         mix_vec(&mut h, a.wind);
         mix_real(&mut h, a.sound_speed);
+    }
+    if !world.ground_waves.is_empty() {
+        mix(&mut h, crate::command::CMD_ADD_GROUND_WAVE as u64);
+        mix(&mut h, world.ground_waves.len() as u64);
+        for w in &world.ground_waves {
+            mix(&mut h, w.kind as u64);
+            mix(&mut h, w.seed as u64);
+            mix_vec(&mut h, w.origin);
+            mix_real(&mut h, w.peak_speed);
+            mix_real(&mut h, w.radius);
+            mix_real(&mut h, w.duration);
+            mix(&mut h, w.start_step);
+        }
+    }
+    if !world.blast_winds.is_empty() {
+        mix(&mut h, crate::command::CMD_ADD_BLAST_WIND as u64);
+        mix(&mut h, world.blast_winds.len() as u64);
+        for bw in &world.blast_winds {
+            mix_vec(&mut h, bw.origin);
+            mix(&mut h, bw.start_step);
+            mix_real(&mut h, bw.radius);
+            mix_real(&mut h, bw.outward_speed);
+            mix_real(&mut h, bw.outward_duration);
+            mix_real(&mut h, bw.inward_speed);
+            mix_real(&mut h, bw.rise_speed);
+            mix_real(&mut h, bw.column_radius);
+            mix_real(&mut h, bw.recovery_duration);
+        }
     }
     if let Some(b) = world.weather.breeze {
         mix(&mut h, crate::command::CMD_SET_WEATHER as u64);

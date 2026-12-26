@@ -554,3 +554,20 @@ tags: [air, aerodynamics, pressure, weather, exploration]
 - **[limit]** Stiff, light cables sag and bow too far by the same share: 8% at 10 lengths, 10% at 20, 22% at 40. The two solver passes leave the chain short of its full pull. This predates the wind and is not fixed here. Each length samples the wind at its own middle.
 - **[checks]** Package 0.38.1, ABI 73, core unchanged from 0.38.0. Typecheck, the cable tests and the aero part, chute, index, skill and package tests.
 - **[landing]** Released as 0.38.3 after merging `master`, which had gained `Cable`: a straight, weightless line hooked on, reeled and let go while the world runs. Both stay, for different jobs, and each header names the other. This module's options type became `CableStringing`.
+
+## 2026-12-25 — 34.7 Anchor line and floating base
+
+- **[decision]** Add an [anchor line](../../src/parts/cable.ts) from the same cable: nylon above, heavy chain below and a loose anchor held by its weight and ground friction. The chain's weight softens gusts, so no spring is tuned. Breaking the top beam lets the line go. The core is unchanged.
+- **[decision]** A 20 t [floating base](../../src/sky-base.ts) holds in four ways: drift, zone, hold and anchor. The zone only brakes outward speed near its edge. Propeller power follows momentum theory, so it grows with about the cube of the wind.
+- **[finding]** [Tests](../../test/sky-base.test.ts): at 12 m/s, holding a point took 103 kW. The zone took 9 kW in turning wind but 84 in steady wind, which pins the base to the edge. An average of 7.0, 5.0 and 1.9 line joints lay on the ground in calm, fresh and storm wind. The anchor moved 0, 0.24 and 122.5 m.
+- **[finding]** Cost of a whole host step, [measured alone on the machine](../../scripts/sky-base-check.mjs), median (p95): 0.111 ms (0.173) without a line, 0.154 (0.239) with 8 lengths, 0.233 (0.347) with 16, the default, and 0.532 (0.820) with 32. With the 16-length line let go and on the ground, a step still took 0.229.
+- **[limit]** Only the line's joints touch the ground, so a length can cut through a sharp rock. The base is a local test in a thickened atmosphere with a 40 m scale height, not a Venus profile. Ballast, gas loss, tether overload and save are open.
+- **[checks]** Typecheck, web and package builds, and the cable, floating base, harbour, index, skill and package tests.
+- **[landing]** Released as 0.38.5 after merging `master`. The version skips 0.38.4, which other work had already taken. The ABI is unchanged.
+
+## 2026-12-25 — 34.7 Balloon base crash
+
+- **[decision]** A breakable [balloon base](../../src/balloon-base.ts) and a [crash page](../../web/balloon-crash.html): a plane hits a gas cell, a mount or the deck. Fire is a simple rule that eats the torn cell's fabric; it does not spread to other cells or explode. The hangars are only drawn.
+- **[finding]** The contact grid kept 1 m cells until boxes averaged over 8 m, so large parts filled many cells. Cells now match the mean box side, never under 1 m. The physics hashes compared in the cell and mount crashes were equal before and after.
+- **[checks]** Types and all builds passed. Of 600 functional tests, 595 passed, 1 was skipped and 4 failed: the character crash scene, two checks for edited browser tests, and the wheeled cart hash. `master` at 0.38.6 fails the same four with the same messages and cart hash.
+- **[landing]** Released as 0.38.7 after merging `master` with the bending cable (0.38.6). The 15 tests in the two timing files, run alone on the machine, passed. The ABI is unchanged.

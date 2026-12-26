@@ -7,7 +7,7 @@ What a game (or any host) may import from the package entry, `src/index.ts`. Thi
 | Area | Exports | Use |
 | --- | --- | --- |
 | Core and world | `Core` (`Core.load(bytes)`, `Core.instantiate(module)`), `World`, everything else `core.ts` exports (views, event and flag constants, `ABI_VERSION`) | Load the wasm, make a world, `apply(batch)`, `step()`, read positions, segments, bodies, vessels, events, hashes |
-| Commands | `CommandBatch`, `GAME_FAST_LOOSE`, `SleepMode`, `LooseRest` and the `CMD_*` constants | The only way to change the world: add nodes and beams, terrain, forces, thrusters, segments, joints; `setSleeping` and `setFastGameMode` for sleep, parking and flight-rest speedups |
+| Commands | `CommandBatch`, `GAME_FAST_LOOSE`, `SleepMode`, `LooseRest` and the `CMD_*` constants | Add nodes and beams, terrain, forces, thrusters, segments, joints; `setSleeping` and `setFastGameMode` for sleep, parking and flight-rest speedups |
 | Game events | `EventStream` (`EventStream.of(world)`, `on`, `pull`, `read`), `GameEvent`, `EventFilter`, `EventListener`, `ANY_EVENT`, `EVENT_NAMES`, `EVENT_KIND_MAX`, `NO_NODE`, with the `EVENT_*`, `IMPACT_GROUND` and `NO_VESSEL` constants from `core.ts` | Sound, effects, damage and logs from what each step did; see the [events guide](/docs/guides/events.md) |
 | Time and gravity | `STEP_SECONDS` (1/60), `GRAVITY` | The fixed step; never use frame time |
 | Planetary air | `planetAir`, `giantWind`, `stormEyes`, `stormTimeline`, `RegionalAir` | [Share a storm](#planetary-storms) between physics and a renderer |
@@ -27,7 +27,7 @@ What a game (or any host) may import from the package entry, `src/index.ts`. Thi
 
 For a round tank, build the part with `pressureTank(params)` before assembly. It takes the same parameters as `tank` and mirrors adjacent wall triangles around each ring. This balances the pressure loads on the rim so that the wall does not twist the engine mounts under uniform pressure. Both diagonal beams remain. The selected diagonal determines which beam opens each pair of faces. Keep using `tank` to reproduce existing craft. Attaching gas to an existing mesh preserves its triangles, including any directional bias.
 
-Experimental, opt in per dry compartment. Use a matching core with the pressure exports. Compile a closed craft with `compileCraft(setup, craft, { hull: true })`, apply setup, then attach one inventory to each pressure boundary. The index is the world compartment number. For example, in a world with one tank as compartment zero,
+Experimental, opt in per compartment. Use a matching core with the pressure exports. Compile a closed craft with `compileCraft(setup, craft, { hull: true })`, apply setup, then attach one inventory to each pressure boundary. The index is the world compartment number. For example, in a world with one tank as compartment zero,
 
 ```ts
 const gas = new PressureHull(world, 0, 100_000) // absolute Pa at the current volume
@@ -38,7 +38,37 @@ world.step()
 
 Use static pressure from `planetAir` or another atmosphere. Ordinary aerodynamic loads still apply. The optional vent defaults to zero and assumes balanced outlets. A broken edge opens its adjacent triangles. Only remaining faces carry pressure. A breach detected at the end of a solve exchanges gas on the next tick. `PressureReading` reports the pre-solve volume, breach area, post-transfer pressure, mean starting load and signed mass out. Retire the inventory if `apply` returns null. This happens on loss of a corner, a split across vessels, nonpositive volume or loss of at least half the skin area.
 
-Keep the hull deformable on one active island for pressure to follow the skin within each solve. Mixed rigid or disconnected shapes only get the initial face forces. Dry gas assumes 293 K. This version omits gas inertia, heat exchange, liquid displacement and directed vent jets. Never add a second recoil for the missing faces.
+Keep the hull deformable on one active island for pressure to follow the skin within each solve. Mixed rigid or disconnected shapes only get the initial face forces. Dry gas assumes 293 K. This version omits gas inertia, heat exchange and directed vent jets. Never add a second recoil for the missing faces.
+
+To account for fuel displacement, pass the world fuel tank index and constant liquid density at construction. The fuel tank and compartment have separate indices. Bind the inventory only once. For a sealed tank omit the supply. A regulator can add gas before venting, limited by the available supply and flow rate.
+
+```ts
+const gas = new PressureHull(world, compartment, initialPa, { tank, densityKgM3 })
+// Each fixed tick, after edits
+const reading = gas.apply(ambientPa, ventAreaM2, {
+  targetPa, // absolute
+  maxKg: Math.min(reserveKg, flowKgPerSecond * STEP_SECONDS),
+})
+if (reading) reserveKg -= reading.addedKg
+world.step()
+```
+
+`volumeM3` includes the liquid. `gasVolumeM3` excludes it. The current tick's burn appears at the next pressure update. Initial fuel must leave room for gas. Retire the inventory if no space remains and the update returns null. The model approximates uniform wall pressure and exchanges only gas through openings. It omits liquid motion and liquid head. Save the reserve, binding and controller state with the gas, and use matching worker builds for liquid loads.
+
+**Optional engine starvation.** Use one `PressureFeed` per engine or bank sharing an inlet and throttle. Bind the native feed to the same tank. Once per tick, after tank and geometry edits, apply the gas load, then issue the capped throttle before stepping. For example, with illustrative engine limits,
+
+```ts
+const limits = { zeroFlowPa: 85000, fullFlowPa: 114000, tripBelow: 0.35 }
+const feed = new PressureFeed(limits) // once, outside the tick loop
+// Each tick
+const reading = gas.apply(ambientPa)
+const controls = new CommandBatch()
+controls.setThrottle(engine, feed.throttle(requested, reading))
+if (world.apply(controls).rejected) throw Error('Throttle rejected')
+world.step()
+```
+
+The host uses absolute inside pressure as inlet pressure. Available flow as a fraction of rated flow follows the square root of the fraction of pressure range above zero flow, capped at one. A smaller demand passes unchanged. With positive demand, zero capacity, capacity below `tripBelow`, or a lost tank trips the feed. Persist `feed.tripped` and restore with `new PressureFeed(limits, savedTrip)`. Call `feed.restart()` to retry. The next demand checks pressure again. Native fuel accounting still handles running dry and its flameout event. Observe pressure shutdown separately via the latch. For multiple tanks choose the inlet on the host. This approximation does not model pumps or pickup exposure.
 
 Save `gas.kg` alongside `world.save()` between complete steps. After loading the world call `gas.restore(savedKg)` on each corresponding inventory. Reproduce the same outside pressure and vent inputs every tick, including on replay. The ordinary command tape and world hash omit these host inputs and gas mass. Keep pressure vessels stepping during time warp.
 
@@ -328,12 +358,57 @@ wins overlaps, then the lowest id, then the first triangle. Replacing an id requ
 newer revision. `removePlanetMesh(id, revision)` removes only that live version. Discard late
 loads on the host after eviction. The original fine patch, face grid or sphere supplies uncovered
 ground. Stream far enough ahead to avoid driving off a raised window. Triangle terrain is static
-and does not take dents. Caves and overhangs need separate colliders.
+and does not take dents. For multiple levels, use the [3D ground replacement](#3d-ground-replacement).
 
 Limits per world are 32 windows, each with 3–8,192 vertices and 1–16,384 triangles. Use unsigned
 32-bit ids and revisions and one surface row (0–7) per window. The spatial index rejects oversized
 windows or excessive bin overlap. A 25 × 25 vertex window takes 890 command records (56,960 bytes).
 Upload only when the window changes. The mesh and its lookup are reused on every step.
+
+## 3D ground replacement
+
+Use one bounded, static triangle mesh for a tunnel, bridge or overhang in a direct
+`World`. Set flat terrain or a planet and its ground first. Outside the box, existing
+ground still supplies contacts. Inside it you own the floor, walls, underside and top.
+Empty indices cut out the box. Match the approach to surrounding ground and give the
+box room above and below every passage. Keep the player's path away from open edges.
+
+```ts
+// Two levels at the origin, without side walls. Wind faces toward free space.
+// Here the floor and top face up. The underside faces down.
+world.setTerrainMesh({
+  anchorM: [0, 0, 0], minM: [-5, -4, -5], maxM: [5, 6, 5],
+  positions: [-2, -1, -2,  0, -1, 2,  2, -1, -2,
+              -2,  2, -2,  0,  2, 2,  2,  2, -2,
+              -2,  3, -2,  0,  3, 2,  2,  3, -2],
+  indices: [0, 1, 2, 3, 5, 4, 6, 7, 8],
+});
+const floor = world.core.groundSample(world.host, 0, 0, 0).height; // -1
+world.setTerrainMesh(null); // restore ordinary ground
+```
+
+- `TerrainMesh` uses metres. The anchor is a world point on a flat map or an offset
+  from the planet centre. Positions and box corners are offsets from the anchor
+  in simulation axes. Rotate local patches into those axes before submitting.
+  Indices are triples in stable order. Supply at most 16,384 nondegenerate triangles
+  within finite bounds. Welded coplanar edges require exactly matching endpoints.
+- `world.prepareTerrainMesh(mesh)` validates and builds synchronously, returning a
+  single-use ticket local to that world. Call it during loading or in the physics
+  host when it has time. Only the newest successful preparation can activate.
+  `world.activateTerrainMesh(ticket)` exchanges the collider between steps. Publish
+  the corresponding draw geometry after success. Rebase, ground reset, clearing
+  and loading a save invalidate tickets. A failed build leaves the live tree alone.
+- `groundSample` returns the first upward-facing hit below the query along local down.
+  A void returns NaNs. The height is absolute on flat maps and relative to the
+  reference radius on planets. The regular procedural height helpers remain unchanged.
+- Use matching JS, workers and Wasm from the same build. World saves include active
+  triangles but omit pending work. For deterministic replay, save the geometry and
+  the tick of each activation in your game. Direct host calls are outside command
+  recordings and the stock simulation client. Keep the old mesh live during generation.
+- Faces use rock. Ground waves still affect ordinary ground. The replacement mesh
+  stays static. A swap conservatively wakes parked objects. Holes, fills and damage
+  require a replacement mesh. The caller owns material depth and structural failure.
+  This API does not change fluid, crater or terrain-generation sampling.
 
 ## Rivers and floods
 
@@ -434,6 +509,10 @@ thickness, so the wind misses it.
 - **Or a tow line.** `new Cable(world, node, [nodes], { strengthN })` hooks on, reels and lets go
   while the world runs. It is straight and weightless, and wind misses it. Use it for a short tow,
   winch or grapple, and `addCable` for anything that should hang, sway or touch.
+- **Or a tow line that bends.** `new BendingCable(world, node, [nodes], { strengthN })` is used like
+  `Cable`, but it is a chain that sags, lies on the ground and goes over and round things. Call `tick(metres)`
+  once a step, also when not reeling, and draw it along `path`. It passes through the two things it
+  joins, and wind misses it.
 - **Struts.** A strut is an ordinary beam (`member` gives its numbers). `addLineDrag` gives one the
   same drag.
 
@@ -820,7 +899,7 @@ The core and the TypeScript loader share an ABI number, `ABI_VERSION`. `Core.loa
 | 0.35.0 | 70 | Loose pieces may rest by their own rules (plan 038): `setSleeping('park', { settleSteps, nudge })`. Rocks, crates and wreckage then rest after fewer still steps, and a blast that would barely slide one leaves it asleep; see the [wreckage guide](../guides/wreckage.md). Craft keep the usual rules, and so does everything when the settings are left out: such worlds step and hash as before. Load older saves with their original build. |
 | 0.36.0 | 71 | Blasts push rigid solids (plan 038): each face of a box or hull that looks at the blast takes it as a wall does, so a solid is thrown and turned; balls and capsules take the same over their lit half. Static solids stay put. The loose pieces' settings, `settleSteps` and `nudge`, reach solids made by `addSolid`. On soft ground each corner of a solid has at least the critical damping of the mass it carries, so a heavy one no longer rocks for seconds or bounces. Load older saves with their original build. Recordings without solids keep their physics hashes. 0.36.1 (same ABI): craft with solid parts (plan 031, phase 31.7). A tank, truss, pod, engine or chassis in a craft file may say `solid: true` (file version 6; `makeSolid` does the same to a part in code). It becomes one rigid piece that never bends or breaks, and its convex hull is what other craft and solids touch; live parts welded to it still flex and tear off. `compileCraft` makes the bodies whether or not `rigid` is set, and refuses such a craft with `segments: false`. A shape given to `addShapes` with neither `mass` nor `density` is such a skin; it was rejected before. A blast pushes such a part by its nodes, beams and surfaces as before, never by the skin too. No contact event names a solid part yet. No saved format changes. Craft without solid parts keep their hashes. |
 | 0.37.0 | 72 | Loose pieces kept whole (plan 038): `setSleeping('park', { whole: true })` keeps a sleeping piece made of beams rigid when something pushes it, and lets it bend and break only once a hit, an uneven push, a load or heat could hurt it. A field of crates pushed by one blast costs less. Off by default. Under `setSleeping('park')`, a craft asleep where it is parked now takes damage from its first hit; before, that hit found it rigid, so replays with such a hit differ. Load older saves with their original build; all other recordings keep their physics hashes. |
-| 0.38.0 | 73 | Opt-in resting in steady air flight and one-line fast-game preset (plan 040, phase 40.2): `setSleeping('air')` (mode 4, `SleepMode`) extends `'coast'` so a vessel in steady air flight may rest whole while keeping its awake substep count (6.2× to 9.3× faster steps on rockets and chutes in air). `'coast'` (mode 3) remains vacuum-only. `batch.setFastGameMode(loose?)` enables grounded parking, vacuum coasting, steady air resting and `GAME_FAST_LOOSE` (`{ settleSteps: 15, nudge: 0.01, whole: true }`) in one command. Modes 0 to 3 step and hash as before. Load older saves with their original build; recordings only had their ABI field moved. 0.38.1 (same ABI): `FlowWater`, rivers and floods on a 128 m square, in its own `flow_water.wasm`, and `appendCraft` with `craftCounts`, which put several separately compiled craft in one world. The core and every hash are unchanged. 0.38.2 (same ABI): tools for while a world runs, all in the host. `Cable` hooks a node to one or more others with core ropes, goes slack, pulls, reels (`reel`) and snaps; it is straight, weightless and passes through things. `Charge` is an explosive with a fuse, at a point or riding a node: it cuts beams within `breachM` (default 0.5 m per cube root of a kilogram, an assumption) and sets off `CommandBatch.blast`. `FlowObstacles` raises a `FlowWater` bed under solid things so they hold a river back; the water does not push on them through it. `appendCraft` also renumbers ropes, beam blast widths and wheels. The core and every hash are unchanged. 0.38.3 (same ABI): cables (plan 034, 34.9): `addCable` builds a cable between two nodes with weight, stretch, strength and thickness; `cableSpec('steel' \| 'nylon' \| 'hmpe', diameter)` gives the numbers; `addLineDrag` puts a bare strut in the wind. Host only: no new command, and recordings and saves are unchanged. 0.38.4: a wheel unit breaks on its mean load over the step, as a hinge pin does, instead of on any one substep, so a tap shorter than a step no longer tears wheels off. Ratings act stronger than before: lower them if hard landings should break a wheel at the same speed. |
+| 0.38.0 | 73 | Opt-in resting in steady air flight and one-line fast-game preset (plan 040, phase 40.2): `setSleeping('air')` (mode 4, `SleepMode`) extends `'coast'` so a vessel in steady air flight may rest whole while keeping its awake substep count (6.2× to 9.3× faster steps on rockets and chutes in air). `'coast'` (mode 3) remains vacuum-only. `batch.setFastGameMode(loose?)` enables grounded parking, vacuum coasting, steady air resting and `GAME_FAST_LOOSE` (`{ settleSteps: 15, nudge: 0.01, whole: true }`) in one command. Modes 0 to 3 step and hash as before. Load older saves with their original build; recordings only had their ABI field moved. 0.38.1 (same ABI): `FlowWater`, rivers and floods on a 128 m square, in its own `flow_water.wasm`, and `appendCraft` with `craftCounts`, which put several separately compiled craft in one world. The core and every hash are unchanged. 0.38.2 (same ABI): tools for while a world runs, all in the host. `Cable` hooks a node to one or more others with core ropes, goes slack, pulls, reels (`reel`) and snaps; it is straight, weightless and passes through things. `Charge` is an explosive with a fuse, at a point or riding a node: it cuts beams within `breachM` (default 0.5 m per cube root of a kilogram, an assumption) and sets off `CommandBatch.blast`. `FlowObstacles` raises a `FlowWater` bed under solid things so they hold a river back; the water does not push on them through it. `appendCraft` also renumbers ropes, beam blast widths and wheels. The core and every hash are unchanged. 0.38.3 (same ABI): cables (plan 034, 34.9): `addCable` builds a cable between two nodes with weight, stretch, strength and thickness; `cableSpec('steel' \| 'nylon' \| 'hmpe', diameter)` gives the numbers; `addLineDrag` puts a bare strut in the wind. Host only: no new command, and recordings and saves are unchanged. 0.38.6 (same ABI): `BendingCable`, a tow line that bends and lies on things; host only. 0.38.7 (same ABI): the contact search sizes its grid to the average part, which is faster in worlds of parts over 1 m; results are unchanged in the crashes compared. 0.38.8: a wheel unit breaks on its mean load over the step, as a hinge pin does, instead of on any one substep, so a tap shorter than a step no longer tears wheels off. Ratings act stronger than before: lower them if hard landings should break a wheel at the same speed. |
 
 ## Hosting the workers and the wasm
 

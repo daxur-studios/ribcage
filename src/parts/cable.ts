@@ -138,3 +138,53 @@ export function addCable(batch: CommandBatch, base: CableBase, from: CableEnd, t
     next: { nodes: base.nodes + segments - 1, beams: base.beams + segments, elements: base.elements + segments },
   };
 }
+
+/** Stud-link chain by weight. Its weight is what softens an anchor line. */
+export function chainSpec(kgPerM: number): CableSpec {
+  if (!(kgPerM > 0) || !Number.isFinite(kgPerM)) throw new Error(`a chain's weight must be a positive number, not ${kgPerM}`);
+  // Two bars side by side in steel, with half the length again in overlapping links.
+  const bar = Math.sqrt(kgPerM / (7850 * Math.PI / 2 * 1.5));
+  return { diameterM: 2.5 * bar, kgPerM, stiffnessN: 5e10 * bar * bar, breakStrain: 0.01 };
+}
+
+export interface AnchorLineOptions {
+  /** Length of rope at the top and of chain at the bottom, metres. */
+  ropeM: number;
+  chainM: number;
+  rope: CableSpec;
+  chain: CableSpec;
+  /** Lengths in the rope, and again in the chain. Default 8. */
+  segments?: number;
+  anchorKg: number;
+}
+
+export interface AnchorLineParts {
+  /** From the anchor up to the craft's own node. */
+  nodes: number[];
+  /** The loose node on the ground end. */
+  anchor: number;
+  /** The rope length at the craft. Break it to let the line go. */
+  topBeam: number;
+  /** World counts after the line. */
+  next: CableBase;
+}
+
+/**
+ * Drops an anchor from a craft: rope at the craft end, chain at the ground end, packed in a short
+ * stack under `from` so that it falls and pulls itself out. Nothing is pinned. Weight and ground
+ * friction hold the anchor, and the chain lying on the ground adds to that. A pull has to lift the
+ * chain before the line goes tight, so gusts arrive softly. Too strong a pull drags the anchor.
+ */
+export function addAnchorLine(batch: CommandBatch, base: CableBase, from: CableEnd, options: AnchorLineOptions): AnchorLineParts {
+  const { ropeM, chainM, rope, chain, segments = 8, anchorKg } = options;
+  if (!(ropeM > 0) || !(chainM > 0) || !(anchorKg > 0)) throw new Error('an anchor line needs rope, chain and an anchor');
+  const [x, y, z] = from.at, stack = 1.5;
+  const join: CableEnd = { node: base.nodes + 1, at: [x, y - stack, z] };
+  const anchor: CableEnd = { node: base.nodes, at: [x, y - 2 * stack, z] };
+  batch.addNode(...anchor.at, 1 / anchorKg, 0.3);
+  // The join carries half a length from each side.
+  batch.addNode(...join.at, 2 * segments / (ropeM * rope.kgPerM + chainM * chain.kgPerM), chain.diameterM / 2);
+  const low = addCable(batch, { ...base, nodes: base.nodes + 2 }, anchor, join, chain, { segments, collide: false, slack: chainM / stack });
+  const high = addCable(batch, low.next, join, from, rope, { segments, collide: false, slack: ropeM / stack });
+  return { nodes: [...low.nodes, ...high.nodes.slice(1)], anchor: anchor.node, topBeam: high.next.beams - 1, next: high.next };
+}

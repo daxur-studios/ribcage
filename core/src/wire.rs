@@ -548,7 +548,7 @@ impl Wire for crate::island::Pressure {
         for _ in 0..u32::get(i)? {
             faces.push([u32::get(i)?, u32::get(i)?, u32::get(i)?]);
         }
-        Ok(Self { faces, inside, outside, volume })
+        Ok(Self { faces, inside, outside, volume, liquid: 0.0 })
     }
 }
 
@@ -559,9 +559,27 @@ pub fn pack_island(isl: &Island, o: &mut Out) {
     }
     island_fields!(put_all);
     // Optional tail. Ordinary tasks retain their exact packet layout.
+    if !isl.beam_t.is_empty() {
+        0x3148534du32.put(o); // MSH1
+        isl.beam_t.put(o);
+    }
     if !isl.pressure.is_empty() {
-        0x3152_5350u32.put(o); // PSR1
+        let wet = isl.pressure.iter().any(|p| p.liquid > 0.0);
+        (if wet { 0x3252_5350u32 } else { 0x3152_5350u32 }).put(o); // PSR2 / PSR1
         isl.pressure.put(o);
+        // Preserve dry packets byte for byte. One displacement per chamber.
+        if wet {
+            for p in &isl.pressure { p.liquid.put(o); }
+        }
+    }
+    if !isl.contact_vel.is_empty() || !isl.beam_contact_vel.is_empty() {
+        0x3156_5747u32.put(o); // GWV1
+        isl.contact_vel.put(o);
+        isl.beam_contact_vel.put(o);
+    }
+    if !isl.wheel_vel.is_empty() {
+        0x3256_5747u32.put(o); // GWV2
+        isl.wheel_vel.put(o);
     }
 }
 
@@ -570,15 +588,47 @@ pub fn unpack_island(i: &mut In) -> Result<Island, WireError> {
     macro_rules! get_all {
         ($($f:ident),*) => {{
             $( let $f = Wire::get(i)?; )*
-            let pressure = if i.done().is_ok() { Vec::new() } else {
-                if u32::get(i)? != 0x3152_5350 { return Err(WireError::Trailing); }
-                Wire::get(i)?
-            };
-            Island { pressure, $( $f ),* }
+            let mut beam_t = Vec::new();
+            let mut pressure = Vec::new();
+            let mut contact_vel = Vec::new();
+            let mut beam_contact_vel = Vec::new();
+            let mut wheel_vel = Vec::new();
+            while i.done().is_err() {
+                let tag = u32::get(i)?;
+                match tag {
+                    0x3152_5350 | 0x3252_5350 => {
+                        let mut chambers: Vec<crate::island::Pressure> = Wire::get(i)?;
+                        if tag == 0x3252_5350 {
+                            for p in &mut chambers { p.liquid = Real::get(i)?; }
+                        }
+                        pressure = chambers;
+                    }
+                    0x3148534d => beam_t = Wire::get(i)?,
+                    0x3156_5747 => {
+                        contact_vel = Wire::get(i)?;
+                        beam_contact_vel = Wire::get(i)?;
+                    }
+                    0x3256_5747 => {
+                        wheel_vel = Wire::get(i)?;
+                    }
+                    _ => return Err(WireError::Trailing),
+                }
+            }
+            Island { beam_t, pressure, contact_vel, beam_contact_vel, wheel_vel, $( $f ),* }
         }};
     }
     let island = island_fields!(get_all);
+    if !island.beam_t.is_empty() && (island.beam_t.len() != island.beam_contact.len()
+        || island.beam_t.iter().any(|t| !(0.0..=1.0).contains(t))) {
+        return Err(WireError::BadValue);
+    }
+    if !island.wheel_vel.is_empty() && island.wheel_vel.len() != island.wheel_contact.len() {
+        return Err(WireError::BadValue);
+    }
     for p in &island.pressure {
+        if !p.liquid.is_finite() || p.liquid < 0.0 || (p.volume > 0.0 && p.liquid >= p.volume) {
+            return Err(WireError::BadValue);
+        }
         if p.faces.is_empty() || p.faces.iter().flatten().any(|&n| n as usize >= island.pos.len()) {
             return Err(WireError::BadValue);
         }
