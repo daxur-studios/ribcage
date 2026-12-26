@@ -1258,9 +1258,9 @@ fn self_candidate(f: &Feature, g: &Feature) -> bool {
         && !(f.sleep && g.sleep)
 }
 
-/// The grid cell when none is set: [`DEFAULT_CELL_SIZE`], or the mean box side when boxes average
-/// more than 8 m a side (plan 041, 41.2). Such boxes would nearly all pass
-/// [`MAX_CELLS_PER_FEATURE`] and be tried against everything. Any size gives the same pairs.
+/// The grid cell when none is set: the mean box side, and never under [`DEFAULT_CELL_SIZE`]. Boxes
+/// larger than their cell fill many of them, and past [`MAX_CELLS_PER_FEATURE`] are tried against
+/// everything (plan 041, 41.2; plan 034, 34.7). Any size gives the same pairs.
 fn fitting_cell_size(boxes: impl Iterator<Item = (Vec3, Vec3)>) -> Real {
     let (mut sum, mut count) = (0.0, 0u32);
     for (lo, hi) in boxes {
@@ -1269,7 +1269,7 @@ fn fitting_cell_size(boxes: impl Iterator<Item = (Vec3, Vec3)>) -> Real {
         count += 1;
     }
     let mean = if count > 0 { sum / count as Real } else { 0.0 };
-    if mean.is_finite() && mean > 8.0 * DEFAULT_CELL_SIZE { mean } else { DEFAULT_CELL_SIZE }
+    if mean.is_finite() && mean > DEFAULT_CELL_SIZE { mean } else { DEFAULT_CELL_SIZE }
 }
 
 /// Fast folding can put the same two beams in dozens of grid cells. For a
