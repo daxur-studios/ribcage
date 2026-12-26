@@ -206,3 +206,4 @@ Merged master (ABI 73) before landing. Its engine changes act only with sleeping
 - **Assumed.** Freezing takes 300 s; how lumps scatter; how deep the soil is.
 - **Limits.** No Coriolis force on the water inside. Lumps never touch each other. No tides, no curved ground, no crater, no water flashed to steam on impact. Lakes on the Moon neither freeze nor boil away. Air is only a total that leaks and pushes on nothing. Mist, dust and drop sizes are drawing only.
 - **Step cost, on a shared machine.** Median over 10 s stretches 11 to 15 ms in orbit and 4 to 21 ms on the Moon; one step covers 67 ms. Worst single step 64 ms. Not yet measured alone on the machine.
+- **Accepted.** The owner saw the narrated video and approved landing it on 2026-12-26.
