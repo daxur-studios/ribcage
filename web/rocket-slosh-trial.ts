@@ -1,9 +1,10 @@
-// Plan 043. A closed-tank inertia experiment. All inertia and wall reactions
-// come from Ribcage. The parcels approximate bulk motion, not a free surface.
+// Plan 043. A closed-tank inertia experiment. Native parcel contacts in
+// the demo, or a host-side volume constraint for the headless comparison.
 import { CommandBatch, Core, STEP_SECONDS as dt, World, assemble, compileCraft } from '../src/index.ts';
 import { NO_SEGMENT, SEG_NEVER_LIVE } from '../src/commands.ts';
 import { cylindricalHull } from '../src/parts/cylindrical-hull.ts';
 import { ringPoint } from '../src/parts/shared.ts';
+import { fuelVolume } from './fuel-volume.ts';
 
 export type Vector = [number, number, number];
 export const radius = .55, length = 4, parcelRadius = .16;
@@ -27,6 +28,7 @@ export const layouts = {
   finerDense: { ...dense, wall: 16 },
 } as const;
 export type Layout = keyof typeof layouts;
+export type Model = Layout | 'bulk' | 'bulkFine' | 'bulkWall';
 export const steering = [500, 350] as const;
 const add = (a: Vector, b: Vector): Vector => [a[0]+b[0], a[1]+b[1], a[2]+b[2]];
 const mul = (v: Vector, k: number): Vector => [v[0]*k, v[1]*k, v[2]*k];
@@ -34,8 +36,10 @@ const sub = (a: Vector, b: Vector) => add(a, mul(b, -1));
 const dot = (a: Vector, b: Vector) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 export const angle = (a: Vector, b: Vector) => 2 * Math.asin(Math.min(1, Math.hypot(...sub(a,b)) / 2)) * 180 / Math.PI;
 
-export function stage(world: World, locked: boolean, layout: Layout) {
-  const pack = layouts[layout], n = pack.wall, top = 2*n;
+export function stage(world: World, locked: boolean, layout: Model) {
+  const bulk = layout === 'bulk' || layout === 'bulkFine' || layout === 'bulkWall';
+  const pack = bulk ? { ...layouts.column, layers: 1, start: .7, wall: layout === 'bulkWall' ? 16 : 12 } : layouts[layout];
+  const n = pack.wall, top = 2*n;
   const width = pack.ring + Number(pack.centre), count = pack.layers * width;
   const shell = (ringNodes: number) => cylindricalHull({ radius, length, rings: 3, ringNodes,
     // Keep the shorter beams inside the assembly stiffness budget before
@@ -75,11 +79,14 @@ export function stage(world: World, locked: boolean, layout: Layout) {
   b.addTankNodes(0, Array.from({length: count}, (_,i) => [first+i, 1/count] as const));
   b.makeRigid(0);
   if (!locked) {
-    // The structural surface beams form the collision cage. No tangential
-    // friction, low overlap recovery speed to avoid a springy rebound.
+    // Request distinct vessel IDs on spawn. In the volume trial only the
+    // one carrier is eligible, so it can never make a sphere contact.
     b.allCollide('nodes', Array.from({ length: first+count }, (_,i) => i >= first));
-    b.allCollide('beams', part.beams.map(m => !!m.surface));
-    b.setContact(0, .2);
+    if (!bulk) {
+      // Frictionless beam cage with low overlap recovery speed.
+      b.allCollide('beams', part.beams.map(m => !!m.surface));
+      b.setContact(0, .2);
+    }
   }
   // Opposite jets at the two ends generate a couple, with a matching
   // counter-pulse. No propellant leaves the test article during the test.
@@ -93,11 +100,77 @@ export function stage(world: World, locked: boolean, layout: Layout) {
   }
   const result = world.apply(b);
   if (result.rejected) throw Error('Rejected setup ' + JSON.stringify(result));
-  return { first, count, n, top };
+  // A smooth bore of the same capacity as the polygonal control.
+  const volume = bulk && !locked ? fuelVolume(Math.sqrt(capacity/(800*Math.PI*length)),
+    length, fuel/capacity, layout === 'bulkFine' ? 192 : 96) : undefined;
+  const transverse = volume ? world.segmentProps(0)!.inertia[0] : 0;
+  return { first, count, n, top, volume, transverse };
+}
+
+const cross = (a: Vector, b: Vector): Vector =>
+  [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+
+// The native tank node carries the first moment. No intrinsic liquid spin.
+// A frictionless, inelastic contact stops outward motion of the centroid
+// against the volume limit. Only the dry shell's transverse inertia enters
+// because the surface of revolution cannot apply a torque about its axis.
+function react(w: World, b: CommandBatch, tank: ReturnType<typeof stage>, volume: ReturnType<typeof fuelVolume>) {
+  const { first, n, top, transverse } = tank;
+  const p = w.positions(), ids = w.vessels().nodeVessel;
+  if (ids[first] === ids[0]) throw Error('Fuel and hull must have independent momenta');
+  const shell = w.vesselProps(ids[0]), liquid = w.vesselProps(ids[first]);
+  const point = (i: number): Vector => [p[3*i], p[3*i+1], p[3*i+2]];
+  const centre = mul(add(point(n),point(n+n/2)), .5);
+  const axis = mul(sub(point(top),point(0)), 1/length);
+  const lever = sub(point(first),centre), y = dot(lever,axis);
+  const lateral = sub(lever,mul(axis,y)), r = Math.hypot(...lateral);
+  const radial: Vector = r < 1e-10 ? [0,0,0] : mul(lateral,1/r);
+  const spin = sub(shell.spin,cross(centre,shell.momentum));
+  const drift = sub(mul(liquid.momentum,1/liquid.mass),mul(shell.momentum,1/shell.mass));
+  const relative = sub(drift,cross(mul(spin,1/transverse),lever));
+  // Four semi-implicit substeps advance a constant force by 5/8 of
+  // delta-v times dt. Split a stop across two ticks to meet the wall.
+  const horizon = 1.375*dt;
+  const ahead = r + horizon*dot(relative,radial);
+  const axial = y + horizon*dot(relative,axis);
+  let excess = 0, penetration = 0, normal: Vector | undefined;
+  for (const plane of volume.planes) {
+    const d = plane.radial*ahead + plane.axial*(Math.abs(axial)-length/2) - plane.limit;
+    if (d > excess) {
+      excess = d;
+      penetration = Math.max(0, plane.radial*r + plane.axial*(Math.abs(y)-length/2) - plane.limit);
+      normal = r < 1e-10 ? mul(axis,Math.sign(axial))
+        : add(mul(radial,plane.radial),mul(axis,plane.axial*Math.sign(axial)));
+    }
+  }
+  if (!normal) return;
+  // Recover residual penetration gradually as the contact normal turns.
+  const speed = Math.min(excess/dt, dot(relative,normal) + .2*penetration/dt);
+  if (speed <= 0) return;
+  // The core freezes body torque per tick, but the two centres translate
+  // between kicks. Use the mean lever at the four kick times (0..3/4 dt).
+  // Relative acceleration from the pair is parallel to the impulse.
+  const at = add(lever,mul(drift,.375*dt));
+  const torque = cross(at,normal);
+  const invMass = 1/liquid.mass + 1/shell.mass + dot(torque,torque)/transverse;
+  const force = mul(normal, speed/(dt*invMass));
+  b.addForce(first,...mul(force,-1));
+  // Affine weights put the opposite force at the same point on the
+  // rigid shell, including its moment. No direct edits to pose or speed.
+  for (const j of [0,n/4]) {
+    const weight = dot(at,sub(point(n+j),centre))/(2*radius**2);
+    b.addForce(n+j,...mul(force,weight));
+    b.addForce(n+j+n/2,...mul(force,-weight));
+  }
+  const endWeight = dot(at,axis)/(2*length);
+  for (const j of [0,n/2]) {
+    b.addForce(j,...mul(force,.25-endWeight));
+    b.addForce(top+j,...mul(force,.25+endWeight));
+  }
 }
 
 export type Manoeuvre = 'coast' | 'turn' | 'brake' | 'both';
-export function advance(w: World, tick: number, mode: Manoeuvre) {
+export function advance(w: World, tick: number, mode: Manoeuvre, tank: ReturnType<typeof stage>) {
   const braking = (mode === 'both' || mode === 'brake') && tick >= 30 && tick < 72;
   const steer = mode === 'both' || mode === 'turn';
   const turn = !steer ? 0 : tick >= 78 && tick < 108 ? 1 : tick >= 144 && tick < 174 ? -1 : 0;
@@ -107,20 +180,23 @@ export function advance(w: World, tick: number, mode: Manoeuvre) {
     b.setThrottle(start, Number(on));
     b.setThrottle(start + 1, Number(on));
   }
+  if (tank.volume && tick > 0) react(w, b, tank, tank.volume);
   if (w.apply(b).rejected) throw Error('Rejected jet command');
-  w.step();
+  const steps = w.step();
+  if (tank.volume && steps !== 4) throw Error('Volume contact assumes four substeps');
   return { braking, turn };
 }
 
 export const ticks = 480;
-export function slosh(core: Core, locked: boolean, mode: Manoeuvre = 'both', layout: Layout = 'hex') {
+export function slosh(core: Core, locked: boolean, mode: Manoeuvre = 'both', layout: Model = 'hex') {
   const w = new World(core);
   try {
-    const { first, count, n, top } = stage(w, locked, layout);
+    const tank = stage(w, locked, layout);
+    const { first, count, n, top } = tank;
     const frames = [];
     let previous: Vector = [0,1,0];
     for (let tick = 0; tick < ticks; tick++) {
-      const { braking, turn } = advance(w, tick, mode);
+      const { braking, turn } = advance(w, tick, mode, tank);
       const p = w.positions();
       const point = (i: number): Vector => [p[3*i], p[3*i+1], p[3*i+2]];
       const aft = mul(add(point(0),point(n/2)), .5);
