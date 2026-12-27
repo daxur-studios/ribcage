@@ -145,6 +145,7 @@ pub struct PlanetGround {
     pub patch: Option<PlanetPatch>,
     /// Highest revision first. The lowest id wins ties.
     pub meshes: Vec<crate::planet_mesh::PlanetMesh>,
+    pub(crate) volume: Option<Box<crate::static_mesh::Volume>>,
 }
 
 /// The fine patch (module docs).
@@ -215,6 +216,7 @@ impl PlanetGround {
             surface_ever: false,
             patch: None,
             meshes: Vec::new(),
+            volume: None,
         }
     }
 
@@ -231,6 +233,7 @@ impl PlanetGround {
     /// Whether the ground is the exact sphere with nothing else: looked up by
     /// [`crate::terrain::SphereGround`], bit for bit as phase 20.3.
     pub fn is_bare(&self) -> bool {
+        if self.volume.is_some() { return false; }
         self.n == 0 && self.patch.is_none() && !self.surface_ever && self.meshes.is_empty()
     }
 
@@ -336,7 +339,8 @@ impl PlanetGround {
                 return s;
             }
         }
-        if !self.meshes.is_empty() && self.n == 0 && self.patch.is_none() && !self.surface_ever {
+        let windows = !self.meshes.is_empty() || self.volume.is_some();
+        if windows && self.n == 0 && self.patch.is_none() && !self.surface_ever {
             return crate::terrain::SphereGround { centre, radius, friction: self.friction }.surface_at(p);
         }
         if let Some(patch) = &self.patch {

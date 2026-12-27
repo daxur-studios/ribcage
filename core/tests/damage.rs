@@ -92,15 +92,16 @@ fn block(w: &mut World, at: Vec3, speed: Real) {
     }
 }
 
-/// A walker standing at the origin is hit from the side by the block, then left to settle.
-fn hit(style: Style, p: Profile, speed: Real) -> (World, Walker, Tally) {
+/// A walker standing at the origin is hit from the side by the block.
+/// Stop partway through the 360 steps to distinguish the first injury from later loads.
+fn hit(style: Style, p: Profile, speed: Real, steps: u32) -> (World, Walker, Tally) {
     let mut w = flat_world();
     let k = walker(&mut w, Vec3::ZERO, style);
     dress(&mut w, &k, p);
     let mut t = Tally::default();
     run(&mut w, 120, &mut t);
     block(&mut w, Vec3::new(-1.2, 1.2, 0.0), speed);
-    run(&mut w, 360, &mut t);
+    run(&mut w, steps, &mut t);
     (w, k, t)
 }
 
@@ -139,9 +140,14 @@ fn a_one_metre_drop_hurts_nothing_and_a_three_metre_drop_hurts_both_legs() {
     println!("3 m: landings {:?} hurt {:?}", t3.landings, t3.hurt);
     assert_eq!(t3.landings.len(), 1, "one hard landing from 3 m");
     assert!(t3.landings[0] > 6.0 && t3.landings[0] < 9.0, "landing speed {}", t3.landings[0]);
-    // The six leg joints, and the jolt may hurt a shoulder besides.
+    // Both shoulders at touchdown, all six leg joints, then one elbow as the walker folds.
     assert!(all_legs_hurt(&w3, &k3));
-    assert!(t3.hurt.len() >= 6 && t3.hurt.len() <= 8, "{:?}", t3.hurt);
+    assert_eq!(t3.hurt, [
+        k3.shoulders[0], k3.shoulders[1],
+        k3.hips[0], k3.knees[0], k3.ankles[0],
+        k3.hips[1], k3.knees[1], k3.ankles[1],
+        k3.elbows[0],
+    ]);
     assert_eq!(t3.lost, 0);
 }
 
@@ -157,29 +163,39 @@ fn after_three_metres_the_human_gets_up_and_limps() {
 }
 
 #[test]
-fn a_block_at_six_metres_a_second_dislocates_one_arm_and_leaves_it_on() {
-    let (mut w, k, t) = hit(HUMAN, HUMAN_P, 6.0);
-    println!("human hit at 6 m/s: hurt {:?} lost {} broken {}", t.hurt, t.lost, t.broken);
-    assert_eq!(t.hurt.len(), 1, "{:?}", t.hurt);
-    assert!(k.shoulders.contains(&t.hurt[0]), "joint {} is not a shoulder", t.hurt[0]);
+fn a_block_at_six_metres_a_second_hurts_the_near_shoulder_first_and_leaves_both_arms_on() {
+    let (mut w, k, mut t) = hit(HUMAN, HUMAN_P, 6.0, 8);
+    assert_eq!(t.hurt, [k.shoulders[1]]);
+    run(&mut w, 360 - 8, &mut t);
+    assert_eq!(t.hurt, [k.shoulders[1], k.shoulders[0], k.elbows[1]]);
     assert_eq!((t.lost, t.broken), (0, 0));
     assert!(!w.joint_dead.iter().any(|&d| d), "no joint is torn");
-    assert!(w.joint_hurt[t.hurt[0] as usize]);
+    assert!(t.hurt.iter().all(|&j| w.joint_hurt[j as usize]));
     assert!(walk_five(&mut w, &k).is_some(), "it gets up and walks 5 m");
 }
 
 #[test]
-fn the_robot_loses_the_arm_at_fifteen_and_keeps_it_at_six() {
-    let (w6, k6, t6) = hit(ROBOT, ROBOT_P, 6.0);
+fn the_robot_loses_both_arms_in_sequence_at_fifteen_and_keeps_them_at_six() {
+    let (w6, k6, t6) = hit(ROBOT, ROBOT_P, 6.0, 360);
     println!("robot at 6 m/s: hurt {:?} lost {}", t6.hurt, t6.lost);
     assert_eq!((t6.hurt.len(), t6.lost, t6.broken), (0, 0, 0));
-    assert_eq!(w6.node_vessel(k6.hands[0]), w6.node_vessel(k6.torso[0]));
-    let (w, k, t) = hit(ROBOT, ROBOT_P, 15.0);
-    println!("robot at 15 m/s: hurt {:?} lost {} broken {}", t.hurt, t.lost, t.broken);
+    for hand in k6.hands {
+        assert_eq!(w6.node_vessel(hand), w6.node_vessel(k6.torso[0]));
+    }
+
+    // The shoulders tear 40 and 58 steps after launch. Check the split between them too.
+    let (mut w, k, mut t) = hit(ROBOT, ROBOT_P, 15.0, 48);
     assert_eq!((t.lost, t.broken), (1, 1));
-    let arms = [k.hands[0], k.hands[1]];
-    let off = arms.iter().filter(|&&h| w.node_vessel(h) != w.node_vessel(k.torso[0])).count();
-    assert_eq!(off, 1, "exactly one hand is in another vessel");
+    assert_ne!(w.node_vessel(k.hands[0]), w.node_vessel(k.torso[0]));
+    assert_eq!(w.node_vessel(k.hands[1]), w.node_vessel(k.torso[0]));
+
+    run(&mut w, 360 - 48, &mut t);
+    assert_eq!((t.lost, t.broken), (2, 2));
+    for arm in 0..2 {
+        assert!(w.joint_dead[k.shoulders[arm] as usize]);
+        assert!(!w.joint_dead[k.elbows[arm] as usize]);
+        assert_ne!(w.node_vessel(k.hands[arm]), w.node_vessel(k.torso[0]));
+    }
 }
 
 fn scene(threads: u32, reload: bool) -> u64 {

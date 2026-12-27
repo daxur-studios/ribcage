@@ -7,7 +7,7 @@ What a game (or any host) may import from the package entry, `src/index.ts`. Thi
 | Area | Exports | Use |
 | --- | --- | --- |
 | Core and world | `Core` (`Core.load(bytes)`, `Core.instantiate(module)`), `World`, everything else `core.ts` exports (views, event and flag constants, `ABI_VERSION`) | Load the wasm, make a world, `apply(batch)`, `step()`, read positions, segments, bodies, vessels, events, hashes |
-| Commands | `CommandBatch`, `GAME_FAST_LOOSE`, `SleepMode`, `LooseRest` and the `CMD_*` constants | The only way to change the world: add nodes and beams, terrain, forces, thrusters, segments, joints; `setSleeping` and `setFastGameMode` for sleep, parking and flight-rest speedups |
+| Commands | `CommandBatch`, `GAME_FAST_LOOSE`, `SleepMode`, `LooseRest` and the `CMD_*` constants | Add nodes and beams, terrain, forces, thrusters, segments, joints; `setSleeping` and `setFastGameMode` for sleep, parking and flight-rest speedups |
 | Game events | `EventStream` (`EventStream.of(world)`, `on`, `pull`, `read`), `GameEvent`, `EventFilter`, `EventListener`, `ANY_EVENT`, `EVENT_NAMES`, `EVENT_KIND_MAX`, `NO_NODE`, with the `EVENT_*`, `IMPACT_GROUND` and `NO_VESSEL` constants from `core.ts` | Sound, effects, damage and logs from what each step did; see the [events guide](/docs/guides/events.md) |
 | Time and gravity | `STEP_SECONDS` (1/60), `GRAVITY` | The fixed step; never use frame time |
 | Planetary air | `planetAir`, `giantWind`, `stormEyes`, `stormTimeline`, `RegionalAir` | [Share a storm](#planetary-storms) between physics and a renderer |
@@ -53,7 +53,22 @@ if (reading) reserveKg -= reading.addedKg
 world.step()
 ```
 
-`volumeM3` includes the liquid. `gasVolumeM3` excludes it. The current tick's burn appears at the next pressure update. Initial fuel must leave room for gas. Retire the inventory if no space remains and the update returns null. The model approximates uniform wall pressure and exchanges only gas through openings. It omits liquid motion, liquid head and pressure feedback to the engines. Save the reserve, binding and controller state with the gas, and use matching worker builds for liquid loads.
+`volumeM3` includes the liquid. `gasVolumeM3` excludes it. The current tick's burn appears at the next pressure update. Initial fuel must leave room for gas. Retire the inventory if no space remains and the update returns null. The model approximates uniform wall pressure and exchanges only gas through openings. It omits liquid motion and liquid head. Save the reserve, binding and controller state with the gas, and use matching worker builds for liquid loads.
+
+**Optional engine starvation.** Use one `PressureFeed` per engine or bank sharing an inlet and throttle. Bind the native feed to the same tank. Once per tick, after tank and geometry edits, apply the gas load, then issue the capped throttle before stepping. For example, with illustrative engine limits,
+
+```ts
+const limits = { zeroFlowPa: 85000, fullFlowPa: 114000, tripBelow: 0.35 }
+const feed = new PressureFeed(limits) // once, outside the tick loop
+// Each tick
+const reading = gas.apply(ambientPa)
+const controls = new CommandBatch()
+controls.setThrottle(engine, feed.throttle(requested, reading))
+if (world.apply(controls).rejected) throw Error('Throttle rejected')
+world.step()
+```
+
+The host uses absolute inside pressure as inlet pressure. Available flow as a fraction of rated flow follows the square root of the fraction of pressure range above zero flow, capped at one. A smaller demand passes unchanged. With positive demand, zero capacity, capacity below `tripBelow`, or a lost tank trips the feed. Persist `feed.tripped` and restore with `new PressureFeed(limits, savedTrip)`. Call `feed.restart()` to retry. The next demand checks pressure again. Native fuel accounting still handles running dry and its flameout event. Observe pressure shutdown separately via the latch. For multiple tanks choose the inlet on the host. This approximation does not model pumps or pickup exposure.
 
 Save `gas.kg` alongside `world.save()` between complete steps. After loading the world call `gas.restore(savedKg)` on each corresponding inventory. Reproduce the same outside pressure and vent inputs every tick, including on replay. The ordinary command tape and world hash omit these host inputs and gas mass. Keep pressure vessels stepping during time warp.
 
@@ -343,12 +358,57 @@ wins overlaps, then the lowest id, then the first triangle. Replacing an id requ
 newer revision. `removePlanetMesh(id, revision)` removes only that live version. Discard late
 loads on the host after eviction. The original fine patch, face grid or sphere supplies uncovered
 ground. Stream far enough ahead to avoid driving off a raised window. Triangle terrain is static
-and does not take dents. Caves and overhangs need separate colliders.
+and does not take dents. For multiple levels, use the [3D ground replacement](#3d-ground-replacement).
 
 Limits per world are 32 windows, each with 3–8,192 vertices and 1–16,384 triangles. Use unsigned
 32-bit ids and revisions and one surface row (0–7) per window. The spatial index rejects oversized
 windows or excessive bin overlap. A 25 × 25 vertex window takes 890 command records (56,960 bytes).
 Upload only when the window changes. The mesh and its lookup are reused on every step.
+
+## 3D ground replacement
+
+Use one bounded, static triangle mesh for a tunnel, bridge or overhang in a direct
+`World`. Set flat terrain or a planet and its ground first. Outside the box, existing
+ground still supplies contacts. Inside it you own the floor, walls, underside and top.
+Empty indices cut out the box. Match the approach to surrounding ground and give the
+box room above and below every passage. Keep the player's path away from open edges.
+
+```ts
+// Two levels at the origin, without side walls. Wind faces toward free space.
+// Here the floor and top face up. The underside faces down.
+world.setTerrainMesh({
+  anchorM: [0, 0, 0], minM: [-5, -4, -5], maxM: [5, 6, 5],
+  positions: [-2, -1, -2,  0, -1, 2,  2, -1, -2,
+              -2,  2, -2,  0,  2, 2,  2,  2, -2,
+              -2,  3, -2,  0,  3, 2,  2,  3, -2],
+  indices: [0, 1, 2, 3, 5, 4, 6, 7, 8],
+});
+const floor = world.core.groundSample(world.host, 0, 0, 0).height; // -1
+world.setTerrainMesh(null); // restore ordinary ground
+```
+
+- `TerrainMesh` uses metres. The anchor is a world point on a flat map or an offset
+  from the planet centre. Positions and box corners are offsets from the anchor
+  in simulation axes. Rotate local patches into those axes before submitting.
+  Indices are triples in stable order. Supply at most 16,384 nondegenerate triangles
+  within finite bounds. Welded coplanar edges require exactly matching endpoints.
+- `world.prepareTerrainMesh(mesh)` validates and builds synchronously, returning a
+  single-use ticket local to that world. Call it during loading or in the physics
+  host when it has time. Only the newest successful preparation can activate.
+  `world.activateTerrainMesh(ticket)` exchanges the collider between steps. Publish
+  the corresponding draw geometry after success. Rebase, ground reset, clearing
+  and loading a save invalidate tickets. A failed build leaves the live tree alone.
+- `groundSample` returns the first upward-facing hit below the query along local down.
+  A void returns NaNs. The height is absolute on flat maps and relative to the
+  reference radius on planets. The regular procedural height helpers remain unchanged.
+- Use matching JS, workers and Wasm from the same build. World saves include active
+  triangles but omit pending work. For deterministic replay, save the geometry and
+  the tick of each activation in your game. Direct host calls are outside command
+  recordings and the stock simulation client. Keep the old mesh live during generation.
+- Faces use rock. Ground waves still affect ordinary ground. The replacement mesh
+  stays static. A swap conservatively wakes parked objects. Holes, fills and damage
+  require a replacement mesh. The caller owns material depth and structural failure.
+  This API does not change fluid, crater or terrain-generation sampling.
 
 ## Rivers and floods
 

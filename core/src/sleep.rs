@@ -1062,6 +1062,8 @@ impl World {
         let blasted = core::mem::take(&mut self.blast.wake);
         // Segments heat left close to failing, or melted through (plan 035).
         let heated = core::mem::take(&mut self.heat.wake);
+        // Segments a ground wave reached this step (earthquakes and meteor ground shocks).
+        let waved = core::mem::take(&mut self.ground_wave_wake);
         if !self.sleep.ever {
             return;
         }
@@ -1208,6 +1210,16 @@ impl World {
         for &s in &heated {
             if (s as usize) < segs {
                 self.sleep_spread(s as usize, crate::heat::WAKE_HEAT, &mut wake);
+            }
+        }
+        for &s in &waved {
+            if (s as usize) < segs && wake[s as usize] == 0 {
+                wake[s as usize] = crate::ground_wave::WAKE_GROUND_WAVE;
+            }
+        }
+        for &s in &waved {
+            if (s as usize) < segs {
+                self.sleep_spread_craft(s as usize, crate::ground_wave::WAKE_GROUND_WAVE, &mut wake);
             }
         }
         self.sleep_air_whole(&mut wake);

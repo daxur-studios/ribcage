@@ -25,6 +25,7 @@ import {
 } from '../src/ground-scenes.ts';
 import { decodeRecording, replayRecording } from '../src/recording.ts';
 import { World } from '../src/world.ts';
+import { Checkpoints } from './progress.ts';
 
 const WASM_PATH = new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url);
 const HOPPER = readFileSync(new URL('./fixtures/hopper.craft.json', import.meta.url), 'utf8');
@@ -42,17 +43,20 @@ function driveHeight(r: RoverRun): number {
   return mean(Array.from(r.y.subarray(end - 600, end)));
 }
 
+const progress = new Checkpoints(3 * GROUNDS.length + 5, 'ground scenes');
 const rovers = new Map<string, RoverRun>();
 async function roverOn(name: string): Promise<RoverRun> {
   let r = rovers.get(name);
   if (!r) {
     r = runRover(await loadCore(), ground(name));
     rovers.set(name, r);
+    progress.next('rover ' + name);
   }
   return r;
 }
 
-const SPEED_BANDS: Record<string, [number, number]> = { rock: [0.75, 0.85], sand: [0.74, 0.8], snow: [0.68, 0.77], mud: [0.6, 0.7] };
+// ER 007, 7.3: the corrected hinge pivot runs at 0.71456 m/s in mud.
+const SPEED_BANDS: Record<string, [number, number]> = { rock: [0.75, 0.85], sand: [0.74, 0.8], snow: [0.68, 0.77], mud: [0.71, 0.72] };
 // Mean rut depth along the track, and the least depth at any station (a rut is continuous when no station is near zero).
 const RUT_BANDS: Record<string, [number, number]> = { sand: [0.01, 0.06], mud: [0.1, 0.3], snow: [0.05, 0.2] };
 
@@ -77,6 +81,8 @@ test('the rover at the same rotor drive is fastest on rock, then sand, snow and 
   }
   console.log(`# rover speed: ${GROUNDS.map((g) => `${g.name} ${v[g.name]!.toFixed(3)}`).join(', ')} m/s`);
   assert.ok(v.rock! > v.sand! && v.sand! > v.snow! && v.snow! > v.mud!);
+  assert.ok(v.snow! - v.mud! > 0.01, 'snow keeps at least a centimetre per second over mud');
+  assert.ok((await roverOn('snow')).distance > (await roverOn('mud')).distance, 'mud also slows the full drive');
 });
 
 test('the rover leaves a continuous rut in each wheel track on soft ground, and none on rock, still there 10 s after', async () => {
@@ -124,6 +130,7 @@ async function hopOn(name: string): Promise<ReturnType<typeof runHop>> {
   if (!r) {
     r = runHop(await loadCore(), HOPPER, ground(name));
     hops.set(name, r);
+    progress.next('hop ' + name);
   }
   return r;
 }
@@ -177,6 +184,7 @@ async function pushOn(name: string): Promise<ReturnType<typeof runPush>> {
   if (!r) {
     r = runPush(await loadCore(), HOPPER, ground(name));
     pushes.set(name, r);
+    progress.next('push ' + name);
   }
   return r;
 }
@@ -227,5 +235,6 @@ test('the committed goldens still replay to their hashes', async () => {
     const result = replayRecording(() => new World(core), rec);
     assert.equal(result.ok, true, `${name}: ${JSON.stringify(result.mismatch)}`);
     assert.equal(result.hash, rec.finalHash, name);
+    progress.next(name);
   }
 });

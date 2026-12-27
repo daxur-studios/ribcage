@@ -196,6 +196,8 @@ interface Exports {
   rc_blast_count(h: number): number;
   rc_blast_ptr(h: number): number;
   rc_water_sample(h: number, x: number, z: number, depth: number): number;
+  rc_prepare_terrain_mesh(h: number): number;
+  rc_activate_terrain_mesh(h: number, ticket: number): number;
   rc_ground_sample(h: number, x: number, y: number, z: number): number;
   rc_compartment_flooded(h: number, index: number): number;
   rc_pressure_surface?(h: number, index: number): number;
@@ -1551,6 +1553,46 @@ export class Core {
   }
 
   /**
+   * Replace the active ground inside one box between steps. The anchor is in world metres on
+   * a flat map and relative to the centre on a planet. Vertices and bounds are anchor-local,
+   * axes parallel to the world. Wind faces towards free space. Pass null to restore ground.
+   * Throws on invalid geometry or missing ground. Save files include the active mesh.
+   */
+  setTerrainMesh(h: HostPtr, mesh: TerrainMesh | null): void {
+    this.activateTerrainMesh(h, mesh ? this.prepareTerrainMesh(h, mesh) : null);
+  }
+
+  /** Build synchronously without changing contacts. Only the newest ticket on this host is valid. */
+  prepareTerrainMesh(h: HostPtr, mesh: TerrainMesh): number {
+    const { anchorM, minM, maxM, positions, indices } = mesh;
+    if (anchorM.length !== 3 || minM.length !== 3 || maxM.length !== 3
+        || positions.length % 3 || indices.length % 3 || indices.length > 3 * 16384) {
+      throw new RangeError('invalid terrain mesh size');
+    }
+    const data = new Float64Array(9 + indices.length * 3);
+    data.set(anchorM);
+    data.set(minM, 3);
+    data.set(maxM, 6);
+    for (let i = 0; i < indices.length; i++) {
+      const k = indices[i]!;
+      if (!Number.isInteger(k) || k < 0 || k >= positions.length / 3) throw new RangeError('invalid terrain vertex');
+      for (let j = 0; j < 3; j++) data[9 + i * 3 + j] = positions[k * 3 + j]!;
+    }
+    this.#inbox(h, new Uint8Array(data.buffer));
+    const ticket = this.#x.rc_prepare_terrain_mesh(h);
+    if (!ticket) throw new Error('terrain mesh refused: check geometry, ground and step boundary');
+    return ticket;
+  }
+
+  /** Commit a ticket once between steps. Rebase, ground reset and loading discard pending work. */
+  activateTerrainMesh(h: HostPtr, ticket: number | null): void {
+    if (ticket !== null && (!Number.isInteger(ticket) || ticket <= 0 || ticket > 0xffffffff)) {
+      throw new RangeError('invalid terrain mesh ticket');
+    }
+    if (!this.#x.rc_activate_terrain_mesh(h, ticket ?? 0)) throw new Error('terrain mesh activation refused');
+  }
+
+  /**
    * The ground under `(x, y, z)` (plan 020, phase 20.4): the contact plane's normal and offset,
    * the material, and the ground height (radial on a planet). All NaN with no ground.
    */
@@ -1744,4 +1786,13 @@ function readChecks(raw: Float64Array): SwitchCheck[] {
     });
   }
   return checks;
+}
+
+/** One bounded 3D ground replacement. Empty indices leave a void. Up to 16,384 triangles. */
+export interface TerrainMesh {
+  readonly anchorM: readonly [number, number, number];
+  readonly minM: readonly [number, number, number];
+  readonly maxM: readonly [number, number, number];
+  readonly positions: ArrayLike<number>;
+  readonly indices: ArrayLike<number>;
 }
