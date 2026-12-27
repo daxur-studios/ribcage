@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { Core } from '../src/core.ts';
-import { DRAFT, SEA, ShipCrash } from '../src/ship-crash.ts';
+import { DRAFT, SEA, ShipCrash, type Trial } from '../src/ship-crash.ts';
 import { heartbeat } from './progress.ts';
 
 const core = await Core.load(new Uint8Array(readFileSync(new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url))));
@@ -34,7 +34,7 @@ test('in still water it sits level at its draught', () => {
     assert.equal(c.brokenCount, 0);
     for (const i of [0, 8, 16]) assert.ok(Math.abs(c.draft(i) - DRAFT) < 0.1, `frame ${i} draws ${c.draft(i)} m`);
     assert.ok(Math.abs(c.heel) < 0.5 && Math.abs(c.trim) < 0.05, `heel ${c.heel}, trim ${c.trim}`);
-    assert.ok(c.load < 0.3, `load ${c.load}`);
+    assert.ok(c.load < 0.5, `load ${c.load}`);
   } finally { c.dispose(); }
 });
 
@@ -82,5 +82,53 @@ test('a torn side floods its own compartments, and the ship settles towards them
     assert.ok(c.flooded(1) > 0 && c.flooded(2) > 0, `${c.flooded(1)} ${c.flooded(2)}`);
     for (let room = 4; room < 16; room++) assert.equal(c.flooded(room), 0);
     assert.ok(c.trim > 0.3 && c.draft(0) > DRAFT + 1, `trim ${c.trim}, bow draws ${c.draft(0)} m`);
+  } finally { c.dispose(); }
+});
+
+/** Runs a collision and says how the ship and the ice came out of it. */
+const hit = (trial: Trial, seconds: number): { torn: number; ice: number; rooms: number; keel: number[]; stern: number; hash: bigint; ahead: number } => {
+  const c = new ShipCrash(core, { trial });
+  try {
+    let ahead = 0, stern = Infinity;
+    run(c, seconds, () => {
+      if (c.steaming) ahead = c.ahead;
+      stern = Math.min(stern, c.draft(16));
+    });
+    return { torn: c.torn, ice: c.brokenCount - c.torn, rooms: c.hull.floats.rooms.slice(0, 16).filter((_, r) => c.flooded(r) > 0.5).length, keel: [0, 8, 16].map(i => c.draft(i)), stern, hash: c.world.stateHash, ahead };
+  } finally { c.dispose(); }
+};
+
+test('ice on the starboard bow opens a riveted hull, and it goes down by the bow with its stern in the air, the same way twice', () => {
+  const one = hit('side', 45), two = hit('side', 45);
+  assert.ok(one.ahead > 10 && one.ahead < 13, `steams at ${one.ahead} m/s`);
+  assert.ok(one.torn > 20 && one.rooms >= 6, `${one.torn} beams torn, ${one.rooms} rooms flooded`);
+  assert.ok(one.stern < 5, `the stern came up to ${one.stern} m`);
+  assert.ok(one.keel.every(d => d > 40), `keel at ${one.keel} m`);
+  assert.equal(one.hash, two.hash);
+});
+
+test('with plating as strong as the frame the same blow floods a few rooms and it stays afloat', () => {
+  const { torn, rooms, keel } = hit('strong', 60);
+  assert.ok(torn > 0 && rooms > 0 && rooms <= 4, `${torn} beams torn, ${rooms} rooms flooded`);
+  assert.ok(keel.every(d => d < 20), `keel at ${keel} m`);
+});
+
+test('head-on it stops against the ice, and sinks', () => {
+  const { torn, rooms, keel } = hit('ram', 45);
+  assert.ok(torn > 20 && rooms >= 6, `${torn} beams torn, ${rooms} rooms flooded`);
+  assert.ok(keel[0]! > 40, `keel at ${keel} m`);
+});
+
+test('an iceberg floats by itself, most of it under water, without rolling over', () => {
+  const c = new ShipCrash(core, { trial: 'side', speed: 0 }), { nodes, mass } = c.hull;
+  try {
+    run(c, 60);
+    assert.equal(c.brokenCount, 0);
+    let low = Infinity, high = -Infinity;
+    for (let n = c.ice.joint; n < mass.length; n++) {
+      assert.ok(Math.abs(c.pos[n * 3 + 1]! - nodes[n * 3 + 1]!) < 6, `joint ${n} went from ${nodes[n * 3 + 1]} to ${c.pos[n * 3 + 1]} m`);
+      low = Math.min(low, c.pos[n * 3 + 1]!); high = Math.max(high, c.pos[n * 3 + 1]!);
+    }
+    assert.ok(high - SEA > 10 && SEA - low > 25, `from ${low - SEA} to ${high - SEA} m`);
   } finally { c.dispose(); }
 });

@@ -12,7 +12,7 @@ import { Cladding, type Around, type Skin } from './cladding.ts';
 import { CommandBatch, SELF_FORCED } from './commands.ts';
 import { BEAM_BROKEN, EVENT_BREAK, EVENT_YIELD, type Core } from './core.ts';
 import { hypot3 } from './det-math.ts';
-import { AERO_DRAG } from './parts/aero.ts';
+import { AERO_DRAG, AERO_PLATE } from './parts/aero.ts';
 import { Water } from './water.ts';
 import { World } from './world.ts';
 
@@ -43,6 +43,9 @@ const LOT = 50;
 /** Seconds a building stands unharmed, with nothing near it, before it is left out again, and how far from its place it may then be, m. */
 const QUIET = 8, PLACE = 0.5;
 
+/** Drag of water rubbing along a hull, as a share of the pressure of its speed. */
+const SKIN_DRAG = 0.003;
+
 /** How wreckage turns into ground. Lengths in m, speeds in m/s. */
 export interface Rubble {
   /** Ground points along a side, and their spacing. */
@@ -67,8 +70,11 @@ export interface Floats {
   level: number;
   /** Volume of each compartment, m³. */
   rooms: number[];
-  /** The closed surface round each compartment: joints wound outward, and the beams along a-b, b-c and c-a. One that breaks lets the sea in. */
-  panels: { a: number; b: number; c: number; room: number; edges: [number, number, number] }[];
+  /**
+   * The closed surface round each compartment: joints wound outward, and the beams along a-b, b-c and c-a. One that
+   * breaks lets the sea in; without `edges` nothing does. `wet`: it is the outside, which water drags on.
+   */
+  panels: { a: number; b: number; c: number; room: number; edges?: [number, number, number]; wet: boolean }[];
 }
 
 export interface MegaOptions {
@@ -274,7 +280,7 @@ export class MegaCrash {
   #launch({ level, rooms, panels }: Floats): void {
     const b = new CommandBatch(), slot = this.#slot;
     for (const volume of rooms) b.addCompartment(volume / this.#model ** 3);
-    for (const { a, b: second, c, room, edges } of panels) b.addHullTri(slot[a]!, slot[second]!, slot[c]!, room, edges.map(k => this.#bar[k]!) as [number, number, number]);
+    for (const { a, b: second, c, room, edges } of panels) b.addHullTri(slot[a]!, slot[second]!, slot[c]!, room, edges?.map(k => this.#bar[k]!) as [number, number, number] | undefined);
     this.#apply(b);
     this.#catch();
     this.#sea = { from: [level, 1], to: [level, 1], start: 0, steps: 1 };
@@ -394,6 +400,8 @@ export class MegaCrash {
 
   /** How many times smaller the engine's model is. */
   get scale(): number { return this.#model; }
+  /** It floats, so water holds it up instead of drowning it. */
+  get floating(): boolean { return this.#floats !== undefined; }
   /** Wind and water have something to push on. */
   get exposed(): boolean { return this.#sail !== undefined; }
 
@@ -458,6 +466,9 @@ export class MegaCrash {
   /** Raises the ground about (x, z) by `volume` m³ of something loose, once nothing live is in its way. */
   bury(x: number, z: number, volume: number): void { this.#deposit(x, z, volume); }
 
+  /** Two bodies built apart can hit each other from the start, not only once something has broken. */
+  protected meet(): void { const b = new CommandBatch(); b.setSelfCollide(SELF_FORCED); this.#apply(b); }
+
   /** Changes the speed of these joints (all of them by default) by this much, m/s. */
   push(x: number, y: number, z: number, joints?: readonly number[]): void {
     const b = new CommandBatch(), { mass } = this.hull;
@@ -510,6 +521,16 @@ export class MegaCrash {
     for (let n = 0; n < mass.length; n++) if (area[n]! > 0 && !this.settled[n] && !this.#fixed.has(n)) {
       b.addAeroElement(AERO_DRAG, [area[n]! * size]);
       b.addAeroNode(element++, this.#slot[n]!, 1);
+    }
+    // A hull slips along and resists being pushed sideways, so its outside drags panel by panel.
+    for (const { a, b: second, c, wet } of this.#floats?.panels ?? []) if (wet) {
+      const [i, j, k] = [a, second, c].map(n => this.#slot[n]!) as [number, number, number], p = this.pos;
+      const [u, v] = [second, c].map(n => [0, 1, 2].map(d => p[n * 3 + d]! - p[a * 3 + d]!)) as [number[], number[]];
+      const face = hypot3(u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!) / 2;
+      b.addAeroElement(AERO_PLATE, [face * size, SKIN_DRAG]);
+      for (const n of [i, j, k]) b.addAeroNode(element, n, 1);
+      b.setAeroFrame(element, [i, j, i, k]);
+      b.setAeroDeflection(element++, 1);
     }
     // With cladding, the engine's elements feel only water: the air's push is worked out panel by panel.
     b.setAir(this.clad ? 0 : 1.225 * this.#dense, 8500 / this.#model, [0, 0, 0], 340 / Math.sqrt(this.#model));

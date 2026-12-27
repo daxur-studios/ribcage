@@ -8,14 +8,17 @@
  */
 
 import type { Core } from './core.ts';
+import { hypot3 } from './det-math.ts';
+import { iceberg } from './iceberg.ts';
 import { MegaCrash, scatter, strut, type Beam, type Floats, type Rubble, type Structure } from './mega-crash.ts';
+import { closed, together } from './rooms.ts';
 
 export const LENGTH = 269;
 export const WIDTH = 28.2;
 /** Keel to waterline as designed, m. */
 export const DRAFT = 10.5;
 /** Still water level, m above the sea bed. */
-export const SEA = 200;
+export const SEA = 800;
 const ROOMS = 16, BAY = LENGTH / ROOMS;
 const BILGE = 4, DECK = 20, TOP = 32;
 /** Half the width at each frame, bow first, as a share of the widest. */
@@ -30,23 +33,38 @@ const SEAWATER = 1025;
 const MODEL = 4;
 export const SHIP_DT = Math.sqrt(MODEL) / 60;
 const STEEL = { young: 2e11, yield: 0.005, break: 0.03 };
+/** Side and bottom plating held by rivets: it gives at about 400 MPa, and parts along its seams soon after (assumed). */
+const RIVETED = { yield: 0.002, break: 0.006 };
 
 export const SHIP_RUBBLE: Rubble = { points: 65, cell: 20, bulk: 400, mound: 10, near: 3, slow: 2, calm: 30, rise: 1, clear: 5, dropped: 40, high: 40 };
 
 export type Part = 'keel' | 'side' | 'deck' | 'plate' | 'bulkhead' | 'house';
 /** Steel in one beam of each part, m². */
 const AREA: Record<Part, number> = { keel: 0.4, side: 0.3, deck: 0.35, plate: 0.1, bulkhead: 0.1, house: 0.03 };
-/** Width each part shows wind and water, m, drag coefficient included. */
-const SAIL: Record<Part, number> = { keel: 1, side: 1, deck: 0.5, plate: 1, bulkhead: 0, house: 2 };
+/** Width of a cabin beam to wind and water, m, drag coefficient included. The hull drags panel by panel. */
+const CABIN = 2;
+/** Full speed, m/s: 22.5 knots. */
+export const SPEED = 11.6;
+/** Most the propellers push, N. */
+const THRUST = 2e7;
+/** Clear water between the bow and the ice at the start, m, and how far the ship's side overlaps the ice. */
+const GAP = 60, OVERLAP = 28;
+const BERG = { long: 110, wide: 90 };
+
+/** `side`: the ice catches the starboard bow. `strong`: the same, with plating as strong as the frame. `ram`: straight into it. */
+export type Trial = 'sail' | 'side' | 'strong' | 'ram';
 
 export interface Ship extends Structure {
   part: Part[];
   floats: Floats;
   /** The six joints round frame `i`, from the port keel up over the deck and down to starboard. */
   frames: number[][];
+  /** The two joints on top of the cabins at each frame that has them, port first. */
+  cabins: number[][];
 }
 
-export function ship(): Ship {
+/** `strong`: the plating is as strong as the frame. */
+export function ship(strong = false): Ship {
   const at: number[] = [], kg: number[] = [], beams: Beam[] = [], part: Part[] = [];
   const node = (x: number, y: number, z: number, mass: number): number => { at.push(x, SEA - DRAFT + y, z); return kg.push(mass) - 1; };
   // What each frame displaces is what it weighs, so the ship floats level and still water hardly bends it.
@@ -66,7 +84,7 @@ export function ship(): Ship {
     const key = a < b ? `${a} ${b}` : `${b} ${a}`, there = known.get(key);
     if (there !== undefined) return there;
     known.set(key, beams.length);
-    beams.push(strut(nodes, mass, a, b, AREA[kind], MODEL, { ...STEEL, weak: 0.85 + 0.3 * scatter(beams.length) }, kind !== 'bulkhead'));
+    beams.push(strut(nodes, mass, a, b, AREA[kind], MODEL, { ...STEEL, ...(!strong && (kind === 'plate' || kind === 'side') && RIVETED), weak: 0.85 + 0.3 * scatter(beams.length) }, kind !== 'bulkhead'));
     return part.push(kind) - 1;
   };
   const along: Part[] = ['keel', 'side', 'deck', 'deck', 'side', 'keel'];
@@ -87,7 +105,6 @@ export function ship(): Ship {
     });
     if (next) beam(house[i & 1]!, next[1 - (i & 1)]!, 'house');
   });
-  const p = (n: number): [number, number, number] => [nodes[n * 3]!, nodes[n * 3 + 1]!, nodes[n * 3 + 2]!];
   const rooms: number[] = [], panels: Floats['panels'] = [];
   for (let room = 0; room < ROOMS; room++) {
     const fore = frames[room]!, aft = frames[room + 1]!, tris: [number, number, number, Part][] = [];
@@ -96,30 +113,62 @@ export function ship(): Ship {
       if ((room + c) & 1) tris.push([a, b, e, 'plate'], [a, e, f, 'plate']); else tris.push([a, b, f, 'plate'], [b, e, f, 'plate']);
     });
     for (const ring of [fore, aft]) for (let c = 1; c < 5; c++) tris.push([ring[0]!, ring[c]!, ring[c + 1]!, 'bulkhead']);
-    const mid = [0, 1, 2].map(k => [...fore, ...aft].reduce((s, n) => s + p(n)[k]!, 0) / 12);
-    let volume = 0;
-    for (const [a, b, c, kind] of tris) {
-      const [u, v, w] = [p(a), p(b), p(c)].map(q => q.map((s, k) => s - mid[k]!)) as [number[], number[], number[]];
-      const six = u[0]! * (v[1]! * w[2]! - v[2]! * w[1]!) + u[1]! * (v[2]! * w[0]! - v[0]! * w[2]!) + u[2]! * (v[0]! * w[1]! - v[1]! * w[0]!);
-      volume += Math.abs(six) / 6;
-      const [s, t] = six > 0 ? [b, c] : [c, b];
-      panels.push({ a, b: s, c: t, room, edges: [beam(a, s, kind), beam(s, t, kind), beam(t, a, kind)] });
-    }
+    const { volume, wound } = closed(nodes, [...fore, ...aft], tris.map(([a, b, c]) => [a, b, c]));
+    wound.forEach(([a, b, c], t) => {
+      const kind = tris[t]![3];
+      panels.push({ a, b, c, room, edges: [beam(a, b, kind), beam(b, c, kind), beam(c, a, kind)], wet: kind === 'plate' });
+    });
     rooms.push(volume);
   }
-  return { nodes, mass, beams, part, frames, floats: { level: SEA, rooms, panels } };
+  return { nodes, mass, beams, part, frames, cabins: houses, floats: { level: SEA, rooms, panels } };
 }
 
 export class ShipCrash extends MegaCrash {
   declare readonly hull: Ship;
 
-  constructor(core: Core, options: { collide?: boolean; settle?: boolean } = {}) {
-    const { collide = true, settle = false } = options, shape = ship();
+  readonly trial: Trial;
+  /** Joints, beams and rooms from these on are the iceberg's. */
+  readonly ice: { joint: number; beam: number; room: number };
+  readonly speed: number;
+  /** The propellers are turning. They stop at the first break. */
+  steaming: boolean;
+
+  constructor(core: Core, options: { trial?: Trial; collide?: boolean; settle?: boolean; speed?: number } = {}) {
+    const { trial = 'sail', collide = true, settle = false, speed = trial === 'sail' ? 0 : SPEED } = options, liner = ship(trial === 'strong');
+    const ice = { joint: liner.mass.length, beam: liner.beams.length, room: liner.floats.rooms.length };
+    const berg = trial === 'sail' ? null : iceberg(-LENGTH / 2 - GAP - BERG.long / 2, trial === 'ram' ? 0 : WIDTH / 2 + BERG.wide / 2 - OVERLAP, SEA, MODEL, BERG.long, BERG.wide);
+    const shape: Ship = berg ? { ...liner, ...together(liner, berg) } : liner;
     super(core, shape, {
       model: MODEL, rest: () => 1, armOn: 'break', standing: true, rubble: SHIP_RUBBLE, collide, settle,
-      sail: k => SAIL[shape.part[k]!], floats: shape.floats,
+      sail: k => shape.part[k] === 'house' ? CABIN : 0, floats: shape.floats,
     });
+    this.trial = trial;
+    this.ice = ice;
+    this.speed = speed;
+    this.steaming = speed > 0;
     this.damp(0.05);
+    if (berg) this.meet();
+    if (speed) this.push(-speed, 0, 0, Array.from({ length: ice.joint }, (_, n) => n));
+  }
+
+  /** Speed ahead now, m/s: how fast the middle of the ship moves towards where the bow points. */
+  get ahead(): number {
+    const { frames } = this.hull, p = this.pos, q = this.was, mean = (o: Float64Array, i: number, k: number): number => frames[i]!.reduce((s, n) => s + o[n * 3 + k]!, 0) / 6;
+    const way = [0, 1, 2].map(k => mean(p, 0, k) - mean(p, ROOMS, k)) as [number, number, number], long = hypot3(...way);
+    return way.reduce((s, d, k) => s + d / long * (mean(p, ROOMS / 2, k) - mean(q, ROOMS / 2, k)), 0) / this.dt;
+  }
+
+  /** Beams of the ship that broke, without the ice. */
+  get torn(): number { let n = 0; for (let k = 0; k < this.ice.beam; k++) n += this.broken[k]!; return n; }
+
+  protected override drive(): void {
+    if (this.brokenCount) this.steaming = false;
+    if (!this.steaming || this.tick < 2) return;
+    // The screws push at the stern, along the ship.
+    const { frames, mass } = this.hull, p = this.pos, [a, b] = [frames[ROOMS - 1]![0]!, frames[ROOMS - 1]![5]!], [c, d] = [frames[ROOMS - 3]![0]!, frames[ROOMS - 3]![5]!];
+    const way = [0, 1, 2].map(k => p[c * 3 + k]! + p[d * 3 + k]! - p[a * 3 + k]! - p[b * 3 + k]!) as [number, number, number];
+    const force = Math.max(0, Math.min(THRUST, (this.speed - this.ahead) * 4e7)), dv = force * this.dt / (mass[a]! + mass[b]!) / hypot3(...way);
+    this.push(way[0] * dv, way[1] * dv, way[2] * dv, [a, b]);
   }
 
   #height(joints: readonly number[]): number { return joints.reduce((s, n) => s + this.pos[n * 3 + 1]!, 0) / joints.length; }
