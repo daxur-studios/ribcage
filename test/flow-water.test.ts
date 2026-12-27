@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { FLOW_CELLS as N, FLOW_HZ, FlowWater } from '../src/flow-water.ts';
+import { FLOW_CELLS as N, FLOW_HZ, FlowWater, RUNNY_LAVA, THICK_LAVA } from '../src/flow-water.ts';
 
 const module = new WebAssembly.Module(readFileSync(new URL('../pkg/flow_water.wasm', import.meta.url)));
 
@@ -38,6 +38,24 @@ test('a river runs down its channel into the sea, with every cubic metre account
   assert.ok(mid.depth > 0.1 && mid.vx > 0.3, `flows at ${mid.vx} m/s, ${mid.depth} m deep`);
   assert.equal(w.sample(60.5, 10.5).depth, 0, 'the bank stays dry');
   assert.equal(w.sample(-1, 5).depth, 0);
+});
+
+test('lava runs slower than water, stops when its vent shuts, and keeps every cubic metre', () => {
+  const pour = (lava?: typeof RUNNY_LAVA) => {
+    const w = new FlowWater(module, channel(), lava ? { lava } : {});
+    const vent = w.addSource([-2, -1, 0, 1].map((k) => 2 + (N / 2 + k) * N), 20);
+    for (let i = 0; i < 20 * FLOW_HZ; i++) w.tick();
+    return { w, vent };
+  };
+  /** The farthest column with 5 cm in it. */
+  const front = (w: FlowWater) => Math.max(...Array.from(w.depth, (h, i) => (h > 0.05 ? i % N : 0)));
+  const [water, runny, thick] = [pour(), pour(RUNNY_LAVA), pour(THICK_LAVA)];
+  assert.ok(front(water.w) > front(runny.w) && front(runny.w) > front(thick.w), `${[water, runny, thick].map((p) => front(p.w))}`);
+  assert.ok(Math.abs(runny.w.volume() - 400) < 0.5);
+  runny.w.setSource(runny.vent, 0);
+  for (let i = 0; i < 120 * FLOW_HZ; i++) runny.w.tick();
+  assert.ok(Math.abs(runny.w.volume() - 400) < 0.5, `${runny.w.volume()}`);
+  assert.ok(runny.w.depth.every((h) => h >= 0));
 });
 
 test('the same river gives the same bits', () => {

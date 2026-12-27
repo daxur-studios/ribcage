@@ -39,10 +39,24 @@ impl Reach {
     };
 
     pub(crate) fn add(self, p: Vec3, r: Real) -> Reach {
+        // Plain comparisons: `Real::min` and `max` are calls in WebAssembly. A NaN is passed over by both.
+        let min = |a: Real, b: Real| if b < a { b } else { a };
+        let max = |a: Real, b: Real| if b > a { b } else { a };
         Reach {
-            lo: Vec3::new(self.lo.x.min(p.x - r), self.lo.y.min(p.y - r), self.lo.z.min(p.z - r)),
-            hi: Vec3::new(self.hi.x.max(p.x + r), self.hi.y.max(p.y + r), self.hi.z.max(p.z + r)),
+            lo: Vec3::new(min(self.lo.x, p.x - r), min(self.lo.y, p.y - r), min(self.lo.z, p.z - r)),
+            hi: Vec3::new(max(self.hi.x, p.x + r), max(self.hi.y, p.y + r), max(self.hi.z, p.z + r)),
         }
+    }
+
+    /// One bit for each side of the box a ball lies wholly past. Things with a bit in common lie past
+    /// one side together, and so does the box round them: it cannot meet this one.
+    fn past(&self, p: Vec3, r: Real) -> u8 {
+        (p.x + r < self.lo.x) as u8
+            | ((p.x - r > self.hi.x) as u8) << 1
+            | ((p.y + r < self.lo.y) as u8) << 2
+            | ((p.y - r > self.hi.y) as u8) << 3
+            | ((p.z + r < self.lo.z) as u8) << 4
+            | ((p.z - r > self.hi.z) as u8) << 5
     }
 
     fn join(self, o: &Reach) -> Reach {
@@ -127,19 +141,23 @@ impl World {
         }
     }
 
-    /// Calls `found` with each parked node, and each live beam with a parked end, and its box.
-    /// Those with a node marked in `skip` are passed over.
-    fn each_parked(&self, skip: &[bool], mut found: impl FnMut(u32, &Reach)) {
+    /// Calls `found` with each parked node, and each live beam with a parked end, and its box, but
+    /// for those wholly past one side of `within`. Those with a node marked in `skip` are passed over.
+    ///
+    /// Most of a large world is past a side, so each node's sides are found once and a beam compares
+    /// its ends'. Nothing is remembered between calls, so nothing can be out of date.
+    fn each_parked(&self, within: &Reach, skip: &[bool], mut found: impl FnMut(u32, &Reach)) {
         let skipped = |i: u32| skip.get(i as usize) == Some(&true);
+        let past: Vec<u8> = self.pos.iter().zip(&self.radius).map(|(&p, &r)| within.past(p, r)).collect();
         for i in 0..self.pos.len() as u32 {
-            if self.node_parked(i) && !skipped(i) {
+            if past[i as usize] == 0 && self.node_parked(i) && !skipped(i) {
                 found(i, &Reach::EMPTY.add(self.pos[i as usize], self.radius[i as usize]));
             }
         }
         // A long beam can rest on something with both ends far away.
         for k in 0..self.beam_count() {
             let (a, b) = (self.beam_a[k as usize], self.beam_b[k as usize]);
-            if !self.beam_alive(k) || skipped(a) || skipped(b) || !(self.node_parked(a) || self.node_parked(b)) {
+            if !self.beam_alive(k) || past[a as usize] & past[b as usize] != 0 || skipped(a) || skipped(b) || !(self.node_parked(a) || self.node_parked(b)) {
                 continue;
             }
             let r = Reach::EMPTY.add(self.pos[a as usize], self.radius[a as usize]).add(self.pos[b as usize], self.radius[b as usize]);
@@ -160,7 +178,7 @@ impl World {
         self.park.crossings = None;
         let all = boxes.iter().fold(Reach::EMPTY, |r, b| r.join(b));
         let mut near = Vec::new();
-        self.each_parked(skip, |i, r| {
+        self.each_parked(&all, skip, |i, r| {
             if all.meets(r) && boxes.iter().any(|b| b.meets(r)) {
                 near.push(i);
             }
@@ -188,12 +206,25 @@ impl World {
             let end = ((b - from) / t.cell).ceil().clamp(0.0, last) as usize;
             first.max(lo[k])..(end + 1).min(hi[k] + 1)
         };
+        // Most of a large world is nowhere near: a cell round the changed points, or past the edge they are on.
+        let side = |from: Real, n: usize, k: usize| {
+            let low = if lo[k] == 0 { Real::NEG_INFINITY } else { from + (lo[k] - 1) as Real * t.cell };
+            (low, if hi[k] + 1 >= n { Real::INFINITY } else { from + (hi[k] + 1) as Real * t.cell })
+        };
+        let ((x0, x1), (z0, z1)) = (side(t.x0, nx, 0), side(t.z0, nz, 1));
+        let within = Reach {
+            lo: Vec3::new(x0, Real::NEG_INFINITY, z0),
+            hi: Vec3::new(x1, Real::INFINITY, z1),
+        };
         let over = |r: &Reach| {
+            if r.hi.x < x0 || r.lo.x > x1 || r.hi.z < z0 || r.lo.z > z1 {
+                return false;
+            }
             let along = span(r.lo.x, r.hi.x, t.x0, nx, 0);
             span(r.lo.z, r.hi.z, t.z0, nz, 1).any(|j| along.clone().any(|i| changed[i + j * nx]))
         };
         let mut near = Vec::new();
-        self.each_parked(&[], |i, r| {
+        self.each_parked(&within, &[], |i, r| {
             if over(r) {
                 near.push(i);
             }
@@ -207,5 +238,75 @@ impl World {
             }
         }
         self.wake_nodes(near, WAKE_GROUND);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::park::NODE_PARKED;
+    use crate::world::BeamSpec;
+
+    /// Every parked thing whose box meets `within`, found the long way: one box for each thing.
+    fn long_way(w: &World, within: &Reach, skip: &[bool]) -> Vec<u32> {
+        let ball = |i: u32| Reach::EMPTY.add(w.pos[i as usize], w.radius[i as usize]);
+        let nodes = (0..w.pos.len() as u32).filter(|&i| w.node_parked(i) && !skip[i as usize] && within.meets(&ball(i)));
+        let beams = (0..w.beam_count()).filter_map(|k| {
+            let (a, b) = (w.beam_a[k as usize], w.beam_b[k as usize]);
+            let owner = if w.node_parked(a) { a } else { b };
+            let ok = w.beam_alive(k) && !skip[a as usize] && !skip[b as usize] && w.node_parked(owner);
+            (ok && within.meets(&ball(a).join(&ball(b)))).then_some(owner)
+        });
+        nodes.chain(beams).collect()
+    }
+
+    /// The short cut past far things finds the same ones, in the same order, as a box for each:
+    /// with beams across the box, one end parked, things to skip, touching sides and open sides.
+    #[test]
+    fn far_things_are_passed_over_and_nothing_else() {
+        let mut seed = 7u32;
+        let mut pick = |n: u32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 16) % n
+        };
+        let mut met = 0;
+        for _ in 0..200 {
+            let mut w = World::new();
+            for _ in 0..60 {
+                // Whole numbers, so many things only just touch a side.
+                let p = Vec3::new(pick(20) as Real, pick(20) as Real, pick(20) as Real);
+                let r = pick(3) as Real;
+                w.add_node(p, 1.0, r);
+            }
+            for i in 0..60 {
+                if pick(3) != 0 {
+                    w.node_flags[i] |= NODE_PARKED;
+                }
+            }
+            for _ in 0..120 {
+                let (a, b) = (pick(60), pick(60));
+                if a != b {
+                    w.add_beam(a, b, BeamSpec { rest: 1.0, compliance: 0.0, damping: 0.0, yield_strain: 1.0, break_strain: 2.0 });
+                }
+            }
+            let skip: Vec<bool> = (0..60).map(|_| pick(8) == 0).collect();
+            let c = Vec3::new(pick(20) as Real, pick(20) as Real, pick(20) as Real);
+            let mut within = Reach::EMPTY.add(c, pick(5) as Real);
+            if pick(2) == 0 {
+                (within.lo.y, within.hi.y) = (Real::NEG_INFINITY, Real::INFINITY);
+            }
+            if pick(4) == 0 {
+                within.hi.x = Real::INFINITY;
+            }
+            let mut short = Vec::new();
+            w.each_parked(&within, &skip, |i, r| {
+                if within.meets(r) {
+                    short.push(i);
+                }
+            });
+            assert_eq!(short, long_way(&w, &within, &skip));
+            met += short.len();
+        }
+        assert!(met > 1000, "only {met} were near");
     }
 }

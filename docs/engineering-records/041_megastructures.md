@@ -208,6 +208,22 @@ Merged master (ABI 73) before landing. Its engine changes act only with sleeping
 - **Step cost, on a shared machine.** Median over 10 s stretches 11 to 15 ms in orbit and 4 to 21 ms on the Moon; one step covers 67 ms. Worst single step 64 ms. Not yet measured alone on the machine.
 - **Accepted.** The owner saw the narrated video and approved landing it on 2026-12-26.
 
+### Waking near changed ground: far things passed over
+
+- Measured on a task branch where the city sleeps in the engine; the city here leaves buildings out and gains less. Profile of the late fall: finding the parked pieces near a change was nearly 90% of the command cost, a large part of it `Real::min` and `max`, which are calls in WebAssembly. `each_parked` now marks each node with the sides of the box it is past, and a beam with both ends past one side is dropped. Worked out fresh on each call, so there is no cache to go stale (boxes kept per building were considered and not needed).
+- Same decisions: a unit test compares it with a box for every node and beam over 200 random worlds, and the final hashes of both 30 s falls are unchanged.
+- Command cost, median ms a step from 15 s after the start, alone in the queue. Five towers, two runs each: 1.6 to 2.4 before, 0.1 to 0.4 after. Street of ten, one run each: 1.4 to 2.4 before, 0.3 to 0.4 after.
+- Whole-step times do not settle it: the machine drifted by up to twice between identical runs. Steps over 33 ms of 900, five towers: before 28 and 4, after 1 and 18, left out 0 and 21; street: before 50, after 332, left out 75. The saving is just under the 2 ms set beforehand as the mark for dropping the left-out code, so that code stays on the main branch.
+- Ran: the new unit test; Rust park_wakes, parked, retire, terrain, surface_load, crater, commands, whole, flight_rest, sleep, deform, activate, threads, world_save; 20 TypeScript files (crash suites, wreckage, weather, saves, recordings and replays). All passing.
+
+
+### Self-contact filter skipped when every part is active
+
+- `self_reach` tried each feature against each part box of its vessel. In a megastructure every joint is a part, so that grew with the square of a piece, and it dropped at most 7 of about 2,800 to 4,700 features at the median. With self-collision forced it is now skipped; the grid after it finds the same candidates. With activation (ordinary craft) nothing changes.
+- Same result: the old and new engines, stepped in turn in one process, had equal candidate and pair counts at each of 900 steps and equal final hashes, for five towers left out, the street left out and the street asleep.
+- Median saving a step, first and second 15 s: five towers left out 1.1 and 1.5 ms (14.0 to 12.6, 20.0 to 18.5); street left out 1.1 and 1.8 (15.8 to 14.5, 27.0 to 25.1); street asleep 0.9 and 1.6. Steps over 33 ms of 900: 11 to 13, 31 to 3, 191 to 140. One run each, alone in the queue.
+- Ran, all passing: Rust self_collide, self_l6, self_mechanisms, park_wakes, parked, collide, contact_search, collide_scenes, craft_contact, solid_contact, threads, activate, whole, world_save; 28 TypeScript files (self-collision, threads, crash suites, wreckage, weather, saves, recordings and replays). Page build and full suites not run.
+
 ## 2026-12-26, a cargo ship that falls (41.16)
 
 - **Question.** Do the loose materials of 41.15 carry from high above a world down into its ground, with small things burning on the way?
