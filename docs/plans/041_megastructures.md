@@ -34,8 +34,9 @@ tags: [scale, fracture, performance]
 - [x] **41.15 Contents.** The colony carries water, soil and air. Holes let them out as lumps that keep their mass and momentum; on the ground water runs and soil raises it. Two scenes: spun apart in orbit, dropped on the Moon. Page: Colony spill. Accepted 2026-12-26.
 - [ ] **41.16 Liner.** A ship with the Titanic's main proportions, 269 m long, on the shared crash module. It strikes an iceberg, floods, sinks and may break its back, with no scripted breaks.
   - [x] Floats: sixteen watertight compartments hold it at its designed draught; it rolls and rides a swell in one piece, and a torn side floods.
-  - [ ] Water in the hull, as general engine features: it spills over a bulkhead into the next compartment, and gathers at the low end.
-  - [ ] Iceberg, sinking and page, with a narrated video for the owner to judge. Built; look not yet accepted. Holes nearer their real size, so it sinks more slowly, are still open.
+  - [x] Water in the hull, as general engine features: it spills over a bulkhead into the next compartment, and gathers at the low end.
+  - [x] Breaks its back amidships as the bow fills, with no scripted break. The weak middle is set by hand.
+  - [ ] Iceberg, sinking and page, with a narrated video for the owner to judge. Built; look not yet accepted. Water now comes in through cracks, so it takes about three minutes; the cracks are still wider than real ones.
 
 ## Rules
 

@@ -42,7 +42,6 @@ export default defineVideo({
     await video.segment('sink', async () => { await press('Whole'); await skip(60); await seconds(6); });
     await skip(124);
     await video.segment('brink', async () => { await seconds(6); });
-    await skip(134);
     await video.segment('part', async () => { await seconds(12); });
     await video.segment('below', async () => { await press('Under water'); await seconds(6); });
     await skip(172);

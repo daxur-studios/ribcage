@@ -248,3 +248,16 @@ Merged master (ABI 73) before landing. Its engine changes act only with sleeping
 - **Limits.** One broken beam opens a whole 17 m panel, so it sinks in about a minute, against over two and a half hours in 1912. No ice beam has broken in these runs. The outcome is sensitive to course and strength. Water still does not pass between rooms.
 - **Drawing only.** Funnels, masts, the ice's fine shape, smoke and spray.
 - **Ran.** Typecheck, page build, the ship tests (9) and the 13 other files using the crash code or hulls, all passing. Look not yet accepted.
+
+
+### Same day: water inside, and breaking in the middle (41.16)
+
+- **Question.** Can the side-hit ship fill from the bow, lift its stern and break in the middle with nothing scripted?
+- **Engine, opt-in (ABI 74, 0.39.0).** `core/src/pool.rs`: each compartment's water has a level square to gravity and presses from inside. It flows at C_d·A·sqrt(2gΔh), either way, through cracks (`setCrack`: broken edge length times a width) and passages (`addPassage`). A torn shared wall joins the two rooms, not the sea. A room not closed, half or more torn, or stretched past 1.5 times its volume counts as open sea. Its weight is felt, its inertia is not, and air always escapes. Worlds that do not use it step and hash as before.
+- **Ship.** Both diagonals in every hull panel (with one, it sheared at the third room). Plates near bow and stern at 0.55 strength, for the iron-riveted ends; midships at 0.4, set so it parts about where the Titanic did. Crack width 0.6 m at full size; water crosses each bulkhead 14 m up. Ice overlaps the side by 15 m.
+- **Side blow.** 9 beams torn, four rooms open. Water spills aft for about two minutes; the hull parts in the tenth of sixteen rooms at about 140 s with the bow 10° down. The stern falls back almost level, the bow hangs from the keel, then the stern tips up and is under by about 200 s.
+- **How firm.** Middle parted in all six scan runs where the ice opened four rooms (ends 0.55 to 0.6, middle 0.3 to 0.4, crack 0.4 to 0.6). In two runs with stronger ends (0.65, 0.7) only two beams tore and it was still afloat at 330 s. With a strong middle and hand-made cuts it sank in one piece. An equally strong hull has no tears and stays dry.
+- **12 m swell.** Nothing breaks, but the load reads about 2.2: the weak middle bends for good. A little water enters the end rooms by the hatches.
+- **Step cost, alone in the queue.** Side, 170 s: median 9.6 ms, 99th percentile 17.9, worst 96.7. Head-on, 45 s: 9.3, 14.4 and 79.3. One step covers 33 ms. The machine was slower than at the last entry; in one process the old ship took 8.8 ms and the new 10.4 before the crash, mostly the extra bracing. Water is under 3%. The single long steps are not looked into.
+- **Page.** The camera travels with the ship; a first recording had it drift out of frame before it broke.
+- **Ran, all passing.** Typecheck, page and package builds; Rust pool (7, new), flood, hull, afloat, water, water_drag, raft, round_sea, ffi, commands, world_save; the ship tests (10) and 44 other TypeScript files (water, hull, saves, recordings, package, crash and craft scenes). After that, local master was merged (TypeScript 7, no engine change): typecheck and page build again. Full suites not run. Look not yet accepted.
