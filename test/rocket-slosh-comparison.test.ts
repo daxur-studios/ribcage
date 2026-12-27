@@ -27,8 +27,8 @@ test('compare parcel count, size, clocking and wall resolution for the same fuel
     // The performance path skips all telemetry. It must replay the same flight.
     const w = new World(core);
     try {
-      stage(w, false, name);
-      for (let i = 0; i < ticks; i++) advance(w, i, 'both');
+      const tank = stage(w, false, name);
+      for (let i = 0; i < ticks; i++) advance(w, i, 'both', tank);
       assert.equal(w.stateHash, moving.hash);
     } finally { w.free(); }
 

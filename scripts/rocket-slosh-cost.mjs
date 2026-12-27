@@ -8,7 +8,8 @@ import { advance, layouts, stage, ticks } from '../web/rocket-slosh-trial.ts';
 import { Checkpoints } from '../test/progress.ts';
 
 const core = await Core.load(readFileSync(new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url)));
-const cases = ['fixed', ...Object.keys(layouts)].map(name => ({ name, means: [], steps: [], setup: [] }));
+const cases = ['fixed', ...Object.keys(layouts), 'bulk', 'bulkFine', 'bulkWall']
+  .map(name => ({ name, means: [], steps: [], setup: [] }));
 const progress = new Checkpoints(7, 'passes');
 const cpu = () => cpus().reduce(([idle,total], {times}) =>
   [idle+times.idle, total+Object.values(times).reduce((s,v) => s+v, 0)], [0,0]);
@@ -19,11 +20,11 @@ function run(c, warm) {
   const w = new World(core);
   try {
     const fixed = c.name === 'fixed';
-    stage(w, fixed, fixed ? 'hex' : c.name);
+    const tank = stage(w, fixed, fixed ? 'hex' : c.name);
     const start = performance.now();
     for (let i = 0; i < ticks; i++) {
       const t = performance.now();
-      advance(w, i, 'both');
+      advance(w, i, 'both', tank);
       costs[i] = performance.now()-t;
     }
     const mean = (performance.now()-start)/ticks;
