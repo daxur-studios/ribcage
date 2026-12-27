@@ -129,3 +129,42 @@ fn planet_gravity_stays_and_the_frame_adds_to_it() {
     // Moving off to the side, a round planet pulls it back by a ten-thousandth.
     assert!((pushed.vel[0].x - 3.0).abs() < 1e-3, "{:?}", pushed.vel[0]);
 }
+
+/// A 55 m rigid rocket on four small feet, its mass 28 m up, leaning steadily: friction tips it, a
+/// foot sinks a little, and digging that foot out must not walk the rocket sideways.
+/// Returns how far its first foot slid between 2 s and 12 s, in metres.
+fn slide_under_a_steady_lean(friction: f64) -> f64 {
+    let feet = [[-7.45, -7.45], [7.45, -7.45], [7.45, 7.45], [-7.45, 7.45]];
+    let mut nodes = feet.map(|[x, z]| (Vec3::new(x, 0.222, z), 14.7, 0.222)).to_vec();
+    for [x, z] in feet {
+        for y in [2.0, 54.0] {
+            nodes.push((Vec3::new(x * 0.5, y, z * 0.5), 18_400.0, 0.3));
+        }
+    }
+    let mut setup = vec![cmd(CMD_SET_TERRAIN, 2, 2, &[-50.0, -50.0, 100.0, friction]), cmd(CMD_ADD_SEGMENT, u32::MAX, 0, &[])];
+    for (i, (p, mass, radius)) in nodes.into_iter().enumerate() {
+        setup.push(cmd(CMD_ADD_NODE, 0, 0, &[p.x, p.y, p.z, 1.0 / mass, radius]));
+        setup.push(cmd(CMD_SET_NODE_SEGMENT, i as u32, 0, &[]));
+    }
+    setup.extend([cmd(CMD_MAKE_RIGID, 0, u32::MAX, &[]), cmd(CMD_SET_SLEEPING, 2, 0, &[])]);
+    let mut w = World::new();
+    assert_eq!(apply_commands(&mut w, &setup, &mut vec![]), 0);
+    let lean = Frame { residual: Vec3::new(0.1, -9.81, 0.04), ..Frame::default() };
+    let mut start = Vec3::ZERO;
+    for n in 0..12 * 60 {
+        lean.step(&mut w, true);
+        if n == 120 {
+            start = w.pos[0];
+        }
+    }
+    let d = w.pos[0] - start;
+    (d.x * d.x + d.z * d.z).sqrt()
+}
+
+#[test]
+fn a_tall_rigid_rocket_does_not_walk_under_a_steady_lean() {
+    let held = slide_under_a_steady_lean(0.85);
+    assert!(held < 1e-4, "{held}");
+    // The lean needs a grip of about 0.011. Below that it has to slide.
+    assert!(slide_under_a_steady_lean(0.005) > 0.05);
+}

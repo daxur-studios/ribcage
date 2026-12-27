@@ -73,7 +73,7 @@ test('the six-character crowd reaches the native hash', () => {
     move(w, 0, 0);
     run(w, members, 360);
     console.log(`hash 0x${w.stateHash.toString(16)}`);
-    assert.equal(w.stateHash, 0x68848616e3c60d3n);
+    assert.equal(w.stateHash, 0x382ae77a2e44ad32n);
   } finally {
     w.free();
   }
