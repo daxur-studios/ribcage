@@ -1,0 +1,16 @@
+<ng-template portalTarget="page">
+  <rc-stage label="A steel truss bridge across a gap" look="strain" [scene]="scene()" [drive]="drive()" />
+</ng-template>
+
+<ng-template portalTarget="main">
+  <ui--slider label="Load" unit=" t" [min]="0" [max]="200" [step]="5" [(value)]="tonnes" />
+</ng-template>
+
+<ng-template portalTarget="settings">
+  <ui--slider label="Beam thickness" unit=" cm²" [min]="4" [max]="24" [step]="2" [(value)]="beamArea" />
+  <p>A 32 metre steel bridge, fixed at both banks. The load presses on the middle of the deck.</p>
+</ng-template>
+
+<ng-template portalTarget="action">
+  <button type="button" class="primary" [disabled]="!stage()?.ready()" (click)="rebuild()">Rebuild bridge</button>
+</ng-template>

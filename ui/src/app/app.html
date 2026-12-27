@@ -1,0 +1,66 @@
+<header>
+  <button type="button" class="icon" aria-label="Menu" [attr.aria-expanded]="menu.open()" (click)="menu.toggle()"><rc-icon name="menu" /></button>
+  <a class="brand" routerLink="/" aria-label="ribcage home"><img src="logo.png" alt="" width="26" height="26" /><span>ribcage</span></a>
+  @if (title(); as name) {
+    <h1>{{ name }}</h1>
+    <div portalWidgetSlot="steps.top"></div>
+  }
+  <span class="gap"></span>
+  <portalOutlet area="toolbar" />
+  <button type="button" class="icon" [attr.aria-label]="dark() ? 'Use light mode' : 'Use dark mode'" (click)="switchTheme()"><rc-icon [name]="dark() ? 'sun' : 'moon'" /></button>
+  @if (settings(); as panel) {
+    <button type="button" class="icon" aria-label="Settings" [attr.aria-expanded]="panel.open()" (click)="toggleSettings(panel)"><rc-icon name="settings" /></button>
+  }
+</header>
+
+<div class="frame">
+  <ui-sidebar #menu label="Examples" area="menu" edge="left" resizable [width]="224" [drawerBelow]="drawerBelow">
+    <ui-navigation label="Examples" [items]="destinations" [current]="path()" [icon]="icon" (selected)="go($event.item.id, $event.event, menu)" />
+    <div uiSidebarBottom class="foot" [hidden]="!title()"><div portalWidgetSlot="steps.menu"></div></div>
+  </ui-sidebar>
+
+  <main [class.example]="filled().has('page')">
+    <router-outlet />
+    <portalOutlet class="page" area="page" />
+  </main>
+
+  @if (filled().has('settings')) {
+    @if (phone()) {
+      <section class="sheet" aria-label="Settings">
+        <div portalWidgetSlot="main.sheet"></div>
+        <div id="more-settings" class="more" [hidden]="!sheetOpen()"><portalOutlet area="settings" /></div>
+        <div class="row">
+          <button type="button" aria-controls="more-settings" [attr.aria-expanded]="sheetOpen()" (click)="sheetOpen.set(!sheetOpen())">{{ sheetOpen() ? 'Fewer' : 'More' }}</button>
+          <div class="grow" portalWidgetSlot="action.sheet"></div>
+        </div>
+      </section>
+    } @else {
+      <ui-sidebar #settingsPanel label="Settings" area="settings-panel" edge="right" collapsed="hidden" resizable [(expanded)]="settingsOpen" [(width)]="settingsWidth" [drawerBelow]="0">
+        <div class="settings">
+          <div portalWidgetSlot="main.panel"></div>
+          <portalOutlet area="settings" />
+        </div>
+        <div uiSidebarBottom class="foot"><div portalWidgetSlot="action.panel"></div></div>
+      </ui-sidebar>
+    }
+  }
+</div>
+
+<!-- The one live copy of each travelling element. It rests here, unseen, only while no slot wants it. -->
+<div class="rest">
+  <div portalFlowWidget="main" [widgetDestination]="'main.' + place()"><portalOutlet area="main" /></div>
+  <div portalFlowWidget="action" [widgetDestination]="'action.' + place()"><portalOutlet area="action" /></div>
+  <div portalFlowWidget="steps" [widgetDestination]="menu.overlay() ? 'none' : menu.open() ? 'steps.menu' : 'steps.top'">
+    <nav class="steps" aria-label="Previous and next example">
+      @for (step of steps(); track step.icon) {
+        @if (step.to; as example) {
+          <a [routerLink]="'/' + example.path" [attr.aria-label]="step.word + ': ' + example.name" [title]="example.name"><rc-icon [name]="step.icon" /></a>
+        } @else {
+          <span aria-hidden="true"><rc-icon [name]="step.icon" /></span>
+        }
+      }
+    </nav>
+  </div>
+</div>
+
+<ng-template #icon let-item><rc-icon [name]="item.icon" /></ng-template>
