@@ -28,7 +28,7 @@ tags: [cargo, air, characters, damage, performance]
 
 ## Phases
 
-- [ ] **46.1 The shared interior.** Rooms, things, sleep and wake, torn walls, air, blast, people. Tests for each, with nothing lost and momentum accounted for. Cost asleep and awake.
+- [x] **46.1 The shared interior.** Rooms, things, sleep and wake, torn walls, air, blast, people. Tests for each, with nothing lost and momentum accounted for. Cost asleep and awake.
 - [ ] **46.2 Cargo ship.** The Cargo fall page uses it. Cargo is visible aboard and leaves through the torn side.
 - [ ] **46.3 Colony spill.** Its water, soil and air move over where they are the same thing.
 - [ ] **46.4 Small craft.** The plane cargo bay and seats, with loose things as native bodies where they must hit the craft exactly.
