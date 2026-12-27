@@ -21,7 +21,7 @@ export function closed(nodes: ArrayLike<number>, joints: readonly number[], tria
   return { volume, wound };
 }
 
-/** One structure after another in the same sea. The first keeps its joint, beam and room numbers. */
+/** One structure after another in the same sea. The first keeps its joint, beam and room numbers, and sets the sea and the width of cracks. */
 export function together(one: Structure & { floats: Floats }, two: Structure & { floats: Floats }): Structure & { floats: Floats } {
   const joint = one.mass.length, beam = one.beams.length, room = one.floats.rooms.length;
   const nodes = new Float64Array(one.nodes.length + two.nodes.length), mass = new Float64Array(joint + two.mass.length);
@@ -31,9 +31,10 @@ export function together(one: Structure & { floats: Floats }, two: Structure & {
     nodes, mass,
     beams: [...one.beams, ...two.beams.map((s): Beam => ({ ...s, a: s.a + joint, b: s.b + joint }))],
     floats: {
-      level: one.floats.level,
+      ...one.floats,
       rooms: [...one.floats.rooms, ...two.floats.rooms],
       panels: [...one.floats.panels, ...two.floats.panels.map((p): Panel => ({ ...p, a: p.a + joint, b: p.b + joint, c: p.c + joint, room: p.room + room, ...(p.edges && { edges: p.edges.map(k => k + beam) as Three }) }))],
+      passages: [...one.floats.passages ?? [], ...(two.floats.passages ?? []).map(p => ({ ...p, from: p.from + room, to: p.to === null ? null : p.to + room, a: p.a + joint, b: p.b + joint }))],
     },
   };
 }

@@ -32,9 +32,17 @@ const SPREAD = { keel: 0.33, bilge: 0.3, deck: 0.33, top: 0.04 };
 const SEAWATER = 1025;
 const MODEL = 4;
 export const SHIP_DT = Math.sqrt(MODEL) / 60;
-const STEEL = { young: 2e11, yield: 0.005, break: 0.03 };
+const STEEL = { young: 2e11, yield: 0.003, break: 0.015 };
 /** Side and bottom plating held by rivets: it gives at about 400 MPa, and parts along its seams soon after (assumed). */
 const RIVETED = { yield: 0.002, break: 0.006 };
+/** The plates nearest bow and stern had iron rivets instead of steel ones: how many rooms at each end, and their strength against the rest (assumed). */
+const IRON = { rooms: 5, strength: 0.55 };
+/** The room the great stairs and engine casings leave weakest, and its strength against the rest. Set so that it parts about as the Titanic did. */
+const WAIST = { room: 9, strength: 0.4 };
+/** How wide a torn seam gapes, m. Wider than the real ones, so that it sinks in minutes instead of hours. */
+const CRACK = 0.6;
+/** Water passes over each bulkhead through passages this high above the keel, m, and this large, m². Each room has a hatch on deck, m². */
+const SILL = 14, SPILL = 16, HATCH = 4;
 
 export const SHIP_RUBBLE: Rubble = { points: 65, cell: 20, bulk: 400, mound: 10, near: 3, slow: 2, calm: 30, rise: 1, clear: 5, dropped: 40, high: 40 };
 
@@ -48,10 +56,10 @@ export const SPEED = 11.6;
 /** Most the propellers push, N. */
 const THRUST = 2e7;
 /** Clear water between the bow and the ice at the start, m, and how far the ship's side overlaps the ice. */
-const GAP = 60, OVERLAP = 28;
+const GAP = 60, OVERLAP = 15;
 const BERG = { long: 110, wide: 90 };
 
-/** `side`: the ice catches the starboard bow. `strong`: the same, with plating as strong as the frame. `ram`: straight into it. */
+/** `side`: the ice catches the starboard bow. `strong`: the same, with a hull equally strong all over. `ram`: straight into it. */
 export type Trial = 'sail' | 'side' | 'strong' | 'ram';
 
 export interface Ship extends Structure {
@@ -63,7 +71,7 @@ export interface Ship extends Structure {
   cabins: number[][];
 }
 
-/** `strong`: the plating is as strong as the frame. */
+/** `strong`: the plating is as strong as the frame, from end to end. */
 export function ship(strong = false): Ship {
   const at: number[] = [], kg: number[] = [], beams: Beam[] = [], part: Part[] = [];
   const node = (x: number, y: number, z: number, mass: number): number => { at.push(x, SEA - DRAFT + y, z); return kg.push(mass) - 1; };
@@ -83,8 +91,12 @@ export function ship(strong = false): Ship {
   const beam = (a: number, b: number, kind: Part): number => {
     const key = a < b ? `${a} ${b}` : `${b} ${a}`, there = known.get(key);
     if (there !== undefined) return there;
+    const room = (nodes[a * 3]! + nodes[b * 3]!) / 2 / BAY + ROOMS / 2, plate = kind === 'plate' || kind === 'side';
+    let weak = 0.85 + 0.3 * scatter(beams.length);
+    if (!strong && kind === 'plate' && Math.min(room, ROOMS - room) < IRON.rooms) weak *= IRON.strength;
+    if (!strong && kind !== 'bulkhead' && room > WAIST.room && room < WAIST.room + 1) weak *= WAIST.strength;
     known.set(key, beams.length);
-    beams.push(strut(nodes, mass, a, b, AREA[kind], MODEL, { ...STEEL, ...(!strong && (kind === 'plate' || kind === 'side') && RIVETED), weak: 0.85 + 0.3 * scatter(beams.length) }, kind !== 'bulkhead'));
+    beams.push(strut(nodes, mass, a, b, AREA[kind], MODEL, { ...STEEL, ...(!strong && plate && RIVETED), weak }, kind !== 'bulkhead'));
     return part.push(kind) - 1;
   };
   const along: Part[] = ['keel', 'side', 'deck', 'deck', 'side', 'keel'];
@@ -105,7 +117,12 @@ export function ship(strong = false): Ship {
     });
     if (next) beam(house[i & 1]!, next[1 - (i & 1)]!, 'house');
   });
-  const rooms: number[] = [], panels: Floats['panels'] = [];
+  // A plate resists shear both ways, so a panel keeps its shape with one seam gone.
+  frames.slice(1).forEach((aft, room) => aft.forEach((n, c) => {
+    const fore = frames[room]!, d = (c + 1) % 6;
+    if ((room + c) & 1) beam(fore[d]!, n, 'plate'); else beam(fore[c]!, aft[d]!, 'plate');
+  }));
+  const rooms: number[] = [], panels: Floats['panels'] = [], passages: NonNullable<Floats['passages']> = [];
   for (let room = 0; room < ROOMS; room++) {
     const fore = frames[room]!, aft = frames[room + 1]!, tris: [number, number, number, Part][] = [];
     fore.forEach((n, c) => {
@@ -119,8 +136,12 @@ export function ship(strong = false): Ship {
       panels.push({ a, b, c, room, edges: [beam(a, b, kind), beam(b, c, kind), beam(c, a, kind)], wet: kind === 'plate' });
     });
     rooms.push(volume);
+    for (const [low, high] of [[1, 2], [4, 3]] as const) {
+      if (room + 1 < ROOMS) passages.push({ from: room, to: room + 1, a: aft[low]!, b: aft[high]!, along: (SILL - BILGE) / (DECK - BILGE), area: SPILL / 2 });
+    }
+    passages.push({ from: room, to: null, a: fore[2]!, b: aft[3]!, along: 0.5, area: HATCH });
   }
-  return { nodes, mass, beams, part, frames, cabins: houses, floats: { level: SEA, rooms, panels } };
+  return { nodes, mass, beams, part, frames, cabins: houses, floats: { level: SEA, rooms, panels, crack: CRACK, passages } };
 }
 
 export class ShipCrash extends MegaCrash {

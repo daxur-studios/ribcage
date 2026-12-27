@@ -34,7 +34,7 @@ test('in still water it sits level at its draught', () => {
     assert.equal(c.brokenCount, 0);
     for (const i of [0, 8, 16]) assert.ok(Math.abs(c.draft(i) - DRAFT) < 0.1, `frame ${i} draws ${c.draft(i)} m`);
     assert.ok(Math.abs(c.heel) < 0.5 && Math.abs(c.trim) < 0.05, `heel ${c.heel}, trim ${c.trim}`);
-    assert.ok(c.load < 0.5, `load ${c.load}`);
+    assert.ok(c.load < 0.7, `load ${c.load}`);
   } finally { c.dispose(); }
 });
 
@@ -85,32 +85,49 @@ test('a torn side floods its own compartments, and the ship settles towards them
   } finally { c.dispose(); }
 });
 
-/** Runs a collision and says how the ship and the ice came out of it. */
-const hit = (trial: Trial, seconds: number): { torn: number; ice: number; rooms: number; keel: number[]; stern: number; hash: bigint; ahead: number } => {
+/** How the ship and the ice are now. `breaks`: beams broken in each room's length. */
+const state = (c: ShipCrash): { torn: number; ice: number; rooms: number; keel: number[]; breaks: number[] } => {
+  const { frames, cabins, beams, floats } = c.hull, breaks = Array<number>(16).fill(0);
+  const frame = (n: number): number => frames.findIndex((r, i) => r.includes(n) || cabins[i]?.includes(n));
+  for (let k = 0; k < c.ice.beam; k++) if (c.broken[k]) breaks[Math.min(15, frame(beams[k]!.a), frame(beams[k]!.b))]!++;
+  return { torn: c.torn, ice: c.brokenCount - c.torn, rooms: floats.rooms.slice(0, 16).filter((_, r) => c.flooded(r) > 0.5).length, keel: [0, 8, 16].map(i => c.draft(i)), breaks };
+};
+const hit = (trial: Trial, seconds: number): ReturnType<typeof state> & { hash: bigint } => {
   const c = new ShipCrash(core, { trial });
-  try {
-    let ahead = 0, stern = Infinity;
-    run(c, seconds, () => {
-      if (c.steaming) ahead = c.ahead;
-      stern = Math.min(stern, c.draft(16));
-    });
-    return { torn: c.torn, ice: c.brokenCount - c.torn, rooms: c.hull.floats.rooms.slice(0, 16).filter((_, r) => c.flooded(r) > 0.5).length, keel: [0, 8, 16].map(i => c.draft(i)), stern, hash: c.world.stateHash, ahead };
-  } finally { c.dispose(); }
+  try { run(c, seconds); return { ...state(c), hash: c.world.stateHash }; } finally { c.dispose(); }
 };
 
-test('ice on the starboard bow opens a riveted hull, and it goes down by the bow with its stern in the air, the same way twice', () => {
-  const one = hit('side', 45), two = hit('side', 45);
-  assert.ok(one.ahead > 10 && one.ahead < 13, `steams at ${one.ahead} m/s`);
-  assert.ok(one.torn > 20 && one.rooms >= 6, `${one.torn} beams torn, ${one.rooms} rooms flooded`);
-  assert.ok(one.stern < 5, `the stern came up to ${one.stern} m`);
-  assert.ok(one.keel.every(d => d > 40), `keel at ${one.keel} m`);
-  assert.equal(one.hash, two.hash);
+test('ice along the bow opens a few rooms, water spills aft over the bulkheads, and the ship breaks in the middle as it goes down', () => {
+  const c = new ShipCrash(core, { trial: 'side' });
+  try {
+    let ahead = 0;
+    run(c, 30, () => { if (c.steaming) ahead = c.ahead; });
+    const scraped = state(c);
+    assert.ok(ahead > 10 && ahead < 13, `steams at ${ahead} m/s`);
+    assert.ok(scraped.torn >= 4 && scraped.torn <= 20 && scraped.breaks.slice(4).every(n => n === 0), `torn by room: ${scraped.breaks}`);
+    for (let room = 4; room < 16; room++) assert.equal(c.flooded(room), 0, `room ${room} has no hole`);
+    run(c, 85);
+    const low = state(c);
+    assert.equal(low.torn, scraped.torn, 'nothing more breaks while it fills');
+    assert.ok(c.flooded(4) > 0.5 && c.flooded(5) > 0 && c.flooded(10) < 0.01, `spilled: ${c.flooded(4)}, ${c.flooded(5)}, ${c.flooded(10)}`);
+    assert.ok(c.trim > 5 && low.keel[2]! < 2, `trim ${c.trim}, keel at ${low.keel} m`);
+    run(c, 40);
+    const parted = state(c), middle = parted.breaks.slice(8, 11).reduce((s, n) => s + n, 0);
+    assert.ok(middle >= 15 && middle >= 0.9 * (parted.torn - low.torn), `broken by room: ${parted.breaks}`);
+    // The stern falls back towards level while the bow hangs under it.
+    assert.ok(parted.keel[0]! > 100 && parted.keel[2]! > 2 && parted.keel[2]! < 20, `keel at ${parted.keel} m`);
+  } finally { c.dispose(); }
 });
 
-test('with plating as strong as the frame the same blow floods a few rooms and it stays afloat', () => {
-  const { torn, rooms, keel } = hit('strong', 60);
-  assert.ok(torn > 0 && rooms > 0 && rooms <= 4, `${torn} beams torn, ${rooms} rooms flooded`);
-  assert.ok(keel.every(d => d < 20), `keel at ${keel} m`);
+test('the same collision twice is the same to the bit', () => {
+  assert.equal(hit('side', 25).hash, hit('side', 25).hash);
+});
+
+test('a hull equally strong all over takes the same blow and stays dry', () => {
+  const { torn, rooms, keel } = hit('strong', 45);
+  assert.equal(torn, 0);
+  assert.equal(rooms, 0);
+  assert.ok(keel.every(d => Math.abs(d - DRAFT) < 2), `keel at ${keel} m`);
 });
 
 test('head-on it stops against the ice, and sinks', () => {

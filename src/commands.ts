@@ -206,6 +206,10 @@ export const CMD_HULL_POINTS = 109;
 export const CMD_REMOVE_SHAPES = 110;
 export const CMD_ADD_GROUND_WAVE = 111;
 export const CMD_ADD_BLAST_WIND = 112;
+/** Sets how wide a broken hull edge gapes, and makes water inside run. See `CommandBatch.setCrack`. */
+export const CMD_SET_CRACK = 113;
+/** Adds an opening between two compartments. See `CommandBatch.addPassage`. */
+export const CMD_ADD_PASSAGE = 114;
 
 type Triple = readonly [number, number, number];
 /** One collision shape, placed in the world (plan 031). Give `density` (kg/m³) or `mass` (kg); a static solid needs neither. */
@@ -1353,6 +1357,26 @@ export class CommandBatch {
   /** Adds a compartment of rest volume `volume` (m3, above zero). The result is its index. */
   addCompartment(volume: number): number {
     return this.#push(CMD_ADD_COMPARTMENT, 0, 0, [volume]);
+  }
+
+  /**
+   * Sets how wide the broken edge of a torn hull triangle gapes, m (ABI 74), for every hull in the
+   * world. Above zero, water inside a compartment also lies level, gathers at the low end, and runs
+   * through a torn wall two compartments share. Zero (the default): a torn triangle is open over its
+   * whole area, and water only takes lift away. Result: 1.
+   */
+  setCrack(width: number): number {
+    return this.#push(CMD_SET_CRACK, 0, 0, [width]);
+  }
+
+  /**
+   * Adds an opening of `area` m2 between compartment `from` and `to` (`null`: the sea or open air), such
+   * as a door, a hatch or the gap over a bulkhead (ABI 74). It sits `along` (0 to 1) of the way from
+   * node `a` to node `b`, and passes water either way. Water then lies level, as with `setCrack`.
+   * Result: its index.
+   */
+  addPassage(from: number, to: number | null, a: number, b: number, along: number, area: number): number {
+    return this.#push(CMD_ADD_PASSAGE, from, to ?? 0xffffffff, [a, b, along, area]);
   }
 
   /**

@@ -75,6 +75,10 @@ export interface Floats {
    * breaks lets the sea in; without `edges` nothing does. `wet`: it is the outside, which water drags on.
    */
   panels: { a: number; b: number; c: number; room: number; edges?: [number, number, number]; wet: boolean }[];
+  /** How wide a broken edge gapes, m. Left out, a torn panel is open all over and water inside has no level. */
+  crack?: number;
+  /** Openings that are always there: between two rooms, or to the sea with `to` null, `along` of the way from joint `a` to `b`, m². */
+  passages?: { from: number; to: number | null; a: number; b: number; along: number; area: number }[];
 }
 
 export interface MegaOptions {
@@ -277,10 +281,12 @@ export class MegaCrash {
   }
 
   /** Closes the compartments and puts the sea round them. */
-  #launch({ level, rooms, panels }: Floats): void {
+  #launch({ level, rooms, panels, crack, passages = [] }: Floats): void {
     const b = new CommandBatch(), slot = this.#slot;
     for (const volume of rooms) b.addCompartment(volume / this.#model ** 3);
     for (const { a, b: second, c, room, edges } of panels) b.addHullTri(slot[a]!, slot[second]!, slot[c]!, room, edges?.map(k => this.#bar[k]!) as [number, number, number] | undefined);
+    if (crack) b.setCrack(crack / this.#model);
+    for (const { from, to, a, b: second, along, area } of passages) b.addPassage(from, to, slot[a]!, slot[second]!, along, area / this.#model ** 2);
     this.#apply(b);
     this.#catch();
     this.#sea = { from: [level, 1], to: [level, 1], start: 0, steps: 1 };

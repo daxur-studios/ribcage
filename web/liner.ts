@@ -1,4 +1,4 @@
-/** Purpose: the Liner page: steam a 269 m ship into an iceberg, side-on or head-on, or with stronger plating. Value: floating, flooding and breaking on the shared crash code. */
+/** Purpose: the Liner page: steam a 269 m ship into an iceberg, side-on or head-on, or with a stronger hull. Value: floating, flooding and breaking on the shared crash code. */
 import { LENGTH, SEA, SHIP_DT, ShipCrash, type Trial } from '../src/ship-crash.ts';
 import { mountMegaPage } from './mega-page.ts';
 import { ShipView } from './ship-view.ts';
@@ -7,8 +7,8 @@ type ViewName = 'whole' | 'bow' | 'below';
 
 const SAID: Record<Trial, string> = {
   sail: '',
-  side: 'Full speed, and the ice catches the starboard bow.',
-  strong: 'The same course, with plating as strong as the frame.',
+  side: 'Full speed, and the ice scrapes along the starboard bow. It takes about three minutes to go down.',
+  strong: 'The same course, with a hull equally strong all over.',
   ram: 'Full speed, straight into the ice.',
 };
 /** The sea it lies in, so the water is not a mirror. */
@@ -28,12 +28,18 @@ mountMegaPage<ShipCrash, ShipView, ViewName, Trial>({
       controls.target.set(-2.1, TOP + 0.02, 0.1);
       camera.position.set(-0.7 * wide, TOP + 0.6, 1.9 * wide);
     } else if (next === 'below') {
-      controls.target.set(-1.2, TOP - 0.55, 0);
-      camera.position.set(-0.4 * wide, TOP - 0.75, 3.6 * wide);
+      controls.target.set(-0.2, TOP - 0.55, 0);
+      camera.position.set(-0.6 * wide, TOP - 0.75, 3.4 * wide);
     } else {
-      controls.target.set(-0.85, TOP - 0.1, 0);
-      camera.position.set(1.2 * wide, TOP + 1.1, 3.7 * wide);
+      controls.target.set(0, TOP - 0.1, 0);
+      camera.position.set(-0.9 * wide, TOP + 0.8, 3.3 * wide);
     }
+  },
+  follow(sim) {
+    // The middle of the whole hull, so it holds steady when the ship parts.
+    let x = 0, z = 0, n = 0;
+    for (const frame of sim.hull.frames) for (const j of frame) { x += sim.pos[j * 3]!; z += sim.pos[j * 3 + 2]!; n++; }
+    return { x: x / n / 100, z: z / n / 100 };
   },
   onAction(button, { reset }) {
     const trial = button.dataset['trial'] as Trial;
