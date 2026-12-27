@@ -609,6 +609,13 @@ pub const CMD_ADD_GROUND_WAVE: u32 = 111;
 /// `f[4]` = outward peak wind speed (m/s, >= 0), `f[5]` = outward duration (s, >= 0). Result:
 /// event index, or rejected.
 pub const CMD_ADD_BLAST_WIND: u32 = 112;
+/// Sets how wide a broken hull edge gapes, `f[0]` m, and makes water inside lie level and run
+/// ([`crate::pool`]). Zero is off. Result: 1.
+pub const CMD_SET_CRACK: u32 = 113;
+/// Adds an opening between compartments `a` and `b` ([`crate::hull::NO_COMPARTMENT`]: the sea):
+/// `f[0]`, `f[1]` two nodes, `f[2]` how far from the first to the second it is, `f[3]` its area, m².
+/// It too makes water run. Result: its index.
+pub const CMD_ADD_PASSAGE: u32 = 114;
 /// Result slot value for a rejected record.
 pub const REJECTED: u32 = u32::MAX;
 
@@ -1962,6 +1969,11 @@ fn apply_one(w: &mut World, c: &Command) -> u32 {
             Some(i) => i,
             None => REJECTED,
         },
+        CMD_SET_CRACK => if w.set_crack(c.f[0]) { 1 } else { REJECTED },
+        CMD_ADD_PASSAGE => {
+            let node = |v: Real| if v >= 0.0 && v < u32::MAX as Real && v.fract() == 0.0 { v as u32 } else { u32::MAX };
+            w.add_passage(c.a, c.b, node(c.f[0]), node(c.f[1]), c.f[2], c.f[3]).unwrap_or(REJECTED)
+        }
         CMD_ADD_GROUND_WAVE => {
             use crate::ground_wave::{GroundWave, MAX_GROUND_WAVES, WAVE_IMPACT, WAVE_QUAKE};
             if (c.a != WAVE_IMPACT && c.a != WAVE_QUAKE)

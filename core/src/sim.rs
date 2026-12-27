@@ -1363,6 +1363,23 @@ fn physics_hash_state(world: &World) -> u64 {
                 mix_real(&mut h, hl.flooded[c]);
             }
         }
+        // Water that pools (plan 041), only once it is on.
+        if hl.pools() {
+            mix_real(&mut h, hl.crack);
+            mix(&mut h, hl.passages.len() as u64);
+            for w in &hl.passages {
+                for v in [w.from, w.to, w.a, w.b, w.gen_a, w.gen_b] {
+                    mix(&mut h, v as u64);
+                }
+                mix_real(&mut h, w.along);
+                mix_real(&mut h, w.area);
+            }
+            if !hl.has_edges() {
+                for &f in &hl.flooded {
+                    mix_real(&mut h, f);
+                }
+            }
+        }
     }
     // Collision flags and coarse shapes (plan 008, phase 8.3), only once a command has set any.
     if world.collide.ever {

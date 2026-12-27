@@ -65,6 +65,8 @@ export interface MegaPageConfig<S extends MegaSim, V extends MegaView<S>, ViewNa
   readonly initialView: ViewName;
   create(core: Core, arg?: A): { sim: S; view: V };
   look(view: ViewName, wide: number, controls: OrbitControls, camera: T.PerspectiveCamera): void;
+  /** Where a moving structure is now, in page units: the camera travels along with it. */
+  follow?(sim: S): { x: number; z: number };
   onAction(button: HTMLButtonElement, ctx: MegaActionContext<S, A>): string | void;
   readout(sim: S, el: (id: string) => HTMLElement): void;
   hint?(sim: S, doneTick: number, said: string): string;
@@ -132,6 +134,16 @@ export function mountMegaPage<S extends MegaSim, V extends MegaView<S>, ViewName
     let shownAt = 0;
     let done = 0;
     let skies: Skies | null = null;
+    const at = { x: 0, z: 0 };
+
+    function follow(): void {
+      const to = config.follow?.(sim);
+      if (!to) return;
+      const x = to.x - at.x, z = to.z - at.z;
+      controls.target.x += x; controls.target.z += z;
+      camera.position.x += x; camera.position.z += z;
+      at.x = to.x; at.z = to.z;
+    }
     const cuts = [...document.querySelectorAll<HTMLButtonElement>('button.cut')];
 
     function look(next: ViewName): void {
@@ -141,6 +153,8 @@ export function mountMegaPage<S extends MegaSim, V extends MegaView<S>, ViewName
       }
       const wide = Math.max(1, WIDE_REFERENCE_ASPECT / camera.aspect);
       config.look(next, wide, controls, camera);
+      at.x = at.z = 0;
+      follow();
       controls.update();
     }
 
@@ -227,6 +241,7 @@ export function mountMegaPage<S extends MegaSim, V extends MegaView<S>, ViewName
       const time = sim.tick * config.dt + carry;
       const passed = Math.max(0, time - shownAt);
       shownAt = time;
+      follow();
       controls.update();
       view.update(sim, camera, passed);
       if (sim instanceof MegaCrash) skies?.update(sim, carry / config.dt, passed);
@@ -255,7 +270,7 @@ export function mountMegaPage<S extends MegaSim, V extends MegaView<S>, ViewName
     // `?stepped=1`: a recorder draws each frame itself, `ms` of page time apart.
     const stepped = new URLSearchParams(location.search).has('stepped');
     let clock = 1;
-    if (stepped) Object.assign(window, { stepColony: (ms: number) => draw(clock += ms) });
+    if (stepped) Object.assign(window, { stepColony: (ms: number) => draw(clock += ms), colonyTime: () => sim.tick * config.dt });
     requestAnimationFrame(draw);
     document.documentElement.dataset['ready'] = '1';
   }
