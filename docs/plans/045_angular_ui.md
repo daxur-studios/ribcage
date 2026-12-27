@@ -13,7 +13,7 @@ tags: [ui, tooling]
 **TL;DR.** Replace the hand-written pages under `web/` with one clean app in `ui/`. It is built like any other game that uses ribcage, on the published package alone. The library moves to TypeScript 7 too. [ER 045](../engineering-records/045_angular_ui.md) records the choices.
 
 - [x] **45.0 Library on TypeScript 7.** Type check and package build pass with the new compiler.
-- [ ] **45.1 App and three examples.** Home page, drop test, bridge load and blast, on live beams. Logic and scene tests on the real core, component tests in a browser, production build. A narrated demo is reviewed before it lands.
+- [x] **45.1 App and three examples.** Home page, drop test, bridge load and blast, on live beams. Logic and scene tests on the real core, component tests in a browser, production build. A narrated demo is reviewed before it lands.
 - [ ] **45.2 Hosting.** Point the shared app host at `ui/` and give the package a production address.
 - [ ] **45.3 Move the rest.** Decide which of the old pages deserve an example here, rebuild those, and remove `web/` once nothing else uses it.
 

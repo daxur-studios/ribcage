@@ -24,3 +24,4 @@ tags: [ui, tooling]
 - **[finding]** Closing a panel first left the travelling controls with nowhere to travel from. They now move out before the panel hides, and move in once it shows.
 - **[finding]** Headless Chromium draws WebGL in software, 10 frames a second here against 61 on the graphics card. The demo recipe turns the card on.
 - **[check]** On TypeScript 7: package build, web build, type check and the package, index and package version tests (4) pass. In `ui/`: 13 logic and scene tests, 9 browser tests and the production build pass. Not run: the full suites, a consuming game on the new package, contrast and reduced motion checks.
+- **[check]** The demo was reviewed and accepted, and phase 45.1 landed. On the combined code the type check, web build and the rocket fuel tests (7) pass.
