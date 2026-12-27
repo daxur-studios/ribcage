@@ -32,11 +32,11 @@ tags: [scale, fracture, performance]
 - [x] **41.13 Cladding.** Walls and roof as panels that hold the wind out, let it in once one fails, and tear off. On the tower first. New button on every page: Violent wind (160 m/s). Glass strengthened after review so it goes in patches and the frame fails. Loose panels hit nothing. Accepted 2026-12-24.
 - [x] **41.14 City.** A hundred towers, 320 m to 1.4 km tall, on one ground. A building is left out of the simulation, at no cost, until a cut, a blast or something moving reaches it, and is left out again if it came to no harm. No wind or water, and no glass strength. Page: City fall. Accepted 2026-12-24.
 - [x] **41.15 Contents.** The colony carries water, soil and air. Holes let them out as lumps that keep their mass and momentum; on the ground water runs and soil raises it. Two scenes: spun apart in orbit, dropped on the Moon. Page: Colony spill. Accepted 2026-12-26.
-- [ ] **41.16 Liner.** A ship with the Titanic's main proportions, 269 m long, on the shared crash module. It strikes an iceberg, floods, sinks and may break its back, with no scripted breaks.
+- [x] **41.16 Liner.** A ship with the Titanic's main proportions, 269 m long, on the shared crash module. It strikes an iceberg, floods, sinks and may break its back, with no scripted breaks.
   - [x] Floats: sixteen watertight compartments hold it at its designed draught; it rolls and rides a swell in one piece, and a torn side floods.
   - [x] Water in the hull, as general engine features: it spills over a bulkhead into the next compartment, and gathers at the low end.
   - [x] Breaks its back amidships as the bow fills, with no scripted break. The weak middle is set by hand.
-  - [ ] Iceberg, sinking and page, with a narrated video for the owner to judge. Built; look not yet accepted. Water now comes in through cracks, so it takes about three minutes; the cracks are still wider than real ones.
+  - [x] Iceberg, sinking and page, with a narrated video for the owner to judge. Look accepted 2026-12-27. Water now comes in through cracks, so it takes about three minutes; the cracks are still wider than real ones.
 
 ## Rules
 
