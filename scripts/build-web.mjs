@@ -47,6 +47,7 @@ execFileSync('rustc', ['--edition=2021', '--crate-type=cdylib', '-O', '-C', 'str
 copyFileSync(join(root, 'web', 'valley.html'), join(dist, 'web', 'valley.html'));
 copyFileSync(join(root, 'web', 'index.html'), join(dist, 'web', 'index.html'));
 copyFileSync(join(root, 'web', 'terrain.html'), join(dist, 'web', 'terrain.html'));
+copyFileSync(join(root, 'web', 'terrain-drive.html'), join(dist, 'web', 'terrain-drive.html'));
 copyFileSync(join(root, 'web', 'masonry.html'), join(dist, 'web', 'masonry.html'));
 copyFileSync(join(root, 'web', 'fracture.html'), join(dist, 'web', 'fracture.html'));
 copyFileSync(join(root, 'web', 'impacts.html'), join(dist, 'web', 'impacts.html'));
@@ -64,6 +65,8 @@ copyFileSync(join(root, 'web', 'driver.html'), join(dist, 'web', 'driver.html'))
 copyFileSync(join(root, 'web', 'decompression.html'), join(dist, 'web', 'decompression.html'));
 copyFileSync(join(root, 'web', 'tanks.html'), join(dist, 'web', 'tanks.html'));
 copyFileSync(join(root, 'web', 'max-q.html'), join(dist, 'web', 'max-q.html'));
+copyFileSync(join(root, 'web', 'fuel-pickup.html'), join(dist, 'web', 'fuel-pickup.html'));
+copyFileSync(join(root, 'web', 'rocket-settling.html'), join(dist, 'web', 'rocket-settling.html'));
 // The Rubble field page (plan 038, phase 38.5).
 copyFileSync(join(root, 'web', 'rubble.html'), join(dist, 'web', 'rubble.html'));
 // The Agent Benchmark visual demo page (plan 042).

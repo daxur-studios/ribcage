@@ -1,5 +1,5 @@
 // Plan 043. A deliberately marginal ascent article, not a rated launch vehicle.
-import { BEAM_BROKEN, BEAM_YIELDED, CommandBatch, Core, PressureHull, World,
+import { BEAM_BROKEN, BEAM_YIELDED, CommandBatch, Core, PressureFeed, PressureHull, World,
   STEP_SECONDS, assemble, compileCraft, planetAir } from '../src/index.ts';
 import { setPatchAir } from '../src/planet-air.ts';
 import { cylindricalHull } from '../src/parts/cylindrical-hull.ts';
@@ -10,6 +10,10 @@ const airAt = planetAir({ radiusM, gravityMS2, pressurePa: 101325, gasConstant: 
 
 export const n = 12, rings = 7, height = 12, fuel = 8500, duration = 45;
 const steps = duration / STEP_SECONDS;
+export const feedDuration = 14;
+const ratedN = 520000;
+// Trial settings for a pressure-sensitive inlet. No ambient or wall load term.
+export const inlet = { zeroFlowPa: 85000, fullFlowPa: 114000, tripBelow: 0.35 };
 const cases = [
   { name: 'Regulated', vent: false, shear: 0, power: 1 },
   { name: 'Valve open', vent: true, shear: 0, power: 1 },
@@ -24,6 +28,11 @@ const fuelCases = [
   { name: 'Sealed', reserve: 0 },
   { name: 'Small bottle', reserve: 6 },
 ].map(m => ({ ...m, vent: false, shear: 0, power: 1 }));
+const feedCases = [
+  { ...fuelCases[0], limit: true },
+  { ...fuelCases[1], name: 'Sealed · bypass', limit: false },
+  { ...fuelCases[1], name: 'Sealed · limited', limit: true },
+];
 
 function rocket() {
   const part = cylindricalHull({ radius: 1.25, length: height, rings, ringNodes: n,
@@ -52,7 +61,7 @@ function rocket() {
   for (let j = 0; j < n; j++) {
     for (const k of [j, n + j]) part.nodes[k].mass += (1300 + fuel) / (2 * n);
     part.nodes[(rings - 1) * n + j].mass += 6800 / n;
-    part.thrusters.push({ tail: j, head: n + j, maxThrust: 520000 / n });
+    part.thrusters.push({ tail: j, head: n + j, maxThrust: ratedN / n });
   }
   // Keep each bay's skin drag and crossflow. Add nose drag and normal
   // force, and an effective tail stabiliser on the first body station.
@@ -88,6 +97,10 @@ export interface LaunchFrame {
   reserveKg: number;
   ventedKg: number;
   throttle: number;
+  delivered: number;
+  requested: number;
+  tripped: boolean;
+  burnKg: number;
   compression: number;
   yielded: number;
   broken: number;
@@ -100,15 +113,13 @@ export interface LaunchFrame {
 // the resulting state. Stop the recording at severe folding or tearing,
 // before continuing would require contact between opposite walls.
 function step(world: World, gas: PressureHull, mode: typeof cases[number] & { reserve?: number }, i: number,
-  previousLoad: number, velocity: number[], reserve?: number) {
+  previousLoad: number, velocity: number[], reserve?: number, feed?: PressureFeed) {
   const p = world.positions();
   const air = airAt([centre(p, 3, 0), radiusM + centre(p, 3, 1), centre(p, 3, 2)],
     (_, __, h) => ({ x: mode.shear * Math.max(0, 1 - Math.abs(h - 8500) / 400), y: 0, z: 0 }));
   const edit = new CommandBatch();
   setPatchAir(edit, air);
-  const throttle = Math.min(1, 0.44 + i / 240) * (air.altitudeM > 6000 ? mode.power : 1);
-  for (let j = 0; j < n; j++) edit.setThrottle(j, throttle);
-  if (world.apply(edit).rejected) throw Error('Launch control rejected');
+  const requested = Math.min(1, 0.44 + i / 240) * (air.altitudeM > 6000 ? mode.power : 1);
 
   // A balanced relief valve bleeds gas as outside static pressure falls.
   // The fault opens a larger path to ambient. Neither path imposes pressure.
@@ -122,7 +133,12 @@ function step(world: World, gas: PressureHull, mode: typeof cases[number] & { re
   const wetFuelKg = supply ? world.tankFuel()[0] : undefined;
   const gasStep = gas.apply(air.pressurePa, sealed ? 0 : venting ? 0.25 : relief, supply);
   if (!gasStep) throw Error('Lost enclosure before the end of the launch trial');
+  const command = feed ? feed.throttle(requested, gasStep) : requested;
+  for (let j = 0; j < n; j++) edit.setThrottle(j, command);
+  if (world.apply(edit).rejected) throw Error('Launch control rejected');
   world.step();
+  const burns = world.engineBurns();
+  const delivered = burns.reduce((sum, b) => sum + Math.hypot(...b.exhaust), 0) / ratedN;
   const points = world.positions();
   const { flags, ratio } = world.snapshot().beams;
   const { flow } = world.aero();
@@ -148,7 +164,8 @@ function step(world: World, gas: PressureHull, mode: typeof cases[number] & { re
     inside: gasStep.insidePa / 1000, outside: air.pressurePa / 1000, gasKg: gas.kg,
     tankM3: gasStep.volumeM3, gasM3: gasStep.gasVolumeM3,
     reserveKg: (reserve ?? 0) - gasStep.addedKg, ventedKg: gasStep.outKg,
-    fuelKg: wetFuelKg ?? world.tankFuel()[0], throttle, compression: -Math.min(0, ...ratio),
+    fuelKg: wetFuelKg ?? world.tankFuel()[0], throttle: command, delivered, requested, tripped: feed?.tripped ?? false,
+    burnKg: burns.reduce((sum, b) => sum + b.fuelKg, 0), compression: -Math.min(0, ...ratio),
     yielded: flags.filter(f => f & BEAM_YIELDED).length, broken: flags.filter(f => f & BEAM_BROKEN).length,
     venting, span,
   };
@@ -163,7 +180,7 @@ export type Flight = ReturnType<typeof flight>;
 
 // Dry flights first differ after 27 seconds. Fuel flights diverge at ignition.
 // Save once at the shared boundary. Playback speed never affects fixed steps.
-export function* launches(core: Core, wet = false) {
+export function* launches(core: Core, wet: boolean | 'feed' = false) {
   const craft = rocket();
   const batch = new CommandBatch();
   batch.setPlanet({ centre: [0, -radiusM, 0], radius: radiusM, g0: gravityMS2 });
@@ -174,6 +191,7 @@ export function* launches(core: Core, wet = false) {
   const world = new World(core);
   try {
     if (world.apply(batch).rejected) throw Error('Launch assembly rejected');
+    world.trackEngines(true);
     const gas = wet ? new PressureHull(world, 0, 120000, { tank: 0, densityKgM3: liquidDensity })
       : new PressureHull(world, 0, 102000);
     const shared: LaunchFrame[] = [], flights: Flight[] = [];
@@ -186,15 +204,19 @@ export function* launches(core: Core, wet = false) {
       load = result.load;
     }
     const bytes = world.save(), kg = gas.kg;
-    const modes: (typeof cases[number] & { reserve?: number })[] = wet ? fuelCases : cases;
+    const modes: (typeof cases[number] & { reserve?: number; limit?: boolean })[] =
+      wet === 'feed' ? feedCases : wet ? fuelCases : cases;
+    const end = wet === 'feed' ? feedDuration / STEP_SECONDS : steps;
     for (const mode of modes) {
       world.load(bytes);
+      world.trackEngines(true);
+      const feed = mode.limit ? new PressureFeed(inlet) : undefined;
       gas.restore(kg);
       const frames = shared.slice(), velocity = v.slice();
       let previous = load, reserve = mode.reserve;
-      for (let i = shared.length; i < steps; i++) {
+      for (let i = shared.length; i < end; i++) {
         if (i % 60 === 0) yield { name: mode.name, seconds: i * STEP_SECONDS };
-        const { frame, load } = step(world, gas, mode, i, previous, velocity, reserve);
+        const { frame, load } = step(world, gas, mode, i, previous, velocity, reserve, feed);
         if (wet) reserve = frame.reserveKg;
         frames.push(frame);
         previous = load;

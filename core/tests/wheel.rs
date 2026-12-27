@@ -311,7 +311,7 @@ fn bytes_of(cmds: &[Command]) -> Vec<u8> {
 pub const SCENE_STEPS: usize = 300;
 /// The scene's hash after `SCENE_STEPS` steps, on any thread count, in any task order, natively
 /// and in WebAssembly (`test/wheels.test.ts`).
-pub const WHEEL_CARTS_HASH: u64 = 0x8b86a9264d9cd4f7;
+pub const WHEEL_CARTS_HASH: u64 = 0x2705bd9478aca8a0;
 
 fn scene_hash(threads: u32, order: TaskOrder) -> u64 {
     let mut w = World::new();

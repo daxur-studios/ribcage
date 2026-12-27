@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zero gravity · Ribcage</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 75% 0,#15273f,#070f1c 72%);color:#eaf3ff;
+ font:16px/1.4 system-ui,sans-serif;font-variant-numeric:tabular-nums;min-height:100vh}
+main{max-width:1200px;padding:24px;margin:auto}
+header,nav,section,.line{display:flex;align-items:center;gap:18px}
+header,.line{justify-content:space-between}
+small,footer,a,p,span{color:#afc4de}
+a{font-size:15px}
+header small{letter-spacing:.17em;font-size:13px;text-transform:uppercase;font-weight:700}
+h1{margin:6px 0;font-size:clamp(26px,3.3vw,38px);letter-spacing:-.035em;line-height:1.15}
+h2{font-size:20px;letter-spacing:-.02em;margin:0 0 4px}
+nav{flex-wrap:wrap;margin:15px 0;gap:12px 25px}
+nav span{margin-left:auto}
+label{cursor:pointer}input{accent-color:#67e8d2;vertical-align:middle}input[type=checkbox]{width:17px;height:17px;margin:0 7px 3px 0}
+article{border-radius:14px;border:1px solid #2a405b;background:#0d1b2cee;margin:9px 0;display:grid;
+ grid-template-columns:180px 1fr 220px;align-items:center;gap:8px;padding:5px 22px;min-height:136px}
+canvas{width:100%;display:block}
+b{font-size:19px}
+span,small{font-size:15px}article small{display:block;margin-top:5px}
+.line{margin:4px 0}strong{font-size:17px}
+section{margin:15px 0 0}
+button,select{background:#172d47;color:inherit;cursor:pointer;border:1px solid #405c7c;border-radius:9px;font:inherit;padding:8px 13px}
+button{min-width:94px;background:#72e6d5;color:#102637;font-weight:700}
+output{font-size:20px;min-width:69px}
+#time{flex:1;min-width:50px}
+p{color:#f5d292;font-size:18px;margin:12px 0 6px}
+footer{font-size:14px}
+@media(max-width:940px){
+ main{padding:14px}article{grid-template-columns:1fr;padding:12px;gap:0}
+ article>div{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between}
+ .line{display:grid;gap:0;margin:0}h2,b{margin:0;font-size:17px}article small{margin:0}
+ span,small,nav,a,header small,footer{font-size:13px}strong{font-size:15px}
+ nav{gap:8px}nav span{margin:0}header{gap:6px}header small{letter-spacing:.04em}
+ section{position:sticky;bottom:0;background:#08121ff5;padding:9px 0;gap:6px}
+ button,select{font-size:14px;padding:7px;min-width:62px}output{font-size:16px;min-width:55px}
+ p{font-size:16px}canvas{max-width:610px;margin:auto}
+}
+</style>
+<main>
+<header><small>Ribcage &nbsp; / &nbsp; Zero gravity</small><a href="./fuel-pickup.html">Tanker trial ↗</a></header>
+<h1>Will the rocket restart?</h1>
+<nav aria-label="Flight conditions">
+  <label><input id="reverse" type="checkbox" checked>Reverse thrust at 2 s</label>
+  <label><input id="retry" type="checkbox">Retry failed starts at 9 s</label>
+  <span>Settling jets at 5.5 s &nbsp; · &nbsp; Ignition at 8 s</span>
+</nav>
+<div id="stages"></div>
+<template id="stage">
+  <article>
+    <div><h2></h2><b></b><small></small></div>
+    <canvas width="1280" height="240" aria-label="Rocket cutaway, engine on the left, nose on the right"></canvas>
+    <div>
+      <div class="line"><span>Main thrust</span><strong></strong></div>
+      <div class="line"><span>Fuel</span><strong></strong></div>
+      <div class="line"><span>Pressure</span><strong></strong></div>
+      <div class="line"><span>Jet fuel</span><strong></strong></div>
+    </div>
+  </article>
+</template>
+<section aria-label="Playback">
+  <button id="play">Play</button>
+  <input type="range" min="0" step="1" id="time" aria-label="Flight time">
+  <output id="clock" for="time"></output>
+  <select id="rate" aria-label="Playback speed"><option value=".25">¼ speed</option><option value=".5" selected>½ speed</option><option value="1">1× speed</option></select>
+</section>
+<p id="message" role="status">Loading simulation…</p>
+<footer>Tank view · 4 m cylinder · 35% initial fill · Blue shows estimated fuel position along the axis. Each rocket carries a separate 12 kg jet supply.</footer>
+</main>
+<script type="module" src="./rocket-settling.js"></script>
+</html>

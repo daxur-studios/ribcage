@@ -544,6 +544,7 @@ impl World {
     fn solid_ground(&self, items: &[Item], out: &mut Vec<SolidContact>) {
         let Some(ground) = crate::terrain::ground_of(&self.terrain, &self.planet, &self.planet_ground) else { return };
         let friction = ground.materials().2;
+        let mut site = crate::terrain_mesh::Site::from(ground);
         for (k, item) in items.iter().enumerate() {
             if item.body == NO_BODY || self.shapes[k].parked {
                 continue;
@@ -559,25 +560,56 @@ impl World {
                 _ => &s.hull.points,
             };
             let fall = 0.5 * crate::planet::gravity_at(&self.planet, item.centre).length() * STEP_SECONDS * STEP_SECONDS;
+            let start = out.len();
+            let u = item.body as usize;
+            let emit = |out: &mut Vec<SolidContact>, at: Vec3, plane: crate::terrain::Plane, material: u8, key: u32| {
+                out.push(SolidContact {
+                    high: Side { n0: item.body, n1: ON_BODY, at: self.body_rot[u].inv_rotate(at - self.body_centre[u]) },
+                    low: Side::WORLD,
+                    normal: plane.normal,
+                    off: plane.offset + r,
+                    soil: material as u32,
+                    mu: friction[material as usize],
+                    key: [k as u32, GROUND, key],
+                    push: 0.0,
+                    rub: Vec3::ZERO,
+                });
+            };
             for (corner, &p) in points.iter().enumerate() {
                 let arm = q.rotate(p);
                 let at = c + arm;
-                let surface = ground.surface_at(at);
-                let gap = surface.plane.distance(at) - r;
-                if gap < (v + spin.cross(arm)).length() * STEP_SECONDS + fall + CONTACT_SKIN {
-                    let u = item.body as usize;
-                    out.push(SolidContact {
-                        high: Side { n0: item.body, n1: ON_BODY, at: self.body_rot[u].inv_rotate(at - self.body_centre[u]) },
-                        low: Side::WORLD,
-                        normal: surface.plane.normal,
-                        off: surface.plane.offset + r,
-                        soil: surface.material as u32,
-                        mu: friction[surface.material as usize],
-                        key: [k as u32, GROUND, corner as u32],
-                        push: 0.0,
-                        rub: Vec3::ZERO,
+                let margin = (v + spin.cross(arm)).length() * STEP_SECONDS + fall + CONTACT_SKIN;
+                if let Some(site) = &mut site {
+                    let outside = site.visit(at, at, r, margin, false, |plane, _| {
+                        if plane.distance(c) >= 0.0 || r > 0.0 {
+                            emit(out, at, plane, crate::terrain::ROCK, corner as u32);
+                        }
                     });
+                    if outside.is_none() { continue; }
                 }
+                let surface = ground.surface_at(at);
+                if surface.plane.distance(at) - r < margin {
+                    emit(out, at, surface.plane, surface.material, corner as u32);
+                }
+            }
+            // A narrow ledge can meet the middle without touching a corner or end.
+            let Some(site) = &mut site else { continue };
+            let margin = v.length() * STEP_SECONDS + item.swing + fall + CONTACT_SKIN;
+            let mut extra = |at: Vec3, plane: crate::terrain::Plane| {
+                if out[start..].iter().any(|p| p.normal.dot(plane.normal) > 1.0 - 1e-9
+                    && (p.off - r - plane.offset).abs() < 1e-7) { return; }
+                emit(out, at, plane, crate::terrain::ROCK, points.len() as u32);
+            };
+            if s.kind == SHAPE_CAPSULE {
+                let a = c + q.rotate(ends[0]);
+                let b = c + q.rotate(ends[1]);
+                site.visit(a, b, r, margin, false, |plane, t| extra(a + (b-a)*t, plane));
+            } else if r == 0.0 {
+                let bounds = crate::static_mesh::Bounds(item.lo - site.origin, item.hi - site.origin);
+                site.mesh.ledge(bounds, c - site.origin, q, &s.hull, margin, |at, mut plane| {
+                    plane.offset += plane.normal.dot(site.origin);
+                    extra(at + site.origin, plane);
+                });
             }
         }
     }

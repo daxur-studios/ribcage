@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { Core, STEP_SECONDS } from '../src/index.ts';
-import { centre, duration, fuel, launches, liquidDensity, n, type Flight } from '../web/max-q-trial.ts';
+import { centre, duration, feedDuration, fuel, inlet, launches, liquidDensity, n, type Flight } from '../web/max-q-trial.ts';
 import { Checkpoints, heartbeat } from './progress.ts';
 
 const core = await Core.load(readFileSync(new URL('../target/wasm32-unknown-unknown/release/beam_core.wasm', import.meta.url)));
 
-function record(wet: boolean) {
+function record(wet: boolean | 'feed') {
   const progress = new Checkpoints(wet ? 3 : 5, 'flight');
   const trial = launches(core, wet);
   let result = trial.next(), label = '';
@@ -19,6 +19,38 @@ function record(wet: boolean) {
   }
   return result.value;
 }
+
+test('low inlet pressure reduces real draw and exhaust, then cuts thrust with fuel remaining', () => {
+  const { flights } = record('feed');
+  const [regulated, bypass, limited] = flights;
+  const a = limited.frames;
+  const reduced = a.findIndex(f => f.throttle < f.requested);
+  const trip = a.findIndex(f => f.tripped);
+  assert.ok(reduced > 0 && reduced < trip && trip < bypass.yieldAt && bypass.yieldAt < bypass.breakAt);
+  assert.deepEqual(a[reduced - 1], bypass.frames[reduced - 1]);
+  assert.ok(a[reduced].inside > a[reduced].outside); // inlet limit, not the sign of wall load
+  assert.ok(a[trip].fuelKg > 0.8 * fuel && a[trip].fuelKg > bypass.frames[trip].fuelKg);
+  const cutoff = inlet.zeroFlowPa + inlet.tripBelow ** 2 * (inlet.fullFlowPa - inlet.zeroFlowPa);
+  assert.ok(a[trip - 1].inside * 1000 >= cutoff && a[trip].inside * 1000 < cutoff);
+  for (const { frames } of flights) {
+    let remaining = fuel;
+    for (const f of frames) {
+      assert.ok(Math.abs(f.fuelKg - remaining) < 1e-7);
+      assert.ok(Math.abs(f.delivered - f.throttle) < 1e-10);
+      assert.ok(Math.abs(f.burnKg - 160 * STEP_SECONDS * f.delivered) < 1e-10);
+      remaining -= f.burnKg;
+    }
+  }
+  for (const f of a.slice(trip)) {
+    assert.ok(f.tripped && f.requested === 1 && f.delivered === 0 && f.burnKg === 0);
+    assert.equal(f.fuelKg, a[trip].fuelKg);
+  }
+  assert.equal(a.length * STEP_SECONDS, feedDuration);
+  assert.ok(a.at(-1)!.altitude < regulated.frames.at(-1)!.altitude / 2);
+  assert.ok(regulated.frames.every(f => !f.tripped && f.throttle === f.requested));
+  assert.equal(limited.yieldAt, -1);
+  assert.equal(regulated.yieldAt, -1);
+});
 
 test('fuel burn expands the gas space and a limited supply changes the structural outcome', () => {
   const { flights } = record(true);
