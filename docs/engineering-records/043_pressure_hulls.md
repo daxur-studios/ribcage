@@ -157,3 +157,25 @@ tags: [air, structures, damage]
 - **[finding]** Reran all 14 cases together using the 43.2k method. Volume 96 took 15–20% of the original 28's time in the six paired runs, including state reads needed for reaction. Excludes setup (311 ms median for volume 96), diagnostic reconstruction and rendering. Machine 87% busy even in an exclusive slot. Treat small timing differences as noise. One tank only. The host currently reads whole-world arrays.
 - **[decision]** Retain as a speed and geometry experiment. The volume model moved 29.9 cm sideways versus 8.3 cm in the demo. The two noses separated by up to 12.90° over 8 s and fuel centres differed by 1.17 m RMS. Even turning alone gave a 2.57° gap to fixed at 3 s versus 0.17° for the demo. Neither is a measured reference. Check lateral motion against an independently solvable small-amplitude slosh case under sustained acceleration before choosing a handling model or driving restart.
 - **[verification]** Release WebAssembly, typecheck, web build and seven tests passed with `node scripts/run-ts-tests.mjs test/rocket-fuel-volume.test.ts test/rocket-slosh.test.ts test/rocket-slosh-comparison.test.ts`. The original four modes, free and fixed, matched all 3,840 frames and eight final hashes from f66ae3c5. Repeat the exclusive timing and replay comparison with `node --experimental-strip-types scripts/rocket-slosh-cost.mjs`.
+
+## 2026-12-27 — Cylindrical fuel oscillations
+
+- **[result]** 43.2m. Reject the 43.2l single moving centre for small lateral slosh under sustained acceleration. It oscillated too quickly in all nine trials. Flight behaviour stays unchanged.
+- **[experiment]** Hold the shell fixed and release an inclined surface from rest. Use the same smooth bore (radius R = 0.53746 m, length 4 m), flight contact law and native mass integrator at 60 Hz with four substeps. The wall has zero inverse mass and inertia. Apply uniform downward acceleration g to the carrier. At depth h and surface slope s, start the centre at x = sR²/(4h), y = h/2 + sx/2. No viscosity, baffles, spin or contact with the lid.
+- **[reference]** For each positive root u of J₁′, ω² = (gu/R) tanh(uh/R) per [NASA SP-8009, equation 1](https://ntrs.nasa.gov/api/citations/19690005221/downloads/19690005221.pdf#page=10). For release from static tilt, multiply each [equivalent mass fraction](https://www2.swri.org/www2/fluid-slosh/dodge-sp-106-update.pdf#page=54) by gs/ω² and divide by initial x. This gives 8/(u²(u²−1)) times cos(ωt). The first four modes account for 99.965% of the initial offset. Compare over three fundamental periods. Require both complete downward-crossing intervals within 5% of the predicted period and RMS displacement error under 15% of initial offset. These are trial tolerances.
+
+| Fill | Strips | Slope | g (m/s²) | Predicted period (s) | First measured period (s) | RMS error |
+|---:|---:|---:|---:|---:|---:|---:|
+| 5% | 96 | .04 | 9.81 | 1.405 | 1.037 | 79% |
+| 10% | 96 | .04 | 9.81 | 1.156 | .678 | 74% |
+| 35% | 96 | .04 | 9.81 | 1.084 | .367 | 75% |
+| 35% | 96 | .02 | 9.81 | 1.084 | .249 | 73% |
+| 35% | 96 | .04 | 2.4525 | 2.168 | .777 | 77% |
+| 35% | 192 | .04 | 9.81 | 1.084 | .523 | 74% |
+| 35% | 192 | .02 | 9.81 | 1.084 | .366 | 74% |
+| 35% | 192 | .04 | 2.4525 | 2.168 | 1.120 | 84% |
+| 70% | 96 | .04 | 9.81 | 1.084 | .249 | 73% |
+
+- **[finding]** Resolution and initial tilt change the measured period. Even perfect contact on the smooth limit y = h/2 + 2hx²/R² gives a point mass ω² = 4gh/R² from gravitational potential, hence 0.456 s at 35% fill. Refinement alone cannot recover the liquid period. A separate numerical issue shows up at rest. The predictor sees velocity before gravity acts. Balancing gravity with the 0.2 penetration recovery term requires gΔt²/0.2 = 13.625 mm below the feasible centre at 9.81 m/s², matching the level control.
+- **[decision]** A test-only linear pendulum carrying the first mode (17.45% effective moving mass at 35% fill) stepped at 60 Hz matched the first period within 0.04% and the four-mode trace within 0.83% RMS. This control uses the same theory. Try two lateral directions and measure the equal and opposite reaction on a driven tank next. Leave zero gravity, large reversals, wetting and restart separate until tested.
+- **[verification]** Release WebAssembly, typecheck, web build and nine tests passed with `node scripts/run-ts-tests.mjs test/rocket-fuel-oscillation.test.ts test/rocket-fuel-volume.test.ts test/rocket-slosh.test.ts test/rocket-slosh-comparison.test.ts`. Tests check replay, control accuracy and regression bounds while reporting physical rejection separately. Compared all 7,680 frames and 16 final hashes against 4f1758bc across the four manoeuvres with mobile hex, bulk, bulkFine and bulkWall. All matched.
