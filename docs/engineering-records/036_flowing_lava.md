@@ -62,3 +62,8 @@ Append-only. Newest section last.
 - **[review]** The switchable valley preview was accepted. The benchmark finished before the verification process stopped. Resume the remaining tests and narrated capture separately.
 
 - **[verification]** 36.1 complete. All 23 tests in the valley, liquid, river and village suites passed, including the pre-change water hash, yield and restart, balance and 15–120 Hz sweeps. Keep 30 Hz. Runny lava's peak sampled depth fell from 5.16 m at 30 Hz to 4.56 m at 15 Hz despite equal final reach. Desktop and phone browser checks passed. The narrated 25 s comparison passed audio and frame checks. Local only, regenerate with the staged explainer for `liquids`.
+
+## 2026-12-26 — Lava in the packaged flow
+
+- **[decision]** `FlowWater` takes an optional `lava` material, with the two 36.1 presets exported as `RUNNY_LAVA` and `THICK_LAVA`, so a consuming game can pour lava with the same solver. A source is the vent. No scheduled eruptions, sleep, heat or craft contact yet, so 36.2 stays open.
+- **[verification]** `test/flow-water.test.ts`, 6 pass, and `pnpm typecheck`.

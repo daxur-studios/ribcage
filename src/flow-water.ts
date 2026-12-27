@@ -18,7 +18,22 @@ interface FlowExports {
   memory: WebAssembly.Memory;
   buffer(index: number): number;
   advance(model: number, wall: number, start: number, end: number): void;
+  advance_lava(wall: number, start: number, end: number, dt: number, density: number, viscosity: number, strength: number): void;
 }
+
+/** What makes a liquid thick: it drags on itself, and holds still until the push beats its strength. */
+export interface FlowLava {
+  /** kg/m³. */
+  density: number;
+  /** Pa·s. */
+  viscosity: number;
+  /** Yield strength, Pa: a thin enough layer on a gentle enough slope stops. */
+  strength: number;
+}
+
+/** The two presets compared in ER 036. Gameplay settings, not measured rock. */
+export const RUNNY_LAVA: Readonly<FlowLava> = { density: 2700, viscosity: 9000, strength: 1100 };
+export const THICK_LAVA: Readonly<FlowLava> = { density: 2700, viscosity: 45000, strength: 3200 };
 
 export interface FlowSample {
   /** Metres of water above the bed; 0 when dry or outside the square. */
@@ -33,6 +48,11 @@ export interface FlowSample {
 export interface FlowOptions {
   /** Border cells whose bed is below this level are held at it, so a river can run into a sea. */
   seaLevel?: number;
+  /**
+   * Flows as lava instead of water. It only flows: no heat, cooling or mixing, and each instance is one
+   * liquid. A source is a vent; `setSource(index, 0)` shuts it off.
+   */
+  lava?: Readonly<FlowLava>;
 }
 
 export class FlowWater {
@@ -43,6 +63,7 @@ export class FlowWater {
   readonly #z: Float32Array;
   readonly #wasm: FlowExports;
   readonly #sea: { cell: number; level: number }[] = [];
+  readonly #lava: Readonly<FlowLava> | null;
   readonly #sources: { cells: readonly number[]; rate: number }[] = [];
   /** Cubic metres added by sources, and exchanged with the sea (positive when it flows in here). */
   supplied = 0;
@@ -60,6 +81,9 @@ export class FlowWater {
     this.#x = view(2);
     this.#z = view(3);
     this.bed.set(bed);
+    const lava = options.lava;
+    if (lava && !(lava.density > 0 && lava.viscosity >= 0 && lava.strength >= 0)) throw new RangeError('invalid lava');
+    this.#lava = lava ? { ...lava } : null;
     const level = options.seaLevel;
     if (level === undefined) return;
     for (let i = 0; i < N * N; i++) {
@@ -98,7 +122,10 @@ export class FlowWater {
       for (const c of s.cells) this.depth[c] = this.depth[c]! + each;
       this.supplied += s.rate / FLOW_HZ;
     }
-    this.#wasm.advance(PIPES, 0, 0, N); // the lab's gate, wide open
+    // Both with the lab's gate wide open.
+    const lava = this.#lava;
+    if (lava) this.#wasm.advance_lava(0, 0, N, 1 / FLOW_HZ, lava.density, lava.viscosity, lava.strength);
+    else this.#wasm.advance(PIPES, 0, 0, N);
     for (const { cell, level } of this.#sea) {
       const held = Math.max(0, level - this.bed[cell]!);
       this.fromSea += held - this.depth[cell]!;
