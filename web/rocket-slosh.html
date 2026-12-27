@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fuel in flight · Ribcage</title>
+<style>
+*{box-sizing:border-box}
+body{background:#08101d;color:#e7effa;font:16px/1.4 system-ui,sans-serif;margin:0;font-variant-numeric:tabular-nums}
+main{max-width:1220px;margin:auto;padding:22px 24px}
+header,nav,section,h2,aside,article div{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header,footer,a,span{color:#9db4cb;font-size:14px}
+header{letter-spacing:.12em;text-transform:uppercase;font-size:13px}
+a{letter-spacing:0;text-transform:none}
+h1{margin:7px 0 14px;letter-spacing:-.04em;font-size:35px}
+button,select{background:#15263b;border:1px solid #374f6b;color:inherit;border-radius:8px;padding:8px 14px;cursor:pointer;font:inherit}
+nav{flex-wrap:wrap;gap:6px}
+button[aria-pressed=true],#play{background:#bbdeff;color:#0a1c32;border-color:#bbdeff;font-weight:650}
+#pair{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:15px 0 10px}
+article,.plot{border:1px solid #25384f;background:#0e1b2b;border-radius:13px;overflow:hidden}
+article{--ink:#72ebda}article+article{--ink:#ffc277}
+h2{font-size:22px;margin:12px 18px 0;color:var(--ink);letter-spacing:-.02em}
+strong{font-size:30px;font-weight:600}
+canvas{width:100%;display:block}
+article div{padding:0 16px 12px}
+b{color:#edf4fc;font-size:17px;margin-left:5px}
+#phase{font-weight:600;color:#bbdeff}
+.plot{padding:10px 15px 6px}
+aside{font-size:16px}
+section{margin:12px 0}
+#play{min-width:82px}
+#time{flex:1;min-width:0;accent-color:#bbdeff}
+output{font-size:18px;min-width:60px}
+p{margin:0 0 6px;color:#dbe9fa;font-size:17px}
+@media(max-width:840px){
+main{padding:12px}header,footer,a,span{font-size:12px}h1{font-size:26px;margin:5px 0 10px}
+#pair{grid-template-columns:1fr;gap:8px;margin:8px 0}
+nav,section{gap:4px}button,select{font-size:14px;padding:7px}#play{min-width:66px}
+#phase{width:100%;margin-top:4px;font-size:14px}
+h2{margin:7px 12px 0;font-size:18px}strong{font-size:22px}
+article div{padding:0 10px 9px;gap:4px}b{font-size:14px}
+section{position:sticky;bottom:0;background:#08101df5;padding:6px 0;margin:5px 0}
+.plot{padding:8px}aside,p{font-size:14px}output{font-size:16px}
+}
+</style>
+<main>
+<header>Ribcage &nbsp; / &nbsp; Zero gravity<a href="./rocket-settling.html">Restart trial ↗</a></header>
+<h1>How much does fuel change a turn?</h1>
+<nav aria-label="Jet sequence">
+  <button data-mode="both" aria-pressed="true">Brake + turn</button>
+  <button data-mode="turn">Turn only</button>
+  <button data-mode="brake">Brake only</button>
+  <button data-mode="coast">Coast</button>
+  <div id="phase" role="status">Running both flights…</div>
+</nav>
+<div id="pair">
+  <article>
+    <h2>Fixed fuel<strong></strong></h2>
+    <canvas width="1160" height="478" aria-label="Fixed load, side and end views"></canvas>
+    <div><span>Fuel centre from aft<b></b></span><span>Turn rate<b></b></span></div>
+  </article>
+  <article>
+    <h2>Moving fuel<strong></strong></h2>
+    <canvas width="1160" height="478" aria-label="Moving load, side and end views"></canvas>
+    <div><span>Fuel centre from aft<b></b></span><span>Turn rate<b></b></span></div>
+  </article>
+</div>
+<div class="plot">
+  <aside>Angle from start<span>Pointing gap<b id="gap"></b></span></aside>
+  <canvas id="plot" aria-label="Angle of each rocket over time"></canvas>
+</div>
+<section aria-label="Playback">
+  <button id="play">Play</button>
+  <input id="time" type="range" min="0" step="1" aria-label="Elapsed time">
+  <output id="clock" for="time"></output>
+  <select id="rate" aria-label="Playback speed"><option value=".25">¼ speed</option><option value=".5" selected>½ speed</option><option value="1">1× speed</option></select>
+</section>
+<p id="message"></p>
+<footer>4 m tank · 35% fill · 1,016 kg of fuel represented by 28 equal masses · White cross marks the fuel centre · End view follows the tank</footer>
+</main>
+<script type="module" src="./rocket-slosh.js"></script>
+</html>
