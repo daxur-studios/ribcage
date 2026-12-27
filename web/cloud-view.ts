@@ -4,6 +4,7 @@
  * Notes: domes, houses, markings, clouds, spray and the swell of fabric between ribs are drawing only.
  */
 import * as T from 'three/webgpu';
+import { attribute, texture, uv, vec2 } from 'three/tsl';
 import { BAYS, DECK, GORES, type CloudCrash } from '../src/cloud-crash.ts';
 import { scatter } from '../src/mega-crash.ts';
 import { Dust, Panels, canvas, createGirderMesh, disposeGroup, updateGirders } from './wreck-view.ts';
@@ -12,11 +13,11 @@ const UNIT = 0.01;
 /** Where the deck is drawn: near the middle of the page's shadows. */
 export const LIFTED = 4;
 /** Pieces of fabric between two ribs, and between two rings. */
-const ROUND = 4, UP = 4;
-/** How far fabric swells out between ribs, as a share of the width there. */
-const SWELL = 0.05;
+const ROUND = 6, UP = 4;
+/** Lobes between two ribs, and how far they swell out, as a share of the width there. */
+const LOBES = 2, SWELL = 0.045;
 /** Cloud tops under the deck, and the side of one square of clouds, units. */
-const CLOUDS = 3.4, TILE = 36, TILES = 5, PUFFS = 46;
+const CLOUDS = 7, TILE = 44, TILES = 5, HEAPS = 80, KINDS = 4;
 
 type Four = readonly [number, number, number, number];
 /** Something on the deck: bay, strip (0 port, 2 starboard), and where in that cell, 0 to 1. */
@@ -36,31 +37,73 @@ function sky(): T.Mesh {
   return dome;
 }
 
-/** One square of cloud tops, repeated, so the base can drift for ever. */
-function clouds(): T.Group {
-  const group = new T.Group(), puff = new T.IcosahedronGeometry(1, 3), p = puff.getAttribute('position'), at = new T.Vector3();
-  for (let i = 0; i < p.count; i++) {
-    at.fromBufferAttribute(p, i);
-    const lump = 1 + 0.13 * Math.sin(5 * at.x + 1) * Math.sin(5 * at.y + 2) * Math.sin(5 * at.z) + 0.06 * Math.sin(11 * at.x) * Math.sin(12 * at.z + 1) + 0.05 * Math.sin(13 * at.y + 4 * at.x);
-    p.setXYZ(i, at.x * lump, at.y * lump, at.z * lump);
+/** `KINDS` heaps of cloud side by side, lit from above, each fading out at its foot. */
+function heaps(): T.CanvasTexture {
+  const size = 512;
+  return canvas(size * KINDS, size, g => {
+    for (let kind = 0; kind < KINDS; kind++) {
+      const pick = (n: number): number => scatter(kind * 1000 + n), lumps = Array.from({ length: 95 }, (_, k) => {
+        const x = 2 * pick(k * 4) - 1, high = (1 - x * x) * (0.55 + 0.45 * Math.sin(3 * x + 2 * kind) ** 2), up = high * Math.sqrt(pick(k * 4 + 1));
+        return { x: size * (kind + 0.5 + 0.34 * x), y: size * (0.72 - 0.42 * up), r: size * (0.05 + 0.075 * pick(k * 4 + 2)), up };
+      });
+      // The farthest and highest first, so nearer lumps stand out against them.
+      for (const { x, y, r, up } of lumps.sort((a, b) => a.y - b.y)) {
+        const ball = g.createRadialGradient(x - r * 0.25, y - r * 0.45, r * 0.1, x, y, r), light = 0.25 + 0.75 * up, tone = (l: number, a: number): string => `rgb(${255 * Math.min(1, 0.66 + 0.34 * l)} ${255 * Math.min(1, 0.42 + 0.5 * l)} ${255 * Math.min(1, 0.2 + 0.58 * l)} / ${a})`;
+        ball.addColorStop(0, tone(light + 0.25, 0.95)); ball.addColorStop(0.55, tone(light, 0.85)); ball.addColorStop(0.85, tone(light - 0.2, 0.4)); ball.addColorStop(1, tone(light - 0.25, 0));
+        g.fillStyle = ball;
+        g.fillRect(x - r, y - r, 2 * r, 2 * r);
+      }
+    }
+    g.globalCompositeOperation = 'destination-out';
+    const foot = g.createLinearGradient(0, size * 0.58, 0, size * 0.84);
+    foot.addColorStop(0, 'rgb(0 0 0 / 0)'); foot.addColorStop(1, 'rgb(0 0 0 / 1)');
+    g.fillStyle = foot;
+    g.fillRect(0, size * 0.58, size * KINDS, size * 0.42);
+  });
+}
+
+/** Cloud tops: heaps facing the camera, drawn far to near. One square of them repeats, so the base can drift for ever. */
+class Clouds {
+  readonly group = new T.Group();
+  readonly #field: T.InstancedMesh;
+  /** Per heap drawn: which picture, and how solid. */
+  readonly #kind = new Float32Array(HEAPS * TILES * TILES * 2);
+  readonly #eye = new T.Vector3(Infinity);
+  readonly #turned = new T.Quaternion();
+
+  constructor() {
+    const quad = new T.PlaneGeometry(1, 1);
+    quad.setAttribute('kind', new T.InstancedBufferAttribute(this.#kind, 2).setUsage(T.DynamicDrawUsage));
+    const cloud = new T.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide }), at = uv(), kind = attribute<'vec2'>('kind', 'vec2'), look = texture(heaps(), vec2(at.x.add(kind.x).div(KINDS), at.y));
+    cloud.colorNode = look.rgb;
+    cloud.opacityNode = look.a.mul(kind.y);
+    this.#field = new T.InstancedMesh(quad, cloud, this.#kind.length / 2);
+    this.#field.frustumCulled = false;
+    this.#field.renderOrder = 1;
+    const floor = new T.Mesh(new T.PlaneGeometry(700, 700).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0xc98f4e }));
+    floor.position.y = -3;
+    this.group.add(floor, this.#field);
   }
-  // Icosahedrons share no corners: smooth normals follow from the lumpy ball itself.
-  const n = puff.getAttribute('normal');
-  for (let i = 0; i < p.count; i++) { at.fromBufferAttribute(p, i).normalize(); n.setXYZ(i, at.x, at.y, at.z); }
-  const field = new T.InstancedMesh(puff, new T.MeshStandardMaterial({ color: 0xf6e3bd, roughness: 1, emissive: 0xc98f45, emissiveIntensity: 0.22 }), PUFFS * TILES * TILES);
-  const m = new T.Matrix4(), turn = new T.Quaternion(), up = new T.Vector3(0, 1, 0), size = new T.Vector3();
-  let k = 0;
-  for (let i = 0; i < TILES; i++) for (let j = 0; j < TILES; j++) for (let q = 0; q < PUFFS; q++) {
-    const s = 1.4 + 3.6 * scatter(q * 4 + 9) ** 2;
-    m.compose(at.set((i - (TILES - 1) / 2 + scatter(q * 4) - 0.5) * TILE, -0.45 * s + 0.6 * scatter(q * 4 + 1), (j - (TILES - 1) / 2 + scatter(q * 4 + 2) - 0.5) * TILE), turn.setFromAxisAngle(up, 6.28 * scatter(q * 4 + 3)), size.set(1.5 * s, 0.62 * s, 1.2 * s));
-    field.setMatrixAt(k++, m);
+
+  /** `eye`: the camera, in units from the middle of the cloud tops. */
+  update(eye: T.Vector3, turned: T.Quaternion): void {
+    if (eye.distanceToSquared(this.#eye) < 0.04 && Math.abs(turned.dot(this.#turned)) > 0.99999) return;
+    this.#eye.copy(eye); this.#turned.copy(turned);
+    const m = new T.Matrix4(), size = new T.Vector3(), at = new T.Vector3(), high = eye.y + CLOUDS - DECK * UNIT, x0 = Math.round(eye.x / TILE), z0 = Math.round(eye.z / TILE), all: { x: number; z: number; q: number; far: number }[] = [];
+    for (let i = 0; i < TILES; i++) for (let j = 0; j < TILES; j++) for (let q = 0; q < HEAPS; q++) {
+      const x = (x0 + i - (TILES - 1) / 2 + scatter(q * 5) - 0.5) * TILE, z = (z0 + j - (TILES - 1) / 2 + scatter(q * 5 + 1) - 0.5) * TILE;
+      all.push({ x, z, q, far: (x - eye.x) ** 2 + (z - eye.z) ** 2 });
+    }
+    all.sort((a, b) => b.far - a.far).forEach(({ x, z, q, far }, k) => {
+      const wide = 7 + 9 * scatter(q * 5 + 2) ** 2;
+      this.#kind[k * 2] = Math.floor(KINDS * scatter(q * 5 + 3));
+      // One right before the camera would hide everything.
+      this.#kind[k * 2 + 1] = Math.max(0.05, Math.min(1, (Math.sqrt(far + high * high) - 4) / 6));
+      this.#field.setMatrixAt(k, m.compose(at.set(x, 0.16 * wide - 0.7, z), turned, size.set(scatter(q * 5 + 4) < 0.5 ? -wide : wide, 0.75 * wide, 1)));
+    });
+    this.#field.instanceMatrix.needsUpdate = true;
+    (this.#field.geometry.getAttribute('kind') as T.InstancedBufferAttribute).needsUpdate = true;
   }
-  field.receiveShadow = true;
-  field.frustumCulled = false;
-  const floor = new T.Mesh(new T.PlaneGeometry(700, 700).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ color: 0xe9c88e, roughness: 1, emissive: 0xb87f38, emissiveIntensity: 0.25 }));
-  floor.position.y = -0.7;
-  group.add(field, floor);
-  return group;
 }
 
 /** Bag fabric: one gore wide, bottom to top. */
@@ -72,11 +115,12 @@ function fabric(glow: boolean): T.CanvasTexture {
       g.fillStyle = light; g.fillRect(0, 0, 128, 512);
       return;
     }
-    g.fillStyle = '#f4ecdc'; g.fillRect(0, 0, 128, 512);
-    for (const [y, h, c] of [[300, 26, '#d8542f'], [334, 8, '#e9a23b'], [0, 60, '#d8542f'], [66, 8, '#e9a23b'], [470, 42, '#3a4654']] as const) { g.fillStyle = c; g.fillRect(0, y, 128, h); }
+    const body = g.createLinearGradient(0, 0, 0, 512);
+    for (const [at, colour] of [[0, '#1f3a5f'], [0.17, '#27507c'], [0.175, '#e8b24a'], [0.2, '#e8b24a'], [0.205, '#fbf6ea'], [0.6, '#f6ead2'], [0.8, '#f0c078'], [1, '#d9742f']] as const) body.addColorStop(at, colour);
+    g.fillStyle = body; g.fillRect(0, 0, 128, 512);
     g.fillStyle = '#0000001c';
     for (let y = 0; y < 512; y += 32) g.fillRect(0, y, 128, 1);
-    g.fillStyle = '#8d7a63'; g.fillRect(0, 0, 4, 512); g.fillRect(124, 0, 4, 512);
+    for (const x of [0, 62, 125]) { g.fillStyle = '#6e5a44'; g.fillRect(x, 0, 3, 512); }
   });
 }
 
@@ -95,18 +139,24 @@ export class CloudView {
   readonly #marks: { cell: Four; box: [number, number, number, number] }[] = [];
   readonly #paint: T.Mesh<T.BufferGeometry>;
   readonly #things: { mesh: T.InstancedMesh; spots: Spot[] }[] = [];
+  /** Pieces of deck pulled out of shape: what stood on them has gone. */
+  readonly #lost = new Set<Four>();
   readonly #girders: T.InstancedMesh;
-  readonly #spray = new Dust(UNIT, 4, [0.9, 0.95, 1]);
+  readonly #spray = new Dust(UNIT, 3, [1.5, 1.6, 1.7]);
   readonly #gas = new Dust(UNIT, 14, [1, 0.97, 0.9]);
   readonly #sky = sky();
-  readonly #clouds = clouds();
+  readonly #clouds = new Clouds();
   #air: { background: T.Scene['background']; fog: T.Scene['fog'] } | null = null;
   #seed = 1;
+  /** Joints of the deck, and those beside a beam that broke: the frame under the deck shows only there. */
+  readonly #floor: Set<number>;
+  readonly #bare = new Set<number>();
   /** Shows every beam by its load instead of fabric and plating. */
   structure = false;
 
   constructor(sim: CloudCrash) {
     const { frames, hung, part } = sim.hull;
+    this.#floor = new Set(frames.flatMap(f => f.deck));
     this.group.position.y = LIFTED - DECK * UNIT;
 
     const levels = hung[0]!.rings.length + 1, rows = this.#rows = levels * UP + 1, round = GORES * ROUND + 1, count = hung.length * rows * round;
@@ -127,7 +177,7 @@ export class CloudView {
     this.#index = new Uint32Array(index);
     this.#seams = Int32Array.from(seams);
     shape.setIndex(new T.BufferAttribute(this.#index.slice(), 1).setUsage(T.DynamicDrawUsage));
-    this.#bags = new T.Mesh(shape, new T.MeshStandardMaterial({ map: fabric(false), emissiveMap: fabric(true), emissive: 0xffffff, emissiveIntensity: 0.55, side: T.DoubleSide, roughness: 0.45 }));
+    this.#bags = new T.Mesh(shape, new T.MeshStandardMaterial({ map: fabric(false), emissiveMap: fabric(true), emissive: 0xffffff, emissiveIntensity: 0.8, side: T.DoubleSide, roughness: 0.45 }));
     this.#bags.frustumCulled = false;
     this.#bags.castShadow = this.#bags.receiveShadow = true;
 
@@ -139,8 +189,8 @@ export class CloudView {
     const plate = (cells: Four[], fine: number, map: T.Texture, more: T.MeshStandardMaterialParameters = {}): void => { this.#plates.push(new Panels(sim, cells, fine, UNIT, new T.MeshStandardMaterial({ map, side: T.DoubleSide, flatShading: true, roughness: 0.7, ...more }), 0.25)); };
     plate([...port, ...starboard], 4, flat(g => { box(g, '#c9c3b4', 0, 0, 64, 64); box(g, '#b3ad9e', 0, 0, 64, 2); box(g, '#b3ad9e', 0, 0, 2, 64); }));
     plate(runway, 4, flat(g => { box(g, '#3b3f45', 0, 0, 64, 64); for (let k = 0; k < 60; k++) box(g, `rgb(${50 + 20 * scatter(k)} ${54 + 20 * scatter(k)} ${60 + 20 * scatter(k)})`, 64 * scatter(k + 60), 64 * scatter(k + 120), 6, 3); }));
-    const lit = (on: boolean) => flat(g => { box(g, on ? '#000' : '#e9e3d4', 0, 0, 64, 64); if (!on) box(g, '#c4bca9', 0, 0, 64, 2); for (const y of [12, 34, 54]) for (let x = 3; x < 64; x += 10) box(g, on ? (scatter(x + y * 7) < 0.7 ? '#ffc56b' : '#201408') : '#40505e', x, y, 6, 5); });
-    plate([...hull, ...ends], 4, lit(false), { emissiveMap: lit(true), emissive: 0xffffff, emissiveIntensity: 0.9 });
+    const lit = (on: boolean) => flat(g => { box(g, on ? '#000' : '#e9e3d4', 0, 0, 64, 64); if (!on) box(g, '#c4bca9', 0, 0, 64, 2); for (const y of [18, 44]) for (let x = 5; x < 64; x += 12) box(g, on ? (scatter(x + y * 7) < 0.7 ? '#ffc56b' : '#201408') : '#40505e', x, y, 7, 7); });
+    plate([...hull, ...ends], 3, lit(false), { emissiveMap: lit(true), emissive: 0xffffff, emissiveIntensity: 0.9 });
     plate(keel, 4, flat(g => { box(g, '#9c8f78', 0, 0, 64, 64); box(g, '#7f7460', 0, 0, 64, 3); }));
     plate(wings, 5, flat(g => { box(g, '#c8ccd2', 0, 0, 64, 64); for (let x = 2; x < 64; x += 16) for (let y = 2; y < 64; y += 16) box(g, '#1c3a63', x, y, 13, 13); }), { roughness: 0.25, metalness: 0.4 });
 
@@ -162,14 +212,14 @@ export class CloudView {
     this.#paint.frustumCulled = false;
 
     // What stands on the deck. Bays alternate between domes, houses and hangars.
-    const kinds: Record<'glass' | 'green' | 'tree' | 'house' | 'hangar' | 'tower' | 'cab', Spot[]> = { glass: [], green: [], tree: [], house: [], hangar: [], tower: [], cab: [] };
+    const kinds: Record<'glass' | 'frame' | 'green' | 'tree' | 'house' | 'hangar' | 'tower' | 'cab', Spot[]> = { glass: [], frame: [], green: [], tree: [], house: [], hangar: [], tower: [], cab: [] };
     const put = (kind: keyof typeof kinds, cell: Four, u: number, v: number, x: number, y: number, z: number, turn = 0): void => { kinds[kind].push({ cell, u, v, turn, size: new T.Vector3(x, y, z).multiplyScalar(UNIT) }); };
     [port, starboard].forEach((cells, s) => cells.forEach((cell, i) => {
       const kind = (i + 2 * s) % 4, out = s ? 0.55 : 0.45;
       if (kind === 0 || kind === 2) {
         const r = kind ? 14 : 17.5;
-        put('glass', cell, 0.5, out, r, r * 0.85, r); put('green', cell, 0.5, out, r * 0.95, 1.2, r * 0.95);
-        for (let k = 0; k < 14; k++) { const a = 6.28 * scatter(i * 50 + s * 700 + k), d = r * 0.75 * Math.sqrt(scatter(i * 50 + s * 700 + k + 20)), h = 2 + 3 * scatter(k + i); put('tree', cell, 0.5 + d * Math.cos(a) / 50, out + d * Math.sin(a) / 40, h * 0.7, h, h * 0.7); }
+        put('glass', cell, 0.5, out, r, r * 0.85, r); put('frame', cell, 0.5, out, r * 1.01, r * 0.86, r * 1.01); put('green', cell, 0.5, out, r * 0.95, 1.2, r * 0.95);
+        for (let k = 0; k < 14; k++) { const a = 6.28 * scatter(i * 50 + s * 700 + k), d = r * 0.62 * Math.sqrt(scatter(i * 50 + s * 700 + k + 20)), h = 1.6 + 2 * scatter(k + i); put('tree', cell, 0.5 + d * Math.cos(a) / 50, out + d * Math.sin(a) / 40, h * 0.7, h, h * 0.7); }
       } else if (kind === 1) for (let a = 0; a < 4; a++) for (let b = 0; b < 3; b++) {
         const n = i * 40 + s * 500 + a * 3 + b;
         if (scatter(n) < 0.85) put('house', cell, 0.14 + a * 0.24, (s ? 0.28 : 0.12) + b * 0.3, 8, 6 + 15 * scatter(n + 9) ** 2, 8);
@@ -185,16 +235,17 @@ export class CloudView {
     };
     make(kinds.green, new T.CylinderGeometry(1, 1, 1, 28).translate(0, 0.5, 0), { color: 0x5d8a45, roughness: 1 });
     make(kinds.tree, new T.IcosahedronGeometry(1, 1).translate(0, 1.2, 0), { color: 0x3f7a3a, roughness: 1, flatShading: true });
-    make(kinds.glass, new T.SphereGeometry(1, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), { color: 0xcdeefb, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.32, flatShading: true });
+    make(kinds.glass, new T.SphereGeometry(1, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), { color: 0xcdeefb, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.3, flatShading: true });
+    make(kinds.frame, new T.SphereGeometry(1, 14, 5, 0, Math.PI * 2, 0, Math.PI / 2), { color: 0xffffff, wireframe: true });
     make(kinds.house, new T.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), { map: lit(false), emissiveMap: lit(true), emissive: 0xffffff, emissiveIntensity: 0.8, roughness: 0.6 });
-    make(kinds.hangar, new T.CylinderGeometry(1, 1, 2, 24, 1, false, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2).rotateZ(0), { color: 0xd8542f, roughness: 0.5, side: T.DoubleSide });
+    make(kinds.hangar, new T.CylinderGeometry(1, 1, 2, 24, 1, false, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2), { color: 0xd9742f, roughness: 0.5, side: T.DoubleSide });
     make(kinds.tower, new T.CylinderGeometry(0.8, 1, 1, 12).translate(0, 0.5, 0), { color: 0xefe9da, roughness: 0.6 });
     make(kinds.cab, new T.CylinderGeometry(1, 0.75, 1, 12).translate(0, 6.8, 0), { color: 0x2b4a63, roughness: 0.15, metalness: 0.4 });
 
     this.#girders = createGirderMesh(part.length);
     this.group.add(this.#bags, ...this.#plates.map(p => p.mesh), this.#paint, ...this.#things.map(t => t.mesh), this.#girders, this.#spray.mesh, this.#gas.mesh);
-    this.#clouds.position.y = DECK * UNIT - CLOUDS;
-    this.group.add(this.#clouds, this.#sky);
+    this.#clouds.group.position.y = DECK * UNIT - CLOUDS;
+    this.group.add(this.#clouds.group, this.#sky);
   }
 
   #random = (): number => scatter(this.#seed++);
@@ -204,17 +255,19 @@ export class CloudView {
     for (const p of this.#plates) p.sample(sim);
     const { hung, frames, beams } = sim.hull, p = sim.pos, r = this.#random;
     hung.forEach(({ frame, side, ribs }, i) => {
-      if (sim.shedding[i]! > 0) for (let k = 0; k < 2; k++) {
+      if (sim.shedding[i]! > 0) for (let k = 0; k < 3; k++) {
         const n = frames[frame]!.rail[side] * 3;
-        this.#spray.emit(p[n]! + 8 * (r() - 0.5), p[n + 1]! - 4, p[n + 2]! + 8 * (r() - 0.5), 2 * (r() - 0.5), -16 - 6 * r(), 2 * (r() - 0.5), 3, 6, false);
+        this.#spray.emit(p[n]! + 4 * (r() - 0.5), p[n + 1]! - 4 - 3 * r(), p[n + 2]! + 4 * (r() - 0.5), 3 * (r() - 0.5), -55 - 10 * r(), 3 * (r() - 0.5), 1.8, 3.5, false);
       }
       if (sim.bags.open[i]! > 0 && sim.bags.gas[i]! > 0 && sim.bags.filled[i]! > 0.12 * sim.bags.volume[i]!) for (const k of ribs[0]!) if (sim.broken[k] && r() < 0.6) {
         const { a, b } = beams[k]!, t = r();
         this.#gas.emit(p[a * 3]! * t + p[b * 3]! * (1 - t), p[a * 3 + 1]! * t + p[b * 3 + 1]! * (1 - t), p[a * 3 + 2]! * t + p[b * 3 + 2]! * (1 - t), 10 * (r() - 0.5), 30 + 20 * r(), 10 * (r() - 0.5), 5, 1.5 + r(), false);
       }
     });
-    for (const k of sim.fresh) if (sim.hull.part[k] !== 'fabric' && r() < 0.6) {
+    for (const k of sim.fresh) if (sim.hull.part[k] !== 'fabric') {
       const { a, b } = beams[k]!;
+      this.#bare.add(a).add(b);
+      if (r() > 0.6) continue;
       for (let q = 0; q < 2; q++) this.#gas.emit((p[a * 3]! + p[b * 3]!) / 2, (p[a * 3 + 1]! + p[b * 3 + 1]!) / 2, (p[a * 3 + 2]! + p[b * 3 + 2]!) / 2, 12 * (r() - 0.5), 8 * (r() - 0.5), 12 * (r() - 0.5), 4, 1 + r(), q === 0);
     }
   }
@@ -224,10 +277,11 @@ export class CloudView {
     this.#fabric(sim);
     for (const p of this.#plates) p.update(sim, dt);
     this.#deck(sim);
-    const { part } = sim.hull;
+    const { part, beams } = sim.hull, under = (k: number): boolean => { const { a, b } = beams[k]!; return this.#floor.has(a) && this.#floor.has(b) && !(this.#bare.has(a) && this.#bare.has(b)); };
     updateGirders(this.#girders, sim, UNIT, this.structure, k => {
       const kind = part[k]!;
       if (this.structure) return [kind === 'cable' ? 0.008 : kind === 'fabric' ? 0.006 : 0.02, 0];
+      if (under(k)) return null;
       return kind === 'cable' ? [0.007, 0x4a4238] : kind === 'fabric' ? null : kind === 'arm' ? [0.03, 0xe0d8c6] : [0.018, 0x8b8272];
     });
     for (const m of [this.#bags, this.#paint, ...this.#plates.map(q => q.mesh), ...this.#things.map(t => t.mesh)]) m.visible = !this.structure;
@@ -236,8 +290,7 @@ export class CloudView {
     // The sky goes along; the clouds stay, repeating.
     const at = this.group.worldToLocal(camera.position.clone());
     this.#sky.position.copy(at);
-    this.#clouds.position.x = TILE * Math.round(at.x / TILE);
-    this.#clouds.position.z = TILE * Math.round(at.z / TILE);
+    this.#clouds.update(at, camera.quaternion);
     const scene = this.group.parent as T.Scene | null;
     if (scene && !this.#air) {
       this.#air = { background: scene.background, fog: scene.fog };
@@ -263,7 +316,7 @@ export class CloudView {
         let mx = 0, my = 0, mz = 0;
         for (let g = 0; g < GORES; g++) { mx += level[g * 3]! / GORES; my += level[g * 3 + 1]! / GORES; mz += level[g * 3 + 2]! / GORES; }
         for (let q = 0; q < round; q++) {
-          const g = Math.floor(q / ROUND) % GORES, s = (q % ROUND) / ROUND, e = spline(s), grow = 1 + full * SWELL * Math.sin(Math.PI * s);
+          const g = Math.floor(q / ROUND) % GORES, s = (q % ROUND) / ROUND, e = spline(s), grow = 1 + full * SWELL * Math.abs(Math.sin(LOBES * Math.PI * s));
           for (let k = 0; k < 3; k++) {
             let v = 0;
             for (let c = 0; c < 4; c++) v += e[c]! * level[((g + c - 1 + GORES) % GORES) * 3 + k]!;
@@ -291,6 +344,11 @@ export class CloudView {
 
   /** Markings and buildings, set square on the piece of deck they stand on. */
   #deck(sim: CloudCrash): void {
+    const far = (o: Float64Array, a: number, b: number): number => Math.hypot(o[a * 3]! - o[b * 3]!, o[a * 3 + 1]! - o[b * 3 + 1]!, o[a * 3 + 2]! - o[b * 3 + 2]!);
+    if (sim.brokenCount) for (const cell of new Set([...this.#marks, ...this.#things.flatMap(t => t.spots)].map(t => t.cell))) {
+      const [a, b, c, d] = cell;
+      if (!this.#lost.has(cell) && ([[a, b], [b, c], [c, d], [d, a], [a, c], [b, d]] as const).some(([i, j]) => Math.abs(far(sim.pos, i, j) / far(sim.hull.nodes, i, j) - 1) > 0.12)) this.#lost.add(cell);
+    }
     const p = sim.shown, at = this.#paint.geometry.getAttribute('position') as T.BufferAttribute, out = at.array as Float32Array;
     const point = ([a, b, c, d]: Four, u: number, v: number, to: T.Vector3): T.Vector3 => {
       const m = (k: number): number => (1 - v) * (p[a * 3 + k]! * (1 - u) + p[b * 3 + k]! * u) + v * (p[d * 3 + k]! * (1 - u) + p[c * 3 + k]! * u);
@@ -308,12 +366,13 @@ export class CloudView {
       return there;
     };
     this.#marks.forEach(({ cell, box: [u0, v0, u1, v1] }, k) => {
+      if (this.#lost.has(cell)) { out.fill(0, k * 12, k * 12 + 12); return; }
       y.setFromMatrixColumn(square(cell), 1).multiplyScalar(0.004);
       [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].forEach(([a, b], q) => point(cell, a!, b!, v).add(y).toArray(out, k * 12 + q * 3));
     });
     at.needsUpdate = true;
     for (const { mesh, spots } of this.#things) {
-      spots.forEach(({ cell, u, v: across, size }, k) => { m.copy(square(cell)).scale(size).setPosition(point(cell, u, across, v)); mesh.setMatrixAt(k, m); });
+      spots.forEach(({ cell, u, v: across, size }, k) => { if (this.#lost.has(cell)) m.makeScale(0, 0, 0); else m.copy(square(cell)).scale(size).setPosition(point(cell, u, across, v)); mesh.setMatrixAt(k, m); });
       mesh.instanceMatrix.needsUpdate = true;
     }
   }
