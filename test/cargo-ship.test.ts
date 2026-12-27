@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { CargoShip, LOAD, type Material, type World } from '../src/cargo-ship.ts';
+import { BAYS, CargoShip, LOAD, STRUCK, joint, type Material, type World } from '../src/cargo-ship.ts';
 import { Core } from '../src/core.ts';
 import { heartbeat } from './progress.ts';
 
@@ -16,17 +16,32 @@ const held = (s: CargoShip): void => {
   }
 };
 
-test('nothing leaves the ship before it is hit or the air gets thick', () => {
+test('nothing moves before the hit, and then only what is in the holds that are hit', () => {
   const s = new CargoShip(core);
   try {
     run(s, 8);
     assert.equal(s.crash.brokenCount, 0);
     assert.equal(s.flying, 0);
+    assert.equal(s.inside.loose, 0);
     held(s);
     s.strike();
-    run(s, 1);
-    assert.ok(s.crash.brokenCount > 10 && s.flying > 100, `${s.crash.brokenCount} beams, ${s.flying} pieces`);
+    run(s, 6);
     held(s);
+    const struck = new Set<number>(STRUCK);
+    for (let i = 0; i < BAYS; i++) {
+      assert.equal(s.inside.pressure(i) < 5000, struck.has(i), `hold ${i}: ${s.inside.pressure(i)} Pa`);
+      assert.equal(s.inside.things.some(t => t.room === i && t.loose), struck.has(i), `hold ${i}`);
+    }
+    // The three open sides face 22, 67 and 112 degrees from straight up. Whatever is out has passed one of them.
+    const { pos: p } = s.crash;
+    let out = 0;
+    for (let k = 0; k < s.flying; k++) if (s.closed[k]) {
+      out++;
+      const y = s.at[k * 3 + 1]! - (p[joint(6, 0) * 3 + 1]! + p[joint(6, 4) * 3 + 1]!) / 2, z = s.at[k * 3 + 2]! - (p[joint(6, 0) * 3 + 2]! + p[joint(6, 4) * 3 + 2]!) / 2;
+      const past = Math.max(...[1, 3, 5].map(k => y * Math.cos(k * Math.PI / 8) + z * Math.sin(k * Math.PI / 8)));
+      assert.ok(past > 25, `a container came out the wrong side, at ${y.toFixed(0)}, ${z.toFixed(0)}`);
+    }
+    assert.ok(out >= 3, `${out} containers are out`);
   } finally { s.dispose(); }
 });
 

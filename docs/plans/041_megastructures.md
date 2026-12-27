@@ -32,7 +32,7 @@ tags: [scale, fracture, performance]
 - [x] **41.13 Cladding.** Walls and roof as panels that hold the wind out, let it in once one fails, and tear off. On the tower first. New button on every page: Violent wind (160 m/s). Glass strengthened after review so it goes in patches and the frame fails. Loose panels hit nothing. Accepted 2026-12-24.
 - [x] **41.14 City.** A hundred towers, 320 m to 1.4 km tall, on one ground. A building is left out of the simulation, at no cost, until a cut, a blast or something moving reaches it, and is left out again if it came to no harm. No wind or water, and no glass strength. Page: City fall. Accepted 2026-12-24.
 - [x] **41.15 Contents.** The colony carries water, soil and air. Holes let them out as lumps that keep their mass and momentum; on the ground water runs and soil raises it. Two scenes: spun apart in orbit, dropped on the Moon. Page: Colony spill. Accepted 2026-12-26.
-- [ ] **41.16 Cargo fall.** A cargo ship is hit high up; small fragments burn in the air, the rest lands, and water, soil and metal join the ground. Also with no air. Page: Cargo fall. Built and tested; the look is not accepted yet.
+- [ ] **41.16 Cargo fall.** A cargo ship is hit high up; small fragments burn in the air, the rest lands, and water, soil and metal join the ground. Also with no air. Page: Cargo fall. Built and tested; its load now sits in real holds ([Plan 046](046_vessel_interiors.md)). The look is not accepted yet.
 
 ## Rules
 

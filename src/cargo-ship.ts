@@ -2,15 +2,16 @@
  * Purpose: a 360 m cargo ship that is hit above a world, breaks up on the way down, and leaves its load there:
  * small pieces burn in the air, the rest lands and becomes part of the ground.
  * Value: the same loose materials as the colony spill, now crossing from space to a world, with every kilogram accounted for.
- * Notes: the frame is live beams (mega-crash.ts). Plating and cargo ride on its joints and leave as pieces when a
- * joint's beams break. The world is flat with one gravity at every height, so this is a fall from high up, not an orbit.
+ * Notes: the frame is live beams (mega-crash.ts). Its twelve holds are rooms (interior.ts) full of containers, which stay
+ * put until their hold is hit, torn or shaken too hard, and leave through the torn side. Plating rides on the joints and
+ * leaves as pieces when a joint's beams break. The world is flat with one gravity at every height, so this is a fall from high up, not an orbit.
  * Air thins evenly with height. Heating is a textbook estimate (Sutton-Graves). Piece sizes and how much heat burns
- * a kilogram are assumed. The frame itself never melts, and pieces never touch each other or the frame.
+ * a kilogram are assumed. The frame itself never melts, and what is outside never touches the ship again.
  */
 
-import { CommandBatch } from './commands.ts';
 import type { Core } from './core.ts';
 import { hypot3 } from './det-math.ts';
+import { Interior, OUTSIDE, type Gone, type Hull, type RoomPlan, type Thing } from './interior.ts';
 import { LooseGround } from './loose-ground.ts';
 import { MegaCrash, scatter, strut, type Beam, type Rubble, type Structure } from './mega-crash.ts';
 
@@ -29,8 +30,15 @@ export const MATERIALS = ['water', 'soil', 'metal'] as const;
 export type Material = 0 | 1 | 2;
 /** Density (kg/m³), heat to burn a kilogram away (J) and the temperature where that starts (K). */
 const DENSITY = [1000, 1600, 4000], HEAT = [2.6e6, 6e6, 8e6], MELT = [373, 1800, 1800];
-/** What the ship carries, kg of each material: plating and ingots, water tanks and soil. */
+/** What the ship carries, kg of each material: water tanks, soil, and ingots with the ship's own plating. */
 export const LOAD: readonly number[] = [6e6, 5e6, 6e6];
+/** The part of the metal that is plating on the joints, kg. */
+const PLATING = 2e6;
+/** Containers of each material in a hold, and the radius of one, m. */
+const EACH = [4, 6, 6] as const;
+export const CRATE = 4;
+/** Shaking a container's fixing can hold, m/s² (assumed), and the pressure of the wind that breaks one open, Pa (assumed). */
+const GRIP = [30, 90] as const, CRUSH = 60_000;
 
 /** 'planet' has the Earth's gravity and air; 'moon' has neither air nor much gravity. */
 export type World = 'planet' | 'moon';
@@ -47,6 +55,9 @@ export interface Share { aboard: number; flying: number; ground: number; burnt: 
 
 export const joint = (ring: number, around: number): number => ring * AROUND + ((around % AROUND) + AROUND) % AROUND;
 
+/** The holds that are hit, and how hard, N s on each m² 1 m away (assumed). */
+export const STRUCK = [5, 6] as const;
+const BLAST = 5e6;
 const RUBBLE: Rubble = { points: 257, cell: 2000, bulk: 1500, mound: 30, near: 15, slow: 12, calm: 12, rise: 3, clear: 60, dropped: 100, high: Infinity };
 
 /** The ship along x, its middle at (x, height). */
@@ -72,14 +83,55 @@ export function hull(x: number, height: number): Structure {
   return { nodes, mass, beams };
 }
 
+/** The beams round each wall of each hold: four or so for a side, a ring of them for the end walls. */
+function wallBeams(beams: readonly Beam[]): number[][][] {
+  const between = new Map<string, number>(), key = (a: number, b: number): string => a < b ? `${a},${b}` : `${b},${a}`;
+  beams.forEach((b, k) => between.set(key(b.a, b.b), k));
+  const find = (a: number, b: number): number => between.get(key(a, b))!;
+  const ring = (i: number): number[] => Array.from({ length: AROUND }, (_, j) => find(joint(i, j), joint(i, j + 1)));
+  return Array.from({ length: BAYS }, (_, i) => [
+    ...Array.from({ length: AROUND }, (_, j) => [find(joint(i, j), joint(i, j + 1)), find(joint(i + 1, j), joint(i + 1, j + 1)), find(joint(i, j), joint(i + 1, j)),
+      find(joint(i, j + 1), joint(i + 1, j + 1)), find(joint(i, j), joint(i + 1, j + 1)), find(joint(i, j + 1), joint(i + 1, j))]),
+    ring(i), ring(i + 1),
+  ]);
+}
+
+/** One room for each bay, with eight sides and a wall at each end, full of air. */
+function holds(): RoomPlan[] {
+  const ring = (i: number): number[] => Array.from({ length: AROUND }, (_, j) => joint(i, j));
+  return Array.from({ length: BAYS }, (_, i) => ({
+    joints: [...ring(i), ...ring(i + 1)], pressure: 101_325,
+    walls: [
+      ...Array.from({ length: AROUND }, (_, j) => ({ joints: [joint(i, j), joint(i, j + 1), joint(i + 1, j + 1), joint(i + 1, j)], to: OUTSIDE })),
+      { joints: ring(i), to: i ? i - 1 : OUTSIDE }, { joints: ring(i + 1), to: i < BAYS - 1 ? i + 1 : OUTSIDE },
+    ],
+  }));
+}
+
+/** Two rows of containers fixed round the inside of every hold. */
+function containers(nodes: Float64Array): Thing[] {
+  const metal = [LOAD[0]!, LOAD[1]!, LOAD[2]! - PLATING], all = EACH[0] + EACH[1] + EACH[2], things: Thing[] = [];
+  for (let i = 0; i < BAYS; i++) for (let k = 0; k < all; k++) {
+    // Materials alternate round the hold.
+    const m = (k * 3 + i) % all, tag = m < EACH[0] ? 0 : m < EACH[0] + EACH[1] ? 1 : 2;
+    // In front of the middle of a side, a quarter of the way in.
+    const a = joint(i, k >> 1) * 3, b = joint(i, (k >> 1) + 1) * 3, c = joint(i, (k >> 1) + 4) * 3, d = joint(i, (k >> 1) + 5) * 3;
+    const place = (o: number): number => 0.43 * (nodes[a + o]! + nodes[b + o]!) + 0.07 * (nodes[c + o]! + nodes[d + o]!);
+    things.push({ room: i, x: nodes[a]! + SPAN / 2 + (k % 2 ? 6 : -6), y: place(1), z: place(2), kg: metal[tag]! / BAYS / EACH[tag]!, radius: CRATE, kind: tag ? 'solid' : 'liquid', tag, grip: GRIP[0] + (GRIP[1] - GRIP[0]) * scatter(i * all + k + 900) });
+  }
+  return things;
+}
+
 export class CargoShip {
   readonly crash: MegaCrash;
   readonly ground: LooseGround;
   readonly world: World;
-  /** kg of each material still on each joint. */
-  readonly held: readonly [Float64Array, Float64Array, Float64Array];
-  /** 1 once a joint's hold has burst. */
-  readonly burst: Uint8Array;
+  /** What is in the holds. */
+  readonly inside: Interior;
+  /** kg of plating still on each joint. */
+  readonly plating: Float64Array;
+  /** 1 once a joint's plating has gone. */
+  readonly bare: Uint8Array;
   /** Pieces in flight, packed at the front: position (m), velocity (m/s), kg, material, heating 0..1 and a fixed look. */
   flying = 0;
   readonly at = new Float64Array(PIECES * 3);
@@ -88,8 +140,10 @@ export class CargoShip {
   readonly stuff = new Uint8Array(PIECES);
   readonly hot = new Float32Array(PIECES);
   readonly seed = new Float32Array(PIECES);
-  /** Radius of the fragments a piece is made of, m: spray and dust to whole tanks and ingot stacks. */
+  /** Radius of the fragments a piece is made of, m: spray and dust to whole ingot stacks. */
   readonly grain = new Float32Array(PIECES);
+  /** 1 for a container that is still closed. */
+  readonly closed = new Uint8Array(PIECES);
   /** kg of each material burnt away, and put on the ground. */
   readonly burnt = [0, 0, 0];
   /** Where loads came down, four numbers each: x, z (m), kg and material. */
@@ -98,22 +152,35 @@ export class CargoShip {
   readonly glow: Float32Array;
   hit = false;
   #born = 0;
-  #beams: number[][];
+  readonly #beams: number[][];
+  readonly #walls: number[][][];
+  /** Speed each joint gains from what hits it inside, m/s. */
+  readonly #shove: Float64Array;
+  readonly #hull: Hull;
+  readonly #cargo: Float64Array;
 
   constructor(core: Core, options: CargoOptions = {}) {
     const world = options.world ?? 'planet', air = world === 'planet';
     const { height = air ? 90_000 : 9000, forward = air ? 7500 : 250, down = air ? 700 : 60 } = options;
     this.world = world;
-    const structure = hull(air ? -310_000 : -20_000, height), count = structure.mass.length;
-    this.held = [0, 1, 2].map(m => new Float64Array(count).fill(LOAD[m]! / count)) as [Float64Array, Float64Array, Float64Array];
-    this.burst = new Uint8Array(count);
+    const x = air ? -380_000 : -20_000, structure = hull(x, height), count = structure.mass.length;
+    this.plating = new Float64Array(count).fill(PLATING / count);
+    this.bare = new Uint8Array(count);
     this.glow = new Float32Array(count);
+    this.#shove = new Float64Array(count * 3);
+    this.#cargo = new Float64Array(count);
     this.#beams = Array.from({ length: count }, () => []);
     structure.beams.forEach((b, k) => { this.#beams[b.a]!.push(k); this.#beams[b.b]!.push(k); });
+    this.#walls = wallBeams(structure.beams);
+    this.inside = new Interior(structure.nodes, holds(), containers(structure.nodes), t => this.#left(t));
     this.crash = new MegaCrash(core, structure, {
       model: MODEL, rest: () => 8, armOn: 'touch', rubble: RUBBLE, collide: false, settle: true, standing: true,
       gravity: air ? 9.81 : 1.62, cargo: this.#load(),
     });
+    this.#hull = {
+      pos: this.crash.pos, was: this.crash.was, dt: this.crash.dt, gravity: this.crash.gravity, outsidePa: 0,
+      push: (n, px, py, pz) => { const kg = this.crash.hull.mass[n]!; this.#shove[n * 3]! += px / kg; this.#shove[n * 3 + 1]! += py / kg; this.#shove[n * 3 + 2]! += pz / kg; },
+    };
     this.ground = new LooseGround(this.crash);
     this.crash.push(forward, -down, 0);
   }
@@ -121,64 +188,123 @@ export class CargoShip {
   get dt(): number { return this.crash.dt; }
   get time(): number { return this.crash.tick * this.crash.dt; }
 
-  #load(): Float64Array { return Float64Array.from(this.held[0], (w, n) => w + this.held[1][n]! + this.held[2][n]!); }
+  /** What rides on each joint, kg. The holds are only weighed again when something in them has moved. */
+  #load(): Float64Array {
+    if (this.inside.changed) { this.#cargo.fill(0); this.inside.weigh(this.#cargo); }
+    return this.#cargo.map((kg, n) => kg + this.plating[n]!);
+  }
 
-  /** Something explodes against the middle of the ship: the beams there part and the holds beside them burst. */
+  /** Something hits the middle of the ship from the side and goes off deep in two holds: that side opens. */
   strike(): void {
     if (this.hit) return;
     this.hit = true;
-    const cut: number[] = [];
-    for (const i of [6, 7]) for (let j = 0; j < AROUND; j++) if (j < 5) cut.push(...this.#beams[joint(i, j)]!.filter(k => scatter(k + 31) < 0.8));
-    this.crash.cut(cut);
-    for (const i of [6, 7]) for (let j = 0; j < 4; j++) this.#open(joint(i, j), 90);
+    const { pos: p } = this.crash, cut = new Set<number>();
+    for (const i of STRUCK) for (const j of [0, 1, 2]) for (const k of this.#walls[i]![j]!) cut.add(k);
+    this.crash.cut([...cut]);
+    this.#tear();
+    for (const i of STRUCK) {
+      const far = joint(i, 5) * 3, next = joint(i + 1, 5) * 3;
+      this.inside.blast(i, (p[far]! + p[next]!) / 2, (p[far + 1]! + p[next + 1]!) / 2, (p[far + 2]! + p[next + 2]!) / 2, BLAST, this.#now());
+    }
+    for (const i of [STRUCK[0], STRUCK[0] + 1, STRUCK[0] + 2]) for (const j of [1, 2]) this.#shed(joint(i, j), 60);
+  }
+
+  #now(): Hull {
+    const { crash } = this, h = this.#hull;
+    h.pos = crash.pos; h.was = crash.was;
+    h.outsidePa = this.world === 'planet' ? 101_325 * Math.exp(-Math.max(0, crash.pos[(crash.live[0] ?? 0) * 3 + 1]!) / SCALE_HEIGHT) : 0;
+    return h;
+  }
+
+  /** Opens the walls that have lost half the beams round them. */
+  #tear(): void {
+    const { broken, settled } = this.crash;
+    this.#walls.forEach((walls, i) => {
+      if (this.inside.isLost(i)) return;
+      let down = 0;
+      for (const r of [i, i + 1]) for (let j = 0; j < AROUND; j++) down += settled[joint(r, j)]!;
+      if (down >= AROUND) { this.inside.lose(i, this.#now()); return; }
+      walls.forEach((beams, w) => {
+        let gone = 0;
+        for (const k of beams) gone += broken[k]!;
+        if (gone * 2 >= beams.length) this.inside.tear(i, w);
+      });
+    });
   }
 
   step(): void {
     this.#drag();
+    const shove = this.#shove;
+    for (let n = 0; n < this.bare.length; n++) if (shove[n * 3] || shove[n * 3 + 1] || shove[n * 3 + 2]) this.crash.push(shove[n * 3]!, shove[n * 3 + 1]!, shove[n * 3 + 2]!, [n]);
+    shove.fill(0);
+    const was = this.crash.brokenCount + this.crash.settledCount;
     this.crash.step();
     const { broken } = this.crash;
-    if (this.crash.brokenCount) for (let n = 0; n < this.burst.length; n++) {
-      if (this.burst[n]) continue;
-      const beams = this.#beams[n]!;
-      let gone = 0;
-      for (const k of beams) gone += broken[k]!;
-      if (gone * 3 >= beams.length || this.crash.settled[n]) this.#open(n, 0);
+    if (this.crash.brokenCount + this.crash.settledCount > was) {
+      this.#tear();
+      for (let n = 0; n < this.bare.length; n++) {
+        if (this.bare[n]) continue;
+        const beams = this.#beams[n]!;
+        let gone = 0;
+        for (const k of beams) gone += broken[k]!;
+        if (gone * 3 >= beams.length || this.crash.settled[n]) this.#shed(n, 0);
+      }
     }
+    // The first steps only bring the ship up to speed.
+    if (this.crash.tick > 3) this.inside.step(this.#now());
     this.#fly();
     this.ground.step();
     this.crash.carry(this.#load());
   }
 
-  /** Lets a joint's load go as pieces of very uneven size, pushed outwards at up to `kick` m/s. */
-  #open(n: number, kick: number): void {
-    if (this.burst[n]) return;
-    this.burst[n] = 1;
-    const { pos: p, was: w, dt, settled } = this.crash, o = n * 3;
-    const v = [0, 1, 2].map(k => (p[o + k]! - w[o + k]!) / dt);
-    for (let m = 0; m < 3; m++) {
-      const total = this.held[m]![n]!;
-      if (total <= 0) continue;
-      this.held[m]![n] = 0;
-      // Already on the ground: it stays where the joint lies.
-      if (settled[n]) { this.#land(p[o]!, p[o + 2]!, m as Material, total); continue; }
-      const count = Math.min(10, PIECES - this.flying);
-      if (count < 1) { this.held[m]![n] = total; continue; }
-      const weight = Array.from({ length: count }, (_, i) => 0.002 + scatter(this.#born + i * 7 + 5) ** 6);
-      const sum = weight.reduce((a, b) => a + b, 0);
-      for (const share of weight) {
-        const i = this.flying++, seed = this.#born++;
-        for (let k = 0; k < 3; k++) {
-          const way = scatter(seed * 3 + k + 11) - 0.5;
-          this.at[i * 3 + k] = p[o + k]! + way * 20;
-          this.speed[i * 3 + k] = v[k]! + way * (12 + 2 * kick);
-        }
-        this.kg[i] = total * share / sum;
-        this.stuff[i] = m;
-        this.seed[i] = scatter(seed);
-        this.grain[i] = 0.01 * 300 ** scatter(seed + 9100);
-        this.hot[i] = 0;
-      }
+  /** A joint's plating flies off, outwards at up to `kick` m/s. */
+  #shed(n: number, kick: number): void {
+    if (this.bare[n]) return;
+    const { pos: p, was: w, dt, settled } = this.crash, o = n * 3, kg = this.plating[n]!;
+    if (settled[n]) { this.#land(p[o]!, p[o + 2]!, 2, kg); }
+    else {
+      let y = 0, z = 0;
+      const ring = n - n % AROUND;
+      for (let j = 0; j < AROUND; j++) { y += p[(ring + j) * 3 + 1]! / AROUND; z += p[(ring + j) * 3 + 2]! / AROUND; }
+      const out = [0, p[o + 1]! - y, p[o + 2]! - z], far = hypot3(0, out[1]!, out[2]!) || 1;
+      if (!this.#scatter([p[o]!, p[o + 1]!, p[o + 2]!], [0, 1, 2].map(k => (p[o + k]! - w[o + k]!) / dt + out[k]! / far * kick * 0.7), kg, 2, 5, 3 + kick * 0.4)) return;
     }
+    this.bare[n] = 1;
+    this.plating[n] = 0;
+  }
+
+  /** Turns a load into pieces of very uneven size, up to `wide` m apart and `spread` m/s different. False if there is no room for more. */
+  #scatter(at: readonly number[], speed: readonly number[], kg: number, m: Material, wide: number, spread: number): boolean {
+    const count = Math.min(10, PIECES - this.flying);
+    if (count < 1) return false;
+    const weight = Array.from({ length: count }, (_, i) => 0.002 + scatter(this.#born + i * 7 + 5) ** 6);
+    const sum = weight.reduce((a, b) => a + b, 0);
+    for (const share of weight) {
+      const seed = this.#born++, way = [0, 1, 2].map(k => 2 * scatter(seed * 3 + k + 11) - 1);
+      this.#add(at.map((v, k) => v + way[k]! * wide), speed.map((v, k) => v + way[k]! * spread), kg * share / sum, m, 0.01 * 300 ** scatter(seed + 9100), seed);
+    }
+    return true;
+  }
+
+  #add(at: readonly number[], speed: readonly number[], kg: number, m: number, grain: number, seed: number): number {
+    const i = this.flying++;
+    this.at.set(at, i * 3);
+    this.speed.set(speed, i * 3);
+    this.kg[i] = kg;
+    this.stuff[i] = m;
+    this.seed[i] = scatter(seed);
+    this.grain[i] = grain;
+    this.hot[i] = 0;
+    this.closed[i] = 0;
+    return i;
+  }
+
+  /** Something has come out of a hold. */
+  #left(t: Gone): void {
+    // Never more than the containers and the plating can make.
+    if (this.flying >= PIECES) throw new Error('Too many pieces');
+    const i = this.#add(t.at, t.speed, t.kg, t.tag, t.kind === 'liquid' ? 0.1 : t.radius, this.#born++);
+    this.closed[i] = Number(t.kind === 'solid' || t.radius === CRATE);
   }
 
   /** The air pushes back on every joint, and may burn its plating away. */
@@ -197,9 +323,9 @@ export class CargoShip {
       const flux = 1.74e-4 * Math.sqrt(rho / 5) * v ** 3;
       this.glow[n] = Math.min(1, flux / 1.5e6);
       const spare = flux - radiated(MELT[2]!);
-      if (spare <= 0 || this.held[2][n]! <= 0) continue;
-      const lost = Math.min(this.held[2][n]!, spare * 150 * dt / HEAT[2]!);
-      this.held[2][n]! -= lost;
+      if (spare <= 0 || this.plating[n]! <= 0) continue;
+      const lost = Math.min(this.plating[n]!, spare * 150 * dt / HEAT[2]!);
+      this.plating[n]! -= lost;
       this.burnt[2]! += lost;
     }
   }
@@ -213,7 +339,7 @@ export class CargoShip {
     const last = --this.flying;
     if (i === last) return;
     for (const o of [this.at, this.speed]) o.copyWithin(i * 3, last * 3, last * 3 + 3);
-    for (const o of [this.kg, this.stuff, this.hot, this.seed, this.grain]) o[i] = o[last]!;
+    for (const o of [this.kg, this.stuff, this.hot, this.seed, this.grain, this.closed]) o[i] = o[last]!;
   }
 
   #fly(): void {
@@ -224,14 +350,21 @@ export class CargoShip {
       if (air) {
         const rho = AIR_DENSITY * Math.exp(-Math.max(0, at[o + 1]!) / SCALE_HEIGHT);
         const speed = hypot3(v[o]!, v[o + 1]!, v[o + 2]!);
-        // A piece is one lump, or many fragments of its grain size flying together.
-        const r = Math.min(this.grain[i]!, Math.cbrt(3 * kg[i]! / (4 * Math.PI * DENSITY[m]!))), face = 3 * kg[i]! / (4 * DENSITY[m]! * r);
+        const box = this.closed[i];
+        if (box && 0.5 * rho * speed * speed > CRUSH) {
+          const load = kg[i]!, place = [at[o]!, at[o + 1]!, at[o + 2]!], going = [v[o]!, v[o + 1]!, v[o + 2]!];
+          this.#remove(i);
+          if (!this.#scatter(place, going, load, m, CRATE, 15)) throw new Error('Too many pieces');
+          continue;
+        }
+        // A piece is a closed container, one lump, or many fragments of its grain size flying together.
+        const r = box ? CRATE : Math.min(this.grain[i]!, Math.cbrt(3 * kg[i]! / (4 * Math.PI * DENSITY[m]!))), face = box ? Math.PI * r * r : 3 * kg[i]! / (4 * DENSITY[m]! * r);
         const keep = 1 / (1 + 0.5 * rho * speed * face / kg[i]! * dt);
         for (let k = 0; k < 3; k++) v[o + k]! *= keep;
         const flux = 1.74e-4 * Math.sqrt(rho / r) * speed ** 3;
         this.hot[i] = Math.min(1, flux / 1.5e6);
         const spare = flux - radiated(MELT[m]!);
-        if (spare > 0) {
+        if (spare > 0 && !box) {
           // The whole face turns to the wind as it tumbles.
           const lost = Math.min(kg[i]!, spare * face * dt / HEAT[m]!);
           kg[i]! -= lost;
@@ -249,7 +382,8 @@ export class CargoShip {
   /** Where all of one material is. */
   share(m: Material): Share {
     let aboard = 0, flying = 0;
-    for (const x of this.held[m]) aboard += x;
+    if (m === 2) for (const x of this.plating) aboard += x;
+    for (const t of this.inside.things) if (t.tag === m) aboard += t.kg;
     for (let i = 0; i < this.flying; i++) if (this.stuff[i] === m) flying += this.kg[i]!;
     const g = this.ground;
     const ground = m === 0 ? g.waterKg : (m === 1 ? g.heapSoil : g.heapMetal).reduce((a, x) => a + x, 0);

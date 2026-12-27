@@ -29,7 +29,8 @@ function recorder(action, source, out) {
   const cli = process.env.STOP_MOTION_CLI
     ? resolve(process.env.STOP_MOTION_CLI)
     : resolve(dirname(fileURLToPath(import.meta.resolve('@daxur-studios/stop-motion-ui'))), '../bin/stop-motion-ui.mjs');
-  const args = action === 'doctor' ? [] : ['--out', out, '--fps', '30', '--timeout-ms', '900000'];
+  // On a busy machine the encode alone can pass 15 minutes. The recorder stops a stuck one itself.
+  const args = action === 'doctor' ? [] : ['--out', out, '--fps', '30', '--timeout-ms', action === 'render' ? '2700000' : '900000'];
   const result = JSON.parse(command(process.execPath, [cli, action, source, ...args, '--json'], ['ignore', 'pipe', 'inherit']).stdout);
   if (!result.ok) throw new Error('Recorder failed: ' + JSON.stringify(result));
   if (action !== 'doctor' && (result.action !== action || result.source !== source ||

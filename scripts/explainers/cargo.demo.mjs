@@ -2,15 +2,16 @@ import { fileURLToPath } from 'node:url';
 const { defineVideo } = await import(process.env.STOP_MOTION_LIB ?? '@daxur-studios/stop-motion-ui');
 const base = 'http://127.0.0.1:5196', route = '/web/cargo.html?stepped=1';
 const lines = {
-  "ship": "A cargo ship, three hundred and sixty metres long, ninety kilometres up, with seventeen thousand tonnes of water, soil and metal aboard.",
-  "hit": "Something hits it. The holds near the middle burst, and what was inside flies out.",
-  "burn": "It meets the air at seven and a half kilometres a second. Small fragments heat up and burn away. Bigger ones survive.",
-  "frame": "The frame glows, and the thickening air pulls more of it apart.",
-  "fall": "The air slows everything. Most of the load comes down within a few tens of kilometres. Stray pieces land more than a hundred kilometres short.",
-  "ground": "Where it lands, it stays: heaps of soil and metal, and puddles. They are drawn far bigger than life. This load really raises the ground by millimetres.",
-  "moon": "The same ship on the Moon. With no air, nothing burns, and nothing slows down.",
-  "wreck": "So all of it lands, and the frame breaks apart across the surface.",
-  "end": "With air, about ninety four parts in a hundred reach the ground and three burn. The world here is flat, and the frame itself never melts."
+  "ship": "This is the cargo ship again, but now its load is really inside it. Twelve holds, with a hundred and ninety two containers of water, soil and metal.",
+  "asleep": "While nothing happens, none of the containers are simulated. They are only weight on the hull.",
+  "hit": "Something hits two of the holds. The side tears open, the air rushes out, and tanks burst. Only those two holds wake up. The other ten stay asleep.",
+  "out": "What is loose tumbles, bumps into the walls, and leaves through the hole.",
+  "shake": "Lower down, the thick air shakes the ship harder than the fixings can hold. Now everything inside comes loose, and the ship breaks apart.",
+  "fall": "Containers burst in the wind. Small fragments burn, and the rest comes down.",
+  "ground": "Where it lands, it stays: heaps of soil and metal, drawn far bigger than life.",
+  "moon": "The same hit above the Moon. There is no wind to shake the rest loose, so most of the load stays aboard.",
+  "wreck": "Until the ship hits the ground. Then every hold breaks open at once.",
+  "end": "The same interior is made to work for planes, colonies and passengers too. Those are not connected yet."
 };
 export default defineVideo({
   baseURL: base,
@@ -34,13 +35,14 @@ export default defineVideo({
     // Wait on simulated time, not on a result.
     const to = async s => video.advanceUntil(async () => await page.evaluate(() => Number(document.querySelector('canvas').dataset.time)) >= s, { maxFrames: 1500, timeoutMs: 600_000 });
     await video.segment('ship', async () => { await to(1); });
+    await video.segment('asleep', async () => { await press('Hold'); await to(3); });
     await video.segment('hit', async () => { await press('Hit it'); await to(9); });
-    await video.segment('burn', async () => { await press('4×'); await press('Wide'); await to(45); });
-    await video.segment('frame', async () => { await press('Ship'); await to(70); });
-    await video.segment('fall', async () => { await press('16×'); await press('Above'); await to(230); });
-    await video.segment('ground', async () => { await press('4×'); await press('From the ground'); await to(300); });
-    await video.segment('moon', async () => { await press('1×'); await press('No air (Moon)'); await press('Ship'); await to(1); await press('Hit it'); await to(6); await press('4×'); await to(40); });
-    await video.segment('wreck', async () => { await press('16×'); await press('Wide'); await to(85); await press('4×'); await press('From the ground'); await to(120); });
+    await video.segment('out', async () => { await to(16); });
+    await video.segment('shake', async () => { await press('16×'); await press('Ship'); await to(43); await press('1×'); await to(53); });
+    await video.segment('fall', async () => { await press('4×'); await press('Wide'); await to(75); await press('16×'); await press('Above'); await to(260); });
+    await video.segment('ground', async () => { await press('From the ground'); await to(330); });
+    await video.segment('moon', async () => { await press('1×'); await press('Ship'); await press('No air (Moon)'); await to(1); await press('Hit it'); await to(8); await press('16×'); await to(66); });
+    await video.segment('wreck', async () => { await press('4×'); await press('Wide'); await to(100); });
     await video.segment('end', async () => { await press('1×'); });
   },
 });

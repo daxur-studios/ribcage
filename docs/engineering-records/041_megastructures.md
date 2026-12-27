@@ -234,3 +234,4 @@ Merged master (ABI 73) before landing. Its engine changes act only with sleeping
 - **Found on the way.** At 3.5 km/s nothing burnt. The first map was too short and 90% of the load flew off its far edge. Spread over kilometres the ground rises by millimetres, so the page draws each heap far larger than life.
 - **Assumed.** Fragment sizes, the heat that burns a kilogram, and each joint facing the wind with 150 m².
 - **Limits.** Flat world with one gravity at every height, so this is a fall, not an orbit. The frame never melts. Pieces never touch each other or the frame. No craters.
+- **Changed 2026-12-27.** The load no longer rides on the joints as a number. It is 192 containers in twelve holds, held by the [shared interior](046_vessel_interiors.md), and leaves through torn sides. The ship starts further back so all of it lands on the map. After 400 s about 84% has landed, 4.5% burnt and 12% is still falling, along 34 to 210 km of track.

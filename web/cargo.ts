@@ -1,14 +1,15 @@
 /** Purpose: the Cargo fall page: hit a loaded cargo ship high above a world and follow it down. Value: shows material leaving a ship, burning, and joining the ground. */
 import * as T from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { CargoShip, LOAD, PIECES, type Material, type World } from '../src/cargo-ship.ts';
+import { AROUND, BAYS, BEAM_RADIUS, CargoShip, CRATE, joint, LOAD, PIECES, STRUCK, type Material, type World } from '../src/cargo-ship.ts';
 import { Core } from '../src/core.ts';
+import type { Body } from '../src/interior.ts';
 import { scatter } from '../src/mega-crash.ts';
 
 const el = (id: string): HTMLElement => document.getElementById(id)!;
 const button = (id: string): HTMLButtonElement => el(id) as HTMLButtonElement;
 const canvas = document.querySelector('canvas')!;
-type ViewName = 'ship' | 'wide' | 'ground' | 'above';
+type ViewName = 'ship' | 'hold' | 'wide' | 'ground' | 'above';
 const press = (group: string, key: string, value: string): void => {
   for (const b of document.querySelectorAll<HTMLButtonElement>(`#${group} button`)) b.setAttribute('aria-pressed', String(b.dataset[key] === value));
 };
@@ -16,6 +17,8 @@ const KM = 0.001;
 /** Water, soil, metal. */
 const TINT = [new T.Color(0x4fb8ff), new T.Color(0xa0713f), new T.Color(0xc4ced8)];
 const FIRE = new T.Color(0xff7a22);
+/** Most containers drawn, and half the side of one, km. */
+const BOXES = 1024, HALF = CRATE * 0.8 * KM;
 /** Most heaps drawn. */
 const HEAPS = 4096;
 
@@ -27,6 +30,11 @@ class CargoView {
   readonly #pieces: T.InstancedMesh;
   readonly #trails: T.LineSegments;
   readonly #heaps: T.InstancedMesh;
+  readonly #boxes: T.InstancedMesh;
+  readonly #skin: T.Mesh;
+  /** How each loose container is turned, and how it tumbles. */
+  readonly #turned = new Map<Body, { q: T.Quaternion; axis: T.Vector3; rate: number }>();
+  #time = 0;
   readonly #colour = new T.Color();
   readonly #matrix = new T.Matrix4();
 
@@ -49,6 +57,13 @@ class CargoView {
     };
     this.#joints = solid(new T.IcosahedronGeometry(1, 0), s.crash.hull.mass.length);
     this.#pieces = solid(new T.IcosahedronGeometry(1, 0), PIECES);
+    this.#boxes = solid(new T.BoxGeometry(2, 2, 2), BOXES);
+    (this.#boxes.material as T.Material).dispose();
+    this.#boxes.material = new T.MeshLambertMaterial();
+    const plates = new T.BufferGeometry();
+    plates.setAttribute('position', new T.BufferAttribute(new Float32Array(BAYS * AROUND * 18), 3).setUsage(T.DynamicDrawUsage));
+    this.#skin = new T.Mesh(plates, new T.MeshBasicMaterial({ color: 0x7f97b0, transparent: true, opacity: 0.16, side: T.DoubleSide, depthWrite: false }));
+    this.#skin.frustumCulled = false;
 
     this.#heaps = solid(new T.ConeGeometry(1, 0.7, 7).translate(0, 0.35, 0), HEAPS);
     // Fields of slightly different shade, so height and speed can be judged.
@@ -58,11 +73,11 @@ class CargoView {
     for (let k = 0; k < (fields + 1) ** 2; k++) for (let c = 0; c < 3; c++) shades[k * 3 + c] = flat[c]! * (0.8 + 0.4 * scatter(k));
     land.setAttribute('color', new T.BufferAttribute(shades, 3));
     const ground = new T.Mesh(land, new T.MeshBasicMaterial({ vertexColors: true }));
-    this.group.add(ground, this.#beams, this.#trails, this.#joints, this.#pieces, this.#heaps);
+    this.group.add(ground, this.#beams, this.#trails, this.#joints, this.#pieces, this.#boxes, this.#heaps, this.#skin);
   }
 
-  /** `far`: km from the eye, so things stay at least a speck. */
-  update(s: CargoShip, eye: T.Vector3): void {
+  /** `late`: seconds the picture is behind the last step. The ship is drawn between two steps, so whatever flies by itself must be too: at this speed a step is 250 m. */
+  update(s: CargoShip, eye: T.Vector3, late: number): void {
     const { shown: p, hull, broken } = s.crash, at = (n: number, k: number): number => p[n * 3 + k]! * KM;
     const place = (mesh: T.InstancedMesh, i: number, x: number, y: number, z: number, r: number, colour: T.Color): void => {
       const least = Math.hypot(x - eye.x, y - eye.y, z - eye.z) * 0.0016;
@@ -83,22 +98,36 @@ class CargoView {
     this.#beams.geometry.setDrawRange(0, n);
     line.needsUpdate = tint.needsUpdate = true;
 
-    for (let j = 0; j < hull.mass.length; j++) place(this.#joints, j, at(j, 0), at(j, 1), at(j, 2), 0.004, this.#colour.set(0x6d7f93).lerp(FIRE, s.glow[j]!));
+    for (let j = 0; j < hull.mass.length; j++) place(this.#joints, j, at(j, 0), at(j, 1), at(j, 2), 0.0012, this.#colour.set(0x6d7f93).lerp(FIRE, s.glow[j]!));
     this.#joints.instanceMatrix.needsUpdate = this.#joints.instanceColor!.needsUpdate = true;
 
+    this.#plates(s);
+    const blobs = this.#aboard(s, eye, late, place);
+
     const trail = this.#trails.geometry.getAttribute('position') as T.BufferAttribute, warm = this.#trails.geometry.getAttribute('color') as T.BufferAttribute;
+    const turn = new T.Quaternion(), axis = new T.Vector3();
     let t = 0;
     for (let i = 0; i < s.flying; i++) {
-      const x = s.at[i * 3]! * KM, y = s.at[i * 3 + 1]! * KM, z = s.at[i * 3 + 2]! * KM, hot = s.hot[i]!;
-      const size = Math.cbrt(s.kg[i]!) * 0.0004 * (0.7 + 0.6 * s.seed[i]!);
-      place(this.#pieces, i, x, y, z, size, this.#colour.copy(TINT[s.stuff[i]!]!).lerp(FIRE, hot));
+      const [x, y, z] = [0, 1, 2].map(k => (s.at[i * 3 + k]! - s.speed[i * 3 + k]! * late) * KM) as [number, number, number], hot = s.hot[i]!;
+      const look = s.seed[i]!;
+      if (s.closed[i]) {
+        // Drawn as a box instead.
+        place(this.#pieces, i, 0, -100, 0, 0, FIRE);
+        this.#box(eye, x, y, z, turn.setFromAxisAngle(axis.set(look - 0.5, 0.3, 0.5 - look * look).normalize(), look * 6 + s.time * (0.2 + 0.8 * look)), s.stuff[i]!, hot);
+      }
+      // Life size for something solid, or a speck when far away.
+      else place(this.#pieces, i, x, y, z, Math.cbrt(s.kg[i]!) * 0.00007 * (0.7 + 0.6 * look), this.#colour.copy(TINT[s.stuff[i]!]!).lerp(FIRE, hot));
       if (hot < 0.05) continue;
       trail.setXYZ(t, x, y, z);
       warm.setXYZ(t++, hot, 0.55 * hot, 0.15 * hot);
-      trail.setXYZ(t, x - s.speed[i * 3]! * 0.00025, y - s.speed[i * 3 + 1]! * 0.00025, z - s.speed[i * 3 + 2]! * 0.00025);
+      // Longer from far away, or they would hide the ship from close by.
+      const tail = Math.min(0.00025, 0.00001 + 0.00003 * Math.hypot(x - eye.x, y - eye.y, z - eye.z));
+      trail.setXYZ(t, x - s.speed[i * 3]! * tail, y - s.speed[i * 3 + 1]! * tail, z - s.speed[i * 3 + 2]! * tail);
       warm.setXYZ(t++, 0, 0, 0);
     }
-    this.#pieces.count = s.flying;
+    this.#boxes.count = this.#boxed;
+    this.#boxes.instanceMatrix.needsUpdate = this.#boxes.instanceColor!.needsUpdate = true;
+    this.#pieces.count = blobs;
     this.#pieces.instanceMatrix.needsUpdate = this.#pieces.instanceColor!.needsUpdate = true;
     this.#trails.geometry.setDrawRange(0, t);
     trail.needsUpdate = warm.needsUpdate = true;
@@ -113,6 +142,66 @@ class CargoView {
     }
     this.#heaps.count = count;
     this.#heaps.instanceMatrix.needsUpdate = this.#heaps.instanceColor!.needsUpdate = true;
+  }
+
+  /** The skin that still holds. */
+  #plates(s: CargoShip): void {
+    const p = s.crash.shown, skin = this.#skin.geometry.getAttribute('position') as T.BufferAttribute;
+    let c = 0;
+    for (let i = 0; i < BAYS; i++) for (let j = 0; j < AROUND; j++) {
+      if (s.inside.isTorn(i, j)) continue;
+      const [a, b, d, e] = [joint(i, j), joint(i, j + 1), joint(i + 1, j + 1), joint(i + 1, j)];
+      for (const n of [a, b, d, a, d, e]) skin.setXYZ(c++, p[n * 3]! * KM, p[n * 3 + 1]! * KM, p[n * 3 + 2]! * KM);
+    }
+    this.#skin.geometry.setDrawRange(0, c);
+    skin.needsUpdate = true;
+  }
+
+  #boxed = 0;
+  readonly #spot = new T.Vector3();
+  readonly #size = new T.Vector3();
+  #box(eye: T.Vector3, x: number, y: number, z: number, q: T.Quaternion, m: number, hot: number): void {
+    if (this.#boxed >= BOXES) return;
+    this.#spot.set(x, y, z);
+    this.#size.setScalar(Math.max(HALF, this.#spot.distanceTo(eye) * 0.0016));
+    this.#boxes.setMatrixAt(this.#boxed, this.#matrix.compose(this.#spot, q, this.#size));
+    this.#boxes.setColorAt(this.#boxed++, this.#colour.copy(TINT[m]!).lerp(FIRE, hot));
+  }
+
+  /** Everything in the holds. Returns how many balls are drawn, the pieces outside included. */
+  #aboard(s: CargoShip, eye: T.Vector3, late: number, place: (mesh: T.InstancedMesh, i: number, x: number, y: number, z: number, r: number, colour: T.Color) => void): number {
+    const p = s.crash.shown, since = s.time - this.#time, turn = new T.Quaternion(), seen = new Set<Body>();
+    this.#time = s.time;
+    this.#boxed = 0;
+    // How each hold lies: along the ship, and up.
+    const lies = Array.from({ length: BAYS }, (_, i) => {
+      const x = new T.Vector3(), up = new T.Vector3();
+      for (let k = 0; k < 3; k++) {
+        let along = 0;
+        for (let j = 0; j < AROUND; j++) along += p[joint(i + 1, j) * 3 + k]! - p[joint(i, j) * 3 + k]!;
+        x.setComponent(k, along);
+        up.setComponent(k, p[joint(i, 0) * 3 + k]! - p[joint(i, AROUND / 2) * 3 + k]!);
+      }
+      const z = new T.Vector3().crossVectors(x.normalize(), up).normalize();
+      return new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(x, up.crossVectors(z, x), z));
+    });
+    let balls = s.flying;
+    for (const b of s.inside.things) {
+      const [x, y, z] = s.inside.where(b, p).map((v, k) => (b.loose ? v - b.speed[k]! * late : v) * KM) as [number, number, number];
+      if (b.radius !== CRATE) { if (balls < PIECES) place(this.#pieces, balls++, x, y, z, b.radius * KM, this.#colour.copy(TINT[b.tag]!)); continue; }
+      if (!b.loose) { this.#box(eye, x, y, z, lies[b.room]!, b.tag, 0); continue; }
+      seen.add(b);
+      let own = this.#turned.get(b);
+      if (!own) {
+        const n = this.#turned.size * 4 + 50;
+        own = { q: lies[b.room]!.clone(), axis: new T.Vector3(scatter(n) - 0.5, scatter(n + 1) - 0.5, scatter(n + 2) - 0.5).normalize(), rate: 0.2 + 0.8 * scatter(n + 3) };
+        this.#turned.set(b, own);
+      }
+      own.q.premultiply(turn.setFromAxisAngle(own.axis, own.rate * since));
+      this.#box(eye, x, y, z, own.q, b.tag, 0);
+    }
+    for (const b of this.#turned.keys()) if (!seen.has(b)) this.#turned.delete(b);
+    return balls;
   }
 
   dispose(): void {
@@ -157,13 +246,10 @@ async function start(): Promise<void> {
   let paused = false, rate = 1, carry = 0, previous = 0, cost = 0, seen = 0;
   const centre = new T.Vector3(), last = new T.Vector3();
 
-  /** The middle of what is left of the ship, km. */
+  /** The middle of the ship, km: its keel under the holds that are hit, so the eye stays with that part when it breaks up. */
   const find = (): T.Vector3 => {
-    const { live, shown: p } = sim.crash;
-    if (!live.length) return centre;
-    centre.set(0, 0, 0);
-    for (const n of live) { centre.x += p[n * 3]!; centre.y += p[n * 3 + 1]!; centre.z += p[n * 3 + 2]!; }
-    return centre.multiplyScalar(KM / live.length);
+    const { shown: p } = sim.crash, n = joint(STRUCK[1], AROUND / 2) * 3;
+    return centre.set(p[n]!, p[n + 1]! + BEAM_RADIUS, p[n + 2]!).multiplyScalar(KM);
   };
   /** The middle of the wreckage that has come to rest, km. */
   const wreck = (): T.Vector3 | null => {
@@ -172,18 +258,29 @@ async function start(): Promise<void> {
     settled.forEach((v, n) => { if (v) { at.x += pos[n * 3]!; at.y += pos[n * 3 + 1]!; at.z += pos[n * 3 + 2]!; count++; } });
     return count ? at.multiplyScalar(KM / count) : null;
   };
+  /** The kilometre along the track where most of the load has come down, or null before any has. */
+  const heaped = (): T.Vector3 | null => {
+    const { landed } = sim, bins = new Map<number, { kg: number; x: number; z: number }>();
+    for (let i = 0; i < landed.length; i += 4) {
+      const x = landed[i]! * KM, z = landed[i + 1]! * KM, kg = landed[i + 2]!, bin = bins.get(Math.round(x)) ?? { kg: 0, x: 0, z: 0 };
+      bin.kg += kg; bin.x += x * kg; bin.z += z * kg;
+      bins.set(Math.round(x), bin);
+    }
+    const most = [...bins.values()].reduce<{ kg: number; x: number; z: number } | null>((m, v) => m && m.kg >= v.kg ? m : v, null);
+    return most && new T.Vector3(most.x / most.kg, 0, most.z / most.kg);
+  };
   function look(next: ViewName): void {
     name = next;
     press('views', 'view', next);
-    find();
-    last.copy(centre);
+    last.copy(find());
     const wide = Math.max(1, 1.4 / camera.aspect);
-    if (next === 'ship') { controls.target.copy(centre); camera.position.copy(centre).add(new T.Vector3(0.25, 0.18, 0.75).multiplyScalar(wide)); }
+    if (next === 'hold') { controls.target.copy(centre); camera.position.copy(controls.target).add(new T.Vector3(-0.035, 0.075, 0.13).multiplyScalar(wide)); }
+    else if (next === 'ship') { controls.target.copy(centre); camera.position.copy(centre).add(new T.Vector3(0.25, 0.18, 0.75).multiplyScalar(wide)); }
     else if (next === 'wide') { controls.target.copy(centre); camera.position.copy(centre).add(new T.Vector3(1.5, 2, 7).multiplyScalar(wide)); }
     else if (next === 'ground') {
-      const spot = wreck() ?? centre;
+      const spot = heaped() ?? wreck() ?? centre;
       controls.target.set(spot.x, Math.max(0, spot.y), spot.z);
-      camera.position.set(spot.x + 0.7 * wide, 0.18, spot.z + 1.3 * wide);
+      camera.position.set(spot.x + 1.4 * wide, 0.5, spot.z + 0.9 * wide);
     }
     else { controls.target.set(centre.x - 25, 0, centre.z); camera.position.set(centre.x - 25, 95 * wide, centre.z + 60 * wide); }
     controls.update();
@@ -233,9 +330,9 @@ async function start(): Promise<void> {
     canvas.dataset['time'] = (sim.time + carry).toFixed(2);
     find();
     const follow = centre.clone().sub(last);
-    if (name === 'ship' || name === 'wide') { controls.target.add(follow); camera.position.add(follow); }
+    if (name === 'ship' || name === 'wide' || name === 'hold') { controls.target.add(follow); camera.position.add(follow); }
     // The eye on the ground stays put and watches.
-    else if (name === 'ground' && !wreck()) controls.target.copy(centre);
+    else if (name === 'ground' && !sim.landed.length && !wreck()) controls.target.copy(centre);
     last.copy(centre);
     camera.position.y = Math.max(0.05, camera.position.y);
     controls.update();
@@ -243,7 +340,7 @@ async function start(): Promise<void> {
     const thick = sim.world === 'planet' ? Math.exp(-Math.max(0, camera.position.y) / 12) : 0;
     sky.copy(space).lerp(blue, thick);
     stars.visible = thick < 0.3;
-    view.update(sim, camera.position);
+    view.update(sim, camera.position, sim.dt - carry);
     renderer.render(scene, camera);
 
     if (now - seen > 150) {
@@ -264,7 +361,7 @@ async function start(): Promise<void> {
       el('cost').textContent = (cost / (60 * sim.dt)).toFixed(1) + ' ms per frame';
       el('hint').textContent = (rate > 1 && !paused ? `${rate}× speed. ` : '') + (paused ? 'Paused. Drag to look around.' :
         crash.impact ? `The wreck hit the ground at ${crash.impact.speed.toFixed(0)} m/s.` :
-        sim.hit ? (world === 'planet' ? 'Broken open. Small pieces burn, the rest keeps falling.' : 'Broken open. With no air, nothing burns.') :
+        sim.hit ? (sim.inside.things.length ? `${sim.inside.loose} loose of ${sim.inside.things.length} things still aboard.` : 'Empty. ' + (world === 'planet' ? 'Small pieces burn, the rest keeps falling.' : 'With no air, nothing burns.')) :
         `${(total / 1000).toLocaleString('en')} tonnes of water, soil and metal aboard.`);
     }
     if (!stepped) requestAnimationFrame(draw);
