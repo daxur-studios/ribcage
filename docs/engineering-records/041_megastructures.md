@@ -223,3 +223,16 @@ Merged master (ABI 73) before landing. Its engine changes act only with sleeping
 - Same result: the old and new engines, stepped in turn in one process, had equal candidate and pair counts at each of 900 steps and equal final hashes, for five towers left out, the street left out and the street asleep.
 - Median saving a step, first and second 15 s: five towers left out 1.1 and 1.5 ms (14.0 to 12.6, 20.0 to 18.5); street left out 1.1 and 1.8 (15.8 to 14.5, 27.0 to 25.1); street asleep 0.9 and 1.6. Steps over 33 ms of 900: 11 to 13, 31 to 3, 191 to 140. One run each, alone in the queue.
 - Ran, all passing: Rust self_collide, self_l6, self_mechanisms, park_wakes, parked, collide, contact_search, collide_scenes, craft_contact, solid_contact, threads, activate, whole, world_save; 28 TypeScript files (self-collision, threads, crash suites, wreckage, weather, saves, recordings and replays). Page build and full suites not run.
+
+## 2026-12-27, a liner that floats (41.16, first part)
+
+- **Question.** Does a 269 m ship sit steadily on the engine's own water at megastructure scale?
+- **How.** `ShipCrash` on `MegaCrash`: 120 joints, 514 beams, 320 hull panels, 16 watertight rooms, 53.7 kt. `MegaCrash` gained `floats` (level, rooms, panels). At 1/m size, volumes shrink by m³ and masses do not, so water and air density go up by m³ and drag areas down by m². Without `floats` the values are as before.
+- **Still water.** Settles at its designed 10.5 m draught along its length, heel under 0.3°, highest beam load 0.18 of breaking.
+- **Pushed over.** Rolls about 13° each way with a period of about 24 s, dying away. The first weight layout gave about 50 s; the weight was moved lower.
+- **Swell.** 12 m by 250 m from ahead: pitches up to about 5°, highest load 0.42, nothing breaks. 6 m from the side: heel 2.4° at most.
+- **Torn side.** Rooms 1 and 2 flood and the bow goes down.
+- **Step cost, alone in the queue, 40 s.** Median 4.3 ms still and 4.6 ms in waves; worst single steps 51 and 49 ms, over the 33 ms one step covers. The cause of those is not looked into.
+- **Assumed.** How the weight and steel are spread, and the simplified hull lines.
+- **Limits.** Water does not pass between rooms or gather at the low end; a room loses lift evenly. No page yet.
+- **Ran.** Typecheck, the ship tests (5) and the 13 other test files that use the shared crash code or hulls, all passing.

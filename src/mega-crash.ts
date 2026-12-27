@@ -61,6 +61,16 @@ export interface Rubble {
   high: number;
 }
 
+/** Watertight compartments, for a structure that floats. */
+export interface Floats {
+  /** Still water level it starts in, m. */
+  level: number;
+  /** Volume of each compartment, m³. */
+  rooms: number[];
+  /** The closed surface round each compartment: joints wound outward, and the beams along a-b, b-c and c-a. One that breaks lets the sea in. */
+  panels: { a: number; b: number; c: number; room: number; edges: [number, number, number] }[];
+}
+
 export interface MegaOptions {
   /** How many times smaller the model is. */
   model: number;
@@ -87,6 +97,8 @@ export interface MegaOptions {
   blocks?: readonly Block[];
   /** Where each joint stands, m, when that is not where it was built. */
   pose?: Float64Array;
+  /** It starts afloat on these. Needs `sail`, and no `blocks`. */
+  floats?: Floats;
   /** Structure stops structure. */
   collide?: boolean;
   /** Wreckage that has come to rest leaves the simulation and raises the ground instead. */
@@ -188,6 +200,7 @@ export class MegaCrash {
   /** The panels, for a structure that has any. */
   readonly clad: Cladding | null = null;
   #caught = false;
+  readonly #floats: Floats | undefined;
   /** Wind along x and z, m/s, and its gusts as a share of it. */
   #wind: Ramp | null = null;
   /** Water level, m, and how much of the swell's height has built up. */
@@ -253,6 +266,18 @@ export class MegaCrash {
     if (!blocks.length) this.#insert(all);
     blocks.forEach((_, i) => { this.#survey(i); this.#leave(i); });
     this.totalMass = mass.reduce((a, m) => a + m, 0);
+    this.#floats = options.floats;
+    if (options.floats) this.#launch(options.floats);
+  }
+
+  /** Closes the compartments and puts the sea round them. */
+  #launch({ level, rooms, panels }: Floats): void {
+    const b = new CommandBatch(), slot = this.#slot;
+    for (const volume of rooms) b.addCompartment(volume / this.#model ** 3);
+    for (const { a, b: second, c, room, edges } of panels) b.addHullTri(slot[a]!, slot[second]!, slot[c]!, room, edges.map(k => this.#bar[k]!) as [number, number, number]);
+    this.#apply(b);
+    this.#catch();
+    this.#sea = { from: [level, 1], to: [level, 1], start: 0, steps: 1 };
   }
 
   #apply(b: CommandBatch): Uint32Array {
@@ -450,7 +475,7 @@ export class MegaCrash {
 
   /**
    * Water up to `level` m with these swells (four at most) on it, rising over `over` seconds from the ground. It drags
-   * on what is under it. Nothing floats, and nothing holds water back.
+   * on what is under it. Only a structure with `floats` floats, and nothing holds water back.
    */
   flood(level: number, swells: readonly Swell[] = [], over = 20): void {
     this.#catch();
@@ -478,17 +503,21 @@ export class MegaCrash {
     this.#caught = true;
     if (!this.#sail) throw new Error('this structure has no surfaces for wind or water');
     // Force is as at full size and speeds are sqrt(model) lower, so areas are `model` times larger than at full size.
-    const { mass } = this.hull, area = this.#areas();
+    // To float, the model must displace its full weight: air and water are model cubed denser, and areas truly to scale.
+    const { mass } = this.hull, area = this.#areas(), m = this.#model, size = this.#floats ? m ** -2 : m;
     const b = new CommandBatch();
     let element = 0;
     for (let n = 0; n < mass.length; n++) if (area[n]! > 0 && !this.settled[n] && !this.#fixed.has(n)) {
-      b.addAeroElement(AERO_DRAG, [area[n]! * this.#model]);
+      b.addAeroElement(AERO_DRAG, [area[n]! * size]);
       b.addAeroNode(element++, this.#slot[n]!, 1);
     }
     // With cladding, the engine's elements feel only water: the air's push is worked out panel by panel.
-    b.setAir(this.clad ? 0 : 1.225, 8500 / this.#model, [0, 0, 0], 340 / Math.sqrt(this.#model));
+    b.setAir(this.clad ? 0 : 1.225 * this.#dense, 8500 / this.#model, [0, 0, 0], 340 / Math.sqrt(this.#model));
     if (this.world.apply(b).rejected) throw new Error('the drag surfaces were refused');
   }
+
+  /** How many times denser than at full size air and water are in the model. */
+  get #dense(): number { return this.#floats ? this.#model ** 3 : 1; }
 
   /** Sends the engine this step's wind and water, while they change. */
   #weather(): void {
@@ -501,7 +530,7 @@ export class MegaCrash {
     }
     if (this.#sea && tick <= this.#sea.start + this.#sea.steps + 1) {
       const [level, share] = along(this.#sea, tick);
-      b.setWater(level! / m);
+      b.setWater(level! / m, 1025 * this.#dense);
       for (const s of this.swells) b.addWave(s.x, s.z, s.length / m, s.height * share! / 2 / m, s.steepness);
       sent = true;
     }
