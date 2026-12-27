@@ -109,3 +109,28 @@ tags: [air, structures, damage]
 - **[finding]** At 3 s the fixed load had stopped at 18.33°. The moving load reached 20.63° at that instant and was turning back at 1.42°/s. The 3D separation of the nose directions was 2.30°, falling to 0.78° by 8 s. Without braking it was 0.17° at 3 s. Same total linear momentum within 0.000001 kg m/s per component and system centres within 1 mm per axis throughout. Angular momentum about the origin varied by less than 0.5 N m s per component after cutoff against a steering impulse of about 1,221 N m s. Braking alone showed a small spurious turn below 0.15°.
 - **[limits]** This is a coarse inertia experiment. Sphere packing and the beam cage affect the rebound. No incompressibility, surface tension, wetting, changing fill, pressure load, rupture or restart in this comparison. Do not infer a dry inlet from gaps between nodes. Before connecting this to 43.2i, check sensitivity to parcel size and wall resolution and measure the cost against a simpler moving mass. No core, save or package changes.
 - **[verification]** Release WebAssembly, typecheck, web build and 40 tests across rocket-slosh, rocket-settling, pressure-hull, cylindrical-hull, fuel-pickup, tanker, pressure-feed, engine-burns, fuel and max-q. Checked containment, momentum, centre of mass and exact frame and hash replay from spawn. Desktop and phone-size browser checks, all four controls and scrub/play. Local narrated comparison checked across five segments with audio. Regenerate with `node scripts/explainers/run.mjs rocket-slosh` following the staged [recording instructions](../../scripts/explainers/README.md).
+
+## 2026-12-27 — Fuel motion accuracy and cost
+
+- **[action]** The approved steering trial landed at f66ae3c5. Reuse its jet commands, contact settings, dry mass and fuel load for ten moving layouts. All start centred 0.70 m from the aft end. Compare the 12-point wall with 16 points per ring at matched ring masses. A smaller beam area keeps the finer shell within the assembly budget before rigidification. Rotation means turning the initial fuel pattern by 15° while leaving the shell and jets alone.
+- **[verification]** Through 2 s of straight braking and coast, all fuel centres tracked the free-flight prediction within 3.19 mm. Integrate 2,400 N on the 1,100 kg shell for 0.7 s while fuel coasts in world space. Linear momentum agreed with the fixed control within 0.000001 kg m/s per component throughout. With the fuel locked, the matched 16 and 28 mass layouts and finer wall tracked the original nose direction within 0.000001°. These checks establish bulk motion before contact and matched controls. There is no measured liquid reference after impact.
+- **[finding]** Gap is the angle between the moving and fixed **nose directions**. Centre RMS is the 3D distance between fuel centres in tank coordinates over 8 s relative to the original moving layout. It measures disagreement, not error against real fuel. Each cost covers one rocket with one tank.
+
+| Layout | Gap at 3 s | Gap at 8 s | Centre RMS | ms/step | p95 ms | Physical checks |
+|---|---:|---:|---:|---:|---:|---|
+| Fixed 28 | 0° | 0° | — | 0.039 | 0.057 | Control |
+| 3 in a column | 2.43° | 1.37° | 41.8 cm | 0.133 | 0.192 | Pass |
+| 16 | 2.20° | 2.07° | 33.4 cm | 0.214 | 0.286 | Pass |
+| 16 rotated | 1.79° | 2.52° | 14.8 cm | 0.223 | 0.320 | Brake drift and spin |
+| 28 original | 2.30° | 0.78° | 0 | 0.326 | 0.517 | Pass |
+| 28 rotated | 2.59° | 5.07° | 27.8 cm | 0.370 | 0.560 | Pass |
+| 28 smaller radius | 2.12° | 0.50° | 24.1 cm | 0.295 | 0.481 | Protrusion |
+| 45 | 2.48° | 2.56° | 35.8 cm | 0.491 | 0.735 | Protrusion |
+| 28 finer wall | 2.31° | 1.96° | 16.0 cm | 0.389 | 0.599 | Pass |
+| 28 finer wall rotated | 2.17° | 1.48° | 18.5 cm | 0.385 | 0.599 | Brake drift |
+| 45 finer wall | 2.18° | 1.11° | 33.9 cm | 0.537 | 0.813 | Pass |
+
+- **[rejected]** Four layouts missed at least one experimental check. Under straight braking, rotated 16 and rotated 28 with finer wall turned 0.374° and 0.258° against a 0.15° limit. Rotated 16 also drifted 1.64 N m s per component at worst after cutoff against a 1.25 limit. Smaller spheres on the 12-point wall protruded by up to 3.6 and 13.6 mm between beams. No centres escaped. A pass does not guarantee repeatable behaviour across packings.
+- **[finding]** Exclusive timing slot, release WebAssembly, Node 22.23.2, one warm-up per layout then six 480-step runs in three forward/reverse pairs with varied starting order. Median of run means and pooled step p95 include commands and stepping. Exclude setup (median 243–447 ms by layout), diagnostics and rendering. High machine load (82% busy across 16 logical CPUs) makes absolute costs noisy. Original 28 ranged from 0.199 to 0.349 ms/step. Three masses took 34–46% of its time in paired runs.
+- **[decision]** Keep 28 for the demo. Three masses captured the initial turn for less work but moved 25.3 cm sideways against 8.3 cm. Even 45 with a finer wall disagreed substantially on fuel location. Test a volume-preserving bulk approximation against a smooth tank boundary next. Check reaction on the shell and pickup coverage separately before coupling restart. Avoid using gaps between spheres to trigger starvation.
+- **[verification]** Release WebAssembly, typecheck and web build passed. All 3,840 default frames and eight final hashes matched f66ae3c5 across the four modes. Five tests passed with `node scripts/run-ts-tests.mjs test/rocket-slosh-comparison.test.ts test/rocket-slosh.test.ts` in a parallel slot, including replay without telemetry. Reproduce the timing and hash comparison in an exclusive slot with `node --experimental-strip-types scripts/rocket-slosh-cost.mjs`.
