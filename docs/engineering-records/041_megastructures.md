@@ -236,3 +236,15 @@ Merged master (ABI 73) before landing. Its engine changes act only with sleeping
 - **Assumed.** How the weight and steel are spread, and the simplified hull lines.
 - **Limits.** Water does not pass between rooms or gather at the low end; a room loses lift evenly. No page yet.
 - **Ran.** Typecheck, the ship tests (5) and the 13 other test files that use the shared crash code or hulls, all passing.
+
+### Same day: an iceberg (41.16, collisions)
+
+- **Iceberg.** 80 joints and 397 beams of ice, 288 kt, afloat on 36 closed cells of its own. A deeper, narrower first shape rolled over by itself.
+- **Drag by panel.** A floating structure's outside now drags as plates, so it slips along and resists sideways. The old drag, equal in every direction, would have stopped the ship in seconds. Propellers push at the stern until the first break; it holds 11.3 m/s (22 knots).
+- **Plating strength decides.** With plating at the frame's strain limits (yield 0.005, about 1,000 MPa) a side blow opened two rooms. Riveted plating is now set to yield at 0.002 (about 400 MPa) and part at 0.006 (assumed). It still rides the 12 m swell with nothing broken, highest load 0.68.
+- **Side blow, 45 s.** Riveted: 74 hull beams torn, 11 rooms open, stern lifted out, sunk. Strong plating: two rooms open and still afloat after a minute.
+- **Head-on.** The riveted ship tears 158 beams, breaks its back and sinks.
+- **Step cost, alone in the queue, 45 s.** Side: median 3.6 ms, 99th percentile 8.8, worst 62. Head-on: 6.1, 17 and 36. One step covers 33 ms; the single long steps are not looked into.
+- **Limits.** One broken beam opens a whole 17 m panel, so it sinks in about a minute, against over two and a half hours in 1912. No ice beam has broken in these runs. The outcome is sensitive to course and strength. Water still does not pass between rooms.
+- **Drawing only.** Funnels, masts, the ice's fine shape, smoke and spray.
+- **Ran.** Typecheck, page build, the ship tests (9) and the 13 other files using the crash code or hulls, all passing. Look not yet accepted.

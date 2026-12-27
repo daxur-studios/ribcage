@@ -35,7 +35,7 @@ tags: [scale, fracture, performance]
 - [ ] **41.16 Liner.** A ship with the Titanic's main proportions, 269 m long, on the shared crash module. It strikes an iceberg, floods, sinks and may break its back, with no scripted breaks.
   - [x] Floats: sixteen watertight compartments hold it at its designed draught; it rolls and rides a swell in one piece, and a torn side floods.
   - [ ] Water in the hull, as general engine features: it spills over a bulkhead into the next compartment, and gathers at the low end.
-  - [ ] Iceberg, sinking and page, with a time-lapse and a larger hole; narrated video for the owner to judge.
+  - [ ] Iceberg, sinking and page, with a narrated video for the owner to judge. Built; look not yet accepted. Holes nearer their real size, so it sinks more slowly, are still open.
 
 ## Rules
 
