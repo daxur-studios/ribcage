@@ -355,3 +355,10 @@ Every run floats at a draft of 0.0409 m with |vy| at or below 1e-9 m/s. Onset ag
 - **[finding]** In a release WebAssembly build of `27ac9d9c`, changing only the drive pivot back to the old pair of endpoints in `turn_joint` lowered mud speed from 0.714556 to 0.695422 m/s. The reference band predates the hinge correction in `d454d9b9` (ER 014). Current speeds in m/s are rock 0.794581, sand 0.789326, snow 0.729839 and mud 0.714556.
 - **[decision]** Narrow the mud band from 0.60–0.70 to 0.71–0.72 m/s. Keep the four-way ranking, require snow to lead mud by over 0.01 m/s and check full drive distance too (17.519 vs 17.391 m). No material or physics change.
 - **[verification]** Compared all four `runRover` results before and after 31.4, excluding only elapsed host time. Every position, dent map and final hash matched. The ground scenes passed including sinkage, rut continuity, landings, pushes and five recording replays.
+
+## Rocking decks on a planet
+
+- **[finding]** 2026-12-27. A consuming game drew a ship's deck as a planet mesh and uploaded a tilted copy every step. Contact knows where such a mesh is but not that it turns, so friction let craft creep: a four-legged lander 11 m off the middle of a deck rocking 0.54° slid 0.20 m in two minutes at a friction of 0.85, and every upload woke it.
+- **[decision]** Ride with the deck instead, as inside a spinning cylinder. `Frame` now accepts a planet. The planet keeps its own gravity and `residual` adds to it. The host holds the deck still and uploads it once. Flat worlds are unchanged bit for bit.
+- **[verification]** The same lander holds within 1 mm for a minute at 0.85 and slides at 0.004, below the 0.01 the slope needs. With a frame at rest a planet world hashes the same as an ordinary step. Release moving_frame, planet, planet_ground, planet_drive, planet_mesh and planet_threads passed, with typecheck and the package build.
+- **[scope]** A changing motion still wakes parked craft each step. Resting through gentle rocking needs a rule for how large a change matters.

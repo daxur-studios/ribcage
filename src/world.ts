@@ -38,7 +38,7 @@ function wallField(wall: CylinderWind): number[] {
 /** All vectors in local axes. A co-orbiting frame has zero residual gravity. */
 export interface FrameMotion {
   pivot: Vec3;
-  /** External gravity minus the pivot's acceleration, m/s². */
+  /** External gravity minus the pivot's acceleration, m/s². On a planet, leave out its gravity: the world already has it. */
   residual: Vec3;
   /** Angular velocity (rad/s) and angular acceleration (rad/s²). */
   omega: Vec3;
@@ -126,7 +126,7 @@ export class World {
   }
 
   /**
-   * Fixed step of a flat local world. Supply motion each tick. A change of
+   * Fixed step of a local world, flat or on a planet. Supply motion each tick. A change of
    * field wakes parked islands, a change of pose alone does not. The host
    * owns the frame history. Use saveInFrame to preserve sleeping islands.
    */
