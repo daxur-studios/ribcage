@@ -794,9 +794,13 @@ impl World {
         // feature can be in one only if, for some part `q` not its own, its box meets `q`'s active
         // box, or it is active or new and meets `q`'s box. Every other feature is dropped: the
         // candidates are the same, without trying a whole craft when one part of it is active.
+        // Forced, every part is active, so it could only drop a part far from all others: not worth
+        // trying each feature against each part, which grows with the square of a structure whose
+        // every joint is a part of its own (plan 041). The grid finds the same candidates.
+        let all_parts = self.collide.self_mode == Some(SELF_FORCED);
         let selfish = |f: &Feature| self_on && vself[f.vessel as usize] && f.part0 != NO_PART && f.part1 != NO_PART;
         let mut pbox: Vec<(u32, u32, Vec3, Vec3, Option<(Vec3, Vec3)>)> = Vec::new();
-        if self_on {
+        if self_on && !all_parts {
             let mut entries: Vec<(u32, u32, u32)> = Vec::new();
             for (n, f) in feats.iter().enumerate() {
                 if selfish(f) {
@@ -846,7 +850,7 @@ impl World {
             if cross {
                 kept.push(n as u32);
             }
-            if selfish(f) && self_reach(f) {
+            if selfish(f) && (all_parts || self_reach(f)) {
                 skept.push(n as u32);
             }
         }

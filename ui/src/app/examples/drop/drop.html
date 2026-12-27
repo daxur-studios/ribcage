@@ -1,0 +1,18 @@
+<ng-template portalTarget="page">
+  <rc-stage label="A metal tank held above the ground" [scene]="scene()" [running]="falling()" />
+</ng-template>
+
+<ng-template portalTarget="main">
+  <ui--slider label="Height" unit=" m" [min]="1" [max]="40" [(value)]="height" />
+</ng-template>
+
+<ng-template portalTarget="settings">
+  <rc-choice label="Material" [options]="materials" [(value)]="material" />
+  <rc-choice label="Position" [options]="poses" [(value)]="pose" />
+  <rc-choice label="Ground" [options]="grounds" [(value)]="ground" />
+  <p>A hollow tank made of 666 beams. Low drops leave it whole, higher ones fold it, and enough height tears it open.</p>
+</ng-template>
+
+<ng-template portalTarget="action">
+  <button type="button" class="primary" [disabled]="!stage()?.ready()" (click)="press()">{{ falling() ? 'Lift it again' : 'Drop it' }}</button>
+</ng-template>

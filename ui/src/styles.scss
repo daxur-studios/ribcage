@@ -1,0 +1,115 @@
+@use '@daxur-studios/ui/styles/theme';
+
+/* The library's colours, retuned for this app. The library's own components follow them too. */
+:root[data-ui-mode='dark'] {
+  --page: #0d141b;
+  --ui-surface: #121a23;
+  --ui-surface-raised: #1c2936;
+  --ui-text: #e4edf5;
+  --ui-muted: #9eafbf;
+  --ui-accent: #76dfc4;
+  --ui-border: #364450;
+  --on-accent: #0c211c;
+  --well: #0d141b;
+  --shadow: 0 6px 20px #00000059;
+}
+:root[data-ui-mode='light'] {
+  --page: #e8eff1;
+  --ui-surface: #f1f6f7;
+  --ui-surface-raised: #ffffff;
+  --ui-text: #0f2027;
+  --ui-muted: #4d6270;
+  --ui-accent: #006b59;
+  --ui-border: #cfdadc;
+  --on-accent: #ffffff;
+  --well: #dfe8ea;
+  --shadow: 0 6px 20px #0f202724;
+}
+:root {
+  --ink: var(--ui-text);
+  --soft: var(--ui-muted);
+  --line: var(--ui-border);
+  --panel: var(--ui-surface);
+  --raised: var(--ui-surface-raised);
+  --hover: var(--ui-overlay);
+  --accent: var(--ui-accent);
+  --radius: 6px;
+  --radius-large: 10px;
+  --ui-font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --ui-sidebar-surface: var(--panel);
+  --ui-sidebar-scrim: #0009;
+  --ui-sidebar-rail-width: 56px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 0.875rem/1.5 var(--ui-font-family);
+}
+h1, h2, p { margin: 0; }
+[hidden] { display: none !important; }
+
+button {
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+  &:hover:enabled { border-color: var(--soft); }
+  &:disabled { opacity: 0.5; cursor: default; }
+}
+button.primary {
+  width: 100%;
+  min-height: 44px;
+  padding-inline: 1.25rem;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  &:hover:enabled { filter: brightness(1.08); border-color: var(--accent); }
+}
+button.icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  color: var(--soft);
+  &:hover { background: var(--hover); color: var(--ink); }
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The label sits close above the track. */
+ui--slider { --ui-focus-offset: 0px; }
+
+/* Side panels slide. While one is dragged wider it follows the pointer without delay. */
+ui-sidebar {
+  background: var(--panel);
+  > dialog { overflow: hidden !important; }
+}
+/* The settings take their space at once when they open, so the travelling controls have a still place to land. */
+@media (prefers-reduced-motion: no-preference) {
+  ui-sidebar[edge='left']:not(:active), ui-sidebar.closed { transition: inline-size 340ms cubic-bezier(0.2, 0, 0, 1); }
+  .settings > portalOutlet { animation: enter 340ms cubic-bezier(0.2, 0, 0, 1); }
+}
+@keyframes enter { from { opacity: 0; transform: translateX(2rem); } }
+
+/* Portal Layout wraps what a page sends in its own elements, so the few rules that reach inside live here. */
+portalOutlet[area='page'] > .portal-entry-item-wrapper { display: grid; min-height: 0; }
+portalOutlet[area='settings'] > .portal-entry-item-wrapper {
+  display: grid;
+  gap: 1.5rem;
+  p { color: var(--soft); }
+}
+
+@media (max-width: 720px) {
+  button.icon { width: 44px; height: 44px; }
+}

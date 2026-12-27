@@ -108,8 +108,12 @@ export class Dust {
 
   readonly #spread: number;
 
-  constructor(scale: number, spread = 55) {
+  readonly #tint: readonly [number, number, number];
+
+  /** `colour`: that of a billow that is not fire. */
+  constructor(scale: number, spread = 55, colour: readonly [number, number, number] = [0.5, 0.41, 0.31]) {
     this.#scale = scale;
+    this.#tint = colour;
     this.#spread = spread;
     // One billow: many small lumps, lit from above, so overlapping puffs keep their shape.
     const soft = canvas(256, 256, g => {
@@ -155,7 +159,7 @@ export class Dust {
       m.compose(at.set(f[o]!, Math.max(f[o + 1]!, f[o + 6]! * 0.35), f[o + 2]!).multiplyScalar(this.#scale), camera.quaternion, size.set(s, s, s));
       this.mesh.setMatrixAt(n, m);
       const shade = 0.75 + 0.35 * scatter(n);
-      this.#fade.set(hot ? [3, 0.7 + left * 0.8, 0.15, left] : [0.5 * shade, 0.41 * shade, 0.31 * shade, 0.75 * Math.min(1, left * 1.4, (1 - left) * 12)], n * 4);
+      this.#fade.set(hot ? [3, 0.7 + left * 0.8, 0.15, left] : [this.#tint[0] * shade, this.#tint[1] * shade, this.#tint[2] * shade, 0.75 * Math.min(1, left * 1.4, (1 - left) * 12)], n * 4);
     }
     this.mesh.instanceMatrix.needsUpdate = true;
     (this.mesh.geometry.getAttribute('tint') as T.InstancedBufferAttribute).needsUpdate = true;

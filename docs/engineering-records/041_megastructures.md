@@ -207,3 +207,58 @@ Merged master (ABI 73) before landing. Its engine changes act only with sleeping
 - **Limits.** No Coriolis force on the water inside. Lumps never touch each other. No tides, no curved ground, no crater, no water flashed to steam on impact. Lakes on the Moon neither freeze nor boil away. Air is only a total that leaks and pushes on nothing. Mist, dust and drop sizes are drawing only.
 - **Step cost, on a shared machine.** Median over 10 s stretches 11 to 15 ms in orbit and 4 to 21 ms on the Moon; one step covers 67 ms. Worst single step 64 ms. Not yet measured alone on the machine.
 - **Accepted.** The owner saw the narrated video and approved landing it on 2026-12-26.
+
+### Waking near changed ground: far things passed over
+
+- Measured on a task branch where the city sleeps in the engine; the city here leaves buildings out and gains less. Profile of the late fall: finding the parked pieces near a change was nearly 90% of the command cost, a large part of it `Real::min` and `max`, which are calls in WebAssembly. `each_parked` now marks each node with the sides of the box it is past, and a beam with both ends past one side is dropped. Worked out fresh on each call, so there is no cache to go stale (boxes kept per building were considered and not needed).
+- Same decisions: a unit test compares it with a box for every node and beam over 200 random worlds, and the final hashes of both 30 s falls are unchanged.
+- Command cost, median ms a step from 15 s after the start, alone in the queue. Five towers, two runs each: 1.6 to 2.4 before, 0.1 to 0.4 after. Street of ten, one run each: 1.4 to 2.4 before, 0.3 to 0.4 after.
+- Whole-step times do not settle it: the machine drifted by up to twice between identical runs. Steps over 33 ms of 900, five towers: before 28 and 4, after 1 and 18, left out 0 and 21; street: before 50, after 332, left out 75. The saving is just under the 2 ms set beforehand as the mark for dropping the left-out code, so that code stays on the main branch.
+- Ran: the new unit test; Rust park_wakes, parked, retire, terrain, surface_load, crater, commands, whole, flight_rest, sleep, deform, activate, threads, world_save; 20 TypeScript files (crash suites, wreckage, weather, saves, recordings and replays). All passing.
+
+
+### Self-contact filter skipped when every part is active
+
+- `self_reach` tried each feature against each part box of its vessel. In a megastructure every joint is a part, so that grew with the square of a piece, and it dropped at most 7 of about 2,800 to 4,700 features at the median. With self-collision forced it is now skipped; the grid after it finds the same candidates. With activation (ordinary craft) nothing changes.
+- Same result: the old and new engines, stepped in turn in one process, had equal candidate and pair counts at each of 900 steps and equal final hashes, for five towers left out, the street left out and the street asleep.
+- Median saving a step, first and second 15 s: five towers left out 1.1 and 1.5 ms (14.0 to 12.6, 20.0 to 18.5); street left out 1.1 and 1.8 (15.8 to 14.5, 27.0 to 25.1); street asleep 0.9 and 1.6. Steps over 33 ms of 900: 11 to 13, 31 to 3, 191 to 140. One run each, alone in the queue.
+- Ran, all passing: Rust self_collide, self_l6, self_mechanisms, park_wakes, parked, collide, contact_search, collide_scenes, craft_contact, solid_contact, threads, activate, whole, world_save; 28 TypeScript files (self-collision, threads, crash suites, wreckage, weather, saves, recordings and replays). Page build and full suites not run.
+
+## 2026-12-27, a liner that floats (41.16, first part)
+
+- **Question.** Does a 269 m ship sit steadily on the engine's own water at megastructure scale?
+- **How.** `ShipCrash` on `MegaCrash`: 120 joints, 514 beams, 320 hull panels, 16 watertight rooms, 53.7 kt. `MegaCrash` gained `floats` (level, rooms, panels). At 1/m size, volumes shrink by m³ and masses do not, so water and air density go up by m³ and drag areas down by m². Without `floats` the values are as before.
+- **Still water.** Settles at its designed 10.5 m draught along its length, heel under 0.3°, highest beam load 0.18 of breaking.
+- **Pushed over.** Rolls about 13° each way with a period of about 24 s, dying away. The first weight layout gave about 50 s; the weight was moved lower.
+- **Swell.** 12 m by 250 m from ahead: pitches up to about 5°, highest load 0.42, nothing breaks. 6 m from the side: heel 2.4° at most.
+- **Torn side.** Rooms 1 and 2 flood and the bow goes down.
+- **Step cost, alone in the queue, 40 s.** Median 4.3 ms still and 4.6 ms in waves; worst single steps 51 and 49 ms, over the 33 ms one step covers. The cause of those is not looked into.
+- **Assumed.** How the weight and steel are spread, and the simplified hull lines.
+- **Limits.** Water does not pass between rooms or gather at the low end; a room loses lift evenly. No page yet.
+- **Ran.** Typecheck, the ship tests (5) and the 13 other test files that use the shared crash code or hulls, all passing.
+
+### Same day: an iceberg (41.16, collisions)
+
+- **Iceberg.** 80 joints and 397 beams of ice, 288 kt, afloat on 36 closed cells of its own. A deeper, narrower first shape rolled over by itself.
+- **Drag by panel.** A floating structure's outside now drags as plates, so it slips along and resists sideways. The old drag, equal in every direction, would have stopped the ship in seconds. Propellers push at the stern until the first break; it holds 11.3 m/s (22 knots).
+- **Plating strength decides.** With plating at the frame's strain limits (yield 0.005, about 1,000 MPa) a side blow opened two rooms. Riveted plating is now set to yield at 0.002 (about 400 MPa) and part at 0.006 (assumed). It still rides the 12 m swell with nothing broken, highest load 0.68.
+- **Side blow, 45 s.** Riveted: 74 hull beams torn, 11 rooms open, stern lifted out, sunk. Strong plating: two rooms open and still afloat after a minute.
+- **Head-on.** The riveted ship tears 158 beams, breaks its back and sinks.
+- **Step cost, alone in the queue, 45 s.** Side: median 3.6 ms, 99th percentile 8.8, worst 62. Head-on: 6.1, 17 and 36. One step covers 33 ms; the single long steps are not looked into.
+- **Limits.** One broken beam opens a whole 17 m panel, so it sinks in about a minute, against over two and a half hours in 1912. No ice beam has broken in these runs. The outcome is sensitive to course and strength. Water still does not pass between rooms.
+- **Drawing only.** Funnels, masts, the ice's fine shape, smoke and spray.
+- **Ran.** Typecheck, page build, the ship tests (9) and the 13 other files using the crash code or hulls, all passing. Look not yet accepted.
+
+
+### Same day: water inside, and breaking in the middle (41.16)
+
+- **Question.** Can the side-hit ship fill from the bow, lift its stern and break in the middle with nothing scripted?
+- **Engine, opt-in (ABI 74, 0.39.0).** `core/src/pool.rs`: each compartment's water has a level square to gravity and presses from inside. It flows at C_d·A·sqrt(2gΔh), either way, through cracks (`setCrack`: broken edge length times a width) and passages (`addPassage`). A torn shared wall joins the two rooms, not the sea. A room not closed, half or more torn, or stretched past 1.5 times its volume counts as open sea. Its weight is felt, its inertia is not, and air always escapes. Worlds that do not use it step and hash as before.
+- **Ship.** Both diagonals in every hull panel (with one, it sheared at the third room). Plates near bow and stern at 0.55 strength, for the iron-riveted ends; midships at 0.4, set so it parts about where the Titanic did. Crack width 0.6 m at full size; water crosses each bulkhead 14 m up. Ice overlaps the side by 15 m.
+- **Side blow.** 9 beams torn, four rooms open. Water spills aft for about two minutes; the hull parts in the tenth of sixteen rooms at about 140 s with the bow 10° down. The stern falls back almost level, the bow hangs from the keel, then the stern tips up and is under by about 200 s.
+- **How firm.** Middle parted in all six scan runs where the ice opened four rooms (ends 0.55 to 0.6, middle 0.3 to 0.4, crack 0.4 to 0.6). In two runs with stronger ends (0.65, 0.7) only two beams tore and it was still afloat at 330 s. With a strong middle and hand-made cuts it sank in one piece. An equally strong hull has no tears and stays dry.
+- **12 m swell.** Nothing breaks, but the load reads about 2.2: the weak middle bends for good. A little water enters the end rooms by the hatches.
+- **Step cost, alone in the queue.** Side, 170 s: median 9.6 ms, 99th percentile 17.9, worst 96.7. Head-on, 45 s: 9.3, 14.4 and 79.3. One step covers 33 ms. The machine was slower than at the last entry; in one process the old ship took 8.8 ms and the new 10.4 before the crash, mostly the extra bracing. Water is under 3%. The single long steps are not looked into.
+- **Page.** The camera travels with the ship; a first recording had it drift out of frame before it broke.
+- **Ran, all passing.** Typecheck, page and package builds; Rust pool (7, new), flood, hull, afloat, water, water_drag, raft, round_sea, ffi, commands, world_save; the ship tests (10) and 44 other TypeScript files (water, hull, saves, recordings, package, crash and craft scenes). After that, local master was merged (TypeScript 7, no engine change): typecheck and page build again. Full suites not run. Look not yet accepted.
+- **Accepted and landed.** The owner accepted the look the same day. On the code merged with local master, the same Rust and TypeScript files as above passed again (Rust 11 files, TypeScript 45), then a later master commit (rocket fuel trial only) was merged with typecheck and page build.

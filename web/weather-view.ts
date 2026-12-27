@@ -89,6 +89,9 @@ const WEATHER = {
 } as const;
 type Weather = keyof typeof WEATHER;
 const GUST = 0.3, FLOOD = 60;
+/** The same button for something afloat: the water keeps its level and waves build. */
+const AFLOAT = { label: 'High waves', said: 'Waves 12 m high.' };
+const HEAD_SEA = [{ x: 1, z: 0.2, length: 250, height: 12, steepness: 0.5 }];
 const SWELLS = [{ x: 0.3, z: 1, length: 600, height: 30, steepness: 0.6 }, { x: -0.5, z: 1, length: 260, height: 10, steepness: 0.6 }];
 
 /** The weather buttons, put before `spot`, and what they bring. A flood and a wind can come together, and with anything else. */
@@ -104,7 +107,7 @@ export class Skies {
     const group = document.createElement('div');
     for (const kind of Object.keys(WEATHER) as Weather[]) {
       const b = document.createElement('button');
-      b.textContent = WEATHER[kind].label;
+      b.textContent = kind === 'flood' && sim().floating ? AFLOAT.label : WEATHER[kind].label;
       b.onclick = () => this.#toggle(kind, sim());
       this.#buttons.set(kind, b);
       group.append(b);
@@ -113,21 +116,26 @@ export class Skies {
     spot.before(group);
   }
 
-  get said(): string { return [...this.#on].map(k => WEATHER[k].said + ' ').join(''); }
+  get said(): string { return [...this.#on].map(k => (k === 'flood' && this.#floating ? AFLOAT : WEATHER[k]).said + ' ').join(''); }
+  #floating = false;
 
   #press(): void { for (const [kind, b] of this.#buttons) b.setAttribute('aria-pressed', String(this.#on.has(kind))); }
 
   #toggle(kind: Weather, sim: MegaCrash): void {
     const on = !this.#on.has(kind);
-    if (kind === 'flood') sim.flood(on ? FLOOD : 0, on ? SWELLS : []);
+    this.#floating = sim.floating;
+    if (kind === 'flood' && sim.floating) sim.flood(sim.seaLevel!, on ? HEAD_SEA : []);
+    else if (kind === 'flood') sim.flood(on ? FLOOD : 0, on ? SWELLS : []);
     else {
       for (const k of ['hurricane', 'violent', 'extreme'] as const) this.#on.delete(k);
       sim.wind(0, on ? WEATHER[kind].wind : 0, on ? GUST : 0);
     }
     if (on) this.#on.add(kind); else this.#on.delete(kind);
     this.#press();
-    if (!this.#view) this.#scene.add((this.#view = new WeatherView()).group);
+    this.#show();
   }
+
+  #show(): void { if (!this.#view) this.#scene.add((this.#view = new WeatherView()).group); }
 
   /** Clears the sky, for a structure built afresh. */
   reset(): void {
@@ -138,5 +146,8 @@ export class Skies {
   }
 
   /** See `WeatherView.update`. */
-  update(sim: MegaCrash, part: number, dt: number): void { this.#view?.update(sim, part, dt); }
+  update(sim: MegaCrash, part: number, dt: number): void {
+    if (sim.floating) this.#show();
+    this.#view?.update(sim, part, dt);
+  }
 }

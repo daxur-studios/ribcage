@@ -50,4 +50,5 @@ description: Forward-looking plans for this repository.
 | [Megastructures](/docs/plans/041_megastructures.md) | active | [ER](/docs/engineering-records/041_megastructures.md) — Structures kilometres long that spin, bend, tear and crash in real time, built from a few hundred joints and very long beams. |
 | [Agent benchmarks](/docs/plans/042_agent_benchmarks.md) | active | [ER](/docs/engineering-records/042_agent_benchmarks.md) — Token-efficient structural telemetry, part-attributed failure reports, and headless benchmark harnesses for AI agents designing, building and operating craft in ribcage. |
 | [Pressure in deformable hulls](/docs/plans/043_pressure_hulls.md) | active | [ER](/docs/engineering-records/043_pressure_hulls.md) — Couple gas in dry compartments to deformable walls, damage and decompression. |
+| [Angular example app](/docs/plans/045_angular_ui.md) | active | [ER](/docs/engineering-records/045_angular_ui.md) — A new example app on Angular 22 and TypeScript 7 that uses ribcage only through its public package. |
 <!-- ae-managed:end -->

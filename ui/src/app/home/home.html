@@ -1,0 +1,22 @@
+<section class="intro">
+  <h1>See what breaks</h1>
+  <p>ribcage is a physics engine for building games. Everything is made of beams with real stiffness and strength, so damage comes from the load and not from a script.</p>
+</section>
+
+<ul aria-label="Examples">
+  @for (example of examples; track example.path) {
+    <li>
+      <a [routerLink]="'/' + example.path">
+        <img [src]="'examples/' + example.path + '-' + mode() + '.webp'" alt="" width="640" height="400" />
+        <h2>{{ example.name }}</h2>
+        <p>{{ example.about }}</p>
+      </a>
+    </li>
+  }
+</ul>
+
+<details>
+  <summary>Use it in your own app</summary>
+  <p>The core is Rust compiled to WebAssembly, with a typed TypeScript package around it. It brings no renderer, so you can draw with whatever you already use.</p>
+  <pre tabindex="0" aria-label="Code sample"><code>{{ sample }}</code></pre>
+</details>
