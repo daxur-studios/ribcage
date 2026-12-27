@@ -66,7 +66,7 @@ export interface MegaPageConfig<S extends MegaSim, V extends MegaView<S>, ViewNa
   create(core: Core, arg?: A): { sim: S; view: V };
   look(view: ViewName, wide: number, controls: OrbitControls, camera: T.PerspectiveCamera): void;
   /** Where a moving structure is now, in page units: the camera travels along with it. */
-  follow?(sim: S): { x: number; z: number };
+  follow?(sim: S): { x: number; y?: number; z: number };
   onAction(button: HTMLButtonElement, ctx: MegaActionContext<S, A>): string | void;
   readout(sim: S, el: (id: string) => HTMLElement): void;
   hint?(sim: S, doneTick: number, said: string): string;
@@ -134,15 +134,15 @@ export function mountMegaPage<S extends MegaSim, V extends MegaView<S>, ViewName
     let shownAt = 0;
     let done = 0;
     let skies: Skies | null = null;
-    const at = { x: 0, z: 0 };
+    const at = { x: 0, y: 0, z: 0 };
 
     function follow(): void {
       const to = config.follow?.(sim);
       if (!to) return;
-      const x = to.x - at.x, z = to.z - at.z;
-      controls.target.x += x; controls.target.z += z;
-      camera.position.x += x; camera.position.z += z;
-      at.x = to.x; at.z = to.z;
+      const x = to.x - at.x, y = (to.y ?? 0) - at.y, z = to.z - at.z;
+      controls.target.x += x; controls.target.y += y; controls.target.z += z;
+      camera.position.x += x; camera.position.y += y; camera.position.z += z;
+      at.x = to.x; at.y = to.y ?? 0; at.z = to.z;
     }
     const cuts = [...document.querySelectorAll<HTMLButtonElement>('button.cut')];
 
@@ -153,7 +153,7 @@ export function mountMegaPage<S extends MegaSim, V extends MegaView<S>, ViewName
       }
       const wide = Math.max(1, WIDE_REFERENCE_ASPECT / camera.aspect);
       config.look(next, wide, controls, camera);
-      at.x = at.z = 0;
+      at.x = at.y = at.z = 0;
       follow();
       controls.update();
     }
