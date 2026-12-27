@@ -1,0 +1,71 @@
+:host { display: flex; flex-direction: column; height: 100dvh; }
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex: none;
+  height: 56px;
+  padding: 0 0.75rem;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  img { border-radius: 5px; }
+}
+h1 { padding-left: 0.85rem; border-left: 1px solid var(--line); font-size: 1rem; font-weight: 600; white-space: nowrap; }
+.gap { flex: 1; }
+
+.frame { flex: 1; display: flex; min-height: 0; }
+main { flex: 1; min-width: 0; overflow: auto; }
+main.example { overflow: hidden; }
+.page { display: grid; height: 100%; }
+main:not(.example) .page { display: none; }
+
+/* As wide as the open panel, so nothing rewraps while it slides. */
+.settings, .foot { width: calc(var(--_width) - 1px); }
+.settings { display: grid; overflow-x: clip; gap: 1.5rem; padding: 1.25rem; }
+.foot { padding: 0.75rem 1.25rem 1.25rem; }
+ui-navigation { white-space: nowrap; }
+.rest { display: none; }
+
+.steps {
+  display: flex;
+  gap: 0.25rem;
+  a, span { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: var(--radius); color: var(--soft); }
+  a:hover { background: var(--hover); color: var(--ink); }
+  span { opacity: 0.35; }
+}
+
+.sheet {
+  display: grid;
+  gap: 0.75rem;
+  flex: none;
+  max-height: 50%;
+  padding: 1rem;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  grid-template-rows: auto minmax(0, auto) auto;
+  .more { overflow: auto; padding-block: 0.25rem; }
+  .row { display: flex; gap: 0.75rem; }
+  .grow { flex: 1; }
+  button { min-height: 44px; }
+}
+
+@media (max-width: 720px) {
+  header { height: 48px; gap: 0.35rem; padding: 0 0.35rem; }
+  h1 { padding-left: 0.5rem; }
+  h1 ~ .gap { min-width: 0; }
+  .brand:has(+ h1) { display: none; }
+  .brand + h1 { border-left: 0; }
+  .frame { flex-direction: column; }
+  main { min-height: 0; }
+}

@@ -59,6 +59,6 @@
     "@types/node": "^22.10.0",
     "@types/three": "0.187.0",
     "three": "0.187.0",
-    "typescript": "^5.7.0"
+    "typescript": "7.1.2"
   }
 }

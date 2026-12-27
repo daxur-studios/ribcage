@@ -1,0 +1,16 @@
+<ng-template portalTarget="page">
+  <rc-stage label="A tall steel chimney with a charge beside it" [scene]="scene()" [running]="fired()" [drive]="drive()" [marker]="marker()" />
+</ng-template>
+
+<ng-template portalTarget="main">
+  <ui--slider label="Charge" unit=" kg" [min]="5" [max]="300" [step]="5" [(value)]="kg" />
+</ng-template>
+
+<ng-template portalTarget="settings">
+  <ui--slider label="Distance from wall" unit=" m" [min]="1" [max]="10" [step]="0.5" [(value)]="distance" />
+  <p>An 18 metre chimney and a charge at its foot. Up close the charge cuts the wall. From further away only the pressure reaches it.</p>
+</ng-template>
+
+<ng-template portalTarget="action">
+  <button type="button" class="primary" [disabled]="!stage()?.ready()" (click)="press()">{{ fired() ? 'Rebuild chimney' : 'Set it off' }}</button>
+</ng-template>

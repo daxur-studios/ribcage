@@ -1,0 +1,10 @@
+nodeLinker: hoisted
+# Install scripts stay off: these packages ship prebuilt binaries.
+allowBuilds:
+  '@parcel/watcher': false
+  esbuild: false
+  lmdb: false
+  msgpackr-extract: false
+# Oxc's optional WASM fallback pins incompatible runtime peers. Use the native bindings.
+overrides:
+  '@angular/build>@oxc-parser/binding-wasm32-wasi': '-'
