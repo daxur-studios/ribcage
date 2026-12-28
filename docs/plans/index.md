@@ -51,4 +51,5 @@ description: Forward-looking plans for this repository.
 | [Agent benchmarks](/docs/plans/042_agent_benchmarks.md) | active | [ER](/docs/engineering-records/042_agent_benchmarks.md) — Token-efficient structural telemetry, part-attributed failure reports, and headless benchmark harnesses for AI agents designing, building and operating craft in ribcage. |
 | [Pressure in deformable hulls](/docs/plans/043_pressure_hulls.md) | active | [ER](/docs/engineering-records/043_pressure_hulls.md) — Couple gas in dry compartments to deformable walls, damage and decompression. |
 | [Angular example app](/docs/plans/045_angular_ui.md) | active | [ER](/docs/engineering-records/045_angular_ui.md) — A new example app on Angular 22 and TypeScript 7 that uses ribcage only through its public package. |
+| [Vessel interiors](/docs/plans/046_vessel_interiors.md) | active | [ER](/docs/engineering-records/046_vessel_interiors.md) — One way for any vessel to hold cargo, liquids, air and people, costing next to nothing until something goes wrong. |
 <!-- ae-managed:end -->
