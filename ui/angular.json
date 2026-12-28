@@ -49,6 +49,7 @@
           "options": {
             "buildTarget": "ribcage-ui:build:development",
             "runner": "vitest",
+            "runnerConfig": "vitest.browser.config.mts",
             "browsers": ["ChromiumHeadless"],
             "include": ["**/*.spec.ts"],
             "tsConfig": "tsconfig.spec.json"
