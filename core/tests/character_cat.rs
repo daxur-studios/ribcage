@@ -375,7 +375,7 @@ fn stands_level_on_a_twenty_degree_slope() {
 }
 
 /// The WebAssembly test (test/character.test.ts) runs this walk and must reach the same hash.
-const WALK_HASH: u64 = 0x92a3_4773_fe83_6644;
+const WALK_HASH: u64 = 0x272c_8537_fd13_fcb2;
 
 #[test]
 fn the_walk_has_the_pinned_hash() {

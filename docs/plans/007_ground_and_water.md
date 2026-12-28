@@ -155,6 +155,7 @@ Roadmap checks (a third of the milestone each): "rock, sand, mud and snow feel d
 ## Rotating frame follow-up
 
 - [x] Support a steady cylindrical free surface, a wall-relative current and a floating hull on the far wall. Compare with still water and reversed flow. See [ER 007](../engineering-records/007_ground_and_water.md#spinning-cylinders).
+- [x] Let the moving frame ride a planet, so a rocking deck stays still in the solver and parked craft hold on it. See [ER 007](../engineering-records/007_ground_and_water.md#rocking-decks-on-a-planet).
 
 ## Open risks
 
