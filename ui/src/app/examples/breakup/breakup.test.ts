@@ -20,7 +20,7 @@ function fly(options: Partial<BreakupOptions> & Pick<BreakupOptions, 'preset'>, 
   return { ...end, said };
 }
 
-it('pulled hard at speed a wing snaps, and slower the wings stall and hold', () => {
+it('pulled hard at speed the wings snap, and slower the wings stall and hold', () => {
   const fast = fly({ preset: 'pull', speed: 180 }, 5);
   expect(fast.said).toEqual(['Flying level', 'Pulling', 'Breaking up']);
   expect(fast.broken).toBeGreaterThan(0);

@@ -10,6 +10,8 @@ export default defineVideo({
   // The words are spoken only: a caption would cover the controls that move along the bottom.
   // Draw on the graphics card. Headless Chromium otherwise draws 3D in software, too slowly for live physics.
   browser: { args: ['--enable-gpu', ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : [])] },
+  // The waits below let the physics run on, so the recording keeps real time.
+  captureMode: 'realtime',
   segments: Object.entries(lines).map(([id, narration]) => ({ id, narration, caption: '', audio: `../artifacts/videos/examples/audio/${id}.wav` })),
   async ready(page) {
     await page.goto('/');

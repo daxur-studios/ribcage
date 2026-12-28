@@ -9,6 +9,9 @@ export default defineVideo({
   viewport: { width: 1280, height: 800 },
   // Draw on the graphics card. Headless Chromium otherwise draws 3D in software, too slowly for live physics.
   browser: { args: ['--enable-gpu', ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : [])] },
+  // One page frame per picture, so a busy machine cannot make the flight jerky. Waits inside a segment go through `video.advanceUntil`.
+  captureMode: 'stepped',
+  stepPageFrames: true,
   segments: Object.entries(lines).map(([id, narration]) => ({ id, narration, caption: '', audio: `../artifacts/videos/breakup/audio/${id}.wav` })),
   async ready(page) {
     await page.goto('/breakup');
@@ -16,10 +19,11 @@ export default defineVideo({
   },
   async run({ page, video }) {
     const button = (name) => page.getByRole('button', { name, exact: true });
-    const status = (text) => page.locator('rc-stage .now', { hasText: text }).waitFor({ timeout: 45_000 });
+    const until = (locator) => video.advanceUntil(() => locator.isVisible(), { timeoutMs: 180_000 });
+    const status = (text) => until(page.locator('rc-stage .now', { hasText: text }));
     const pick = async (name) => {
       await video.click(page.locator('rc-choice label', { hasText: name }));
-      await page.locator('rc-stage[data-ready=true]').waitFor();
+      await until(page.locator('rc-stage[data-ready=true]'));
     };
     const broken = async () => Number.parseInt(await page.locator('dd.broken').innerText(), 10);
     const expectBroken = async (yes) => {

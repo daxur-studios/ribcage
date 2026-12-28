@@ -7,7 +7,7 @@ import { Stage } from '../../viewer/stage';
 import { breakupScene, type Preset } from './breakup-scene';
 
 const PRESETS: readonly (Option<Preset> & { about: string; action?: string })[] = [
-  { value: 'pull', label: 'Hard pull', action: 'Pull up', about: 'The pilot pulls harder and harder. Fast, the wings carry more than they can hold and one snaps. Slow, they stall before they break.' },
+  { value: 'pull', label: 'Hard pull', action: 'Pull up', about: 'The pilot pulls harder and harder. Fast, the wings carry more than they can hold and snap off. Slow, they stall before they break.' },
   { value: 'wing', label: 'Lose a wing', action: 'Cut the wing', about: 'The beams that hold the right wing are cut. The other wing still lifts, so the plane rolls over and falls.' },
   { value: 'tail', label: 'Lose the tail', action: 'Cut the tail', about: 'The beams that hold the tail are cut. Nothing keeps the nose up any more.' },
   { value: 'dive', label: 'Dive', about: 'The plane flies straight into the ground.' },

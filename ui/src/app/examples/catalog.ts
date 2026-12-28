@@ -52,7 +52,7 @@ export const GROUPS: readonly Group[] = [
         path: 'breakup',
         name: 'Break-up',
         icon: 'breakup',
-        about: 'Pull a plane until a wing snaps, cut a wing or the tail off in flight, or fly it into the ground.',
+        about: 'Pull a plane until its wings snap, cut a wing or the tail off in flight, or fly it into the ground.',
         load: () => import('./breakup/breakup').then((m) => m.Breakup),
       },
     ],

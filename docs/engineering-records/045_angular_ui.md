@@ -47,6 +47,8 @@ tags: [ui, tooling]
 ## 2026-12-28 — Aircraft break-up
 
 - **[decision]** One page breaks the plane four ways: a hard pull, the right wing cut, the tail cut and a dive into the ground. Only the two cuts are made by the page. The other breaks come from the load.
-- **[finding]** The library's load pilot flies live from the last two pictures. At 180 m/s its pull snaps a wing. At 90, 100 and 120 m/s the wings stall first and nothing breaks. The slider covers 80 to 200 m/s, and the speed where one turns into the other is not measured.
+- **[finding]** The library's load pilot flies live from the last two pictures. At 180 m/s its pull snaps one wing or both. Which one differs from run to run on the page, because the pilot sees the last picture and that can be a step or two old. At 90, 100 and 120 m/s the wings stall first and nothing breaks. The slider covers 80 to 200 m/s, and the speed where one turns into the other is not measured.
 - **[finding]** The load also drops when a wing snaps, so the page waits half a second before it says the wings have stalled.
 - **[decision]** The camera follows a tumbling plane without turning with it.
+- **[finding]** The video recorder now steps the page one frame at a time unless told otherwise, and a plain wait is then left out of the recording. The break-up demo steps the page's frames and waits through the recorder. The two older demos ask for real time.
+- **[check]** In `ui/`: type check, 21 logic and scene tests, 12 browser tests and the production build pass. The four break-ups open without errors in a real browser, at 3 to 6 ms a step. The narrated demo is recorded and waits for review. Not run: the full suites, contrast and reduced motion checks, and new recordings of the two older demos.
