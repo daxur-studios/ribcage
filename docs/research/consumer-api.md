@@ -168,7 +168,7 @@ export function tick(world: World) {
 acceleration of that point in m/s² (zero in uniform free fall). `omega` and `alpha` are
 angular velocity and acceleration in rad/s and rad/s². The core replaces flat gravity
 and applies centrifugal, Coriolis and angular acceleration terms at each mass point.
-Leave planet gravity disabled and omit manual spin forces. Changing the field wakes
+Omit manual spin forces. Changing the field wakes
 sleeping islands. Changing the camera or the inertial pose alone leaves them asleep.
 
 Use the matching WASM with `rc_frame_step` and the synchronous `World` API.
@@ -182,6 +182,12 @@ Ordinary `save()` bytes, core hashes and command recordings omit the host's moti
 The first `stepInFrame` after a plain `load(bytes)` wakes sleepers as a precaution.
 A separate inertial world can track free flight. Transfers and tidal gradients are
 up to the host.
+
+**A rocking deck on a planet.** The planet keeps its own gravity and `residual` adds to it, so pass
+minus the deck's acceleration in deck axes. Keep the deck mesh still and send it once. Do not upload a
+tilted copy each step: contact sees where such a mesh is but not that it turns, so parked craft creep
+across it, and every upload wakes them. Holding the deck still tilts the planet's other ground with it,
+so use this near the deck and convert positions, velocities and spins when a craft comes or goes.
 
 ## World save
 

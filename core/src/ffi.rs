@@ -610,7 +610,7 @@ pub unsafe extern "C" fn rc_hot_count(h: *const Host) -> u32 {
 /// Optional single-host step in a moving frame. The motion is an input, like
 /// the host's orbital rails, and is outside command recordings and world saves.
 /// # Safety
-/// A live flat-world host between steps.
+/// A live host between steps.
 #[no_mangle]
 pub unsafe extern "C" fn rc_frame_step(
     h: *mut Host, changed: u32,

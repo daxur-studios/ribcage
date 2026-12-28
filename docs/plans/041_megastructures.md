@@ -37,6 +37,7 @@ tags: [scale, fracture, performance]
   - [x] Water in the hull, as general engine features: it spills over a bulkhead into the next compartment, and gathers at the low end.
   - [x] Breaks its back amidships as the bow fills, with no scripted break. The weak middle is set by hand.
   - [x] Iceberg, sinking and page, with a narrated video for the owner to judge. Look accepted 2026-12-27. Water now comes in through cracks, so it takes about three minutes; the cracks are still wider than real ones.
+- [x] **41.17 Cargo fall.** A cargo ship is hit high up; small fragments burn in the air, the rest lands, and water, soil and metal join the ground. Also with no air. Page: Cargo fall. Built and tested; its load now sits in real holds ([Plan 046](046_vessel_interiors.md)). Look accepted 2026-12-27.
 
 ## Rules
 
