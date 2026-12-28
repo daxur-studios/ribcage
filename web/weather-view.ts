@@ -106,6 +106,7 @@ export class Skies {
     this.#scene = scene;
     const group = document.createElement('div');
     for (const kind of Object.keys(WEATHER) as Weather[]) {
+      if (kind === 'flood' && sim().airborne) continue;
       const b = document.createElement('button');
       b.textContent = kind === 'flood' && sim().floating ? AFLOAT.label : WEATHER[kind].label;
       b.onclick = () => this.#toggle(kind, sim());

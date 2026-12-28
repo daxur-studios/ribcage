@@ -58,6 +58,7 @@ copyFileSync(join(root, 'web', 'cargo.html'), join(dist, 'web', 'cargo.html'));
 copyFileSync(join(root, 'web', 'tower.html'), join(dist, 'web', 'tower.html'));
 copyFileSync(join(root, 'web', 'city.html'), join(dist, 'web', 'city.html'));
 copyFileSync(join(root, 'web', 'liner.html'), join(dist, 'web', 'liner.html'));
+copyFileSync(join(root, 'web', 'cloud-base.html'), join(dist, 'web', 'cloud-base.html'));
 copyFileSync(join(root, 'web', 'megabridge.html'), join(dist, 'web', 'megabridge.html'));
 copyFileSync(join(root, 'web', 'megadome.html'), join(dist, 'web', 'megadome.html'));
 copyFileSync(join(root, 'web', 'arcology.html'), join(dist, 'web', 'arcology.html'));

@@ -12,6 +12,7 @@ import { Cladding, type Around, type Skin } from './cladding.ts';
 import { CommandBatch, SELF_FORCED } from './commands.ts';
 import { BEAM_BROKEN, EVENT_BREAK, EVENT_YIELD, type Core } from './core.ts';
 import { hypot3 } from './det-math.ts';
+import { GasBags, type Bags } from './gas-bags.ts';
 import { AERO_DRAG, AERO_PLATE } from './parts/aero.ts';
 import { Water } from './water.ts';
 import { World } from './world.ts';
@@ -19,7 +20,7 @@ import { World } from './world.ts';
 export const G = 9.81;
 
 /** As the engine takes it, at model size. */
-export interface Beam { a: number; b: number; rest: number; compliance: number; damping: number; yieldStrain: number; breakStrain: number; /** Other wreckage can land on it. */ skin: boolean }
+export interface Beam { a: number; b: number; rest: number; compliance: number; damping: number; yieldStrain: number; breakStrain: number; /** Other wreckage can land on it. */ skin: boolean; /** It pulls but never pushes: a cable, or fabric. */ rope?: boolean }
 export interface Structure {
   /** Joint positions as built, m. */
   nodes: Float64Array;
@@ -42,6 +43,9 @@ const REACH = 30;
 const LOT = 50;
 /** Seconds a building stands unharmed, with nothing near it, before it is left out again, and how far from its place it may then be, m. */
 const QUIET = 8, PLACE = 0.5;
+
+/** Air at sea level. */
+const EARTH = { level: 0, density: 1.225, thins: 8500, sound: 340 };
 
 /** Drag of water rubbing along a hull, as a share of the pressure of its speed. */
 const SKIN_DRAG = 0.003;
@@ -109,6 +113,8 @@ export interface MegaOptions {
   pose?: Float64Array;
   /** It starts afloat on these. Needs `sail`, and no `blocks`. */
   floats?: Floats;
+  /** Bags of gas hold it up in the air of their sky. Needs `sail`, and no `blocks` or `floats`. */
+  gas?: Bags;
   /** Structure stops structure. */
   collide?: boolean;
   /** Wreckage that has come to rest leaves the simulation and raises the ground instead. */
@@ -191,6 +197,8 @@ export class MegaCrash {
   readonly #slot: Int32Array;
   readonly #bar: Int32Array;
   readonly #beamIn: number[] = [];
+  /** The engine's slots of ropes: slack, one carries nothing. */
+  readonly #ropes = new Set<number>();
   readonly blocks: readonly Block[];
   /** 1 for each building left out for now. */
   readonly out: Uint8Array;
@@ -211,6 +219,8 @@ export class MegaCrash {
   readonly clad: Cladding | null = null;
   #caught = false;
   readonly #floats: Floats | undefined;
+  /** The bags of gas, for a structure that hangs from any. */
+  readonly bags: GasBags | null = null;
   /** Wind along x and z, m/s, and its gusts as a share of it. */
   #wind: Ramp | null = null;
   /** Water level, m, and how much of the swell's height has built up. */
@@ -278,6 +288,11 @@ export class MegaCrash {
     this.totalMass = mass.reduce((a, m) => a + m, 0);
     this.#floats = options.floats;
     if (options.floats) this.#launch(options.floats);
+    if (options.gas) {
+      this.bags = new GasBags(options.gas, this.pos, this.gravity);
+      this.#fill(this.bags);
+      this.#catch();
+    }
   }
 
   /** Closes the compartments and puts the sea round them. */
@@ -290,6 +305,13 @@ export class MegaCrash {
     this.#apply(b);
     this.#catch();
     this.#sea = { from: [level, 1], to: [level, 1], start: 0, steps: 1 };
+  }
+
+  /** Loads the bags' joints with the gas in them and the air they drag along. */
+  #fill(bags: GasBags): void {
+    let cargo: Float64Array | null = null;
+    bags.of.bags.forEach(({ joints }, i) => { if (this.cargo[joints[0]!] !== bags.carried[i]) for (const n of joints) (cargo ??= this.cargo.slice())[n] = bags.carried[i]!; });
+    if (cargo) this.carry(cargo);
   }
 
   #apply(b: CommandBatch): Uint32Array {
@@ -315,6 +337,7 @@ export class MegaCrash {
       c.allCollide('beams', this.#beamIn.map((k, slot) => this.#bar[k] === slot && !this.broken[k] && beams[k]!.skin));
       for (const n of joints) c.setPartTags(this.#slot[n]!, 1, n);
     }
+    for (const k of bars) if (beams[k]!.rope) { c.setBeamRope(this.#bar[k]!, true); this.#ropes.add(this.#bar[k]!); }
     if (this.#damping) for (const n of joints) c.setStructDamp(this.#slot[n]!, 1, this.#damping);
     this.#apply(c);
   }
@@ -408,6 +431,8 @@ export class MegaCrash {
   get scale(): number { return this.#model; }
   /** It floats, so water holds it up instead of drowning it. */
   get floating(): boolean { return this.#floats !== undefined; }
+  /** It hangs in the air, far above any ground. */
+  get airborne(): boolean { return this.bags !== null; }
   /** Wind and water have something to push on. */
   get exposed(): boolean { return this.#sail !== undefined; }
 
@@ -539,7 +564,8 @@ export class MegaCrash {
       b.setAeroDeflection(element++, 1);
     }
     // With cladding, the engine's elements feel only water: the air's push is worked out panel by panel.
-    b.setAir(this.clad ? 0 : 1.225 * this.#dense, 8500 / this.#model, [0, 0, 0], 340 / Math.sqrt(this.#model));
+    const sky = this.bags?.of.sky ?? EARTH;
+    b.setAir(this.clad ? 0 : sky.density * Math.exp(sky.level / sky.thins) * this.#dense, sky.thins / this.#model, [0, 0, 0], sky.sound / Math.sqrt(this.#model));
     if (this.world.apply(b).rejected) throw new Error('the drag surfaces were refused');
   }
 
@@ -633,6 +659,12 @@ export class MegaCrash {
     if (this.clad) {
       this.clad.fresh.length = 0;
       if (this.#caught) this.#press(this.clad);
+    }
+    if (this.bags) {
+      const b = new CommandBatch();
+      this.bags.press(this.pos, this.broken, this.dt, (n, x, y, z) => b.addForce(this.#slot[n]!, x, y, z));
+      this.#apply(b);
+      this.#fill(this.bags);
     }
     if (this.falling && this.gravity === G) this.world.step();
     else this.world.stepInFrame({ pivot: [0, 0, 0], residual: [0, this.falling ? -this.gravity : 0, 0], omega: [0, 0, 0], alpha: [0, 0, 0] });
@@ -801,7 +833,7 @@ export class MegaCrash {
   get load(): number {
     const { ratio, flags } = this.world.snapshot().beams;
     let most = 0;
-    for (let k = 0; k < ratio.length; k++) if (!(flags[k]! & BEAM_BROKEN)) most = Math.max(most, Math.abs(ratio[k]!));
+    for (let k = 0; k < ratio.length; k++) if (!(flags[k]! & BEAM_BROKEN)) most = Math.max(most, this.#ropes.has(k) ? ratio[k]! : Math.abs(ratio[k]!));
     return most;
   }
 
