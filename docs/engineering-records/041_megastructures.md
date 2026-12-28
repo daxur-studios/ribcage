@@ -288,6 +288,7 @@ Merged master (ABI 73) before landing. Its engine changes act only with sleeping
 - **Drawing.** Clouds are heaps of painted lumps that face the camera, sorted far to near. Runway marks, domes and houses vanish with the piece of deck under them.
 - **Checks.** Typecheck, page and package builds. 21 TypeScript files, 105 tests, all pass: cloud, ship, tower, city, bridge, dome, arcology, walker, spin, driver and colony crashes, colony spill, mega-weather, cladding, sky base, balloon base, index, weather, world save, package and package version. No Rust file changed, so no Rust tests. Three step medians were 6 to 8 ms of the 50 ms step on a shared machine.
 - **Accepted.** The owner accepted the look on 2026-12-28. Landed on local master, which had not moved since the checks above. Planes come next.
+- **On dev.** Merged with local dev, where the cargo fall keeps 41.17. On the merged code: typecheck, wasm, page and package builds, and 23 TypeScript files with 117 tests, all pass: those above plus cargo ship and interior. No full suites.
 
 ## 2026-12-28, planes at the cloud base (41.18, second part)
 
@@ -300,4 +301,5 @@ Merged master (ABI 73) before landing. Its engine changes act only with sleeping
 - **Faults on the way.** Wheels without static grip crept down a slope. Grip measured along the body, not the deck, tipped it on its nose. Main wheels under the centre of mass let it sit on its tail. Hitting a row of bags head on tore six.
 - **Cost.** A step of 50 ms took 9 ms alone and 14 with a plane on a shared machine. The rest is the solver working on the plane's beams, not the contact.
 - **Limits.** Strengths of skins, tyres and plane are assumed. Joints touch faces, beams between them do not. The plane meets the deck and the bags, not cables, domes or houses. The pilot was not tried in strong wind. Windows, propellers and paint are drawing only.
-- **Checks.** Typecheck and page build. 22 TypeScript files, all pass: the four new plane tests, and cloud, ship, tower, city, bridge, dome, arcology, walker, spin, driver and colony crashes, colony spill, mega-weather, cladding, sky base, balloon base, cargo ship, index, weather, world save and interior. No Rust file changed, so no Rust tests. Package build, package and package version tests also pass. The narrated video waits for the owner.
+- **Checks.** Typecheck and page build. 22 TypeScript files, all pass: the four new plane tests, and cloud, ship, tower, city, bridge, dome, arcology, walker, spin, driver and colony crashes, colony spill, mega-weather, cladding, sky base, balloon base, cargo ship, index, weather, world save and interior. No Rust file changed, so no Rust tests. Package build, package and package version tests also pass. The owner accepted the narrated video on 2026-12-28.
+- **On dev.** Merged with local dev, which had only a record line more, so the code is the code checked above. Typecheck and the four plane tests again pass on the merge. Not pushed.
