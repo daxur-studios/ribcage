@@ -1,0 +1,123 @@
+# Purpose: trial run of the functional tests on GitHub's free Linux machines, one group per machine.
+# Value: a pushed branch gets its full functional result without using the developer's computer.
+# Groups come from scripts/suite-groups.mjs, the same list the local full run uses.
+# Not run here: timing assertions (shared machines are too noisy) and browser pages (GPU).
+name: tests-trial
+
+on:
+  push:
+    branches: ['ae/claude/github-tests-trial']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-trial-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '22.23.2'
+  PNPM_VERSION: '11.7.0'
+  RUST_VERSION: '1.90.0'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      typescript: ${{ steps.groups.outputs.typescript }}
+      rust: ${{ steps.groups.outputs.rust }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install tools
+        run: |
+          npm install --global "pnpm@$PNPM_VERSION"
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target wasm32-unknown-unknown
+          rustup default "$RUST_VERSION"
+      - name: List the test groups
+        id: groups
+        run: |
+          node --input-type=module <<'EOF' >> "$GITHUB_OUTPUT"
+          import { execFileSync } from 'node:child_process';
+          import { rustGroups, testFiles, typescriptGroups } from './scripts/suite-groups.mjs';
+          const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--offline', '--format-version', '1', '--no-deps']));
+          const typescript = typescriptGroups(testFiles('.')).filter(g => !g.gpu && !g.exclusive)
+            .map(g => ({ name: g.name, args: g.files.join(' ') }));
+          const rust = rustGroups(metadata).filter(g => !g.exclusive)
+            .map(g => ({ name: g.name, args: g.args.join(' ') }));
+          if (!typescript.length || !rust.length) throw Error('No test groups found');
+          console.log('typescript=' + JSON.stringify(typescript));
+          console.log('rust=' + JSON.stringify(rust));
+          EOF
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm build:web
+      - run: pnpm build:package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: built
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            dist
+            pkg
+            target/wasm32-unknown-unknown/release/beam_core.wasm
+
+  typescript:
+    needs: build
+    name: ${{ matrix.group.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.build.outputs.typescript) }}
+    steps:
+      # Full history: one test compares tracked files with an earlier revision.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: npm install --global "pnpm@$PNPM_VERSION" && pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: built
+      - name: Test
+        env:
+          FILES: ${{ matrix.group.args }}
+          RIBCAGE_TEST_CONCURRENCY: '4'
+        run: node scripts/run-ts-tests.mjs $FILES
+
+  rust:
+    needs: build
+    name: ${{ matrix.group.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.build.outputs.rust) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST_VERSION" --profile minimal && rustup default "$RUST_VERSION"
+      - name: Test
+        env:
+          GROUP: ${{ matrix.group.name }}
+          ARGS: ${{ matrix.group.args }}
+        # One test at a time, as in the local full run: each test already uses several threads.
+        run: |
+          if [ "$GROUP" = rust-examples ]; then
+            cargo build --release --examples
+          else
+            cargo test --release --no-fail-fast $ARGS -- --test-threads=1
+          fi
