@@ -162,3 +162,8 @@ Proof-of-concept builds, in order. Each ends in a page scene and a short narrate
 - **[evidence]** A consuming game's scene with a rover, five boulders and a river, same drive, on a busy machine: a step while towing took 4.3 to 6.7 ms against 3.6 to 3.8 ms for the straight cable, mostly about 1 ms more. The boulder came up the bank with both.
 - **[limit]** It passes through the two things it joins, because one vessel does not collide with itself unless self-collision is on. A hard jerk round a post pressed it up to 0.3 m in for a moment. Wind misses it. A snapped cable disappears.
 - **[landing]** Released as 0.38.6 after merging `master` (0.38.5, the floating base). The trial above was built as 0.38.4. The ABI is unchanged.
+
+## 2026-12-28 · The 10× village's pinned flood moved on 20 December
+
+- **[finding]** A bisect names one commit, `d88972fa`: a loose span with only one edge on fixed masonry stays awake and tips. The trajectory is the same from that commit to today's `dev`. Damage counts match at every 5 s up to 25 s; at 30 s one more car is hit (39, was 38), with 48 houses and 93 trees as before.
+- **[change]** The test pins the new trajectory and counts. All six village tests pass.

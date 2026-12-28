@@ -5,7 +5,7 @@
  * Value: what a person watches on the page is what the tests measure.
  */
 
-import { CommandBatch } from './commands.ts';
+import { CommandBatch, SEG_NEVER_LIVE } from './commands.ts';
 import { EVENT_EJECTED, type CoreEvent } from './core.ts';
 import { crowdScene, type CrowdKind } from './crowd-scenes.ts';
 import { addCat, type Cat } from './parts/cat.ts';
@@ -104,18 +104,18 @@ export function characterScene(id: CharacterSceneId, batch: CommandBatch): Chara
     const robot = addRobot(batch, { node: human.nodeCount, segment: human.segmentCount, joint: human.jointCount, character: 1 }, { x: 0, y: 0, z: 2 });
     addDamage(batch, human, HUMAN_DAMAGE);
     addDamage(batch, robot, ROBOT_DAMAGE);
-    // A 200 kg block, a 0.4 m cube, for each.
+    // A 200 kg block, a 0.4 m cube, for each. Its box is what hits: between bare corner nodes an arm slips through.
     let node = human.nodeCount + robot.nodeCount;
     let segment = human.segmentCount + robot.segmentCount;
     const blocks = [-2, 2].map((z) => {
-      batch.addSegment(0xffffffff, 0, 0.01, 1e-5);
+      batch.addSegment(0xffffffff, SEG_NEVER_LIVE, 0.01, 1e-5);
       const corners: number[] = [];
       for (let k = 0; k < 8; k++) {
         batch.addNode(-2.6 + (k & 1 ? 0.2 : -0.2), 1.2 + (k & 2 ? 0.2 : -0.2), z + (k & 4 ? 0.2 : -0.2), 8 / 200, 0.08);
         batch.setNodeSegment(node, segment);
         corners.push(node++);
       }
-      batch.makeRigid(segment++);
+      batch.addShapes(segment++, [{ kind: 'box', half: [0.2, 0.2, 0.2], at: [-2.6, 1.2, z] }]);
       return corners;
     });
     batch.setContact(0.9, 2);
