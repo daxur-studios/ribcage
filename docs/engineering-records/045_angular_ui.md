@@ -25,3 +25,9 @@ tags: [ui, tooling]
 - **[finding]** Headless Chromium draws WebGL in software, 10 frames a second here against 61 on the graphics card. The demo recipe turns the card on.
 - **[check]** On TypeScript 7: package build, web build, type check and the package, index and package version tests (4) pass. In `ui/`: 13 logic and scene tests, 9 browser tests and the production build pass. Not run: the full suites, a consuming game on the new package, contrast and reduced motion checks.
 - **[check]** The demo was reviewed and accepted, and phase 45.1 landed. On the combined code the type check, web build and the rocket fuel tests (7) pass.
+
+## 2026-12-27 — Standard setup and the demo inventory
+
+- **[finding]** The fast compiler builds the app in 7 s with its type check, against 19 s for Angular's own builder. A type check alone takes 1 s.
+- **[finding]** Moving the library to TypeScript 7 affects checkouts that share installed packages. Branches from before the move fail their type check and web build until they take `"types": ["node"]` in `tsconfig.json` from master.
+- **[decision]** The 56 old pages and 62 craft lab scenes become 28 examples in 10 groups, listed in the [inventory](../research/example-inventory.md). Four models reviewed the draft. Their main catches are in: a rule for unlanded branches, one home for scene code, and new orbit work kept apart from the clean-up.

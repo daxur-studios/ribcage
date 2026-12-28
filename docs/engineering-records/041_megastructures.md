@@ -224,6 +224,18 @@ Merged master (ABI 73) before landing. Its engine changes act only with sleeping
 - Median saving a step, first and second 15 s: five towers left out 1.1 and 1.5 ms (14.0 to 12.6, 20.0 to 18.5); street left out 1.1 and 1.8 (15.8 to 14.5, 27.0 to 25.1); street asleep 0.9 and 1.6. Steps over 33 ms of 900: 11 to 13, 31 to 3, 191 to 140. One run each, alone in the queue.
 - Ran, all passing: Rust self_collide, self_l6, self_mechanisms, park_wakes, parked, collide, contact_search, collide_scenes, craft_contact, solid_contact, threads, activate, whole, world_save; 28 TypeScript files (self-collision, threads, crash suites, wreckage, weather, saves, recordings and replays). Page build and full suites not run.
 
+## 2026-12-26, a cargo ship that falls (41.17)
+
+- **Question.** Do the loose materials of 41.15 carry from high above a world down into its ground, with small things burning on the way?
+- **How.** A 360 m frame of 104 joints and 548 live beams, with 17,000 t of water, soil and metal riding on the joints. A joint that loses a third of its beams lets its load go as pieces, each a lump or a cloud of fragments of one size (1 cm to 3 m). Drag and heating use an exponential atmosphere and the Sutton-Graves estimate, less what a hot surface radiates.
+- **Shared ground.** The water and heaps on the ground moved from `ColonySpill` into `LooseGround`; the colony spill tests pass unchanged.
+- **With air, 400 s from 90 km at 7.5 km/s.** About 94% of the load lands, 3% burns, the rest is still falling or left the map.
+- **No air (Moon).** Nothing burns; all of it lands.
+- **Found on the way.** At 3.5 km/s nothing burnt. The first map was too short and 90% of the load flew off its far edge. Spread over kilometres the ground rises by millimetres, so the page draws each heap far larger than life.
+- **Assumed.** Fragment sizes, the heat that burns a kilogram, and each joint facing the wind with 150 m².
+- **Limits.** Flat world with one gravity at every height, so this is a fall, not an orbit. The frame never melts. Pieces never touch each other or the frame. No craters.
+- **Changed 2026-12-27.** The load no longer rides on the joints as a number. It is 192 containers in twelve holds, held by the [shared interior](046_vessel_interiors.md), and leaves through torn sides. The ship starts further back so all of it lands on the map. After 400 s about 84% has landed, 4.5% burnt and 12% is still falling, along 34 to 210 km of track.
+
 ## 2026-12-27, a liner that floats (41.16, first part)
 
 - **Question.** Does a 269 m ship sit steadily on the engine's own water at megastructure scale?
@@ -264,7 +276,7 @@ Merged master (ABI 73) before landing. Its engine changes act only with sleeping
 - **Accepted and landed.** The owner accepted the look the same day. On the code merged with local master, the same Rust and TypeScript files as above passed again (Rust 11 files, TypeScript 45), then a later master commit (rocket fuel trial only) was merged with typecheck and page build.
 - **The rare long steps, looked into.** They are not the simulation's work. The side blow is deterministic (three 175 s runs broke the same beams on the same steps), so real work would be slow on the same step every time. On a shared machine 81, 47 and 180 of 5,250 steps ran over 33 ms, none of them in all three; best of three, no step after the first took more than 18.4 ms, the snap included. Alone in the queue, twice each in one process: side 50 s had 3 and 22 such steps, head-on 30 s had 1 and 0, and only the first step was long for a reason. The time was in the engine call; garbage collection coincided with one of the listed steps, for 4 ms. The first step of a page is long (94 to 151 ms) because the browser engine compiles the WebAssembly on first use: 24 ms when compiled up front. No code changed. Measured in Node, not in a browser, and only for the ship.
 
-## 2026-12-27, a base hung from bags of gas (41.17, first part)
+## 2026-12-27, a base hung from bags of gas (41.18, first part)
 
 - **Question.** Can a deck with a runway hang from balloons on the shared crash module, and break up by itself when some tear?
 - **Bags.** `src/gas-bags.ts`, no engine change. Each panel of a closed net feels the pressure inside less outside at its own height, so lift, the pull in the fabric and a limp bag's shape follow. A torn edge opens a gap that lets gas out at the speed its pressure gives; gas above a hole stays. The joints carry the gas and half the displaced air as mass, not weight. `MegaCrash` gained `gas`, and beams a `rope` flag.

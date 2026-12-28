@@ -52,4 +52,5 @@ description: Append-only decisions, findings, and verification evidence.
 | [Agent benchmarks](/docs/engineering-records/042_agent_benchmarks.md) | [Plan 042](/docs/plans/042_agent_benchmarks.md) | Decisions, implementation notes and test evidence for AI-agent telemetry and benchmark harnesses. |
 | [Pressure in deformable hulls](/docs/engineering-records/043_pressure_hulls.md) | [Plan 043](/docs/plans/043_pressure_hulls.md) | Experiments with gas transfer, momentum, structural pressure loads and real breaches. |
 | [Angular example app](/docs/engineering-records/045_angular_ui.md) | [Plan 045](/docs/plans/045_angular_ui.md) | Choices, checks and limits of the new example app and the move to TypeScript 7. |
+| [Vessel interiors](/docs/engineering-records/046_vessel_interiors.md) | [Plan 046](/docs/plans/046_vessel_interiors.md) | Choices, checks, costs and limits of the shared interior for cargo, liquids, air and people. |
 <!-- ae-managed:end -->
