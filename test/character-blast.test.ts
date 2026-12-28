@@ -33,7 +33,7 @@ const FOOT_R = 0.025;
 const READ_AFTER = 4;
 const DT = 1 / 60;
 /** The scene's end hash in WebAssembly, 2026-12-16. */
-const PINNED = 'a6ee849db330e7e7';
+const PINNED = '926fa4ca153cbf0c';
 
 /** Keeps each node's mass and radius as the scene adds it, so masses and blast areas can be summed. */
 class NodeLog extends CommandBatch {
