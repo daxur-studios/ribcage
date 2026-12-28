@@ -51,7 +51,7 @@ export default defineVideo({
     });
     await video.segment('fly', async () => {
       await video.click(flight('Fly it'));
-      await status('Rolling');
+      await status('On the runway');
       await video.click(page.getByRole('button', { name: 'Full power' }));
       await status('Climbing');
       await video.hold(3000);
