@@ -7,7 +7,9 @@
 import type { Core } from './core.ts';
 import { GasBags, type Bag, type Bags, type Sky } from './gas-bags.ts';
 import { MegaCrash, scatter, strut, type Beam, type Rubble, type Structure } from './mega-crash.ts';
+import { APPROACH, Pilot, plane, type Flight, type PlaneShape } from './plane-crash.ts';
 import { closed } from './rooms.ts';
+import { Skins, type Skin } from './skins.ts';
 
 export const LENGTH = 600;
 /** Height of the deck in the model's world, m: only the clouds lie below. */
@@ -35,11 +37,13 @@ const FABRIC = { kg: 1, young: 2e8, yield: 0.045, break: 0.05 };
 const CABLE = { young: 7.5e10, area: 0.003, yield: 0.018, break: 0.02 };
 const STEEL = { young: 2e11, yield: 0.0025, break: 0.008 };
 
-export type Part = 'chord' | 'keel' | 'brace' | 'arm' | 'cable' | 'fabric';
+export type Part = 'chord' | 'keel' | 'brace' | 'arm' | 'cable' | 'fabric' | 'plane';
 /** Steel in one beam of each part, m². */
 const AREA = { chord: 0.013, keel: 0.02, brace: 0.0065, arm: 0.03 } as const;
 /** Width of a beam to the wind, m, drag coefficient included. The deck's stands for its floor. */
-const SAIL: Record<Part, number> = { chord: 4, keel: 2, brace: 1.5, arm: 1.5, cable: 0.2, fabric: 0.8 };
+const SAIL: Record<Part, number> = { chord: 4, keel: 2, brace: 1.5, arm: 1.5, cable: 0.2, fabric: 0.8, plane: 0.02 };
+/** The most one joint of a plane can press on the deck, and on the fabric of a bag before it goes through, N (assumed). */
+const HOLDS = { deck: 1e8, bag: 2e6 };
 /** Share of a frame's weight on each joint: deck edge, deck beside the runway, keel, rail. */
 const SPREAD = { edge: 0.1, inner: 0.12, keel: 0.2, rail: 0.08 };
 
@@ -54,6 +58,12 @@ export const CLOUD_RUBBLE: Rubble = { points: 65, cell: 20, bulk: 400, mound: 10
 
 /** `one`: a corner bag tears. `side`: four in a row on one side. `middle`: the four over the middle. */
 export type Trial = 'one' | 'side' | 'middle';
+
+/** It comes at the bag from outside, at an angle that misses the others: from how far, m, how fast, m/s, and the way it heads, radians to the right of the runway. */
+const RAM = { from: 500, speed: 100, turn: -2.1 };
+
+/** What the plane does: lands, takes off, or hits bag 1 at its middle. */
+export type Visit = 'land' | 'leave' | 'ram';
 
 export interface CloudBase extends Structure {
   part: Part[];
@@ -122,7 +132,7 @@ export function cloudBase(): CloudBase {
     const key = a < b ? `${a} ${b}` : `${b} ${a}`, there = known.get(key);
     if (there !== undefined) return there;
     const weak = 0.85 + 0.3 * scatter(beams.length);
-    const made = kind === 'fabric' ? strut(nodes, mass, a, b, 1, MODEL, { ...FABRIC, weak }) : kind === 'cable' ? strut(nodes, mass, a, b, CABLE.area, MODEL, { ...CABLE, weak })
+    const made = kind === 'plane' ? undefined! : kind === 'fabric' ? strut(nodes, mass, a, b, 1, MODEL, { ...FABRIC, weak }) : kind === 'cable' ? strut(nodes, mass, a, b, CABLE.area, MODEL, { ...CABLE, weak })
       : strut(nodes, mass, a, b, AREA[kind], MODEL, { ...STEEL, weak }, kind !== 'brace');
     known.set(key, beams.length);
     beams.push(kind === 'fabric' || kind === 'cable' ? { ...made, rope: true } : made);
@@ -159,6 +169,16 @@ export function cloudBase(): CloudBase {
   return { nodes, mass, beams, part, frames, hung, gas: { sky: VENUS, gas: HELIUM, bags, firm: 300, valve: 2000, gape: 8 } };
 }
 
+/** The deck and the bags as faces a plane can touch. */
+function faces({ frames, gas, beams }: CloudBase): Skin[] {
+  const known = new Map(beams.map(({ a, b }, k) => [a < b ? `${a} ${b}` : `${b} ${a}`, k])), beam = (a: number, b: number): number => known.get(a < b ? `${a} ${b}` : `${b} ${a}`)!;
+  const deck = frames.slice(0, -1).flatMap(({ deck: d }, i) => [0, 1, 2].flatMap(j => {
+    const e = frames[i + 1]!.deck, face = (a: number, b: number, c: number) => ({ a, b, c, edges: [beam(a, b), beam(b, c), beam(c, a)] });
+    return [face(d[j]!, d[j + 1]!, e[j + 1]!), face(d[j]!, e[j + 1]!, e[j]!)];
+  }));
+  return [{ faces: deck, holds: HOLDS.deck, deep: 5 }, ...gas.bags.map((bag): Skin => ({ faces: bag.panels, holds: HOLDS.bag, deep: 14 }))];
+}
+
 export class CloudCrash extends MegaCrash {
   declare readonly hull: CloudBase;
   declare readonly bags: GasBags;
@@ -170,15 +190,30 @@ export class CloudCrash extends MegaCrash {
   readonly #full: number;
   readonly #home: Float64Array;
   #live = false;
+  /** The plane, and who flies it once it is here. */
+  readonly plane: PlaneShape & { joint: number; beam: number };
+  pilot: Pilot | null = null;
+  readonly #skins: Skins;
+  /** Holes the plane has made in the bags: which bag, and which gore and row of it, from the bottom up. */
+  get holes(): { bag: number; gore: number; row: number }[] {
+    const each = 2 * (RINGS.length - 2);
+    return this.#skins.pierced.filter(h => h.skin > 0).map(({ skin, face }) => { const k = face % each; return { bag: skin - 1, gore: Math.floor(face / each), row: k === 0 ? 0 : k === 1 ? RINGS.length - 2 : 1 + ((k - 2) >> 1) }; });
+  }
 
   constructor(core: Core, options: { collide?: boolean } = {}) {
-    const shape = cloudBase(), { sky, gas } = shape.gas, cargo = new Float64Array(shape.mass.length);
+    const base = cloudBase(), craft = plane(), joint = base.mass.length, beam = base.beams.length, skins = new Skins(faces(base), craft.touches.length);
+    const shape: CloudBase = { ...base, nodes: Float64Array.from([...base.nodes, ...craft.nodes]), mass: Float64Array.from([...base.mass, ...craft.mass]),
+      beams: [...base.beams, ...craft.beams.map(s => ({ ...s, a: s.a + joint, b: s.b + joint }))], part: [...base.part, ...craft.part.map(() => 'plane' as const)] };
+    const { sky, gas } = shape.gas, cargo = new Float64Array(shape.mass.length);
     const whole = new GasBags(shape.gas, shape.nodes, GRAVITY), full = BALLAST.share * whole.volume[0]! * sky.density * (1 - gas / sky.molar);
     for (const { frame, side } of shape.hung) cargo[shape.frames[frame]!.rail[side]] = full;
     super(core, shape, {
       model: MODEL, rest: n => n < shape.frames.length * 8 ? 2 : 1, armOn: 'break', standing: true, rubble: CLOUD_RUBBLE, collide: options.collide ?? true,
       gravity: GRAVITY, sail: k => SAIL[shape.part[k]!], gas: shape.gas, cargo,
+      later: { joint, joints: craft.mass.length, beam, beams: craft.beams.length, wings: craft.wings },
     });
+    this.plane = { ...craft, joint, beam };
+    this.#skins = skins;
     this.#full = full;
     this.ballast = new Float64Array(shape.hung.length).fill(full);
     this.shedding = new Float64Array(shape.hung.length);
@@ -196,10 +231,46 @@ export class CloudCrash extends MegaCrash {
   /** Tears four seams at the top of these bags. */
   pop(bags: readonly number[]): void { this.cut(bags.flatMap(i => [0, 2, 4, 6].map(g => this.hull.hung[i]!.ribs[0]![g]!))); }
 
-  start(trial: Trial): void { this.pop(trial === 'one' ? [1] : trial === 'side' ? [3, 5, 7, 9] : [4, 5, 6, 7]); }
+  /** Bags have been popped. */
+  popped = false;
+  start(trial: Trial): void { this.popped = true; this.pop(trial === 'one' ? [1] : trial === 'side' ? [3, 5, 7, 9] : [4, 5, 6, 7]); }
+
+  /** Brings the plane: on its approach, at the near end of the runway, or on its way to a bag. */
+  visit(kind: Visit): void {
+    const { nodes, joint } = this.plane, put = new Float64Array(nodes.length), { x, y, z, ahead } = this.#runway(), bag = this.hull.hung[1]!, middle = (): [number, number, number] => [0, 1, 2].map(k => (this.pos[bag.bottom * 3 + k]! + this.pos[bag.top * 3 + k]!) / 2) as [number, number, number];
+    const m = middle(), yaw = kind === 'ram' ? RAM.turn : 0, [cy, sy] = [Math.cos(yaw), Math.sin(yaw)], start: [number, number, number] = kind === 'ram' ? [m[0] - RAM.from * cy, m[1], m[2] - RAM.from * sy] : kind === 'land' ? [x - 700 * ahead[0], y + 0.055 * 745 + 3.6, z - 700 * ahead[2]] : [x + 24, y + 3.35, z];
+    const speed = kind === 'ram' ? RAM.speed : kind === 'land' ? APPROACH : 0, tilt = kind === 'land' ? 0.05 : 0.0, c = Math.cos(tilt), s = Math.sin(tilt);
+    for (let i = 0; i < nodes.length; i += 3) { const on = nodes[i]! * c - nodes[i + 1]! * s, side = nodes[i + 2]!; put[i] = start[0] + on * cy - side * sy; put[i + 1] = start[1] + nodes[i]! * s + nodes[i + 1]! * c; put[i + 2] = start[2] + on * sy + side * cy; }
+    this.enter(put, [speed * cy, kind === 'land' ? -0.055 * speed : 0, speed * sy]);
+    const flight: Flight = kind === 'ram' ? { kind, at: middle } : { kind };
+    this.pilot = new Pilot(this.plane, joint, flight);
+  }
+
+  /** The runway where it is now. */
+  #runway(): { x: number; y: number; z: number; ahead: [number, number, number]; long: number; rise: number } {
+    const { frames } = this.hull, mid = (o: Float64Array, i: number, k: number): number => (o[frames[i]!.deck[1] * 3 + k]! + o[frames[i]!.deck[2] * 3 + k]!) / 2;
+    const [a, b] = [0, BAYS].map(i => [0, 1, 2].map(k => mid(this.pos, i, k))) as [number[], number[]], d = [0, 1, 2].map(k => b[k]! - a[k]!), long = Math.hypot(d[0]!, d[1]!, d[2]!);
+    return { x: a[0]!, y: a[1]!, z: a[2]!, ahead: d.map(v => v / long) as [number, number, number], long, rise: (a[1]! - mid(this.was, 0, 1)) / this.dt };
+  }
+
+  /** Flies the plane, and lets it touch the deck and the bags. */
+  #fly(pilot: Pilot): void {
+    const { joint, touches, gear } = this.plane, b = new Map<number, [number, number, number]>();
+    const push = (n: number, x: number, y: number, z: number): void => { const f = b.get(n); if (f) { f[0] += x; f[1] += y; f[2] += z; } else b.set(n, [x, y, z]); };
+    pilot.fly(this.pos, this.dt, this.#runway(), gear.reduce((s, n) => s + this.#skins.load[n]!, 0), this.#skins.load.some((v, n) => v > 0 && !gear.includes(n)));
+    this.flaps(pilot.flaps);
+    pilot.push(push, i => this.#engine[i]!.some(k => !this.broken[k]));
+    const cut = this.#skins.press(this.#touch ??= touches.map(t => ({ ...t, joint: t.joint + joint })), { pos: this.pos, was: this.was, mass: this.hull.mass, dt: this.dt, broken: this.broken, push }, pilot.ahead, pilot.brake);
+    for (const [n, [x, y, z]] of b) this.push(x * this.dt / this.hull.mass[n]!, y * this.dt / this.hull.mass[n]!, z * this.dt / this.hull.mass[n]!, [n]);
+    if (cut.length) this.cut([...new Set(cut)]);
+  }
+  #touch: PlaneShape['touches'] | null = null;
+  get #engine(): number[][] { return this.#mounts ??= this.plane.engines.map(n => this.plane.beams.flatMap((s, k) => s.a === n || s.b === n ? [this.plane.beam + k] : [])); }
+  #mounts: number[][] | null = null;
 
   protected override drive(): void {
     if (!this.#live) return;
+    if (this.pilot) this.#fly(this.pilot);
     const p = this.pos, q = this.was;
     let sent = false;
     this.hull.hung.forEach(({ frame, side }, i) => {

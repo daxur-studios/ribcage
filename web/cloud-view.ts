@@ -8,6 +8,7 @@ import { attribute, texture, uv, vec2 } from 'three/tsl';
 import { BAYS, DECK, GORES, type CloudCrash } from '../src/cloud-crash.ts';
 import { scatter } from '../src/mega-crash.ts';
 import { Dust, Panels, canvas, createGirderMesh, disposeGroup, updateGirders } from './wreck-view.ts';
+import { PlaneView } from './plane-view.ts';
 
 const UNIT = 0.01;
 /** Where the deck is drawn: near the middle of the page's shadows. */
@@ -142,6 +143,7 @@ export class CloudView {
   /** Pieces of deck pulled out of shape: what stood on them has gone. */
   readonly #lost = new Set<Four>();
   readonly #girders: T.InstancedMesh;
+  readonly #plane: PlaneView;
   readonly #spray = new Dust(UNIT, 3, [1.5, 1.6, 1.7]);
   readonly #gas = new Dust(UNIT, 14, [1, 0.97, 0.9]);
   readonly #sky = sky();
@@ -157,6 +159,8 @@ export class CloudView {
   constructor(sim: CloudCrash) {
     const { frames, hung, part } = sim.hull;
     this.#floor = new Set(frames.flatMap(f => f.deck));
+    this.#plane = new PlaneView(sim.plane, sim.plane.joint, UNIT);
+    this.group.add(this.#plane.group);
     this.group.position.y = LIFTED - DECK * UNIT;
 
     const levels = hung[0]!.rings.length + 1, rows = this.#rows = levels * UP + 1, round = GORES * ROUND + 1, count = hung.length * rows * round;
@@ -259,12 +263,16 @@ export class CloudView {
         const n = frames[frame]!.rail[side] * 3;
         this.#spray.emit(p[n]! + 4 * (r() - 0.5), p[n + 1]! - 4 - 3 * r(), p[n + 2]! + 4 * (r() - 0.5), 3 * (r() - 0.5), -55 - 10 * r(), 3 * (r() - 0.5), 1.8, 3.5, false);
       }
+      if (sim.bags.open[i]! > 0 && sim.bags.gas[i]! > 0) for (const { bag, gore, row } of sim.holes) if (bag === i && r() < 0.5) {
+        const all = [[sim.hull.hung[i]!.bottom], ...sim.hull.hung[i]!.rings, [sim.hull.hung[i]!.top]], [low, high] = [all[row]!, all[row + 1]!], a = low[(gore + (r() < 0.5 ? 0 : 1)) % low.length]!, c = high[(gore + (r() < 0.5 ? 0 : 1)) % high.length]!, t = r();
+        this.#gas.emit(p[a * 3]! * t + p[c * 3]! * (1 - t), p[a * 3 + 1]! * t + p[c * 3 + 1]! * (1 - t), p[a * 3 + 2]! * t + p[c * 3 + 2]! * (1 - t), 10 * (r() - 0.5), 14 + 10 * r(), 10 * (r() - 0.5), 4, 1.5 + r(), false);
+      }
       if (sim.bags.open[i]! > 0 && sim.bags.gas[i]! > 0 && sim.bags.filled[i]! > 0.12 * sim.bags.volume[i]!) for (const k of ribs[0]!) if (sim.broken[k] && r() < 0.6) {
         const { a, b } = beams[k]!, t = r();
         this.#gas.emit(p[a * 3]! * t + p[b * 3]! * (1 - t), p[a * 3 + 1]! * t + p[b * 3 + 1]! * (1 - t), p[a * 3 + 2]! * t + p[b * 3 + 2]! * (1 - t), 10 * (r() - 0.5), 30 + 20 * r(), 10 * (r() - 0.5), 5, 1.5 + r(), false);
       }
     });
-    for (const k of sim.fresh) if (sim.hull.part[k] !== 'fabric') {
+    for (const k of sim.fresh) if (sim.hull.part[k] !== 'fabric' && sim.hull.part[k] !== 'plane') {
       const { a, b } = beams[k]!;
       this.#bare.add(a).add(b);
       if (r() > 0.6) continue;
@@ -280,11 +288,13 @@ export class CloudView {
     const { part, beams } = sim.hull, under = (k: number): boolean => { const { a, b } = beams[k]!; return this.#floor.has(a) && this.#floor.has(b) && !(this.#bare.has(a) && this.#bare.has(b)); };
     updateGirders(this.#girders, sim, UNIT, this.structure, k => {
       const kind = part[k]!;
-      if (this.structure) return [kind === 'cable' ? 0.008 : kind === 'fabric' ? 0.006 : 0.02, 0];
+      if (this.structure) return kind === 'plane' ? (sim.present ? [0.004, 0] : null) : [kind === 'cable' ? 0.008 : kind === 'fabric' ? 0.006 : 0.02, 0];
+      if (kind === 'plane') return sim.present && sim.plane.part[k - sim.plane.beam] === 'leg' ? [0.003, 0x55585c] : null;
       if (under(k)) return null;
       return kind === 'cable' ? [0.007, 0x4a4238] : kind === 'fabric' ? null : kind === 'arm' ? [0.03, 0xe0d8c6] : [0.018, 0x8b8272];
     });
     for (const m of [this.#bags, this.#paint, ...this.#plates.map(q => q.mesh), ...this.#things.map(t => t.mesh)]) m.visible = !this.structure;
+    this.#plane.update(sim.shown, sim.present && !this.structure, Math.abs(sim.pilot?.throttle ?? 0), dt);
     this.#spray.update(camera, dt);
     this.#gas.update(camera, dt);
     // The sky goes along; the clouds stay, repeating.
@@ -338,6 +348,11 @@ export class CloudView {
       this.#torn = sim.brokenCount;
       const index = geometry.getIndex()!, now = index.array as Uint32Array;
       this.#seams.forEach((k, piece) => { if (k >= 0 && sim.broken[k]) now.fill(0, piece * 6, piece * 6 + 6); });
+      const wide = GORES * ROUND;
+      for (const { bag, gore, row } of sim.holes) for (let u = 0; u < UP; u++) for (let q = 0; q < ROUND; q++) {
+        const edge = (u === 0 || u === UP - 1 ? 1 : 0) + (q === 0 || q === ROUND - 1 ? 1 : 0), piece = (bag * (rows - 1) + row * UP + u) * wide + gore * ROUND + q;
+        if (scatter(piece) > 0.45 * edge) now.fill(0, piece * 6, piece * 6 + 6);
+      }
       index.needsUpdate = true;
     }
   }
@@ -380,6 +395,7 @@ export class CloudView {
   dispose(): void {
     const scene = this.group.parent as T.Scene | null;
     if (scene && this.#air) { scene.background = this.#air.background; scene.fog = this.#air.fog; }
+    this.#plane.dispose();
     disposeGroup(this.group);
   }
 }

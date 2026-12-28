@@ -68,6 +68,8 @@ export interface MegaPageConfig<S extends MegaSim, V extends MegaView<S>, ViewNa
   /** Where a moving structure is now, in page units: the camera travels along with it. */
   follow?(sim: S): { x: number; y?: number; z: number };
   onAction(button: HTMLButtonElement, ctx: MegaActionContext<S, A>): string | void;
+  /** Whether this action can still be used after another. By default none can until the next start. */
+  open?(button: HTMLButtonElement, sim: S): boolean;
   readout(sim: S, el: (id: string) => HTMLElement): void;
   hint?(sim: S, doneTick: number, said: string): string;
 }
@@ -203,7 +205,7 @@ export function mountMegaPage<S extends MegaSim, V extends MegaView<S>, ViewName
           said = message;
           el('hint').textContent = message;
         }
-        for (const o of cuts) o.disabled = true;
+        for (const o of cuts) o.disabled = !config.open?.(o, sim);
         pause(false);
       };
     }
