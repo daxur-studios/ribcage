@@ -50,7 +50,7 @@ test('50× town and its matched 10× control fit the original valley and replay 
   }
   checkpoint(2,3,'Town flood');
   const {houses,trees,cars}=town.impact;
-  assert.ok(houses>48 && trees>93 && cars>38);
+  assert.ok(houses>48 && trees>93 && cars>39);
   const hash=town.world.physicsHash, depth=town.run.depth.slice();
   town.seekBack(28*HZ);
   while(town.frame<30*HZ) town.tick();
@@ -74,6 +74,7 @@ test('10× village fits the same valley and replays the flood with a crowded deb
   const total=scene.run.volume();
   // Pin the entire pre-optimisation flood, including collisions that
   // change a trajectory without changing the final destruction counts.
+  // Moved once, by d88972fa (2026-12-20): a loose span resting on one edge stays awake and tips, and one more car is hit.
   const trajectory=createHash('sha256');
   for(let i=0;i<30*HZ;i++) {
     scene.tick();
@@ -85,8 +86,8 @@ test('10× village fits the same valley and replays the flood with a crowded deb
       assert.ok(Math.abs(scene.run.volume()-total)<.1);
     }
   }
-  assert.equal(trajectory.digest('hex'),'6c1bea9f0e0d2ce40bce63df5f8cfd332a1bd2e37d706dc08451e98f25b409e5');
-  assert.deepEqual(scene.impact,{houses:48,trees:93,cars:38});
+  assert.equal(trajectory.digest('hex'),'0764703329aab7fe5b38e3ed6b6bbf3b8da21bef31a4ad566d02b096336b9f56');
+  assert.deepEqual(scene.impact,{houses:48,trees:93,cars:39});
   const hash=scene.world.physicsHash, depth=scene.run.depth.slice();
   scene.seekBack(28*HZ);
   while(scene.frame<30*HZ) scene.tick();
