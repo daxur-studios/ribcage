@@ -247,7 +247,7 @@ class Model {
     if (chase) {
       const nose = new T.Vector3().fromArray(p, chase.nose * 3);
       const tail = new T.Vector3().fromArray(p, chase.tail * 3);
-      return { at: nose.clone().add(tail).multiplyScalar(0.5), heading: Math.atan2(nose.x - tail.x, nose.z - tail.z) };
+      return { at: nose.clone().add(tail).multiplyScalar(0.5), heading: chase.steady ? 0 : Math.atan2(nose.x - tail.x, nose.z - tail.z) };
     }
     if (!follow) return null;
     let sum = 0;

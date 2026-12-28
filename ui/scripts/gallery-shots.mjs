@@ -14,6 +14,11 @@ const load = async (page) => {
 const shots = {
   drop: (page) => page.getByRole('button', { name: 'Drop it' }).click(),
   bridge: load,
+  // The plane has just hit the ground.
+  breakup: async (page) => {
+    await page.locator('rc-choice label', { hasText: 'Dive' }).click();
+    await page.waitForFunction(() => document.querySelector('rc-stage .now')?.textContent === 'Down', null, { timeout: 60_000 });
+  },
   // The plane has just left the runway.
   takeoff: (page) => page.waitForFunction(() => document.querySelector('rc-stage .now')?.textContent === 'Climbing', null, { timeout: 60_000 }),
   blast: (page) => page.getByRole('button', { name: 'Set it off' }).click(),
@@ -31,7 +36,7 @@ try {
     await act(page);
     // The picture is of the world alone.
     await page.addStyleTag({ content: 'rc-stage > :not(canvas), ui-sidebar { display: none !important }' });
-    await page.waitForTimeout({ bridge: 1700, takeoff: 1200 }[name] ?? 4500);
+    await page.waitForTimeout({ bridge: 1700, takeoff: 1200, breakup: 350 }[name] ?? 4500);
     const png = `artifacts/gallery/${name}-${mode}.png`;
     await page.locator('rc-stage').screenshot({ path: png });
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', png, '-vf', 'crop=ih*1.28:ih*0.8,scale=800:500', '-quality', '82', `public/examples/${name}-${mode}.webp`]);

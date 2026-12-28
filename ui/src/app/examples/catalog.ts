@@ -48,6 +48,13 @@ export const GROUPS: readonly Group[] = [
         about: 'Fly a plane off a runway and back down. Land it hard, land it with the wheels up, or take the controls.',
         load: () => import('./takeoff/takeoff').then((m) => m.Takeoff),
       },
+      {
+        path: 'breakup',
+        name: 'Break-up',
+        icon: 'breakup',
+        about: 'Pull a plane until a wing snaps, cut a wing or the tail off in flight, or fly it into the ground.',
+        load: () => import('./breakup/breakup').then((m) => m.Breakup),
+      },
     ],
   },
   {

@@ -1,0 +1,20 @@
+<ng-template portalTarget="page">
+  <rc-stage label="A plane in flight" [scene]="scene()" [drive]="scene().drive" [status]="scene().status" />
+</ng-template>
+
+<ng-template portalTarget="main">
+  <rc-choice class="pairs" label="What happens" [options]="presets" [value]="preset().value" (valueChange)="open($event)" />
+</ng-template>
+
+<ng-template portalTarget="settings">
+  @if (preset().value === 'pull') {
+    <ui--slider label="Speed" unit=" m/s" [min]="80" [max]="200" [step]="10" [(value)]="speed" />
+  } @else if (preset().value === 'dive') {
+    <ui--slider label="Dive angle" unit="°" [min]="10" [max]="80" [step]="5" [(value)]="angle" />
+  }
+  <p>{{ preset().about }}</p>
+</ng-template>
+
+<ng-template portalTarget="action">
+  <button type="button" class="primary" [disabled]="!stage()?.ready()" (click)="press()">{{ started() ? 'Start again' : preset().action }}</button>
+</ng-template>

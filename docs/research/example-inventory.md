@@ -8,7 +8,7 @@ tags: [ui, demos]
 
 # Example inventory
 
-**TL;DR.** The old demos are 57 pages, and one of them, the Craft lab, holds 62 more scenes. Many show the same thing with a different object. They fit in 10 groups and 28 examples, plus a Lab for developer tools. Four of the 28 exist in the new app. Phases are in [Plan 045](../plans/045_angular_ui.md).
+**TL;DR.** The old demos are 57 pages, and one of them, the Craft lab, holds 62 more scenes. Many show the same thing with a different object. They fit in 10 groups and 28 examples, plus a Lab for developer tools. Five of the 28 exist in the new app. Phases are in [Plan 045](../plans/045_angular_ui.md).
 
 ## What makes an example
 
@@ -27,7 +27,7 @@ Status: **done** is in the new app, **move** has an old scene to rebuild, **new*
 | Basics | Bridge load | the strain part of Bridge editor | done |
 | Basics | Build a bridge | Bridge editor | move |
 | Aircraft | Take off and land | Plane, runway flight, circuit, gear, gear up, hard landing, airbrake | done, airbrake to move |
-| Aircraft | Break-up | Hard pull, wing fold, control surface tears off, plane crash from Explosions, Solids | move |
+| Aircraft | Break-up | Hard pull, wing fold, control surface tears off, plane crash from Explosions, Solids | done, solid parts to move |
 | Aircraft | Gliding | Thermal soaring, Parafoil | move |
 | Aircraft | Rotors | Rotors | move |
 | Aircraft | Airships | Harbour airship, Floating base, Balloon base crash | move |

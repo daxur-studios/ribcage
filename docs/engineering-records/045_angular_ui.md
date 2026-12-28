@@ -42,3 +42,11 @@ tags: [ui, tooling]
 - **[finding]** Landing with a descent angle of 4 degrees breaks nothing. At 9 degrees it breaks 10 beams and a wheel leg comes off.
 - **[decision]** A camera can travel with a craft and swing round behind it, and it keeps the angle the visitor chose. The sun's shadow and the length of the view go with it.
 - **[check]** In `ui/`: type check, 17 logic and scene tests, 11 browser tests and the production build pass. The page opens without errors in a real browser in dark, light and at phone width. A step costs 5 to 20 ms on a busy machine, against the 16.7 ms real time allows. The narrated demo is recorded and waits for review. Not run: the full suites, contrast and reduced motion checks, and a new recording of the first tour.
+- **[check]** The take off and land demo was reviewed and accepted, and the page landed.
+
+## 2026-12-28 — Aircraft break-up
+
+- **[decision]** One page breaks the plane four ways: a hard pull, the right wing cut, the tail cut and a dive into the ground. Only the two cuts are made by the page. The other breaks come from the load.
+- **[finding]** The library's load pilot flies live from the last two pictures. At 180 m/s its pull snaps a wing. At 90, 100 and 120 m/s the wings stall first and nothing breaks. The slider covers 80 to 200 m/s, and the speed where one turns into the other is not measured.
+- **[finding]** The load also drops when a wing snaps, so the page waits half a second before it says the wings have stalled.
+- **[decision]** The camera follows a tumbling plane without turning with it.

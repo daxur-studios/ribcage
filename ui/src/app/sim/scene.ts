@@ -18,7 +18,12 @@ export interface Scene {
     /** Keeps the camera level with the structure as it falls. */
     follow?: boolean;
     /** Keeps the camera beside a craft that travels and turns, by the nodes at its nose and tail. */
-    chase?: { nose: number; tail: number };
+    chase?: {
+      nose: number;
+      tail: number;
+      /** Keeps looking the same way however the craft turns, for one that tumbles. */
+      steady?: boolean;
+    };
   };
   /** A marked strip on flat ground, metres. */
   runway?: { x0: number; x1: number; z0: number; z1: number };
