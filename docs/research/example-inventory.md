@@ -8,7 +8,7 @@ tags: [ui, demos]
 
 # Example inventory
 
-**TL;DR.** The old demos are 56 pages, and one of them, the Craft lab, holds 62 more scenes. Many show the same thing with a different object. They fit in 10 groups and 28 examples, plus a Lab for developer tools. Four of the 28 exist in the new app. Phases are in [Plan 045](../plans/045_angular_ui.md).
+**TL;DR.** The old demos are 57 pages, and one of them, the Craft lab, holds 62 more scenes. Many show the same thing with a different object. They fit in 10 groups and 28 examples, plus a Lab for developer tools. Four of the 28 exist in the new app. Phases are in [Plan 045](../plans/045_angular_ui.md).
 
 ## What makes an example
 
@@ -49,7 +49,7 @@ Status: **done** is in the new app, **move** has an old scene to rebuild, **new*
 | Water and lava | Afloat | Raft, Harbour sailboat | move |
 | Weather and heat | Storms | Harbour tornado, storm and hurricane, One storm on three surfaces, Below the bands, Wind lab | move |
 | Weather and heat | Heat and fire | Heat | move |
-| Space | Worlds and stations | Tiny planet, Spin station, Colony crash, Colony spill, Decompression, Pressure test | move, may split |
+| Space | Worlds and stations | Tiny planet, Spin station, Colony crash, Colony spill, Cargo fall, Decompression, Pressure test | move, may split |
 | Characters | Walk, push and fall | Characters | move |
 
 ## Lab

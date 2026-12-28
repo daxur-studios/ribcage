@@ -224,6 +224,18 @@ Merged master (ABI 73) before landing. Its engine changes act only with sleeping
 - Median saving a step, first and second 15 s: five towers left out 1.1 and 1.5 ms (14.0 to 12.6, 20.0 to 18.5); street left out 1.1 and 1.8 (15.8 to 14.5, 27.0 to 25.1); street asleep 0.9 and 1.6. Steps over 33 ms of 900: 11 to 13, 31 to 3, 191 to 140. One run each, alone in the queue.
 - Ran, all passing: Rust self_collide, self_l6, self_mechanisms, park_wakes, parked, collide, contact_search, collide_scenes, craft_contact, solid_contact, threads, activate, whole, world_save; 28 TypeScript files (self-collision, threads, crash suites, wreckage, weather, saves, recordings and replays). Page build and full suites not run.
 
+## 2026-12-26, a cargo ship that falls (41.17)
+
+- **Question.** Do the loose materials of 41.15 carry from high above a world down into its ground, with small things burning on the way?
+- **How.** A 360 m frame of 104 joints and 548 live beams, with 17,000 t of water, soil and metal riding on the joints. A joint that loses a third of its beams lets its load go as pieces, each a lump or a cloud of fragments of one size (1 cm to 3 m). Drag and heating use an exponential atmosphere and the Sutton-Graves estimate, less what a hot surface radiates.
+- **Shared ground.** The water and heaps on the ground moved from `ColonySpill` into `LooseGround`; the colony spill tests pass unchanged.
+- **With air, 400 s from 90 km at 7.5 km/s.** About 94% of the load lands, 3% burns, the rest is still falling or left the map.
+- **No air (Moon).** Nothing burns; all of it lands.
+- **Found on the way.** At 3.5 km/s nothing burnt. The first map was too short and 90% of the load flew off its far edge. Spread over kilometres the ground rises by millimetres, so the page draws each heap far larger than life.
+- **Assumed.** Fragment sizes, the heat that burns a kilogram, and each joint facing the wind with 150 m².
+- **Limits.** Flat world with one gravity at every height, so this is a fall, not an orbit. The frame never melts. Pieces never touch each other or the frame. No craters.
+- **Changed 2026-12-27.** The load no longer rides on the joints as a number. It is 192 containers in twelve holds, held by the [shared interior](046_vessel_interiors.md), and leaves through torn sides. The ship starts further back so all of it lands on the map. After 400 s about 84% has landed, 4.5% burnt and 12% is still falling, along 34 to 210 km of track.
+
 ## 2026-12-27, a liner that floats (41.16, first part)
 
 - **Question.** Does a 269 m ship sit steadily on the engine's own water at megastructure scale?
@@ -262,3 +274,32 @@ Merged master (ABI 73) before landing. Its engine changes act only with sleeping
 - **Page.** The camera travels with the ship; a first recording had it drift out of frame before it broke.
 - **Ran, all passing.** Typecheck, page and package builds; Rust pool (7, new), flood, hull, afloat, water, water_drag, raft, round_sea, ffi, commands, world_save; the ship tests (10) and 44 other TypeScript files (water, hull, saves, recordings, package, crash and craft scenes). After that, local master was merged (TypeScript 7, no engine change): typecheck and page build again. Full suites not run. Look not yet accepted.
 - **Accepted and landed.** The owner accepted the look the same day. On the code merged with local master, the same Rust and TypeScript files as above passed again (Rust 11 files, TypeScript 45), then a later master commit (rocket fuel trial only) was merged with typecheck and page build.
+- **The rare long steps, looked into.** They are not the simulation's work. The side blow is deterministic (three 175 s runs broke the same beams on the same steps), so real work would be slow on the same step every time. On a shared machine 81, 47 and 180 of 5,250 steps ran over 33 ms, none of them in all three; best of three, no step after the first took more than 18.4 ms, the snap included. Alone in the queue, twice each in one process: side 50 s had 3 and 22 such steps, head-on 30 s had 1 and 0, and only the first step was long for a reason. The time was in the engine call; garbage collection coincided with one of the listed steps, for 4 ms. The first step of a page is long (94 to 151 ms) because the browser engine compiles the WebAssembly on first use: 24 ms when compiled up front. No code changed. Measured in Node, not in a browser, and only for the ship.
+
+## 2026-12-27, a base hung from bags of gas (41.18, first part)
+
+- **Question.** Can a deck with a runway hang from balloons on the shared crash module, and break up by itself when some tear?
+- **Bags.** `src/gas-bags.ts`, no engine change. Each panel of a closed net feels the pressure inside less outside at its own height, so lift, the pull in the fabric and a limp bag's shape follow. A torn edge opens a gap that lets gas out at the speed its pressure gives; gas above a hole stays. The joints carry the gas and half the displaced air as mass, not weight. `MegaCrash` gained `gas`, and beams a `rope` flag.
+- **Base.** 512 joints, 1,862 beams, 1/9 size. Twelve bags 128 m tall and 92 m wide, 422,000 m³ and about 574 t of lift each, 6,900 t in all. Air 1.5 kg/m³ at one bar and 75 °C, gravity 8.87. Strengths of steel, cable and fabric are assumed, and it weighs what the bags lift.
+- **Staying level.** Letting gas out of high corners was tried first and dropped: nothing brings it back, and an untouched base went on to shed ballast. Now a fan at each mount pushes up to 8% of a bag's lift, and ballast goes only where that is not enough.
+- **One corner bag.** Dips about 80 m at that end and tips 10°, sheds about half its ballast, and hangs 2 to 3° off level after 50 s. Only fabric tears.
+- **Four over the middle.** The keel parts there within 5 s and the deck folds, over 80 m deep. **Four on one side.** It rolls to about 70° and the deck tears up.
+- **Limits.** Terminal speed is about 8 m/s, set by an assumed drag. The fans have no power budget. Air does not leak into a limp bag. Domes, houses, plating and clouds are drawing only.
+- **Drawing.** Clouds are heaps of painted lumps that face the camera, sorted far to near. Runway marks, domes and houses vanish with the piece of deck under them.
+- **Checks.** Typecheck, page and package builds. 21 TypeScript files, 105 tests, all pass: cloud, ship, tower, city, bridge, dome, arcology, walker, spin, driver and colony crashes, colony spill, mega-weather, cladding, sky base, balloon base, index, weather, world save, package and package version. No Rust file changed, so no Rust tests. Three step medians were 6 to 8 ms of the 50 ms step on a shared machine.
+- **Accepted.** The owner accepted the look on 2026-12-28. Landed on local master, which had not moved since the checks above. Planes come next.
+- **On dev.** Merged with local dev, where the cargo fall keeps 41.17. On the merged code: typecheck, wasm, page and package builds, and 23 TypeScript files with 117 tests, all pass: those above plus cargo ship and interior. No full suites.
+
+## 2026-12-28, planes at the cloud base (41.18, second part)
+
+- **Question.** Can a plane land on, take off from and crash into a base that floats freely, with forces only?
+- **Plane.** `src/plane-crash.ts`: 53 joints, 231 beams, 40 t, 40 m span, on six wing strips of the engine's own air forces. A simple pilot on the host sets flaps, thrust and brakes from where the runway is now. It is a `later` part of `MegaCrash`: not in the engine until it arrives. Without it the base moves exactly as before (largest difference 0 over 21 s with a popped bag).
+- **Contact.** The engine's contact is between beams, and a deck's are tens of metres apart. `src/skins.ts` lets a joint touch the faces between them. Each push is taken from the face's three corners. A face gives way at a set force, its edges are cut, and the gas code does the rest. No engine change.
+- **Land.** Touches down some 90 m past the threshold, brakes, stops about halfway, and stays put on a level or tilted deck. The base dips about 1 m. **Take off.** Leaves the deck 50 to 100 m before its end. Nothing breaks in either.
+- **Into a bag.** At about 96 m/s it goes in one side and out the other, losing 12 or so body beams. The bag keeps about 40% of its gas, above the holes. The base sinks about 10 m, leans 3°, and is back within 1 m and about 1° after 40 s. Only fabric tears on the base.
+- **Unplanned.** With a parked plane and four bags gone on one side, the deck tilts until the plane slides off.
+- **Faults on the way.** Wheels without static grip crept down a slope. Grip measured along the body, not the deck, tipped it on its nose. Main wheels under the centre of mass let it sit on its tail. Hitting a row of bags head on tore six.
+- **Cost.** A step of 50 ms took 9 ms alone and 14 with a plane on a shared machine. The rest is the solver working on the plane's beams, not the contact.
+- **Limits.** Strengths of skins, tyres and plane are assumed. Joints touch faces, beams between them do not. The plane meets the deck and the bags, not cables, domes or houses. The pilot was not tried in strong wind. Windows, propellers and paint are drawing only.
+- **Checks.** Typecheck and page build. 22 TypeScript files, all pass: the four new plane tests, and cloud, ship, tower, city, bridge, dome, arcology, walker, spin, driver and colony crashes, colony spill, mega-weather, cladding, sky base, balloon base, cargo ship, index, weather, world save and interior. No Rust file changed, so no Rust tests. Package build, package and package version tests also pass. The owner accepted the narrated video on 2026-12-28.
+- **On dev.** Merged with local dev, which had only a record line more, so the code is the code checked above. Typecheck and the four plane tests again pass on the merge. Not pushed.

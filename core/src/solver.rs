@@ -888,7 +888,14 @@ pub fn ground_friction_step(
     } else {
         p0
     };
-    let moved = end.place(m, s.pos, s.centre, s.rot) - p0;
+    ground_friction_from(s, m, end, normal, dl_n, p0, mu, n)
+}
+
+/// [`ground_friction_step`] with the slip counted from `from`.
+#[allow(clippy::too_many_arguments)]
+#[inline]
+fn ground_friction_from(s: &Pose, m: &Mass, end: Endpoint, normal: Vec3, dl_n: Real, from: Vec3, mu: Real, n: Real) -> (Vec3, Real) {
+    let moved = end.place(m, s.pos, s.centre, s.rot) - from;
     let slip = moved - normal * normal.dot(moved);
     let sl = slip.length();
     if sl == 0.0 {
@@ -1654,6 +1661,10 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
     }
     let mut stick = vec![(Vec3::ZERO, 0.0 as Real); ng];
     let mut used = vec![0.0 as Real; if isl.hold { ng } else { 0 }];
+    // Each body's pose at the substep's start before any recovery moved it, and the friction each
+    // corner spent on the recovery's own slide.
+    let mut unmoved = vec![(Vec3::ZERO, Quat::IDENTITY); if isl.hold { bodies } else { 0 }];
+    let mut slid = vec![0.0 as Real; ng];
     let mut craft_used: Vec<Real> = Vec::new();
     // The stress estimate (phase 5.7) asks for each node's contact impulse over the step by
     // sizing `contact_impulse`; empty, nothing is recorded. Read off only, never fed back.
@@ -1906,6 +1917,8 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                         &joint_ends[j],
                         &isl.joint_spec[j],
                         unit0[j],
+                        pin_push[j],
+                        isl.joint_spec[j].unit_break * (h * h) * n as Real,
                         h,
                     )
                 } else if isl.joint_spec[j].kind == JOINT_SLIDER {
@@ -2070,6 +2083,9 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                     beam_offset[c] = off + isl.beam_contact_normal[c].dot(bv) * h;
                 }
             }
+            for (b, u) in unmoved.iter_mut().enumerate() {
+                *u = (start.centre[b], start.rot[b]);
+            }
             if bodies > 0 {
                 let ground = Ground {
                     end: &g_end[..nc],
@@ -2145,8 +2161,46 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
                     }
                 }
             }
+            // Parking on: the recovery's own slide. Digging one corner out turns the body, which
+            // swings its corners along the ground, and the start pose takes the same move, so the
+            // friction below never sees it. Friction on a tall body sinks a corner a little every
+            // substep, so a 55 m rocket on four feet walked 1.7 mm/s under a steady lean. Each
+            // corner takes the slide back within its `mu * dl_n`, on every pose the recovery moved,
+            // so no velocity comes of it. What it spends here the friction below does not have.
+            if isl.hold && bodies > 0 {
+                slid.fill(0.0);
+                for _ in 0..HOLD_PASSES {
+                    let mut any = false;
+                    for c in 0..ng {
+                        stick[c] = (Vec3::ZERO, 0.0);
+                        let Endpoint::Riding(b, offset) = g_end[c] else { continue };
+                        let b = b as usize;
+                        let mu = isl.mat_friction[g_material[c] as usize];
+                        let left = if mu > 0.0 { pushes[c].0 - slid[c] / mu } else { 0.0 };
+                        if !(left > 0.0) || (start.centre[b] == unmoved[b].0 && start.rot[b] == unmoved[b].1) {
+                            continue;
+                        }
+                        let was = unmoved[b].0 + unmoved[b].1.rotate(offset);
+                        stick[c] = ground_friction_from(&start, &m, g_end[c], g_normal[c], left, was, mu, touching[b].max(1) as Real);
+                    }
+                    for c in 0..ng {
+                        let (along, dl_t) = stick[c];
+                        if dl_t != 0.0 {
+                            any = true;
+                            slid[c] += dl_t;
+                            g_end[c].shift(&mut s, &m, along, -dl_t, true, true);
+                            g_end[c].shift(&mut start, &m, along, -dl_t, true, true);
+                            g_end[c].shift(&mut pred, &m, along, -dl_t, true, false);
+                        }
+                    }
+                    if !any {
+                        break;
+                    }
+                }
+            }
             for c in 0..ng {
                 let (dl_n, p0) = pushes[c];
+                let dl_n = if slid[c] > 0.0 { (dl_n - slid[c] / isl.mat_friction[g_material[c] as usize]).max(0.0) } else { dl_n };
                 let end = g_end[c];
                 let n = match end {
                     Endpoint::Riding(b, _) => touching[b as usize].max(1),
@@ -2206,7 +2260,7 @@ pub fn solve_island(isl: &mut Island, n: u32, max_speed: Real) -> SolveOutput {
             // corner's `mu * dl_n`; six still let it creep 8 mm in 800 steps, twelve hold it.
             if isl.hold {
                 for c in 0..ng {
-                    used[c] = stick[c].1;
+                    used[c] = slid[c] + stick[c].1;
                 }
                 for _ in 0..HOLD_PASSES {
                     for c in 0..ng {

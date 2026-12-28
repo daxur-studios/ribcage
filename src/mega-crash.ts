@@ -12,14 +12,15 @@ import { Cladding, type Around, type Skin } from './cladding.ts';
 import { CommandBatch, SELF_FORCED } from './commands.ts';
 import { BEAM_BROKEN, EVENT_BREAK, EVENT_YIELD, type Core } from './core.ts';
 import { hypot3 } from './det-math.ts';
-import { AERO_DRAG, AERO_PLATE } from './parts/aero.ts';
+import { GasBags, type Bags } from './gas-bags.ts';
+import { AERO_DRAG, AERO_PLATE, AERO_STRIP } from './parts/aero.ts';
 import { Water } from './water.ts';
 import { World } from './world.ts';
 
 export const G = 9.81;
 
 /** As the engine takes it, at model size. */
-export interface Beam { a: number; b: number; rest: number; compliance: number; damping: number; yieldStrain: number; breakStrain: number; /** Other wreckage can land on it. */ skin: boolean }
+export interface Beam { a: number; b: number; rest: number; compliance: number; damping: number; yieldStrain: number; breakStrain: number; /** Other wreckage can land on it. */ skin: boolean; /** It pulls but never pushes: a cable, or fabric. */ rope?: boolean }
 export interface Structure {
   /** Joint positions as built, m. */
   nodes: Float64Array;
@@ -28,6 +29,15 @@ export interface Structure {
   beams: Beam[];
   /** Joints that are foundations: they never move. */
   fixed?: number[];
+}
+
+/** A wing, or part of one. `frame`: trailing edge, leading edge, and the two ends of its span, which lift is square to: forward crossed with the span is up. */
+export interface Wing {
+  frame: [number, number, number, number];
+  /** Joints that take its pull, with their shares. */
+  joints: (readonly [number, number])[];
+  /** m², length over width of the whole wing, drag at no lift, and how much of its flap's angle counts. */
+  area: number; aspect: number; drag: number; flap: number;
 }
 
 /** The steepest rubble lies, as a rise over a run: about 35 degrees. */
@@ -42,6 +52,9 @@ const REACH = 30;
 const LOT = 50;
 /** Seconds a building stands unharmed, with nothing near it, before it is left out again, and how far from its place it may then be, m. */
 const QUIET = 8, PLACE = 0.5;
+
+/** Air at sea level. */
+const EARTH = { level: 0, density: 1.225, thins: 8500, sound: 340 };
 
 /** Drag of water rubbing along a hull, as a share of the pressure of its speed. */
 const SKIN_DRAG = 0.003;
@@ -109,6 +122,10 @@ export interface MegaOptions {
   pose?: Float64Array;
   /** It starts afloat on these. Needs `sail`, and no `blocks`. */
   floats?: Floats;
+  /** Bags of gas hold it up in the air of their sky. Needs `sail`, and no `blocks` or `floats`. */
+  gas?: Bags;
+  /** The last joints and beams: a craft that is not there until `enter`, meets nothing by itself, and flies on these wings. Needs `sail`, and no `blocks`. */
+  later?: Block & { wings: Wing[] };
   /** Structure stops structure. */
   collide?: boolean;
   /** Wreckage that has come to rest leaves the simulation and raises the ground instead. */
@@ -191,6 +208,8 @@ export class MegaCrash {
   readonly #slot: Int32Array;
   readonly #bar: Int32Array;
   readonly #beamIn: number[] = [];
+  /** The engine's slots of ropes: slack, one carries nothing. */
+  readonly #ropes = new Set<number>();
   readonly blocks: readonly Block[];
   /** 1 for each building left out for now. */
   readonly out: Uint8Array;
@@ -211,12 +230,18 @@ export class MegaCrash {
   readonly clad: Cladding | null = null;
   #caught = false;
   readonly #floats: Floats | undefined;
+  /** The bags of gas, for a structure that hangs from any. */
+  readonly bags: GasBags | null = null;
   /** Wind along x and z, m/s, and its gusts as a share of it. */
   #wind: Ramp | null = null;
   /** Water level, m, and how much of the swell's height has built up. */
   #sea: Ramp | null = null;
   /** The swells the sea carries. */
   swells: readonly Swell[] = [];
+  readonly #later: (Block & { wings: Wing[] }) | undefined;
+  /** Drag and wing elements in the engine so far, and the first wing's. */
+  #elements = 0;
+  #wing = -1;
   /** Beams that broke during the last step. */
   readonly fresh: number[] = [];
   /** Beams cut since the last step. */
@@ -273,11 +298,17 @@ export class MegaCrash {
     this.pos = this.#home.slice();
     this.was = this.#home.slice();
     this.shown = this.#home.slice();
-    if (!blocks.length) this.#insert(all);
+    const later = this.#later = options.later;
+    if (!blocks.length) this.#insert(later ? { joint: 0, joints: later.joint, beam: 0, beams: later.beam } : all);
     blocks.forEach((_, i) => { this.#survey(i); this.#leave(i); });
-    this.totalMass = mass.reduce((a, m) => a + m, 0);
+    this.totalMass = mass.reduce((a, m, n) => a + (later && n >= later.joint ? 0 : m), 0);
     this.#floats = options.floats;
     if (options.floats) this.#launch(options.floats);
+    if (options.gas) {
+      this.bags = new GasBags(options.gas, this.pos, this.gravity);
+      this.#fill(this.bags);
+      this.#catch();
+    }
   }
 
   /** Closes the compartments and puts the sea round them. */
@@ -290,6 +321,44 @@ export class MegaCrash {
     this.#apply(b);
     this.#catch();
     this.#sea = { from: [level, 1], to: [level, 1], start: 0, steps: 1 };
+  }
+
+  /** Loads the bags' joints with the gas in them and the air they drag along. */
+  #fill(bags: GasBags): void {
+    let cargo: Float64Array | null = null;
+    bags.of.bags.forEach(({ joints }, i) => { if (this.cargo[joints[0]!] !== bags.carried[i]) for (const n of joints) (cargo ??= this.cargo.slice())[n] = bags.carried[i]!; });
+    if (cargo) this.carry(cargo);
+  }
+
+  /** The craft left out so far arrives: its joints as placed in `nodes` (its own only), m, moving at `velocity`, m/s. */
+  enter(nodes: Float64Array, velocity: readonly [number, number, number]): void {
+    const { joint, joints, wings } = this.#later!, end = joint + joints;
+    if (this.present) throw new Error('it is already here');
+    this.pos.set(nodes, joint * 3);
+    for (let n = joint; n < end; n++) for (let k = 0; k < 3; k++) this.was[n * 3 + k] = this.pos[n * 3 + k]! - velocity[k]! * this.dt;
+    this.shown.set(nodes, joint * 3);
+    this.#insert(this.#later!);
+    this.#catch();
+    const b = new CommandBatch(), slot = this.#slot;
+    for (let n = joint; n < end; n++) { const kg = this.hull.mass[n]!; b.addForce(slot[n]!, ...velocity.map(v => kg * v / this.dt) as [number, number, number]); this.totalMass += kg; }
+    this.#drag(b, joint, end);
+    this.#wing = this.#elements;
+    for (const { frame, joints: on, area, aspect, drag, flap } of wings) {
+      b.addAeroElement(AERO_STRIP, [area * this.#model, aspect, drag, flap, 0.008]);
+      for (const [n, share] of on) b.addAeroNode(this.#elements, slot[joint + n]!, share);
+      b.setAeroFrame(this.#elements++, frame.map(n => slot[joint + n]!));
+    }
+    this.#apply(b);
+  }
+
+  /** The craft that came later is here. */
+  get present(): boolean { return this.#later !== undefined && this.#slot[this.#later.joint]! >= 0; }
+
+  /** Sets the flap of each of its wings, radians: positive lifts more. */
+  protected flaps(angles: ArrayLike<number>): void {
+    const b = new CommandBatch();
+    for (let i = 0; i < angles.length; i++) b.setAeroDeflection(this.#wing + i, angles[i]!);
+    this.#apply(b);
   }
 
   #apply(b: CommandBatch): Uint32Array {
@@ -315,6 +384,7 @@ export class MegaCrash {
       c.allCollide('beams', this.#beamIn.map((k, slot) => this.#bar[k] === slot && !this.broken[k] && beams[k]!.skin));
       for (const n of joints) c.setPartTags(this.#slot[n]!, 1, n);
     }
+    for (const k of bars) if (beams[k]!.rope) { c.setBeamRope(this.#bar[k]!, true); this.#ropes.add(this.#bar[k]!); }
     if (this.#damping) for (const n of joints) c.setStructDamp(this.#slot[n]!, 1, this.#damping);
     this.#apply(c);
   }
@@ -408,6 +478,8 @@ export class MegaCrash {
   get scale(): number { return this.#model; }
   /** It floats, so water holds it up instead of drowning it. */
   get floating(): boolean { return this.#floats !== undefined; }
+  /** It hangs in the air, far above any ground. */
+  get airborne(): boolean { return this.bags !== null; }
   /** Wind and water have something to push on. */
   get exposed(): boolean { return this.#sail !== undefined; }
 
@@ -415,7 +487,7 @@ export class MegaCrash {
   protected damp(rate: number): void {
     const b = new CommandBatch();
     this.#damping = rate * Math.sqrt(this.#model);
-    if (this.blocks.length) for (const n of this.live) b.setStructDamp(this.#slot[n]!, 1, this.#damping);
+    if (this.blocks.length || this.#later) for (const n of this.live) b.setStructDamp(this.#slot[n]!, 1, this.#damping);
     else b.setStructDamp(0, this.hull.mass.length, this.#damping);
     this.world.apply(b);
   }
@@ -521,13 +593,10 @@ export class MegaCrash {
     if (!this.#sail) throw new Error('this structure has no surfaces for wind or water');
     // Force is as at full size and speeds are sqrt(model) lower, so areas are `model` times larger than at full size.
     // To float, the model must displace its full weight: air and water are model cubed denser, and areas truly to scale.
-    const { mass } = this.hull, area = this.#areas(), m = this.#model, size = this.#floats ? m ** -2 : m;
+    const m = this.#model, size = this.#floats ? m ** -2 : m;
     const b = new CommandBatch();
-    let element = 0;
-    for (let n = 0; n < mass.length; n++) if (area[n]! > 0 && !this.settled[n] && !this.#fixed.has(n)) {
-      b.addAeroElement(AERO_DRAG, [area[n]! * size]);
-      b.addAeroNode(element++, this.#slot[n]!, 1);
-    }
+    this.#drag(b, 0, this.#later?.joint ?? this.hull.mass.length);
+    let element = this.#elements;
     // A hull slips along and resists being pushed sideways, so its outside drags panel by panel.
     for (const { a, b: second, c, wet } of this.#floats?.panels ?? []) if (wet) {
       const [i, j, k] = [a, second, c].map(n => this.#slot[n]!) as [number, number, number], p = this.pos;
@@ -539,8 +608,18 @@ export class MegaCrash {
       b.setAeroDeflection(element++, 1);
     }
     // With cladding, the engine's elements feel only water: the air's push is worked out panel by panel.
-    b.setAir(this.clad ? 0 : 1.225 * this.#dense, 8500 / this.#model, [0, 0, 0], 340 / Math.sqrt(this.#model));
+    const sky = this.bags?.of.sky ?? EARTH;
+    b.setAir(this.clad ? 0 : sky.density * Math.exp(sky.level / sky.thins) * this.#dense, sky.thins / this.#model, [0, 0, 0], sky.sound / Math.sqrt(this.#model));
     if (this.world.apply(b).rejected) throw new Error('the drag surfaces were refused');
+  }
+
+  /** Drag at these joints, each its own element. */
+  #drag(b: CommandBatch, from: number, to: number): void {
+    const area = this.#areas(), size = this.#floats ? this.#model ** -2 : this.#model;
+    for (let n = from; n < to; n++) if (area[n]! > 0 && !this.settled[n] && !this.#fixed.has(n)) {
+      b.addAeroElement(AERO_DRAG, [area[n]! * size]);
+      b.addAeroNode(this.#elements++, this.#slot[n]!, 1);
+    }
   }
 
   /** How many times denser than at full size air and water are in the model. */
@@ -633,6 +712,12 @@ export class MegaCrash {
     if (this.clad) {
       this.clad.fresh.length = 0;
       if (this.#caught) this.#press(this.clad);
+    }
+    if (this.bags) {
+      const b = new CommandBatch();
+      this.bags.press(this.pos, this.broken, this.dt, (n, x, y, z) => b.addForce(this.#slot[n]!, x, y, z));
+      this.#apply(b);
+      this.#fill(this.bags);
     }
     if (this.falling && this.gravity === G) this.world.step();
     else this.world.stepInFrame({ pivot: [0, 0, 0], residual: [0, this.falling ? -this.gravity : 0, 0], omega: [0, 0, 0], alpha: [0, 0, 0] });
@@ -801,7 +886,7 @@ export class MegaCrash {
   get load(): number {
     const { ratio, flags } = this.world.snapshot().beams;
     let most = 0;
-    for (let k = 0; k < ratio.length; k++) if (!(flags[k]! & BEAM_BROKEN)) most = Math.max(most, Math.abs(ratio[k]!));
+    for (let k = 0; k < ratio.length; k++) if (!(flags[k]! & BEAM_BROKEN)) most = Math.max(most, this.#ropes.has(k) ? ratio[k]! : Math.abs(ratio[k]!));
     return most;
   }
 
