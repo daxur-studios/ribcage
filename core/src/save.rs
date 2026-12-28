@@ -52,6 +52,7 @@ use crate::maths::{Quat, Sym3};
 use crate::pack::Pack;
 use crate::park::Park;
 use crate::planet::Planet;
+use crate::pool::Passage;
 use crate::planet_ground::{PlanetGround, PlanetPatch};
 use crate::real::Vec3;
 use crate::sleep::{Sleep, SwitchCheck};
@@ -304,7 +305,8 @@ codec!(PlanetGround {
 } skip { volume = None });
 codec!(Wave { dx, dz, k, omega, amp, q, period });
 codec!(Water { ever, level, density, count, waves });
-codec!(Hull { a, b, c, gen, compartment, volume, edge, edge_gen, opened, flooded });
+codec!(Passage { from, to, a, b, gen_a, gen_b, along, area });
+codec!(Hull { a, b, c, gen, compartment, volume, edge, edge_gen, opened, flooded, crack, passages });
 codec!(CraftPair { kind, a, b, gap, margin, pa, pb, rest, side });
 codec!(SearchStats { features, vessel_pairs, coarse_pairs, kept, candidates, pairs, self_pairs, self_filtered });
 codec!(Collide {

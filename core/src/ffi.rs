@@ -269,7 +269,11 @@ use crate::world::{BeamSpec, World};
 /// `CMD_SET_SLEEPING` mode 4 is mode 3 plus whole-vessel resting in steady air while keeping the
 /// awake substep count. Saves carry the switch, and it is hashed only while on, so modes 0 to 3
 /// step and hash as before.
-pub const ABI_VERSION: u32 = 73;
+///
+/// 74 lets water inside a hull lie level, run between compartments and leak through cracks (plan 041,
+/// phase 41.16; [`crate::pool`]): `CMD_SET_CRACK` (113) and `CMD_ADD_PASSAGE` (114). Saves carry both,
+/// and they are hashed only while in use, so a world without them steps and hashes as before.
+pub const ABI_VERSION: u32 = 74;
 
 /// Bytes per command record, for the host to check against its own layout.
 #[no_mangle]

@@ -110,24 +110,12 @@ export function stage(world: World, locked: boolean, layout: Model) {
 const cross = (a: Vector, b: Vector): Vector =>
   [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
 
-// The native tank node carries the first moment. No intrinsic liquid spin.
-// A frictionless, inelastic contact stops outward motion of the centroid
-// against the volume limit. Only the dry shell's transverse inertia enters
-// because the surface of revolution cannot apply a torque about its axis.
-function react(w: World, b: CommandBatch, tank: ReturnType<typeof stage>, volume: ReturnType<typeof fuelVolume>) {
-  const { first, n, top, transverse } = tank;
-  const p = w.positions(), ids = w.vessels().nodeVessel;
-  if (ids[first] === ids[0]) throw Error('Fuel and hull must have independent momenta');
-  const shell = w.vesselProps(ids[0]), liquid = w.vesselProps(ids[first]);
-  const point = (i: number): Vector => [p[3*i], p[3*i+1], p[3*i+2]];
-  const centre = mul(add(point(n),point(n+n/2)), .5);
-  const axis = mul(sub(point(top),point(0)), 1/length);
-  const lever = sub(point(first),centre), y = dot(lever,axis);
+// Outward relative speed to remove. The same contact law runs against a
+// prescribed tank in the oscillation test and a free shell in flight.
+export function volumeContact(volume: ReturnType<typeof fuelVolume>, axis: Vector, lever: Vector, relative: Vector) {
+  const y = dot(lever,axis);
   const lateral = sub(lever,mul(axis,y)), r = Math.hypot(...lateral);
   const radial: Vector = r < 1e-10 ? [0,0,0] : mul(lateral,1/r);
-  const spin = sub(shell.spin,cross(centre,shell.momentum));
-  const drift = sub(mul(liquid.momentum,1/liquid.mass),mul(shell.momentum,1/shell.mass));
-  const relative = sub(drift,cross(mul(spin,1/transverse),lever));
   // Four semi-implicit substeps advance a constant force by 5/8 of
   // delta-v times dt. Split a stop across two ticks to meet the wall.
   const horizon = 1.375*dt;
@@ -146,7 +134,28 @@ function react(w: World, b: CommandBatch, tank: ReturnType<typeof stage>, volume
   if (!normal) return;
   // Recover residual penetration gradually as the contact normal turns.
   const speed = Math.min(excess/dt, dot(relative,normal) + .2*penetration/dt);
-  if (speed <= 0) return;
+  if (speed > 0) return { normal, speed };
+}
+
+// The native tank node carries the first moment. No intrinsic liquid spin.
+// A frictionless, inelastic contact stops outward motion of the centroid
+// against the volume limit. Only the dry shell's transverse inertia enters
+// because the surface of revolution cannot apply a torque about its axis.
+function react(w: World, b: CommandBatch, tank: ReturnType<typeof stage>, volume: ReturnType<typeof fuelVolume>) {
+  const { first, n, top, transverse } = tank;
+  const p = w.positions(), ids = w.vessels().nodeVessel;
+  if (ids[first] === ids[0]) throw Error('Fuel and hull must have independent momenta');
+  const shell = w.vesselProps(ids[0]), liquid = w.vesselProps(ids[first]);
+  const point = (i: number): Vector => [p[3*i], p[3*i+1], p[3*i+2]];
+  const centre = mul(add(point(n),point(n+n/2)), .5);
+  const axis = mul(sub(point(top),point(0)), 1/length);
+  const lever = sub(point(first),centre);
+  const spin = sub(shell.spin,cross(centre,shell.momentum));
+  const drift = sub(mul(liquid.momentum,1/liquid.mass),mul(shell.momentum,1/shell.mass));
+  const relative = sub(drift,cross(mul(spin,1/transverse),lever));
+  const contact = volumeContact(volume,axis,lever,relative);
+  if (!contact) return;
+  const { normal, speed } = contact;
   // The core freezes body torque per tick, but the two centres translate
   // between kicks. Use the mean lever at the four kick times (0..3/4 dt).
   // Relative acceleration from the pair is parallel to the impulse.

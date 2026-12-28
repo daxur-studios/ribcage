@@ -90,8 +90,13 @@ pub struct Hull {
     pub edge_gen: Vec<[u32; 3]>,
     /// Per compartment: 1 once it has breached (set by [`World::breach_pass`], never cleared).
     pub opened: Vec<u8>,
-    /// Per compartment: the fraction of its volume that has flooded, 0 to 1, never falling.
+    /// Per compartment: the fraction of its volume that has flooded, 0 to 1. It falls only where
+    /// water pools ([`crate::pool`]).
     pub flooded: Vec<Real>,
+    /// How wide a broken edge gapes, m ([`crate::pool`]); zero: a torn triangle is open all over.
+    pub crack: Real,
+    /// Openings that were always there ([`crate::pool`]).
+    pub passages: Vec<crate::pool::Passage>,
 }
 
 impl Hull {
@@ -325,7 +330,7 @@ impl World {
 
     /// Whether beam `k` of triangle `t`'s edges is broken, deleted or replaced. A triangle edge with
     /// no beam never is.
-    fn hull_edge_breached(&self, t: usize, k: usize) -> bool {
+    pub(crate) fn hull_edge_breached(&self, t: usize, k: usize) -> bool {
         let e = self.hull.edge[t][k];
         e != NO_BEAM && (e >= self.beam_count() || self.beam_gen[e as usize] != self.hull.edge_gen[t][k] || !self.beam_alive(e))
     }
@@ -386,7 +391,13 @@ impl World {
     /// under the water surface of the step just taken (zero if above), the flooded fraction rises by
     /// `C_d · A_open · sqrt(2 g d) · Δt / V_c`, capped at 1. It never falls: nothing drains.
     pub fn flood_pass(&mut self, step: u64) {
-        if !self.water.ever || self.hull.opened.iter().all(|&o| o == 0) {
+        if !self.water.ever {
+            return;
+        }
+        if self.hull.pools() {
+            return self.pool_pass(step);
+        }
+        if self.hull.opened.iter().all(|&o| o == 0) {
             return;
         }
         for c in 0..self.hull.volume.len() {
@@ -559,6 +570,8 @@ pub fn apply_buoyancy_with(world: &mut World, iterations: u32) {
     } else {
         Vec::new()
     };
+    let pooled = if world.hull.pools() { world.pooled(lead) } else { Vec::new() };
+    let mut next = vec![0usize; pooled.len()];
     for t in 0..tris {
         let c = world.hull.compartment[t];
         if c == NO_COMPARTMENT || !world.hull_tri_live(t) {
@@ -566,12 +579,22 @@ pub fn apply_buoyancy_with(world: &mut World, iterations: u32) {
         }
         let reference = if (c as usize) < comps && top[c as usize] > 0.0 && top[c as usize].is_finite() { top[c as usize] } else { 0.0 };
         let d = [depths[t][0] - reference, depths[t][1] - reference, depths[t][2] - reference];
-        if !(d[0] > 0.0 || d[1] > 0.0 || d[2] > 0.0) {
+        // Pooled water presses back from inside, and the sea's own push stays whole.
+        let mut inner = None;
+        if let Some(Some((room, level))) = pooled.get(c as usize) {
+            if !room.is_whole() {
+                continue;
+            }
+            inner = Some(room.depth(next[c as usize], *level));
+            next[c as usize] += 1;
+        }
+        let wet = |d: [Real; 3]| d[0] > 0.0 || d[1] > 0.0 || d[2] > 0.0;
+        if !wet(d) && !inner.is_some_and(wet) {
             continue;
         }
         // Water inside cancels water displaced (phase 7.8): a flooded compartment gives
         // `1 − flooded` of its buoyancy. An unflooded one takes the old path, bit for bit.
-        let flooded = if c == NO_COMPARTMENT { 0.0 } else { world.hull.flooded[c as usize] };
+        let flooded = if c == NO_COMPARTMENT || inner.is_some() { 0.0 } else { world.hull.flooded[c as usize] };
         if flooded >= 1.0 {
             continue;
         }
@@ -581,6 +604,14 @@ pub fn apply_buoyancy_with(world: &mut World, iterations: u32) {
             Some(_) if (c as usize) < comps => comp_g[c as usize],
             Some(_) => down_gravity(&planet, tri_c[t]),
         };
+        if let Some(d) = inner {
+            let (out, n) = pieces(corners[t], d, rho, g);
+            for piece in &out[..n] {
+                for k in 0..3 {
+                    world.add_env_force(nodes[k], piece.force * -piece.weight[k]);
+                }
+            }
+        }
         let (out, n) = pieces(corners[t], d, rho, g);
         for piece in &out[..n] {
             for k in 0..3 {
