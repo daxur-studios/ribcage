@@ -273,3 +273,5 @@ Merged master (ABI 73) before landing. Its engine changes act only with sleeping
 - **One corner bag.** Dips about 80 m at that end and tips 10°, sheds about half its ballast, and hangs 2 to 3° off level after 50 s. Only fabric tears.
 - **Four over the middle.** The keel parts there within 5 s and the deck folds, over 80 m deep. **Four on one side.** It rolls to about 70° and the deck tears up.
 - **Limits.** Terminal speed is about 8 m/s, set by an assumed drag. The fans have no power budget. Air does not leak into a limp bag. Domes, houses, plating and clouds are drawing only.
+- **Drawing.** Clouds are heaps of painted lumps that face the camera, sorted far to near. Runway marks, domes and houses vanish with the piece of deck under them.
+- **Checks.** Typecheck, page and package builds. 21 TypeScript files, 105 tests, all pass: cloud, ship, tower, city, bridge, dome, arcology, walker, spin, driver and colony crashes, colony spill, mega-weather, cladding, sky base, balloon base, index, weather, world save, package and package version. No Rust file changed, so no Rust tests. Three step medians were 6 to 8 ms of the 50 ms step on a shared machine.
