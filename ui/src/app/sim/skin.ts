@@ -19,8 +19,9 @@ export function makeSkin(triangles: readonly (readonly [number, number, number])
   };
 }
 
-/** The closed outside of a craft's tanks. */
-export const craftSkin = (craft: Craft): Skin => makeSkin(craft.hull.map((h) => h.nodes), craft.beams);
+/** The outside of a craft: its closed tanks, and the walls of its wings and frames. */
+export const craftSkin = ({ hull, quads, beams }: Craft): Skin =>
+  makeSkin([...hull.map((h) => h.nodes), ...quads.flatMap(([a, b, c, d]) => [[a, b, c] as const, [a, c, d] as const])], beams);
 
 /** Writes the triangles still whole into `out` and returns how many indices that is. */
 export function wholeTriangles(skin: Skin, flags: ArrayLike<number>, out: Uint32Array): number {

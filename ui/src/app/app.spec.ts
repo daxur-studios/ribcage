@@ -1,17 +1,17 @@
 import { page } from 'vitest/browser';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
 import { App } from './app';
 import { routes } from './app.routes';
-import { EXAMPLES } from './examples/catalog';
+import { EXAMPLES, GROUPS } from './examples/catalog';
 import { provideUiTheme } from '@daxur-studios/ui';
 
 async function open(path: string) {
   localStorage.clear();
   // The test page does not serve the engine files, so nothing is simulated here. The scene tests run the real core.
   vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
-  TestBed.configureTestingModule({ imports: [App], providers: [provideZonelessChangeDetection(), provideRouter(routes), provideUiTheme()] });
+  TestBed.configureTestingModule({ imports: [App], providers: [provideZonelessChangeDetection(), provideRouter(routes, withComponentInputBinding()), provideUiTheme()] });
   const fixture = TestBed.createComponent(App);
   const root: HTMLElement = fixture.nativeElement;
   const go = async (to: string) => {
@@ -32,16 +32,19 @@ beforeEach(() => page.viewport(1280, 800));
 afterEach(() => vi.restoreAllMocks());
 
 describe('The shell', () => {
-  it('lists every example and shows no empty panels at home', async () => {
+  it('lists every example in its group and shows no empty panels at home', async () => {
     const { root } = await open('/');
-    expect([...root.querySelectorAll('main li h2')].map((h) => h.textContent)).toEqual(EXAMPLES.map((e) => e.name));
+    expect([...root.querySelectorAll('main .groups h2')].map((h) => h.textContent)).toEqual(GROUPS.map((g) => g.name));
+    expect([...root.querySelectorAll('main li h3')].map((h) => h.textContent)).toEqual(EXAMPLES.map((e) => e.name));
     expect(root.querySelector('rc-stage, [area=settings-panel]')).toBeNull();
   });
 
   it.each(EXAMPLES.map((e) => [e.path, e.name]))('opens %s with its controls and takes them away again', async (path, name) => {
     const { root, go } = await open('/' + path);
     expect(root.querySelector('h1')?.textContent).toBe(name);
-    expect(root.querySelector('.settings ui--slider')).not.toBeNull();
+    expect(root.querySelector('.settings ui--slider, .settings rc-choice')).not.toBeNull();
+    // The menu opens the group the page is in.
+    expect(root.querySelector('ui-navigation a[aria-current=page]')?.getAttribute('href')).toBe('/' + path);
     // Every control has a name a screen reader can say.
     for (const input of root.querySelectorAll<HTMLInputElement>('.settings input')) expect(input.labels?.[0]?.textContent?.trim()).toBeTruthy();
     await go('/');
@@ -71,6 +74,17 @@ describe('The shell', () => {
     const { root, inside } = await open('/blast');
     expect([inside('main.sheet'), inside('action.sheet')]).toEqual([true, true]);
     expect(root.querySelector('[area=settings-panel]')).toBeNull();
+  });
+
+  it('opens the flight the address names and names the one picked', async () => {
+    const { root, go } = await open('/takeoff?preset=fly');
+    const picked = () => root.querySelector('rc-choice input:checked + span')?.textContent;
+    expect(picked()).toBe('Fly it');
+    expect(root.querySelector('.stick')).not.toBeNull();
+    [...root.querySelectorAll<HTMLInputElement>('rc-choice input')].find((i) => i.value === 'hard')!.click();
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/takeoff?preset=hard'));
+    await go('/takeoff?preset=nonsense');
+    expect(picked()).toBe('Full flight');
   });
 
   it('starts dark, switches to light and remembers it', async () => {

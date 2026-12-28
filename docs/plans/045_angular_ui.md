@@ -14,8 +14,8 @@ tags: [ui, tooling]
 
 - [x] **45.0 Library on TypeScript 7.** Type check and package build pass with the new compiler.
 - [x] **45.1 App and three examples.** Home page, drop test, bridge load and blast, on live beams. Logic and scene tests on the real core, component tests in a browser, production build. A narrated demo is reviewed before it lands.
-- [ ] **45.2 Standard setup.** The shared app host builds and serves `ui/` with the fast compiler. Type check, tests and agent rules match a newly created app. The old pages stay reachable under their own name.
-- [ ] **45.3 Groups and scenes.** The menu, gallery and addresses use the groups in the [example inventory](../research/example-inventory.md). A choice of preset is part of the address, so a link or a video opens an exact scene. Scene code has one home, following the rule in the inventory.
+- [x] **45.2 Standard setup.** The shared app host builds and serves `ui/` with the fast compiler. Type check, tests and agent rules match a newly created app. The old pages stay reachable under their own name.
+- [x] **45.3 Groups and scenes.** The menu, gallery and addresses use the groups in the [example inventory](../research/example-inventory.md). A choice of preset is part of the address, so a link or a video opens an exact scene. Scene code has one home, following the rule in the inventory.
 - [ ] **45.4 Aircraft.** Take off and land, then break-up, gliding, rotors and airships. The first proves flying with the keys and a longer scene.
 - [ ] **45.5 Rockets.** Launch and staging, landing, fuel in flight and engine exhaust.
 - [ ] **45.6 Water and lava.** Flood, lava and afloat. First decide whether the flood keeps its own WebAssembly module.

@@ -27,8 +27,9 @@ let next = 0;
   styles: `
     fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
     legend { padding: 0 0 .5rem; font-weight: 600; }
-    .row { display: flex; padding: 3px; border-radius: var(--radius); background: var(--well); }
-    label { flex: 1; position: relative; }
+    .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.5rem), 1fr)); padding: 3px; border-radius: var(--radius); background: var(--well); }
+    :host(.pairs) .row { grid-template-columns: 1fr 1fr; }
+    label { position: relative; }
     input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
     span { display: block; padding: .45rem .5rem; border-radius: calc(var(--radius) - 3px); text-align: center; color: var(--soft); }
     input:checked + span { background: var(--raised); color: var(--ink); font-weight: 550; box-shadow: 0 1px 2px #0003; }

@@ -27,7 +27,7 @@ export function heartbeat(simSeconds?: number): void {
   if (now - lastHeartbeat < HEARTBEAT_MS) return;
   lastHeartbeat = now;
   const line: Record<string, unknown> = { type: "heartbeat" };
-  if (simSeconds !== undefined) line.sim = Number(simSeconds.toFixed(2));
+  if (simSeconds !== undefined) line["sim"] = Number(simSeconds.toFixed(2));
   print(line);
 }
 

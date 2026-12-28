@@ -5,7 +5,7 @@ import { PortalFlowWidgetDirective, PortalOutletComponent, PortalRegistryService
 import { UiThemeService } from '@daxur-studios/ui';
 import { UiNavigation, UiSidebar, type UiDestination } from '@daxur-studios/ui/navigation';
 import { filter, map } from 'rxjs';
-import { EXAMPLES } from './examples/catalog';
+import { EXAMPLES, GROUPS } from './examples/catalog';
 import { Icon } from './shell/icon';
 
 /** Up to this width the settings sit in a sheet under the view and the menu opens as a drawer. */
@@ -45,7 +45,13 @@ export class App {
   ]);
   protected readonly destinations: readonly UiDestination[] = [
     { id: '', label: 'Home', icon: 'home', href: '/' },
-    ...EXAMPLES.map(({ path, name, icon }, i) => ({ id: path, label: name, icon, href: '/' + path, separatorBefore: i === 0 })),
+    ...GROUPS.map(({ name, icon, examples }, i) => ({
+      id: 'group-' + name,
+      label: name,
+      icon,
+      separatorBefore: i === 0,
+      children: examples.map((example) => ({ id: example.path, label: example.name, icon: example.icon, href: '/' + example.path })),
+    })),
   ];
 
   /** Areas the current page fills. The shell shows no empty panel. */

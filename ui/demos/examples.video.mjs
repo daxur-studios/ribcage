@@ -78,6 +78,7 @@ export default defineVideo({
       await video.hold(900);
     });
     await video.segment('blast', async () => {
+      await video.click(button('Impacts'));
       await video.click(page.getByRole('link', { name: 'Blast', exact: true }));
       await page.getByRole('slider', { name: 'Charge' }).waitFor();
       await ready();

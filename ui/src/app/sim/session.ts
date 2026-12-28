@@ -63,9 +63,11 @@ export class Session {
     }
     const run = this.#run;
     this.#busy = true;
+    const { from: before, to: now } = this.picture!;
+    const seen = { from: before, to: now.positions };
     const lists = Array.from({ length: due }, (_, k) => {
       const batch = new CommandBatch();
-      drive?.(batch, this.#steps + k);
+      drive?.(batch, this.#steps + k, seen);
       return batch.bytes;
     });
     const result = await this.#client.frame({ lists, before: [['snapshot']], after: [['snapshot']], hash: false });

@@ -16,6 +16,12 @@ import { WORLD, type Mode, type World } from './world';
 export type Look = 'solid' | 'strain';
 
 const SHADOW_REACH = 26;
+const SUN = new T.Vector3(18, 34, 14);
+/** How far the visitor sees, metres, unless the scene says otherwise. */
+const SIGHT = 230;
+/** Seconds a chasing camera takes to swing round behind a craft that turned. */
+const SWING = 1.2;
+const UP = new T.Vector3(0, 1, 0);
 /** Vertical field of view in degrees, for a view at least this many times as wide as it is high. */
 const FIELD = 38;
 const WIDE = 1.45;
@@ -27,13 +33,14 @@ export class View {
   readonly #controls: OrbitControls;
   readonly #sun = new T.DirectionalLight(0xfff3e0);
   readonly #light = new T.HemisphereLight();
-  readonly #haze = new T.Fog(0, 50, 230);
+  readonly #haze = new T.Fog(0);
   #world = WORLD.dark;
   #model: Model | null = null;
   #framing = '';
-  #follow = false;
-  /** Mean height of the last picture drawn, for a camera that follows. */
-  #height: number | null = null;
+  /** Where the camera's subject was in the last picture drawn, and the heading the camera has taken from it. Null until the first picture. */
+  #at: T.Vector3 | null = null;
+  #heading = 0;
+  #drawn = 0;
   readonly marker: T.Mesh;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -45,7 +52,7 @@ export class View {
     this.#scene.background = this.#haze.color;
     this.#scene.fog = this.#haze;
 
-    this.#sun.position.set(18, 34, 14);
+    this.#sun.position.copy(SUN);
     this.#sun.castShadow = true;
     this.#sun.shadow.mapSize.set(2048, 2048);
     this.#sun.shadow.normalBias = 0.08;
@@ -83,14 +90,18 @@ export class View {
     this.#model = new Model(scene);
     this.#model.paint(this.#world);
     this.#scene.add(this.#model.group);
-    const { eye, target, follow } = scene.camera;
-    const framing = JSON.stringify(follow ? eye.map((v, k) => v - target[k]!) : [eye, target]);
-    this.#follow = follow ?? false;
+    const sight = scene.sight ?? SIGHT;
+    [this.#haze.near, this.#haze.far] = [sight * 0.22, sight];
+    // A far view needs its near edge further out too, or distant surfaces flicker.
+    [this.#camera.near, this.#camera.far] = [sight / 2000, sight * 2.6];
+    this.#camera.updateProjectionMatrix();
+    const { eye, target, follow, chase } = scene.camera;
+    const framing = JSON.stringify(follow || chase ? eye.map((v, k) => v - target[k]!) : [eye, target]);
     if (framing !== this.#framing) {
       this.#framing = framing;
       this.#camera.position.set(...scene.camera.eye);
       this.#controls.target.set(...scene.camera.target);
-      this.#height = null;
+      this.#at = null;
     }
   }
 
@@ -115,18 +126,35 @@ export class View {
   draw(picture: Picture | null, blend: number, look: Look): void {
     if (picture && this.#model) {
       this.#model.update(picture, blend, look);
-      if (this.#follow) this.#rideWith(this.#model.meanHeight());
+      this.#travel(this.#model);
     }
     this.#controls.update();
     this.#renderer.render(this.#scene, this.#camera);
   }
 
-  /** Moves the camera up and down with the structure and leaves the visitor's angle and distance alone. */
-  #rideWith(height: number): void {
-    const moved = height - (this.#height ?? height);
-    this.#height = height;
-    this.#camera.position.y += moved;
-    this.#controls.target.y += moved;
+  /** Moves the camera and the sun's shadow with the scene's subject, and leaves the visitor's own angle and distance alone. */
+  #travel(model: Model): void {
+    const now = performance.now();
+    const seconds = Math.min(0.1, (now - this.#drawn) / 1000);
+    this.#drawn = now;
+    const subject = model.subject();
+    if (!subject) return this.#lightOn(new T.Vector3());
+    const { at, heading } = subject;
+    if (!this.#at) this.#heading = heading;
+    const moved = at.clone().sub(this.#at ?? at);
+    this.#at = at;
+    this.#controls.target.add(moved);
+    this.#camera.position.add(moved);
+    const turn = T.MathUtils.euclideanModulo(heading - this.#heading + Math.PI, 2 * Math.PI) - Math.PI;
+    const swing = turn * Math.min(1, seconds / SWING);
+    this.#heading += swing;
+    this.#camera.position.sub(this.#controls.target).applyAxisAngle(UP, swing).add(this.#controls.target);
+    this.#lightOn(at);
+  }
+
+  #lightOn({ x, z }: T.Vector3): void {
+    this.#sun.target.position.set(x, 0, z);
+    this.#sun.position.copy(SUN).add(this.#sun.target.position);
   }
 
   dispose(): void {
@@ -145,6 +173,7 @@ class Model {
   readonly #scene: Scene;
   readonly #ground: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>;
   readonly #skin: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>;
+  readonly #runway: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial> | null = null;
   #beams: T.InstancedMesh<T.CylinderGeometry, T.MeshStandardMaterial> | null = null;
   #points = new Float32Array();
   readonly #matrix = new T.Matrix4();
@@ -165,12 +194,25 @@ class Model {
     this.#skin.castShadow = this.#skin.receiveShadow = true;
     this.#skin.frustumCulled = false;
     this.group.add(this.#ground, this.#skin);
+    if (scene.runway) {
+      const { x0, x1, z0, z1 } = scene.runway;
+      // Drawn just over the ground, and favoured where the two are too close to tell apart.
+      this.#runway = new T.Mesh(new T.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, 0.01, (z0 + z1) / 2), new T.MeshStandardMaterial({ roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }));
+      this.#runway.receiveShadow = true;
+      this.group.add(this.#runway);
+    }
   }
 
   paint(world: World): void {
     this.#ground.material.map?.dispose();
     this.#ground.material.map = gridTexture(world);
     this.#ground.material.needsUpdate = true;
+    if (this.#runway) {
+      const { z0, z1 } = this.#scene.runway!;
+      this.#runway.material.map?.dispose();
+      this.#runway.material.map = runwayTexture(world, (z1 - z0) / DASH_METRES);
+      this.#runway.material.needsUpdate = true;
+    }
     this.#skin.material.color.set(world.wall);
     this.#steel.set(world.beam);
   }
@@ -198,10 +240,19 @@ class Model {
     this.#drawBeams(beams, look);
   }
 
-  meanHeight(): number {
+  /** What the camera keeps in view and which way that points, or null when the camera stays put. */
+  subject(): { at: T.Vector3; heading: number } | null {
+    const { follow, chase } = this.#scene.camera;
+    const p = this.#points;
+    if (chase) {
+      const nose = new T.Vector3().fromArray(p, chase.nose * 3);
+      const tail = new T.Vector3().fromArray(p, chase.tail * 3);
+      return { at: nose.clone().add(tail).multiplyScalar(0.5), heading: Math.atan2(nose.x - tail.x, nose.z - tail.z) };
+    }
+    if (!follow) return null;
     let sum = 0;
-    for (let i = 1; i < this.#points.length; i += 3) sum += this.#points[i]!;
-    return (sum * 3) / this.#points.length;
+    for (let i = 1; i < p.length; i += 3) sum += p[i]!;
+    return { at: new T.Vector3(0, (sum * 3) / p.length, 0), heading: 0 };
   }
 
   #drawBeams({ ends, flags, ratio }: Picture['to']['beams'], look: Look): void {
@@ -244,8 +295,9 @@ class Model {
   dispose(): void {
     this.#dropBeams();
     this.group.removeFromParent();
-    this.#ground.material.map?.dispose();
-    for (const mesh of [this.#ground, this.#skin]) {
+    for (const mesh of [this.#ground, this.#skin, this.#runway]) {
+      if (!mesh) continue;
+      mesh.material.map?.dispose();
       mesh.geometry.dispose();
       mesh.material.dispose();
     }
@@ -304,6 +356,26 @@ function gridTexture({ ground, line, faint }: World): T.CanvasTexture {
   }
   const texture = new T.CanvasTexture(canvas);
   texture.wrapS = texture.wrapT = T.RepeatWrapping;
+  texture.colorSpace = T.SRGBColorSpace;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+/** One dash of the centre line and the gap after it. */
+const DASH_METRES = 40;
+
+function runwayTexture({ tarmac, paint }: World, repeats: number): T.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [256, 256];
+  const c = canvas.getContext('2d')!;
+  c.fillStyle = tarmac;
+  c.fillRect(0, 0, 256, 256);
+  c.fillStyle = paint;
+  for (const x of [8, 244]) c.fillRect(x, 0, 4, 256);
+  c.fillRect(125, 32, 6, 128);
+  const texture = new T.CanvasTexture(canvas);
+  texture.wrapT = T.RepeatWrapping;
+  texture.repeat.set(1, repeats);
   texture.colorSpace = T.SRGBColorSpace;
   texture.anisotropy = 8;
   return texture;

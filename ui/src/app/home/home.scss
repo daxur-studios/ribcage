@@ -6,7 +6,8 @@
   padding: clamp(2.5rem, 7vw, 5rem) 1.5rem;
 }
 p { color: var(--soft); }
-h2 { font-size: 1rem; letter-spacing: -0.01em; }
+h2 { margin-bottom: 1rem; font-size: 1.25rem; letter-spacing: -0.015em; }
+h3 { margin: 0; font-size: 1rem; letter-spacing: -0.01em; }
 
 .intro {
   display: grid;
@@ -15,9 +16,11 @@ h2 { font-size: 1rem; letter-spacing: -0.01em; }
   p { max-width: 60ch; font-size: 1.125rem; }
 }
 
+/* Small groups share a row, so a group of one leaves no empty space. */
+.groups { display: flex; flex-wrap: wrap; gap: 3rem 1.5rem; }
 ul {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  grid-template-columns: repeat(auto-fill, min(100%, 21rem));
   gap: 1.5rem;
   margin: 0;
   padding: 0;
@@ -36,7 +39,7 @@ li a {
   color: inherit;
   text-decoration: none;
   img { width: 100%; height: auto; margin-bottom: 0.75rem; background: var(--well); }
-  h2, p { padding: 0 1.25rem; }
+  h3, p { padding: 0 1.25rem; }
   &:hover { border-color: var(--accent); }
 }
 

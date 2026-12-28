@@ -14,19 +14,25 @@ export interface Run extends Damage {
   hash: bigint;
 }
 
+/** Called after each step. */
+export type Watch = (step: number, world: World) => void;
+
 export async function loadCore(): Promise<Core> {
   return Core.load(await readFile(createRequire(import.meta.url).resolve('@daxur-studios/ribcage/beam_core.wasm')));
 }
 
-export function runScene(core: Core, scene: Scene, seconds: number, drive?: Drive): Run {
+export function runScene(core: Core, scene: Scene, seconds: number, drive?: Drive, watch?: Watch): Run {
   const world = new World(core);
   try {
     let rejected = world.apply(scene.setup).rejected;
+    let seen = { from: world.positions(), to: world.positions() };
     for (let step = 0; step < Math.round(seconds / STEP_SECONDS); step++) {
       const batch = new CommandBatch();
-      drive?.(batch, step);
+      drive?.(batch, step, seen);
       rejected += world.apply(batch).rejected;
       world.step();
+      if (drive) seen = { from: seen.to, to: world.positions() };
+      watch?.(step, world);
     }
     const heights = world.positions().filter((_, i) => i % 3 === 1);
     return { ...readDamage(world.snapshot().beams), rejected, top: Math.max(...heights), bottom: Math.min(...heights), hash: world.stateHash };

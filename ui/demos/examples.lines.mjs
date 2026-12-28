@@ -1,6 +1,6 @@
 // What the demo says, one thought per segment. The recorder and the speech script both read this.
 export const lines = {
-  home: 'This is the new ribcage app. It starts in dark mode, with three examples.',
+  home: 'This is the new ribcage app. It starts in dark mode, with its examples in groups.',
   light: 'One button switches to light, pictures included.',
   drop: 'Back in dark, here is the drop test. A hollow tank, twenty metres up.',
   fall: 'It lands across a ridge, and the beams underneath fold and snap.',

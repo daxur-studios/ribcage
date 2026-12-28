@@ -6,7 +6,7 @@ import { Readout } from '../controls/readout';
 import { readDamage, type Damage } from '../sim/damage';
 import { Engine } from '../sim/engine';
 import type { Drive, Scene, Vec3 } from '../sim/scene';
-import { Session } from '../sim/session';
+import { Session, type Picture } from '../sim/session';
 import type { Look, View } from './view';
 import { WORLD } from './world';
 
@@ -14,6 +14,8 @@ export interface Reading extends Damage {
   /** Simulated seconds since the last restart. */
   seconds: number;
   stepMs: number;
+  /** Metres a second, and metres from the ground to the lowest point, for a craft the camera travels with. */
+  flight?: { speed: number; height: number };
 }
 
 const STEPS_PER_SECOND = 60;
@@ -38,6 +40,9 @@ const READING_MS = 100;
     @if (look() === 'strain') {
       <rc-legend class="card" />
     }
+    @if (now(); as text) {
+      <p class="card now">{{ text }}</p>
+    }
     <div class="over">
       <rc-readout class="card" [reading]="reading()" />
       <div class="dock">
@@ -59,12 +64,15 @@ const READING_MS = 100;
     .late { animation: late 0s .7s backwards; }
     @keyframes late { from { visibility: hidden; } }
     rc-legend { position: absolute; top: 1rem; left: 1rem; }
+    .now { position: absolute; top: 1rem; right: 1rem; font-weight: 600; }
     /* When the numbers and the travelling controls do not fit side by side, the controls take the row above. */
     .over { position: absolute; inset: auto 1rem 1rem; display: flex; flex-wrap: wrap-reverse; align-items: flex-end; justify-content: space-between; gap: .75rem; pointer-events: none; }
     .over > * { pointer-events: auto; }
     .dock { display: flex; align-items: flex-end; gap: .75rem; }
     .main:not(:empty) { width: 17rem; padding: .6rem 1rem; border: 1px solid var(--line); border-radius: var(--radius-large); background: var(--raised); box-shadow: var(--shadow); }
     @media (max-width: 720px) {
+      .now { top: .5rem; right: .5rem; padding: .4rem .7rem; }
+      rc-legend + .now { top: 3.25rem; }
       rc-legend { top: .5rem; left: .5rem; padding: .4rem .7rem; }
       .over { inset: auto .5rem .5rem; }
       rc-readout { flex: 1; padding: .4rem .8rem; }
@@ -84,11 +92,14 @@ export class Stage {
   readonly look = model<Look>('solid');
   readonly drive = input<Drive>();
   readonly marker = input<Vec3 | null>(null);
+  /** What is happening now, in a few words. Asked for as often as the numbers. */
+  readonly status = input<() => string>();
 
   protected readonly sky = computed(() => WORLD[this.#theme.resolvedMode()].sky);
   readonly ready = signal(false);
   readonly problem = signal('');
   readonly reading = signal<Reading | null>(null);
+  protected readonly now = signal('');
 
   readonly #view = signal<View | null>(null);
   readonly #session = signal<Session | null>(null);
@@ -154,10 +165,21 @@ export class Stage {
   }
 
   #read({ picture }: Session): void {
-    if (picture) this.reading.set({ ...readDamage(picture.to.beams), seconds: picture.steps / STEPS_PER_SECOND, stepMs: picture.stepMs });
+    if (!picture) return;
+    const { chase } = this.scene().camera;
+    const flight = chase && readFlight(picture, chase.nose);
+    this.reading.set({ ...readDamage(picture.to.beams), seconds: picture.steps / STEPS_PER_SECOND, stepMs: picture.stepMs, ...(flight && { flight }) });
+    this.now.set(this.status()?.() ?? '');
   }
 
   #fail(error: unknown): void {
     if (!this.#closed) this.problem.set(error instanceof Error ? error.message : String(error));
   }
+}
+
+function readFlight({ from, to: { positions: to } }: Picture, node: number): Reading['flight'] {
+  const moved = [0, 1, 2].map((k) => to[3 * node + k]! - from[3 * node + k]!);
+  let height = Infinity;
+  for (let i = 1; i < to.length; i += 3) height = Math.min(height, to[i]!);
+  return { speed: Math.hypot(...moved) * STEPS_PER_SECOND, height };
 }

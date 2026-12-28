@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { UiThemeService } from '@daxur-studios/ui';
-import { EXAMPLES } from '../examples/catalog';
+import { GROUPS } from '../examples/catalog';
 
 @Component({
   imports: [RouterLink],
@@ -10,7 +10,7 @@ import { EXAMPLES } from '../examples/catalog';
   styleUrl: './home.scss',
 })
 export class Home {
-  protected readonly examples = EXAMPLES;
+  protected readonly groups = GROUPS;
   protected readonly mode = inject(UiThemeService).resolvedMode;
   protected readonly sample = `const part = tank({
   radius: 1, length: 6, ringNodes: 12, rings: 9,

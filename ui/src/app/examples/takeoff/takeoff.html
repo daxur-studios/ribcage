@@ -1,0 +1,31 @@
+<ng-template portalTarget="page">
+  <rc-stage label="A plane on a runway" [scene]="scene()" [drive]="scene().drive" [status]="scene().status" />
+</ng-template>
+
+<ng-template portalTarget="main">
+  <rc-choice class="pairs" label="Flight" [options]="presets" [value]="preset()" (valueChange)="open($event)" />
+</ng-template>
+
+<ng-template portalTarget="settings">
+  @if (preset() === 'hard') {
+    <ui--slider label="Descent angle" unit="°" [min]="2" [max]="12" [step]="1" [(value)]="descent" />
+  } @else if (preset() === 'fly') {
+    <ui--slider label="Throttle" unit=" %" [min]="0" [max]="100" [step]="5" [(value)]="throttle" />
+  }
+  <p>{{ about() }}</p>
+  @if (preset() === 'fly') {
+    <div class="stick" role="group" aria-label="Stick">
+      @for (hold of holds; track hold.key) {
+        <button type="button" (pointerdown)="press(hold.key, $event)" (pointerup)="release(hold.key)" (pointercancel)="release(hold.key)" (keydown.space)="press(hold.key)" (keyup.space)="release(hold.key)" (blur)="release(hold.key)">
+          {{ hold.label }} <kbd>{{ hold.shown }}</kbd>
+        </button>
+      }
+      <button type="button" [attr.aria-pressed]="!gearDown()" (click)="gearDown.set(!gearDown())">{{ gearDown() ? 'Wheels up' : 'Wheels down' }} <kbd>G</kbd></button>
+      <button type="button" [attr.aria-pressed]="throttle() === 100" (click)="throttle.set(throttle() === 100 ? 0 : 100)">{{ throttle() === 100 ? 'Cut engine' : 'Full power' }} <kbd>Z</kbd></button>
+    </div>
+  }
+</ng-template>
+
+<ng-template portalTarget="action">
+  <button type="button" class="primary" [disabled]="!stage()?.ready()" (click)="again()">Start again</button>
+</ng-template>

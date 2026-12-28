@@ -31,3 +31,13 @@ tags: [ui, tooling]
 - **[finding]** The fast compiler builds the app in 7 s with its type check, against 19 s for Angular's own builder. A type check alone takes 1 s.
 - **[finding]** Moving the library to TypeScript 7 affects checkouts that share installed packages. Branches from before the move fail their type check and web build until they take `"types": ["node"]` in `tsconfig.json` from master.
 - **[decision]** The 56 old pages and 62 craft lab scenes become 28 examples in 10 groups, listed in the [inventory](../research/example-inventory.md). Four models reviewed the draft. Their main catches are in: a rule for unlanded branches, one home for scene code, and new orbit work kept apart from the clean-up.
+- **[check]** The shared app host serves the new app with the fast compiler, and its three examples open without errors in a real browser. The old pages have their own host entry. It does not start yet, because the host's package check refuses a dependency that is in fact installed.
+
+## 2026-12-28 — Groups, and the first aircraft
+
+- **[decision]** The menu and the gallery show only the groups that have an example. The flight a page shows is part of its address, such as `/takeoff?preset=hard`.
+- **[decision]** Take off and land flies the library's plane of 950 beams live. No flight is recorded. Its four presets are a full flight, a hard landing, a landing with the wheels up, and flying by hand.
+- **[finding]** The package exports neither the flight code nor the plane. The page takes them from the built package's own files and a test fixture, through one file, `sim/runway-plane.ts`. A consuming game would need them exported.
+- **[finding]** Held at full power with a bare stick, the plane rears up to 50 degrees and stalls. Above 60 m/s a held turn becomes a spiral. The hand pilot holds the nose angle, limits the bank and eases the engine off between 50 and 58 m/s. The page does not say so yet.
+- **[finding]** Landing with a descent angle of 4 degrees breaks nothing. At 9 degrees it breaks 10 beams and a wheel leg comes off.
+- **[decision]** A camera can travel with a craft and swing round behind it, and it keeps the angle the visitor chose. The sun's shadow and the length of the view go with it.

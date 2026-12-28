@@ -3,17 +3,24 @@
   <p>ribcage is a physics engine for building games. Everything is made of beams with real stiffness and strength, so damage comes from the load and not from a script.</p>
 </section>
 
-<ul aria-label="Examples">
-  @for (example of examples; track example.path) {
-    <li>
-      <a [routerLink]="'/' + example.path">
-        <img [src]="'examples/' + example.path + '-' + mode() + '.webp'" alt="" width="640" height="400" />
-        <h2>{{ example.name }}</h2>
-        <p>{{ example.about }}</p>
-      </a>
-    </li>
+<div class="groups">
+  @for (group of groups; track group.name) {
+    <section [attr.aria-labelledby]="'group-' + group.name">
+      <h2 [id]="'group-' + group.name">{{ group.name }}</h2>
+      <ul>
+        @for (example of group.examples; track example.path) {
+          <li>
+            <a [routerLink]="'/' + example.path">
+              <img [src]="'examples/' + example.path + '-' + mode() + '.webp'" alt="" width="640" height="400" />
+              <h3>{{ example.name }}</h3>
+              <p>{{ example.about }}</p>
+            </a>
+          </li>
+        }
+      </ul>
+    </section>
   }
-</ul>
+</div>
 
 <details>
   <summary>Use it in your own app</summary>
