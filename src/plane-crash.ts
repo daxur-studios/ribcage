@@ -42,7 +42,6 @@ export interface PlaneShape extends Structure {
 const BODY = [[13, 1.7, 0.1, 3.4], [8, 1.9, 0, 3.8], [3, 1.9, 0, 3.8], [-1, 1.9, 0, 3.8], [-7, 1.9, 0.2, 3.8], [-12, 1.5, 1.2, 3.8], [-18, 0.7, 2.6, 3.8]] as const;
 
 /** Elements of the wings, in this order. */
-const PANEL = { leftIn: 0, leftOut: 1, rightIn: 2, rightOut: 3, tail: 4, fin: 5 } as const;
 
 export function plane(): PlaneShape {
   const at: number[] = [], kg: number[] = [], beams: Beam[] = [], part: PlanePart[] = [];
@@ -216,4 +215,3 @@ export class Pilot {
 }
 
 const angle = (v: number): number => v > Math.PI ? v - 2 * Math.PI : v < -Math.PI ? v + 2 * Math.PI : v;
-export { PANEL };

@@ -288,3 +288,16 @@ Merged master (ABI 73) before landing. Its engine changes act only with sleeping
 - **Drawing.** Clouds are heaps of painted lumps that face the camera, sorted far to near. Runway marks, domes and houses vanish with the piece of deck under them.
 - **Checks.** Typecheck, page and package builds. 21 TypeScript files, 105 tests, all pass: cloud, ship, tower, city, bridge, dome, arcology, walker, spin, driver and colony crashes, colony spill, mega-weather, cladding, sky base, balloon base, index, weather, world save, package and package version. No Rust file changed, so no Rust tests. Three step medians were 6 to 8 ms of the 50 ms step on a shared machine.
 - **Accepted.** The owner accepted the look on 2026-12-28. Landed on local master, which had not moved since the checks above. Planes come next.
+
+## 2026-12-28, planes at the cloud base (41.18, second part)
+
+- **Question.** Can a plane land on, take off from and crash into a base that floats freely, with forces only?
+- **Plane.** `src/plane-crash.ts`: 53 joints, 231 beams, 40 t, 40 m span, on six wing strips of the engine's own air forces. A simple pilot on the host sets flaps, thrust and brakes from where the runway is now. It is a `later` part of `MegaCrash`: not in the engine until it arrives. Without it the base moves exactly as before (largest difference 0 over 21 s with a popped bag).
+- **Contact.** The engine's contact is between beams, and a deck's are tens of metres apart. `src/skins.ts` lets a joint touch the faces between them. Each push is taken from the face's three corners. A face gives way at a set force, its edges are cut, and the gas code does the rest. No engine change.
+- **Land.** Touches down some 90 m past the threshold, brakes, stops about halfway, and stays put on a level or tilted deck. The base dips about 1 m. **Take off.** Leaves the deck 50 to 100 m before its end. Nothing breaks in either.
+- **Into a bag.** At about 96 m/s it goes in one side and out the other, losing 12 or so body beams. The bag keeps about 40% of its gas, above the holes. The base sinks about 10 m, leans 3°, and is back within 1 m and about 1° after 40 s. Only fabric tears on the base.
+- **Unplanned.** With a parked plane and four bags gone on one side, the deck tilts until the plane slides off.
+- **Faults on the way.** Wheels without static grip crept down a slope. Grip measured along the body, not the deck, tipped it on its nose. Main wheels under the centre of mass let it sit on its tail. Hitting a row of bags head on tore six.
+- **Cost.** A step of 50 ms took 9 ms alone and 14 with a plane on a shared machine. The rest is the solver working on the plane's beams, not the contact.
+- **Limits.** Strengths of skins, tyres and plane are assumed. Joints touch faces, beams between them do not. The plane meets the deck and the bags, not cables, domes or houses. The pilot was not tried in strong wind. Windows, propellers and paint are drawing only.
+- **Checks.** Typecheck and page build. 22 TypeScript files, all pass: the four new plane tests, and cloud, ship, tower, city, bridge, dome, arcology, walker, spin, driver and colony crashes, colony spill, mega-weather, cladding, sky base, balloon base, cargo ship, index, weather, world save and interior. No Rust file changed, so no Rust tests.

@@ -52,11 +52,17 @@ export class Skins {
     this.#free = Array.from({ length: touches }, () => new Set<number>());
   }
 
+  #hole(skin: number, face: number): void {
+    if (!this.pierced.some(h => h.skin === skin && h.face === face)) this.pierced.push({ skin, face });
+  }
+
   /** One step of contact. `heading` is the wheels', `brake` their grip along it. Returns the beams round every face that gave way, going in or coming out. */
   press(touches: readonly Touch[], { pos: p, was: q, mass, dt, broken, push }: Around, heading: readonly [number, number, number], brake: number): number[] {
     const cut: number[] = [];
-    this.load.fill(0);
     const pulled = this.#drag;
+    // A wheel that was off the ground starts afresh.
+    this.load.forEach((v, i) => { if (!v) pulled.fill(0, i * 3, i * 3 + 3); });
+    this.load.fill(0);
     this.skins.forEach((skin, s) => {
       const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
       for (const { a, b, c } of skin.faces) for (const n of [a, b, c]) for (let k = 0; k < 3; k++) {
@@ -91,7 +97,7 @@ export class Skins {
         if (out) {
           if (vn <= 0 || near - vn * dt > 0) return;
           cut.push(...edges);
-          this.pierced.push({ skin: s, face: on });
+          this.#hole(s, on);
           const f = Math.min(skin.holds, mass[t.joint]! * vn / dt);
           push(t.joint, -f * nx, -f * ny, -f * nz);
           push(a, f * nx * wa, f * ny * wa, f * nz * wa); push(b, f * nx * wb, f * ny * wb, f * nz * wb); push(c, f * nx * wc, f * ny * wc, f * nz * wc);
@@ -101,7 +107,7 @@ export class Skins {
         const move = 1 / (1 / mass[t.joint]! + wa * wa / mass[a]! + wb * wb / mass[b]! + wc * wc / mass[c]!), over = r - near;
         const up = t.spring ? Math.max(0, Math.min(t.spring * over - t.damp! * vn, move * (over / dt - vn) / dt)) : Math.max(0, move * (EASE * over / dt - vn) / dt);
         if (up <= 0) return;
-        if (up > skin.holds) { cut.push(...edges); this.pierced.push({ skin: s, face: on }); for (const [j, other] of touches.entries()) if (near3(p, other.joint, t.joint, skin.deep)) this.#free[j]!.add(s); }
+        if (up > skin.holds) { cut.push(...edges); this.#hole(s, on); for (const [j, other] of touches.entries()) if (near3(p, other.joint, t.joint, skin.deep)) this.#free[j]!.add(s); }
         const force = Math.min(up, skin.holds);
         this.load[i] = Math.max(this.load[i]!, force);
         let fx = force * nx, fy = force * ny, fz = force * nz;
